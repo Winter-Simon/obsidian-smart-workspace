@@ -1,0 +1,10 @@
+{
+  "id": "smart-workspace",
+  "name": "Smart WorkSpace",
+  "version": "1.2.14",
+  "minAppVersion": "1.7.2",
+  "description": "以 Markdown 为数据源的个人调度、项目、统计与成就工作区。",
+  "author": "SMART",
+  "authorUrl": "",
+  "isDesktopOnly": false
+}

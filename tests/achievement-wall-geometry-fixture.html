@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Smart WorkSpace Achievement Wall Geometry Fixture</title>
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    :root {
+      --background-primary: #fff;
+      --background-secondary: #f2f3f5;
+      --background-secondary-alt: #f7f7f8;
+      --background-modifier-border: #cfd3da;
+      --text-normal: #24262b;
+      --text-muted: #686d77;
+      --text-faint: #969ba4;
+      --interactive-accent: #7655c5;
+      --smart-border: var(--background-modifier-border);
+    }
+    body { margin: 16px; font: 16px/1.4 system-ui, sans-serif; color: var(--text-normal); }
+    #fixture-host { margin-bottom: 1rem; }
+    #geometry-results { padding: 0.75rem; white-space: pre-wrap; background: var(--background-secondary); }
+    #geometry-results[data-status="pass"] { border-left: 4px solid #2d8a55; }
+    #geometry-results[data-status="fail"] { border-left: 4px solid #b23b3b; }
+  </style>
+</head>
+<body>
+  <h1>Achievement Wall Geometry Fixture</h1>
+  <div id="fixture-host" class="sws-journey-workspace">
+    <div id="fixture-grid" class="sws-achievement-badge-grid"></div>
+  </div>
+  <pre id="geometry-results" aria-live="polite">RUNNING</pre>
+  <script>
+    const variants = [
+      { id: "complete", status: "unlocked", kind: "built-in", state: "complete", title: "初有所成", meta: "2026-09-03", visual: "mark", rail: "none", expectedLines: 1 },
+      { id: "tracked", status: "progress", kind: "tracked", state: "progress", title: "持续推进中的长期成就", meta: "7 / 14", visual: "mark", rail: "progress", expectedLines: 2 },
+      { id: "locked", status: "locked", kind: "built-in", state: "idle", title: "运动计划连续一百日的阶段纪念", meta: "待解锁", visual: "mark", rail: "progress" },
+      { id: "honor-image", status: "unlocked", kind: "honor", state: "complete", title: "2023-09-08-关于开始自我规范化发展的决议 · 正式形成并持续执行", meta: "2026-08-25", visual: "image", rail: "none", expectedLines: 4 },
+      { id: "project", status: "progress", kind: "project", state: "progress", title: "毛泽东选集长期阅读计划", meta: "今日2项", visual: "image", rail: "none" },
+      { id: "landmark", status: "unlocked", kind: "built-in", state: "complete", importance: "landmark", title: "百日守成", meta: "2026-07-20", visual: "mark", rail: "none" },
+      { id: "honor-mark", status: "unlocked", kind: "honor", state: "complete", title: "关于记录日常化轻量化的决议正式形成", meta: "2026-08-25", visual: "mark", rail: "none", expectedLines: 3 },
+      { id: "locked-image", status: "locked", kind: "tracked", state: "idle", title: "一个超过四行时必须稳定截断但仍保留完整标题访问能力的自设成就", meta: "待解锁", visual: "image", rail: "progress" }
+    ];
+
+    const filters = {
+      all: () => true,
+      unlocked: (item) => item.status === "unlocked",
+      progress: (item) => item.status === "progress",
+      locked: (item) => item.status === "locked",
+      honor: (item) => item.kind === "honor"
+    };
+
+    const host = document.querySelector("#fixture-host");
+    const grid = document.querySelector("#fixture-grid");
+    const report = document.querySelector("#geometry-results");
+
+    function visualMarkup(item) {
+      if (item.visual === "image") return `<div class="sws-achievement-badge-visual"><button type="button" class="sws-achievement-badge-media is-${item.state}" aria-label="查看成就图片：${item.title}"><span class="sws-achievement-badge-media-viewport"><img src="../assets/smart-workspace-icon.png" alt=""></span></button></div>`;
+      return `<div class="sws-achievement-badge-visual"><div class="sws-achievement-badge-mark is-${item.state}" aria-hidden="true"></div></div>`;
+    }
+
+    function railMarkup(item) {
+      if (item.rail === "progress") return '<div class="sws-achievement-badge-progress"><div style="width: 45%"></div></div>';
+      return "";
+    }
+
+    function render(filterName) {
+      grid.className = `sws-achievement-badge-grid${filterName === "unlocked" ? " is-trophy-view" : ""}`;
+      grid.innerHTML = variants.filter(filters[filterName]).map((item) => `
+        <details class="sws-achievement-badge is-${item.state}${item.kind === "project" ? " sws-project-badge" : ""}${item.kind === "honor" ? " is-honor" : ""}${item.importance === "landmark" ? " is-landmark" : ""}" data-fixture-id="${item.id}">
+          <summary aria-label="查看成就详情：${item.title}">
+            ${visualMarkup(item)}
+            <div class="sws-achievement-badge-copy">
+              <span class="sws-journey-title" title="${item.title}">${item.title}</span>
+              <span class="sws-journey-meta">${item.meta}</span>
+            </div>
+            ${railMarkup(item)}
+          </summary>
+          <div class="sws-achievement-badge-detail">用于验证当前卡片独立展开的详情内容。<br>第二行详情。<br>第三行详情。</div>
+        </details>`).join("");
+    }
+
+    function nextLayout() {
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+
+    function spread(values) {
+      return Math.max(...values) - Math.min(...values);
+    }
+
+    function assert(condition, message) {
+      if (!condition) throw new Error(message);
+    }
+
+    function rowGroups(rects) {
+      const rows = [];
+      rects.forEach((rect) => {
+        let row = rows.find((candidate) => Math.abs(candidate[0].top - rect.top) <= 1);
+        if (!row) { row = []; rows.push(row); }
+        row.push(rect);
+      });
+      return rows.sort((a, b) => a[0].top - b[0].top);
+    }
+
+    function measureMatrix(expectedColumns) {
+      const cards = [...grid.querySelectorAll(":scope > .sws-achievement-badge")];
+      const rects = cards.map((card) => card.getBoundingClientRect());
+      const summaryOverflow = Math.max(...cards.map((card) => {
+        const summary = card.querySelector(":scope > summary");
+        return Math.max(0, summary.scrollHeight - summary.clientHeight);
+      }));
+      const rows = rowGroups(rects);
+      const heightSpread = spread(rects.map((rect) => rect.height));
+      const widthSpread = spread(rects.map((rect) => rect.width));
+      const topSpread = Math.max(...rows.map((row) => spread(row.map((rect) => rect.top))));
+      const bottomSpread = Math.max(...rows.map((row) => spread(row.map((rect) => rect.bottom))));
+      const gaps = rows.slice(1).map((row, index) => row[0].top - Math.max(...rows[index].map((rect) => rect.bottom)));
+      const gapSpread = gaps.length > 1 ? spread(gaps) : 0;
+      const actualColumns = Math.max(...rows.map((row) => row.length));
+      assert(actualColumns === expectedColumns, `expected ${expectedColumns} columns, received ${actualColumns}`);
+      assert(heightSpread <= 1, `card height spread ${heightSpread}px exceeds 1px`);
+      assert(widthSpread <= 1, `card width spread ${widthSpread}px exceeds 1px`);
+      assert(topSpread <= 1, `row top spread ${topSpread}px exceeds 1px`);
+      assert(bottomSpread <= 1, `row bottom spread ${bottomSpread}px exceeds 1px`);
+      assert(gapSpread <= 1, `row gap spread ${gapSpread}px exceeds 1px`);
+      assert(summaryOverflow <= 1, `summary content overflows by ${summaryOverflow}px`);
+      return { columns: actualColumns, rows: rows.length, cardHeight: rects[0].height, heightSpread, widthSpread, topSpread, bottomSpread, gapSpread, summaryOverflow, rowGap: gaps[0] ?? 0 };
+    }
+
+    async function run() {
+      await document.fonts.ready;
+      const responsive = [];
+      for (const [width, columns] of [[960, 4], [720, 3], [480, 2], [240, 1]]) {
+        host.style.width = `${width}px`;
+        render("all");
+        await nextLayout();
+        responsive.push({ width, ...measureMatrix(columns) });
+      }
+
+      host.style.width = "960px";
+      render("all");
+      await nextLayout();
+      const titleLines = variants.filter((item) => item.expectedLines).map((item) => {
+        const title = grid.querySelector(`[data-fixture-id="${item.id}"] .sws-achievement-badge-copy > .sws-journey-title`);
+        const lineHeight = Number.parseFloat(getComputedStyle(title).lineHeight);
+        const naturalLines = title.scrollHeight / lineHeight;
+        const visibleLines = title.getBoundingClientRect().height / lineHeight;
+        assert(Math.round(naturalLines) === item.expectedLines, `${item.id} expected ${item.expectedLines} natural title lines, received ${naturalLines}`);
+        assert(visibleLines <= 3.01, `${item.id} visible title exceeds the three-line clamp`);
+        return { id: item.id, expectedLines: item.expectedLines, naturalLines, visibleLines };
+      });
+
+      const filterResults = [];
+      for (const name of Object.keys(filters)) {
+        render(name);
+        await nextLayout();
+        const cards = [...grid.querySelectorAll(":scope > .sws-achievement-badge")];
+        const heights = cards.map((card) => card.getBoundingClientRect().height);
+        assert(cards.length >= 2, `${name} filter needs at least two fixture cards`);
+        assert(spread(heights) <= 1, `${name} filter height spread exceeds 1px`);
+        filterResults.push({ filter: name, cards: cards.length, heightSpread: spread(heights) });
+      }
+
+      render("all");
+      await nextLayout();
+      const cards = [...grid.querySelectorAll(":scope > .sws-achievement-badge")];
+      const closedHeights = cards.map((card) => card.getBoundingClientRect().height);
+      const closedSummaryHeights = cards.map((card) => card.querySelector(":scope > summary").getBoundingClientRect().height);
+      const target = cards[3];
+      target.open = true;
+      await nextLayout();
+      const openHeights = cards.map((card) => card.getBoundingClientRect().height);
+      const openSummaryHeights = cards.map((card) => card.querySelector(":scope > summary").getBoundingClientRect().height);
+      assert(openHeights[3] > closedHeights[3] + 1, "open card did not grow");
+      cards.forEach((card, index) => {
+        if (index !== 3) assert(Math.abs(openHeights[index] - closedHeights[index]) <= 1, `collapsed sibling ${index} changed height`);
+        assert(Math.abs(openSummaryHeights[index] - closedSummaryHeights[index]) <= 1, `summary ${index} changed height while opening`);
+      });
+      target.open = false;
+      await nextLayout();
+      const restoredHeights = cards.map((card) => card.getBoundingClientRect().height);
+      assert(spread(restoredHeights) <= 1, "closing did not restore the strict matrix");
+      restoredHeights.forEach((height, index) => assert(Math.abs(height - closedHeights[index]) <= 1, `card ${index} did not restore its closed height`));
+
+      const results = {
+        status: "PASS",
+        responsive,
+        titleLines,
+        filters: filterResults,
+        openClose: {
+          closedHeight: closedHeights[0],
+          openHeight: openHeights[3],
+          siblingHeightChange: Math.max(...openHeights.filter((_, index) => index !== 3).map((height, index) => Math.abs(height - closedHeights[index < 3 ? index : index + 1]))),
+          summaryHeightChange: Math.max(...openSummaryHeights.map((height, index) => Math.abs(height - closedSummaryHeights[index]))),
+          restoredHeightSpread: spread(restoredHeights)
+        }
+      };
+      window.__SWS_GEOMETRY_RESULTS__ = results;
+      report.dataset.status = "pass";
+      report.textContent = `PASS\n${JSON.stringify(results, null, 2)}`;
+    }
+
+    run().catch((error) => {
+      window.__SWS_GEOMETRY_RESULTS__ = { status: "FAIL", message: error.message };
+      report.dataset.status = "fail";
+      report.textContent = `FAIL\n${error.stack || error.message}`;
+    });
+  </script>
+</body>
+</html>

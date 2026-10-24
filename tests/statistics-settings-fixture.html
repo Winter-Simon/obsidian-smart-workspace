@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Statistics + Settings responsive fixture</title>
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    :root {
+      --background-primary: #fbfbfc; --background-secondary: #f2f3f5; --background-modifier-hover: #e9ebef;
+      --background-modifier-border: #d8dbe1; --text-normal: #20242b; --text-muted: #69717d; --text-on-accent: #fff;
+      --text-accent: #7850a5; --text-success: #397a55; --text-error: #b04444; --interactive-accent: #8751b1;
+      --font-interface: system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; background: #eceef2; color: var(--text-normal); font-family: var(--font-interface); }
+    h1 { margin-top: 0; font-size: 1.35rem; }
+    .fixture-grid { display: grid; gap: 24px; }
+    .fixture { width: var(--fixture-width); max-width: 100%; padding: 18px; border: 1px solid #cfd3da; background: var(--background-primary); }
+    .fixture.theme-dark { --background-primary: #202228; --background-secondary: #292c33; --background-modifier-hover: #343842; --background-modifier-border: #484d59; --text-normal: #e7e9ed; --text-muted: #aeb4bf; --text-on-accent: #fff; --text-accent: #b78be0; --text-success: #76bb8e; --text-error: #ef8585; --interactive-accent: #9a64c8; }
+    .fixture-label { margin: 0 0 12px; color: var(--text-muted); font-size: 12px; }
+    .setting-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--background-modifier-border); }
+    .setting-item-info { flex: 1; min-width: 0; }
+    .setting-item-name { font-weight: 650; }
+    .setting-item-description { color: var(--text-muted); font-size: 0.86em; }
+    .setting-item-control { display: flex; gap: 6px; align-items: center; }
+    input, select, button { min-height: 32px; border: 1px solid var(--background-modifier-border); border-radius: 5px; background: var(--background-secondary); color: var(--text-normal); }
+    input { padding: 4px 8px; }
+    button { padding: 4px 10px; }
+    .sws-statistics-workspace { container-type: inline-size; width: 100%; }
+    .sws-statistics-spark-panel > .smart-homepage-muted,
+    .sws-statistics-outcome-panel > .smart-homepage-muted { color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <h1>Statistics + Mature Settings fixture</h1>
+  <div class="fixture-grid">
+    <section class="fixture theme-light" style="--fixture-width: 980px" data-fixture="statistics-wide-d">
+      <p class="fixture-label">Statistics · Wide · Light · D / 大幅下降</p>
+      <div class="sws-statistics-workspace">
+        <div class="sws-statistics-battle-report is-grade-d">
+          <div class="sws-statistics-main-outcome">
+            <div class="sws-statistics-outcome-panel"><span class="smart-homepage-muted">今日战果</span><div class="sws-statistics-outcome-ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" pathLength="100" class="sws-statistics-outcome-track"/><circle cx="50" cy="50" r="42" pathLength="100" class="sws-statistics-outcome-fill" stroke-dasharray="16 100"/></svg><div class="sws-statistics-outcome-core"><strong>D</strong><span>16%</span></div></div><span class="sws-statistics-outcome-state">尚未起势</span><span class="sws-statistics-outcome-delta">↓ 69% 较昨日</span></div>
+            <div class="sws-statistics-spark-panel"><span class="smart-homepage-muted">近7日趋势</span><div class="sws-statistics-spark-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" class="sws-statistics-sparkline"><polygon points="3,90 3,22 18.67,25 34.33,52 50,66 65.67,74 65.67,90" class="sws-statistics-spark-area"/><line x1="3" x2="97" y1="39" y2="39" class="sws-statistics-spark-average-line"/><polyline points="3,22 18.67,25 34.33,52 50,66 65.67,74" class="sws-statistics-spark-line"/></svg><span class="sws-statistics-spark-point" style="left:3%;top:22%"></span><span class="sws-statistics-spark-point" style="left:18.67%;top:25%"></span><span class="sws-statistics-spark-point" style="left:34.33%;top:52%"></span><span class="sws-statistics-spark-point" style="left:50%;top:66%"></span><span class="sws-statistics-spark-point is-today" style="left:65.67%;top:74%"></span></div><div class="sws-statistics-spark-summary"><div class="sws-statistics-spark-summary-item"><span>7日均</span><strong>64%</strong></div><div class="sws-statistics-spark-summary-item is-current"><span>今日</span><strong>16%</strong></div><div class="sws-statistics-spark-summary-item"><span>最高</span><strong>85%</strong></div></div></div>
+          </div>
+          <div class="sws-statistics-metric-strip"><div class="sws-statistics-mini-metric"><strong>↓ 15%</strong><span>势能下降</span></div><div class="sws-statistics-mini-metric"><strong>◇ 0 / 4</strong><span>当前 / 最佳</span></div><div class="sws-statistics-mini-metric"><strong>✦ 4 / 7</strong><span>连续守成</span><div class="sws-statistics-mini-progress"><div style="width:57%"></div></div></div></div>
+          <div class="sws-statistics-frontlines"><h3>四线态势</h3><div class="sws-statistics-frontline is-blocked"><div class="sws-statistics-frontline-name"><span class="sws-statistics-frontline-label">要事</span><span class="sws-statistics-frontline-blocker">主堵点</span></div><span class="sws-statistics-frontline-count">0/2</span><div class="sws-statistics-frontline-track"><div class="sws-statistics-frontline-fill" style="width:0%"></div></div></div><div class="sws-statistics-frontline"><div class="sws-statistics-frontline-name"><span class="sws-statistics-frontline-label">普通待办</span></div><span class="sws-statistics-frontline-count">2/6</span><div class="sws-statistics-frontline-track"><div class="sws-statistics-frontline-fill" style="width:33%"></div></div></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="fixture theme-dark" style="--fixture-width: 430px" data-fixture="statistics-narrow-s">
+      <p class="fixture-label">Statistics · Narrow · Dark · S / 平缓</p>
+      <div class="sws-statistics-workspace"><div class="sws-statistics-battle-report is-grade-s"><div class="sws-statistics-main-outcome"><div class="sws-statistics-outcome-panel"><span class="smart-homepage-muted">今日战果</span><div class="sws-statistics-outcome-ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" class="sws-statistics-outcome-track"/><circle cx="50" cy="50" r="42" class="sws-statistics-outcome-fill"/></svg><div class="sws-statistics-outcome-core"><strong>S</strong><span>94%</span></div></div><span class="sws-statistics-outcome-state">高势推进</span></div><div class="sws-statistics-spark-panel"><span class="smart-homepage-muted">近7日趋势</span><div class="sws-statistics-spark-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="3,90 3,18 18.67,17 34.33,20 50,16 65.67,15 81.33,14 97,15 97,90" class="sws-statistics-spark-area"/><line x1="3" x2="97" y1="17" y2="17" class="sws-statistics-spark-average-line"/><polyline points="3,18 18.67,17 34.33,20 50,16 65.67,15 81.33,14 97,15" class="sws-statistics-spark-line"/></svg><span class="sws-statistics-spark-point is-today" style="left:97%;top:15%"></span></div><div class="sws-statistics-spark-summary"><div class="sws-statistics-spark-summary-item"><span>7日均</span><strong>91%</strong></div><div class="sws-statistics-spark-summary-item is-current"><span>今日</span><strong>94%</strong></div><div class="sws-statistics-spark-summary-item"><span>最高</span><strong>95%</strong></div></div></div></div><div class="sws-statistics-metric-strip"><div class="sws-statistics-mini-metric"><strong>↑ 3%</strong><span>势能上升</span></div><div class="sws-statistics-mini-metric"><strong>◇ 12 / 30</strong><span>当前 / 最佳</span></div><div class="sws-statistics-mini-metric"><strong>✦ 12 / 30</strong><span>连续守成</span></div></div></div></div>
+    </section>
+
+    <section class="fixture theme-light smart-homepage-settings" style="--fixture-width: 980px" data-fixture="settings-wide">
+      <p class="fixture-label">Settings · Wide · Light · Search + expanded dependency + long path</p>
+      <div class="smart-homepage-settings-heading"><h2>Smart WorkSpace 设置</h2><p>按使用场景整理工作区；修改会自动保存。</p><div class="smart-homepage-settings-toolbar"><div class="smart-homepage-settings-search"><input type="search" aria-label="搜索设置" placeholder="搜索设置"><button>清除</button></div><span class="smart-homepage-settings-save-status" role="status">设置自动保存</span></div></div>
+      <div class="smart-homepage-settings-search-results" hidden></div>
+      <div class="smart-homepage-settings-layout"><nav class="smart-homepage-settings-navigation" aria-label="设置分类"><button>常规</button><button>外观</button><button>工作区</button><button class="is-active" aria-current="page">数据与文件</button><button>提醒与反馈</button><button>高级</button></nav><div class="smart-homepage-settings-compact-nav"><span>设置分类</span><select><option>数据与文件</option></select></div><main class="smart-homepage-settings-content"><div class="smart-homepage-settings-pane"><h2 class="smart-homepage-settings-category-title">数据与文件</h2><p class="smart-homepage-settings-category-description">Vault 路径、日记结构、项目识别与财政数据。</p><section class="smart-homepage-settings-section"><h3>Vault 路径</h3><p class="setting-item-description">输入时会搜索库内文件，并在下方提示路径是否可用。</p><div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">日记目录</div><div class="setting-item-description">浮记、待办和统计记录的数据来源。<div class="smart-homepage-path-status is-valid">有效</div></div></div><div class="setting-item-control"><input type="text" value="知行纪实本末/很长很长的资料目录/2026/季度复盘/归档"></div></div></section><section class="smart-homepage-settings-section"><h3>提醒依赖示例</h3><div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">提醒我写浮记</div><div class="setting-item-description">关闭后不再按周期提醒。</div></div><div class="setting-item-control"><input class="fixture-toggle" type="checkbox" checked></div></div><div class="smart-homepage-settings-dependent"><div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">提醒间隔</div><div class="setting-item-description">两次提醒之间的分钟数。</div></div><div class="setting-item-control"><input type="number" value="90"></div></div></div></section></div></main></div>
+    </section>
+
+    <section class="fixture theme-dark smart-homepage-settings" style="--fixture-width: 520px" data-fixture="settings-narrow">
+      <p class="fixture-label">Settings · Narrow · Dark · Compact navigation</p>
+      <div class="smart-homepage-settings-heading"><h2>Smart WorkSpace 设置</h2><p>按使用场景整理工作区；修改会自动保存。</p><div class="smart-homepage-settings-toolbar"><div class="smart-homepage-settings-search"><input type="search" aria-label="搜索设置" placeholder="搜索设置"><button>清除</button></div><span class="smart-homepage-settings-save-status">设置自动保存</span></div></div><div class="smart-homepage-settings-search-results" hidden></div><div class="smart-homepage-settings-layout"><nav class="smart-homepage-settings-navigation"><button class="is-active">提醒与反馈</button></nav><div class="smart-homepage-settings-compact-nav"><span>设置分类</span><select><option>提醒与反馈</option></select></div><main class="smart-homepage-settings-content"><div class="smart-homepage-settings-pane"><h2 class="smart-homepage-settings-category-title">提醒与反馈</h2><p class="smart-homepage-settings-category-description">提醒、系统通知、成就和历程反馈。</p><section class="smart-homepage-settings-section"><h3>浮记提醒</h3><div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">提醒我写浮记</div><div class="setting-item-description">关闭后不再按周期提醒。</div></div><div class="setting-item-control"><input class="fixture-toggle" type="checkbox"></div></div><div class="smart-homepage-settings-dependent" hidden><div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">提醒间隔</div></div><div class="setting-item-control"><input type="number" value="90"></div></div></div></section></div></main></div>
+    </section>
+  </div>
+  <script>
+    document.querySelectorAll('.fixture-toggle').forEach((toggle) => {
+      toggle.addEventListener('change', () => {
+        const dependent = toggle.closest('.smart-homepage-settings-section').querySelector('.smart-homepage-settings-dependent');
+        dependent.hidden = !toggle.checked;
+      });
+    });
+    document.querySelectorAll('.smart-homepage-settings-search input').forEach((input) => {
+      input.addEventListener('input', () => {
+        const shell = input.closest('.smart-homepage-settings');
+        const results = shell.querySelector('.smart-homepage-settings-search-results');
+        results.innerHTML = input.value ? '<button class="smart-homepage-settings-search-result"><strong>日记目录</strong><span>数据与文件 / Vault 路径</span><small>浮记、待办和统计记录的数据来源。</small></button>' : '';
+        results.hidden = !input.value;
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Smart WorkSpace responsive layout fixture</title>
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    :root {
+      --background-primary: #fff;
+      --background-secondary: #f2f3f5;
+      --background-modifier-hover: #e9ebef;
+      --background-modifier-border: #cfd3da;
+      --background-modifier-box-shadow: rgba(0, 0, 0, 0.18);
+      --text-normal: #24262b;
+      --text-muted: #686d77;
+      --text-faint: #969ba4;
+      --text-accent: #6f4bc3;
+      --text-on-accent: #fff;
+      --interactive-accent: #7655c5;
+      --smart-border: var(--background-modifier-border);
+    }
+    body { margin: 20px; font: 16px/1.4 system-ui, sans-serif; color: var(--text-normal); }
+    h1, h2 { margin: 0 0 12px; }
+    .fixture-row { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; margin-bottom: 32px; }
+    .fixture-case { flex: 0 0 auto; }
+    .fixture-case > strong { display: block; margin-bottom: 6px; }
+    .calendar-case { border: 1px dashed #b8bdc7; }
+    .statistics-case { border: 1px dashed #b8bdc7; padding: 8px; box-sizing: border-box; }
+    .theme-dark {
+      --background-primary: #202126;
+      --background-secondary: #282a30;
+      --background-secondary-alt: #30323a;
+      --background-modifier-hover: #393c45;
+      --text-normal: #e5e7eb;
+      --text-muted: #aeb3be;
+      background: var(--background-primary);
+      color: var(--text-normal);
+    }
+    .project-case { container-type: inline-size; border: 1px dashed #b8bdc7; padding: 8px; box-sizing: border-box; }
+    .quantity-case { container-type: inline-size; border: 1px dashed #b8bdc7; padding: 8px; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <h1>Smart WorkSpace 响应式布局夹具</h1>
+  <h2>Calendar</h2>
+  <div id="calendar-fixtures" class="fixture-row"></div>
+  <h2>Statistics</h2>
+  <div id="statistics-fixtures" class="fixture-row"></div>
+  <h2>Project overview</h2>
+  <div id="project-fixtures" class="fixture-row"></div>
+  <h2>Dispatch quantity todos</h2>
+  <div id="quantity-fixtures" class="fixture-row"></div>
+  <script>
+    const widths = [320, 420, 520, 650];
+    const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
+    const calendarHost = document.querySelector("#calendar-fixtures");
+    widths.forEach((width, caseIndex) => {
+      const fixture = document.createElement("section");
+      fixture.className = `fixture-case ${caseIndex < 2 ? "theme-light" : "theme-dark"}`;
+      fixture.innerHTML = `<strong>${width}px${caseIndex % 2 ? " · ISO" : ""} · ${caseIndex < 2 ? "Light" : "Dark"}</strong>`;
+      const layout = document.createElement("div");
+      layout.className = `sws-calendar-month-layout has-weekend-${caseIndex % 2 ? "strong" : "default"}`;
+      layout.style.display = "block";
+      const month = document.createElement("div");
+      month.className = `sws-calendar-month calendar-case${caseIndex % 2 ? " has-week-numbers" : ""}`;
+      month.style.width = `${width}px`;
+      const header = document.createElement("div");
+      header.className = "sws-calendar-weekdays";
+      if (caseIndex % 2) header.innerHTML += '<span class="sws-calendar-week-number">周</span>';
+      weekdays.forEach((label, index) => header.innerHTML += `<span class="${index > 4 ? "is-weekend" : ""}">${label}</span>`);
+      const wrap = document.createElement("div");
+      wrap.className = "sws-calendar-month-grid-wrap";
+      wrap.innerHTML = '<div class="sws-calendar-weekend-band"></div>';
+      const grid = document.createElement("div");
+      grid.className = "sws-calendar-month-grid";
+      for (let week = 0; week < 6; week++) {
+        if (caseIndex % 2) grid.innerHTML += `<span class="sws-calendar-week-number">${36 + week}</span>`;
+        for (let column = 0; column < 7; column++) {
+          const day = week * 7 + column + 1;
+          const today = day === 10 ? " is-today" : "";
+          const selected = day === 10 || day === 20 ? " is-selected" : "";
+          const weekend = column > 4 ? " is-weekend" : "";
+          const status = day % 4 === 0 ? "◐" : day % 3 === 0 ? "✦" : day % 5 === 0 ? "⭐" : "📌";
+          grid.innerHTML += `<button class="sws-calendar-day${today}${selected}${weekend}" data-day="${day}"><span class="sws-calendar-day-number">${day}</span><span class="sws-calendar-day-status"><span class="is-open-todo ${status === "◐" ? "is-past-incomplete" : status === "✦" ? "is-past-complete" : status === "⭐" ? "is-future-important" : "is-future-normal"}">${status}</span></span><span class="sws-calendar-day-record"><span class="is-diary">●</span></span></button>`;
+        }
+      }
+      wrap.appendChild(grid);
+      month.append(header, wrap);
+      layout.appendChild(month);
+      fixture.appendChild(layout);
+      calendarHost.appendChild(fixture);
+    });
+
+    const projectHost = document.querySelector("#project-fixtures");
+    [300, 520, 760].forEach((width) => {
+      const fixture = document.createElement("section");
+      fixture.className = "fixture-case project-case";
+      fixture.style.width = `${width}px`;
+      fixture.innerHTML = `<strong>${width}px</strong><div class="smart-homepage-todo is-project"><div class="smart-homepage-todo-main is-project"><div class="smart-homepage-todo-identity"><div class="smart-homepage-todo-lead"><span class="sws-queue-drag-handle">⠿</span><span class="sws-queue-order">05</span><input class="sws-queue-completion" type="checkbox" disabled><span class="smart-homepage-todo-title">这是一个用于验证窄分栏下不会被压缩或裁切的很长项目名称</span><span class="sws-queue-source">项目</span><button class="sws-queue-importance">☆</button></div><div class="smart-homepage-todo-actions"><button>⋯</button></div></div><div class="sws-project-execution-stack"><div class="sws-project-quantity-summary is-dispatch-parent"><span>0% · 未开始</span><span>书籍 0 / 1章</span></div><div class="smart-workspace-execution-metric"><div class="smart-workspace-execution-leaf-identity"><input type="checkbox" disabled><span class="smart-workspace-execution-metric-label">阅读</span></div><div class="smart-workspace-execution-leaf-summary"><span class="smart-workspace-execution-amount">0 / 1章</span><span class="smart-workspace-metric-state">未开始</span></div><div class="smart-workspace-quantity-editor"><input value="0" type="number" min="0"></div></div></div></div></div>`;
+      const semanticGroup = document.createElement("div");
+      semanticGroup.className = "sws-project-task-group";
+      semanticGroup.innerHTML = `<div class="sws-project-task-group-header"><button class="sws-project-title-chip">健身计划</button><span class="sws-project-task-summary">完成条件 0 / 1</span></div><div class="sws-project-task-list"><div class="sws-project-record-action"><span class="sws-project-task-title">记录体重 · 今日待记录</span><button type="button">记录</button></div></div>`;
+      fixture.prepend(semanticGroup);
+      projectHost.appendChild(fixture);
+    });
+
+    const quantityHost = document.querySelector("#quantity-fixtures");
+    const quantityRows = [
+      ["哑铃划船", 0, 20, "次"], ["哑铃弯举", 0, 20, "次"], ["哑铃臂屈伸", 0, 20, "次"],
+      ["深蹲", 0, 30, "次"], ["卷腹", 0, 45, "次"], ["平板支撑", 0, 120, "秒"]
+    ];
+    [360, 560, 760].forEach((width) => {
+      const fixture = document.createElement("section");
+      fixture.className = "fixture-case quantity-case";
+      fixture.style.width = `${width}px`;
+      fixture.innerHTML = `<strong>${width}px · 运动计划 / 阅读计划</strong>`;
+      const exercise = document.createElement("div");
+      exercise.className = "smart-homepage-todo-list";
+      exercise.innerHTML = `<div class="smart-homepage-todo"><div class="smart-homepage-todo-lead"><input type="checkbox"><span class="smart-homepage-todo-title">运动计划</span></div><div class="smart-homepage-todo-extra"></div></div>`;
+      const exerciseExtra = exercise.querySelector(".smart-homepage-todo-extra");
+      quantityRows.forEach(([title, current, total, unit]) => {
+        exerciseExtra.insertAdjacentHTML("beforeend", `<div class="smart-homepage-subtodo has-quantity"><div class="smart-homepage-todo-lead"><input type="checkbox"><span>${title}</span></div><div class="smart-workspace-quantity-child-controls"><div class="smart-homepage-quantity smart-workspace-quantity-controls"><div class="smart-progress smart-progress-bar smart-homepage-quantity-progress"><div class="smart-progress-track"><div class="smart-progress-fill" style="width: 0%"></div></div><span class="smart-progress-value">0%</span></div><div class="smart-homepage-quantity-values"><div class="smart-workspace-quantity-editor"><input value="${current}" type="number" min="0"></div><span class="smart-homepage-quantity-target">/ ${total}${unit}</span></div></div><div class="smart-homepage-todo-actions smart-homepage-quantity-actions"><button class="smart-homepage-icon-button smart-homepage-quantity-menu" type="button">…</button></div></div></div>`);
+      });
+      const reading = document.createElement("div");
+      reading.className = "smart-homepage-todo";
+      reading.innerHTML = `<div class="smart-homepage-todo-lead"><input type="checkbox"><span class="smart-homepage-todo-title">阅读计划</span></div><div class="smart-homepage-subtodo has-quantity"><div class="smart-homepage-todo-lead"><input type="checkbox"><span>阅读时长</span></div><div class="smart-workspace-quantity-child-controls"><div class="smart-homepage-quantity smart-workspace-quantity-controls"><div class="smart-progress smart-progress-bar smart-homepage-quantity-progress"><div class="smart-progress-track"><div class="smart-progress-fill" style="width: 0%"></div></div><span class="smart-progress-value">0%</span></div><div class="smart-homepage-quantity-values"><div class="smart-workspace-quantity-editor"><input value="0" type="number" min="0"></div><span class="smart-homepage-quantity-target">/ 60分钟</span></div></div><div class="smart-homepage-todo-actions smart-homepage-quantity-actions"><button class="smart-homepage-icon-button smart-homepage-quantity-menu" type="button">…</button></div></div></div>`;
+      fixture.append(exercise, reading);
+      quantityHost.appendChild(fixture);
+    });
+
+    const statHost = document.querySelector("#statistics-fixtures");
+    const values = [20, 50, 35, 80, 60, 90, 72];
+    const points = values.map((value, index) => ({ x: 3 + index * 94 / 6, y: 10 + (1 - value / 100) * 80 }));
+    [420, 800, 1200].forEach((width) => {
+      const fixture = document.createElement("section");
+      fixture.className = "fixture-case statistics-case";
+      fixture.style.width = `${width}px`;
+      fixture.innerHTML = `<strong>${width}px</strong>`;
+      const workspace = document.createElement("div");
+      workspace.className = "sws-statistics-workspace";
+      const report = document.createElement("div");
+      report.className = "sws-statistics-battle-report is-grade-a";
+      const hero = document.createElement("div");
+      hero.className = "sws-statistics-main-outcome";
+      hero.innerHTML = '<div class="sws-statistics-outcome-panel">今日战果</div>';
+      const panel = document.createElement("div");
+      panel.className = "sws-statistics-spark-panel";
+      panel.innerHTML = '<span>近7日趋势</span>';
+      const chart = document.createElement("div");
+      chart.className = "sws-statistics-spark-chart";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 100 100");
+      svg.setAttribute("preserveAspectRatio", "none");
+      svg.classList.add("sws-statistics-sparkline");
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      line.classList.add("sws-statistics-spark-line");
+      line.setAttribute("points", points.map((point) => `${point.x},${point.y}`).join(" "));
+      svg.appendChild(line);
+      chart.appendChild(svg);
+      points.forEach((point) => {
+        const dot = document.createElement("span");
+        dot.className = "sws-statistics-spark-point";
+        dot.style.left = `${point.x}%`;
+        dot.style.top = `${point.y}%`;
+        chart.appendChild(dot);
+      });
+      panel.appendChild(chart);
+      hero.appendChild(panel);
+      report.appendChild(hero);
+      workspace.appendChild(report);
+      fixture.appendChild(workspace);
+      statHost.appendChild(fixture);
+    });
+  </script>
+</body>
+</html>

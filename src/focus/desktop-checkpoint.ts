@@ -1,0 +1,251 @@
+import type { FocusSource } from "./types";
+
+export interface NativeCheckpointView {
+  /** Stable presentation identity; updates with the same key preserve drafts. */
+  key: string;
+  kind: "target" | "round" | "ended";
+  round: number;
+  subject: string;
+  context: string;
+  source?: FocusSource;
+  seconds: number;
+  today: number;
+  week: number;
+  mainline: number | null;
+  breakMinutes: number;
+  autoBreak: boolean;
+  loading?: boolean;
+  totalsUnavailable?: boolean;
+  todayRounds?: number;
+  note?: string;
+  journalPending?: boolean;
+  /** Read-only derived Focus contribution; no duplicate metric record written. */
+  metricReceipt?: string;
+  persistenceFeedback?: string;
+  overtime?: string;
+  fontDisplay?: string;
+  fontCjk?: string;
+  fontLatin?: string;
+}
+
+export interface NativeCheckpointSettlement {
+  done: string;
+  nextStep: string;
+  completeTodo: boolean;
+}
+
+export function settlementPersistenceFeedback(source: FocusSource | undefined, settlement: NativeCheckpointSettlement): string {
+  const parts = [settlement.done.trim() ? "本次做到已记入实录" : "本次专注已记入实录"];
+  if (settlement.nextStep.trim()) {
+    if (source?.kind === "project" && source.projectNameSnapshot) parts.push(`下一步已加入「${source.projectNameSnapshot}」`);
+    else if (source?.projectId) parts.push("下一步已加入项目待办");
+    else parts.push("下一步已随本次专注保存");
+  }
+  if (settlement.completeTodo) parts.push("当前待办已完成");
+  return parts.join(" · ");
+}
+
+export type NativeCheckpointAction = (
+  action: "break" | "continue" | "end",
+  note: string,
+  settlement?: NativeCheckpointSettlement
+) => Promise<void>;
+
+const WINDOW_TITLE = "Smart WorkSpace · 完成";
+
+function runtimeFromWindow(): any {
+  if (typeof window === "undefined") return null;
+  const require = (window as unknown as { require?: (id: string) => any }).require;
+  const electron = require?.("electron");
+  return electron?.remote ?? require?.("@electron/remote") ?? null;
+}
+
+function clampPosition(position: { x: number; y: number } | undefined, area: { x: number; y: number; width: number; height: number }, width: number, height: number): { x: number; y: number } {
+  return {
+    x: Math.round(Math.max(area.x, Math.min(position?.x ?? area.x + (area.width - width) / 2, area.x + Math.max(0, area.width - width)))),
+    y: Math.round(Math.max(area.y, Math.min(position?.y ?? area.y + (area.height - height) / 3, area.y + Math.max(0, area.height - height))))
+  };
+}
+
+const CHECKPOINT_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'"><style>
+:root{--bg:#fbfafc;--surface:#fff;--soft:#f4f1f7;--text:#1d1a21;--muted:#756d7d;--line:#e5e0ea;--accent:#7448f0;--accent-soft:#f0ebff;--success:#2d9760;--danger:#c84e4e;--fast:100ms;--base:140ms}body.dark{--bg:#1d1e21;--surface:#202124;--soft:#2a2730;--text:#f0edf6;--muted:#b0a8ba;--line:#45414e;--accent:#a98af5;--accent-soft:#3b3152;--success:#62c986;--danger:#e57979}*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0}body{overflow:hidden;background:var(--surface);color:var(--text);font:13px/1.45 var(--focus-font-cjk,"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif)}button,input,textarea{font:inherit;color:inherit;-webkit-app-region:no-drag}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 28%,transparent);outline-offset:2px}[hidden]{display:none!important}.shell{height:100%;padding:16px 20px;display:flex;flex-direction:column;background:var(--surface);-webkit-app-region:drag}.content{flex:1;min-height:0;overflow:auto;scrollbar-width:none;-ms-overflow-style:none;-webkit-app-region:no-drag}.content::-webkit-scrollbar{display:none;width:0;height:0}.footer{flex:none;padding-top:12px;background:var(--surface)}.top{display:flex;align-items:center;justify-content:space-between;gap:12px}.eyebrow{color:var(--muted);font-size:11px;letter-spacing:.04em}.close{width:28px;height:28px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:17px;line-height:1}.hero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;margin-top:14px}.glyph{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-size:24px}.hero h1{margin:0;font-family:var(--focus-font-display,var(--focus-font-cjk));font-size:18px;font-weight:650;line-height:1.35}.subject{margin-top:5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.duration{margin-top:4px;font:600 34px/1.15 var(--focus-font-latin,"Segoe UI Variable","Segoe UI",sans-serif);font-variant-numeric:tabular-nums}.duration-label{color:var(--muted);font-size:11px}.numeric-row{margin-top:16px;display:flex;align-items:baseline;gap:16px}.overtime{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}.kind-target .numeric-row{align-items:center;margin-top:16px}.kind-target .numeric-row>div:first-child{display:flex;align-items:baseline;gap:10px}.kind-target .duration{font-size:24px;margin:0}.kind-target .track{display:none}.kind-target .glyph{width:32px;height:32px;border-radius:8px}.kind-target .hero{margin-top:12px}.kind-target .hero h1{font-size:17px}.kind-target .persist{font-size:11px}.kind-target .identity{margin-top:12px}.receipt-summary{color:var(--muted);font-size:12px;margin-top:10px}.receipt-note{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.is-settling #settlement{animation:fact-reveal 140ms ease-out both}.is-settling .hero{margin-top:8px}.is-settling .duration{font-size:28px}.track{height:3px;margin-top:12px;background:var(--line);overflow:hidden}.track span{display:block;width:100%;height:100%;background:var(--accent);transform-origin:left}.identity{display:flex;align-items:center;gap:7px;margin-top:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.identity-icon{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-size:11px}.facts{display:flex;gap:12px 18px;flex-wrap:wrap;margin-top:14px;padding:12px 0;border-block:1px solid var(--line)}.fact{display:grid;gap:2px;min-width:72px}.fact span{color:var(--muted);font-size:11px}.fact strong{font:600 17px var(--focus-font-latin,"Segoe UI Variable","Segoe UI",sans-serif);font-variant-numeric:tabular-nums}.persist{margin-top:11px;color:var(--muted);font-size:12px}.metric-receipt{margin-top:7px;padding:7px 9px;border-radius:7px;background:var(--surface-soft);color:var(--muted);font-size:11px;line-height:1.4}.field{display:grid;gap:5px;margin-top:14px}.field label{font-family:var(--focus-font-display,var(--focus-font-cjk));font-weight:620}.field textarea{width:100%;min-height:44px;max-height:132px;resize:none;overflow-y:hidden;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);outline:0;line-height:1.5}.field input[type=checkbox]{accent-color:var(--accent)}.todo-option{display:flex;align-items:center;gap:7px;margin-top:10px;color:var(--muted);font-size:12px}.actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}.actions button{min-height:34px;padding:0 13px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text)}.actions .primary{border-color:var(--accent);background:var(--accent);color:#fff;font-family:var(--focus-font-display,var(--focus-font-cjk));font-weight:650}.actions .quiet{border-color:transparent;background:transparent;color:var(--muted)}.error:empty{display:none}.error{margin-top:7px;color:var(--danger);font-size:11px}.settlement{display:grid;gap:1px;margin-top:7px}.settlement .title{font-weight:650}.settlement .helper{color:var(--muted);font-size:11px}.status:empty{display:none}.status{margin-top:10px;color:var(--muted);font-size:11px}.glyph svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.identity-icon svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.is-entering.kind-target .glyph{animation:target-pulse 140ms ease-out both}.is-entering.kind-round .glyph,.is-entering.kind-ended .glyph{animation:completion-pop 180ms ease-out both}.is-entering.kind-round .completion-ring,.is-entering.kind-ended .completion-ring{animation:ring-pulse 180ms ease-out both}.is-entering.kind-round .check-path,.is-entering.kind-ended .check-path{stroke-dasharray:24;stroke-dashoffset:24;animation:check-draw 180ms 35ms ease-out forwards}.is-entering.kind-round .track span,.is-entering.kind-ended .track span{animation:completion-sweep 180ms 35ms ease-out both}.is-entering .identity{animation:fact-reveal 160ms 70ms ease-out both}.is-entering .persist{animation:fact-reveal 160ms 90ms ease-out both}.is-entering .fact{animation:fact-reveal 160ms calc(105ms + var(--fact-index,0)*25ms) ease-out both}.is-entering #round-fields,.is-entering #settlement,.is-entering #target-actions{animation:fact-reveal 160ms 145ms ease-out both}@keyframes target-pulse{from{opacity:.6;transform:scale(.94)}to{opacity:1;transform:scale(1)}}@keyframes completion-pop{0%{opacity:.3;transform:scale(.88)}100%{opacity:1;transform:scale(1)}}@keyframes ring-pulse{0%{opacity:.45;stroke-width:3}100%{opacity:1;stroke-width:2}}@keyframes check-draw{to{stroke-dashoffset:0}}@keyframes completion-sweep{from{opacity:.45;transform:scaleX(.82)}to{opacity:1;transform:scaleX(1)}}@keyframes fact-reveal{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){.is-entering .check-path{stroke-dashoffset:0}.is-entering .glyph,.is-entering .completion-ring,.is-entering .check-path,.is-entering .track span,.is-entering .identity,.is-entering .persist,.is-entering .fact,.is-entering #round-fields,.is-entering #settlement,.is-entering #target-actions,.is-settling #settlement{animation:none!important}}
+</style></head><body><main class="shell">
+<div class="top"><span class="eyebrow">Smart WorkSpace · Focus</span><button class="close" data-action="hide" aria-label="隐藏完成窗口">×</button></div>
+<div class="content">
+  <section class="hero"><div class="glyph" id="glyph" aria-hidden="true"></div><div><h1 id="title"></h1><div class="subject" id="subject"></div></div></section>
+  <div class="numeric-row"><div><div class="duration-label" id="duration-label"></div><div class="duration" id="duration"></div></div><span class="overtime" id="target-status"></span></div>
+  <div class="track"><span></span></div>
+  <div class="identity"><span class="identity-icon" id="identity-icon"></span><span id="context"></span></div>
+  <div class="persist" id="persist"></div><div id="metric-receipt" class="metric-receipt" hidden></div><div class="facts" id="facts"></div>
+  <div class="receipt-summary" id="receipt-summary" hidden><span id="round-summary"></span><div class="receipt-note" id="receipt-note"></div></div>
+  <section id="round-fields" hidden><div class="field"><label for="round-note">本轮产出（可选）</label><textarea id="round-note" rows="2" maxlength="500" placeholder="这一轮留下了什么？"></textarea></div></section>
+  <section id="settlement" hidden><div class="settlement"><span class="title">本次记录（可选）</span><span class="helper" id="settlement-helper"></span></div><div class="field"><label for="done">本次做到（可选）</label><textarea id="done" rows="2" maxlength="500" placeholder="这次实际完成了什么？"></textarea></div><div class="field"><label for="next-step">下一步（可选）</label><textarea id="next-step" rows="2" maxlength="500" placeholder="下一次从哪里继续？"></textarea></div><label class="todo-option" id="todo-option" hidden><input id="complete-todo" type="checkbox">当前待办已完成</label></section>
+  <div class="status" id="status"></div>
+</div>
+<footer class="footer">
+  <section id="target-actions" hidden><div class="actions"><button data-action="continue">继续计时</button><button class="primary" data-action="target-end">结束专注</button></div></section>
+  <section id="round-actions" hidden><div class="actions"><button class="quiet" data-action="round-end">结束</button><button data-action="continue">继续专注</button><button class="primary" data-action="break">开始休息</button></div></section>
+  <section id="receipt-actions" hidden></section>
+  <section id="settlement-actions" hidden><div class="actions"><button class="primary" data-action="submit-end">保存并完成</button></div></section>
+  <div class="error" id="error" role="status"></div>
+</footer></main><script>window.commands=[];let view=null,settling=false,lastMotionKey='',lastViewKey='';const $=id=>document.getElementById(id);const svg=body=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+body+'</svg>';const icons={complete:svg('<circle class="completion-ring" cx="12" cy="12" r="9"/><path class="check-path" d="m8 12 2.5 2.5L16.5 9"/>'),timer:svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'),project:svg('<path d="M3 6h5l2 2h11v10H3z"/><path d="M3 9h18"/>'),todo:svg('<path d="m4 7 2 2 3-3M11 7h9M4 16l2 2 3-3M11 16h9"/>'),weekly:svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/>'),free:svg('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')};const sourceIcon=source=>icons[source?.kind==='project'?'project':source?.kind==='todo'?'todo':source?.kind==='weekly-focus'?'weekly':'free'];const autoGrow=el=>{if(!el)return;el.style.height='auto';const max=132,scroll=Number(el.scrollHeight)||44,next=Math.min(max,Math.max(44,scroll));el.style.height=next+'px';el.style.overflowY=scroll>max?'auto':'hidden'};const replayMotion=key=>{if(key===lastMotionKey)return;lastMotionKey=key;document.body.classList.remove('is-entering');void document.body.offsetWidth;document.body.classList.add('is-entering');window.setTimeout(()=>document.body.classList.remove('is-entering'),420)};const send=(action,extra={})=>{if(window.commands.length<20)window.commands.push({action,...extra})};const fmt=s=>{const v=Math.max(0,Math.floor(Number(s)||0));return v>=3600?Math.floor(v/3600)+'h '+Math.round((v%3600)/60)+'m':Math.floor(v/60)+' min'+(v%60?' '+v%60+' s':'')};const paint=()=>{if(!view)return;const fontDisplay=view.fontDisplay||'"LXGW WenKai", "霞鹜文楷", KaiTi, serif',fontCjk=view.fontCjk||'"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif',fontLatin=view.fontLatin||'"Segoe UI Variable", "Segoe UI", system-ui, sans-serif';document.body.style.fontFamily=fontCjk;document.body.style.setProperty('--focus-font-display',fontDisplay);document.body.style.setProperty('--focus-font-cjk',fontCjk);document.body.style.setProperty('--focus-font-latin',fontLatin);document.body.className=(view.dark?'dark ':'')+'kind-'+view.kind+(settling?' is-settling':'');$('title').textContent=view.kind==='target'?'目标已到 · 仍在计时':view.kind==='ended'?'本次专注已保存':'第 '+view.round+' 轮完成';$('glyph').innerHTML=view.kind==='target'?icons.timer:icons.complete;$('subject').textContent=view.subject;$('subject').title=view.subject;$('duration-label').textContent=view.kind==='target'?'目标时长':view.kind==='ended'?'本次总有效专注':'本轮有效专注';$('duration').textContent=fmt(view.seconds);$('identity-icon').innerHTML=sourceIcon(view.source);$('context').textContent=view.context;$('context').title=view.context;const metricReceipt=$('metric-receipt');metricReceipt.hidden=!(view.kind==='ended'&&view.metricReceipt);metricReceipt.textContent=view.kind==='ended'?(view.metricReceipt||''):'';$('persist').textContent=view.persistenceFeedback||(view.kind==='target'?'计时仍在继续 · 不会强制截断当前心流':view.kind==='ended'?(view.journalPending?'专注记录已保存 · 实录同步待重试':'已记入今日专注 · 实录已同步'):'本轮已记入今日专注 · 会话结束后同步实录');$('facts').replaceChildren();[['今日累计',view.today],['本周累计',view.week]].concat(view.mainline===null?[]:[['主线今日',view.mainline]]).forEach(([label,value],index)=>{const el=document.createElement('div');el.className='fact';el.style.setProperty('--fact-index',String(index));const s=document.createElement('span');s.textContent=label;const b=document.createElement('strong');b.textContent=fmt(value);el.append(s,b);$('facts').append(el)});if(view.todayRounds){const milestone=document.createElement('div');milestone.className='fact';milestone.style.setProperty('--fact-index',String($('facts').children.length));const s=document.createElement('span');s.textContent='轮次';const b=document.createElement('strong');b.textContent=view.todayRounds+' 轮';milestone.append(s,b);$('facts').append(milestone)}$('target-actions').hidden=view.kind!=='target';$('target-status').textContent=view.kind==='target'&&view.overtime?'已继续 '+view.overtime:'';$('facts').hidden=view.kind==='target';if(view.loading)$('facts').textContent='正在读取今日与本周累计…';if(view.totalsUnavailable)$('facts').textContent='累计暂不可用 · 本次记录已保存';$('round-fields').hidden=view.kind!=='round'||settling;$('settlement').hidden=view.kind!=='ended';$('round-actions').hidden=view.kind!=='round';$('receipt-actions').hidden=true;$('settlement-actions').hidden=view.kind!=='ended';$('receipt-summary').hidden=true;$('round-summary').textContent=view.round?'完成 '+view.round+' 轮':'';$('receipt-note').textContent=view.note||'';$('receipt-note').title=view.note||'';$('settlement-helper').textContent=view.source?.projectId?'下一步保存后会进入关联项目待办':'未关联项目时，下一步只随本次 Focus 记录保存';$('todo-option').hidden=!view.todoCanComplete;const breakButton=document.querySelector('[data-action=break]');if(breakButton){breakButton.textContent='开始休息 '+view.breakMinutes+' min';breakButton.disabled=Boolean(view.autoBreak);if(view.autoBreak)breakButton.textContent='休息已开始'}$('status').textContent=view.autoBreak?'已按方案自动开始休息。':'';$('error').textContent=view.error||'';replayMotion([view.key,view.kind,view.round,view.seconds,settling?'settling':'base'].join(':'))};const readSettlement=()=>({done:$('done').value.trim(),nextStep:$('next-step').value.trim(),completeTodo:$('complete-todo').checked});['round-note','done','next-step'].forEach(id=>$(id).addEventListener('input',()=>autoGrow($(id))));document.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>{const action=button.dataset.action;if(action==='hide'){send('hide');return}if(action==='round-end'){send('end',{note:$('round-note').value});return}if(action==='submit-end'){if(view?.kind!=='ended'&&!settling)return;send('end',{note:$('round-note').value,settlement:readSettlement()});return}if(action==='target-end'){send('end',{note:''});return}if(action==='break'||action==='continue'){send(action,{note:view?.kind==='round'?$('round-note').value:''});return}}));window.render=payload=>{const nextKey=String(payload.key||'');if(nextKey!==lastViewKey){lastViewKey=nextKey;settling=payload.kind==='ended';$('round-note').value='';$('done').value='';$('next-step').value='';$('complete-todo').checked=false}view=payload;paint();['round-note','done','next-step'].forEach(id=>autoGrow($(id)))};</script></body></html>`;
+
+export class FocusCheckpointWindow {
+  private runtime: any = null;
+  private window: any = null;
+  private ready: Promise<void> | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private view: (NativeCheckpointView & { dark?: boolean; todoCanComplete?: boolean; error?: string }) | null = null;
+  private onAction: NativeCheckpointAction | null = null;
+  private hidden = true;
+  private disposed = false;
+  private settlementLayout = false;
+
+  async open(view: NativeCheckpointView, onAction: NativeCheckpointAction): Promise<boolean> {
+    if (this.disposed) return false;
+    if (this.view?.key !== view.key) this.settlementLayout = view.kind === "ended";
+    this.view = structuredClone(view);
+    this.onAction = onAction;
+    try {
+      await this.ensureWindow();
+      await this.paint();
+      this.resize(this.settlementLayout);
+      this.reapplyTopmost();
+      if (this.window.isMinimized?.()) this.window.restore();
+      this.window.show();
+      this.reapplyTopmost();
+      this.window.focus();
+      this.hidden = false;
+      return true;
+    } catch {
+      this.view = null;
+      this.onAction = null;
+      return false;
+    }
+  }
+
+  async update(view: NativeCheckpointView & { todoCanComplete?: boolean }): Promise<void> {
+    // Ignore late projection reads after a different session opened or this surface cleared.
+    if (!this.view || this.view.key !== view.key) return;
+    this.view = { ...this.view, ...structuredClone(view) } as NativeCheckpointView & { todoCanComplete?: boolean };
+    if (this.window && !this.window.isDestroyed?.()) { await this.paint(); this.resize(this.settlementLayout); }
+  }
+
+  async markSettlementSaved(feedback: string, note?: string): Promise<void> {
+    if (!this.view || this.view.kind !== "ended") return;
+    this.settlementLayout = false;
+    this.view = { ...this.view, persistenceFeedback: feedback, note: note ?? this.view.note, loading: false, error: undefined };
+    if (this.window && !this.window.isDestroyed?.()) { await this.paint(); this.resize(false); }
+  }
+
+  hasPending(): boolean { return Boolean(this.view && this.onAction); }
+  isVisible(): boolean { return Boolean(this.window && !this.window.isDestroyed?.() && !this.hidden && this.window.isVisible?.()); }
+
+  async refreshTargetOvertime(sessionId: string, overtime: string): Promise<void> {
+    if (!this.view || this.view.kind !== "target" || this.view.key !== `target:${sessionId}` || this.view.overtime === overtime) return;
+    this.view = { ...this.view, overtime };
+    if (this.window && !this.window.isDestroyed?.()) await this.paint();
+  }
+
+  async reveal(): Promise<boolean> {
+    if (!this.view || !this.onAction) return false;
+    return this.open(this.view, this.onAction);
+  }
+
+  hide(): void {
+    this.hidden = true;
+    try { this.window?.hide?.(); } catch { /* best effort */ }
+  }
+
+  clear(): void {
+    this.view = null;
+    this.onAction = null;
+    this.hide();
+    this.settlementLayout = false;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
+    const win = this.window;
+    this.window = null;
+    this.ready = null;
+    try { if (win && !win.isDestroyed?.()) win.destroy(); } catch { /* renderer teardown */ }
+  }
+
+  private async ensureWindow(): Promise<void> {
+    if (this.ready) return this.ready;
+    this.ready = (async () => {
+      this.runtime = runtimeFromWindow();
+      if (!this.runtime?.BrowserWindow) throw new Error("Native checkpoint unavailable");
+      const area = this.runtime.screen.getDisplayNearestPoint(this.runtime.screen.getCursorScreenPoint()).workArea;
+      const win = new this.runtime.BrowserWindow({ ...clampPosition(undefined, area, 520, 500), title: WINDOW_TITLE, width: 520, height: 500, show: false, frame: false, resizable: false, skipTaskbar: false, alwaysOnTop: true, backgroundColor: "#fbfafc", webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
+      this.window = win;
+      win.on("close", (event: any) => { if (!this.disposed) { event.preventDefault(); this.hide(); } });
+      win.on("show", () => this.reapplyTopmost());
+      win.on("blur", () => this.reapplyTopmost());
+      win.on("closed", () => { if (this.window === win) { this.window = null; this.ready = null; } });
+      win.webContents.on("will-navigate", (event: any) => event.preventDefault());
+      win.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(CHECKPOINT_HTML)}`);
+      this.reapplyTopmost();
+      this.pollTimer = setInterval(() => void this.poll(), 160);
+    })().catch(error => { this.window?.destroy?.(); this.window = null; this.ready = null; throw error; });
+    return this.ready;
+  }
+
+  private reapplyTopmost(): void {
+    if (!this.window || this.window.isDestroyed?.()) return;
+    try {
+      this.window.setAlwaysOnTop?.(true, typeof process !== "undefined" && process.platform === "win32" ? "pop-up-menu" : "normal");
+    } catch {
+      try { this.window.setAlwaysOnTop?.(true); } catch { /* best effort */ }
+    }
+  }
+
+  private resize(settlement = false): void {
+    if (!this.window || this.window.isDestroyed?.()) return;
+    const desiredWidth = this.view?.kind === "target" ? 460 : 520;
+    const desiredHeight = this.view?.kind === "target" ? 320 : this.view?.kind === "ended" ? 630 : settlement ? 630 : 500;
+    const position = this.window.getPosition?.() ?? [0, 0];
+    const display = this.runtime.screen.getDisplayNearestPoint({ x: position[0], y: position[1] }).workArea;
+    const width = Math.min(desiredWidth, display.width);
+    const height = Math.min(desiredHeight, display.height);
+    this.window.setContentSize?.(width, height);
+    const [x, y] = this.window.getPosition?.() ?? [0, 0];
+    const area = this.runtime.screen.getDisplayNearestPoint({ x, y }).workArea;
+    const next = clampPosition({ x, y }, area, width, height);
+    this.window.setPosition?.(next.x, next.y);
+  }
+
+  private async paint(): Promise<void> {
+    if (!this.window || this.window.isDestroyed?.() || !this.view) return;
+    const payload = { ...this.view, dark: typeof document !== "undefined" && document.body.classList.contains("theme-dark") };
+    await this.window.webContents.executeJavaScript(`window.render(${JSON.stringify(payload)})`);
+  }
+
+  private async poll(): Promise<void> {
+    if (!this.window || this.disposed || !this.onAction) return;
+    try {
+      const commands = await this.window.webContents.executeJavaScript("window.commands.splice(0,10)");
+      for (const command of commands) {
+        if (command.action === "layout") { this.settlementLayout = command.settling === true; this.resize(this.settlementLayout); continue; }
+        if (command.action === "hide") { this.hide(); continue; }
+        if (command.action === "break" || command.action === "continue") {
+          await this.onAction(command.action, String(command.note ?? ""));
+          continue;
+        }
+        if (command.action === "end") {
+          await this.onAction("end", String(command.note ?? ""), command.settlement ? {
+            done: String(command.settlement?.done ?? ""),
+            nextStep: String(command.settlement?.nextStep ?? ""),
+            completeTodo: command.settlement?.completeTodo === true
+          } : undefined);
+        }
+      }
+    } catch (error) {
+      if (this.view) { this.view.error = error instanceof Error ? error.message : String(error); await this.paint().catch(() => {}); }
+    }
+  }
+}

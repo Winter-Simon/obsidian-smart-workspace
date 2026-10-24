@@ -1,0 +1,83 @@
+async function renderOverview(
+  plugin: SmartHomepagePlugin,
+  parent: HTMLElement,
+  entries: CalendarDiaryEntries,
+  deadlineMap: CalendarDeadlineMap
+): Promise<OverviewCapacityController> {
+  const root = parent.createDiv("sws-calendar-overview");
+  root.style.setProperty("--sws-calendar-record-preview-lines", String(plugin.settings.calendarMonthRecordPreviewLines));
+  const weekdays = root.createDiv("sws-calendar-overview-weekdays");
+  "一二三四五六日".split("").forEach((day, index) => weekdays.createSpan({ text: day, cls: index >= 5 ? "is-weekend" : "" }));
+  const grid = root.createDiv("sws-calendar-overview-grid");
+  const byDate = new Map(entries.map((entry) => [entry.file.basename, entry]));
+  const cells = calendarOverviewCells(plugin.calendarAnchorDate, plugin.calendarSelectedDate);
+  const today = todayDateOnly();
+  const observedDays: HTMLElement[] = [];
+  cells.forEach((cell) => {
+    const day = grid.createDiv({
+      cls: `sws-calendar-overview-day${cell.inMonth ? "" : " is-outside"}${cell.today ? " is-today" : ""}${cell.selected ? " is-selected" : ""}`,
+      attr: { "data-calendar-date": cell.date }
+    });
+    const head = day.createDiv({ cls: "sws-calendar-overview-day-head", attr: { role: "button", tabindex: "0", "aria-label": dayAriaLabel(cell.date, byDate.get(cell.date) ? { openTodoCount: byDate.get(cell.date)!.todos.filter((todo) => !todo.completed).length } as CalendarDaySummary : undefined) } });
+    head.createSpan({ text: String(cell.day), cls: "sws-calendar-overview-day-number" });
+    if (cell.today) head.createSpan({ text: "今天", cls: "sws-calendar-overview-today" });
+    const entry = byDate.get(cell.date);
+    const todos = entry?.todos ?? [];
+    const pastHidden = !plugin.settings.calendarMonthShowPastEvents && cell.date < todayDateOnly();
+    const deadlines = deadlineMap.get(cell.date) ?? [];
+    const all = [
+      ...todos.map((todo): OverviewScheduleItem => ({ kind: "todo", todo })),
+      ...deadlines.map((deadline): OverviewScheduleItem => ({ kind: "deadline", deadline }))
+    ];
+    const ordered = calendarOverviewScheduleOrder(all);
+    const open = overviewScheduleForDate(plugin, ordered, cell.date, today);
+    if (pastHidden) day.addClass("is-past-events-hidden");
+    const eventArea = day.createDiv("sws-calendar-overview-events");
+    const recordPreview = cell.date < today ? calendarRecordPreview(entry?.content ?? "", plugin.settings.recordHeadings) : "";
+    const recordArea = day.createDiv("sws-calendar-overview-record");
+    renderOverviewRecord(root, recordArea, recordPreview, cell.date);
+    const state: OverviewDayState = { root, eventArea, recordArea, all: ordered, ordered: open, nodes: new Map(), recordPreview, capacity: 4 };
+    overviewDayState.set(day, state);
+    day.style.setProperty("--sws-overview-event-capacity", String(state.capacity));
+    patchOverviewDay(plugin, day, state, state.capacity, cell.date);
+    patchOverviewRecord(state, pastHidden);
+    observedDays.push(day);
+    head.addEventListener("click", () => void plugin.selectCalendarDate(cell.date));
+    day.addEventListener("dblclick", (event) => { event.preventDefault(); plugin.calendarAnchorDate = cell.date; void plugin.setCalendarView("month"); });
+    head.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      plugin.calendarAnchorDate = cell.date;
+      void plugin.selectCalendarDate(cell.date);
+      void plugin.setCalendarView("month");
+    });
+  });
+  const tooltipGuard = suppressNativeTooltips(root);
+  let lastGridHeight = 0;
+  let pendingGridHeight = 0;
+  const reconcile = (): void => {
+    const height = pendingGridHeight || lastGridHeight;
+    pendingGridHeight = 0;
+    if (!height) return;
+    const rowHeight = height / Math.max(1, cells.length / 7);
+    const capacity = calendarOverviewEventCapacity(rowHeight);
+    observedDays.forEach((day) => {
+      const state = overviewDayState.get(day);
+      if (!state || state.capacity === capacity) return;
+      closeOverviewOverflow();
+      state.capacity = capacity;
+      day.style.setProperty("--sws-overview-event-capacity", String(capacity));
+       patchOverviewDay(plugin, day, state, capacity, day.dataset.calendarDate ?? "");
+    });
+  };
+  if (typeof ResizeObserver === "undefined") return { reconcile, disconnect: () => { closeOverviewOverflow(); tooltipGuard.disconnect(); } };
+  const observer = new ResizeObserver((resizeEntries) => {
+    plugin.renderInstrumentation.increment("calendar-resize-observer-callback");
+    const height = resizeEntries[0]?.contentRect.height ?? 0;
+    if (!height) return;
+    lastGridHeight = height;
+    reconcile();
+  });
+  observer.observe(grid);
+  return { reconcile, disconnect: () => { closeOverviewOverflow(); observer.disconnect(); tooltipGuard.disconnect(); } };
+}
