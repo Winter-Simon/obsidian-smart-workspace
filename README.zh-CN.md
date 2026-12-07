@@ -4,7 +4,7 @@
 
 Smart WorkSpace 把待办、周规划、项目和专注放在同一个 Obsidian 工作台里。你可以先记下一项任务，拖到本周某一天，填写预计用时，完成后在统计里回看。
 
-[下载 Windows 桌面版 2.0.11](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.11) · [查看 2.x 源码](https://github.com/Winter-Simon/smart-workspace-public/tree/release/2.x)
+[下载 Windows 桌面版 2.0.11](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.11) · [查看 2.x 源码](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
 
 ## 安装到自己的库
 
@@ -60,10 +60,10 @@ Smart WorkSpace 把待办、周规划、项目和专注放在同一个 Obsidian 
 
 ## 从源码构建
 
-2.x 源码位于 `release/2.x` 分支。在 Windows 上安装 Git、Node.js 和 npm 后运行以下命令。
+2.x 源码位于 `main` 分支。在 Windows 上安装 Git、Node.js 和 npm 后运行以下命令。
 
 ```powershell
-git clone --branch release/2.x --single-branch https://github.com/Winter-Simon/smart-workspace-public.git
+git clone https://github.com/Winter-Simon/smart-workspace-public.git
 cd smart-workspace-public
 npm ci
 npm run typecheck

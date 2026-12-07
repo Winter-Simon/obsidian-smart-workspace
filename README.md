@@ -6,7 +6,7 @@ Smart WorkSpace brings tasks, weekly planning, projects, habits and focus sessio
 
 **Windows desktop · Obsidian 1.15.1 or later**
 
-[Download 2.0.11](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.11) · [Browse the 2.x source](https://github.com/Winter-Simon/smart-workspace-public/tree/release/2.x)
+[Download 2.0.11](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.11) · [Browse the 2.x source](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
 
 ## Install
 
@@ -31,10 +31,10 @@ For a complete task backup, close Obsidian and copy **both** the entire vault, i
 
 ## Build from source
 
-The public 2.x source is on the [release/2.x branch](https://github.com/Winter-Simon/smart-workspace-public/tree/release/2.x). On Windows with Git, Node.js and npm installed, run the following commands.
+The public 2.x source is on the [main branch](https://github.com/Winter-Simon/smart-workspace-public/tree/main). On Windows with Git, Node.js and npm installed, run the following commands.
 
 ```powershell
-git clone --branch release/2.x --single-branch https://github.com/Winter-Simon/smart-workspace-public.git
+git clone https://github.com/Winter-Simon/smart-workspace-public.git
 cd smart-workspace-public
 npm ci
 npm run typecheck
