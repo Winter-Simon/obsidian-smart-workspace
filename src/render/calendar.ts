@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { createCalendarWeekScroll, type CalendarWeekScroll } from "./calendar-week-scroll";
 import { calendarWeekMonth } from "./calendar-week-window";
@@ -212,11 +213,11 @@ export function patchCalendarHeaderContext(plugin: SmartHomepagePlugin, pageRoot
     if (!state) return;
     if (state.monthPicker) { state.monthPicker.dispose(); return; }
     state.monthPicker = openSharedDatePicker({ anchor: period, currentDate: plugin.calendarAnchorDate, granularity: 'month',
-      onClose: () => { state.monthPicker = undefined; }, onConfirm: async date => {
+      onClose: () => { state.monthPicker = undefined; }, onConfirm: handleAsyncAction(async date => {
         if (!date) return;
         await plugin.setCalendarPeriodMonth(Number(date.slice(0, 4)), Number(date.slice(5, 7)));
         context.querySelector<HTMLButtonElement>('.sws-header-calendar-period')?.focus({ preventScroll: true });
-      } });
+      }) });
   });
   today.addEventListener("click", () => void resetCalendarPerspectiveToToday(plugin, calendarRoot));
   next.addEventListener("click", () => void shiftCalendarPerspectivePeriod(plugin, calendarRoot, 1));
@@ -904,14 +905,14 @@ function renderOverview(
         if (event.targetNode?.instanceOf(Element) && event.targetNode.closest("button, a, .sws-calendar-overview-event, .sws-calendar-overview-more")) return;
         event.preventDefault(); void plugin.openCalendarDiary(cell.date);
       });
-      head.addEventListener("keydown", async (event) => {
+      head.addEventListener("keydown", handleAsyncAction(async (event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
         plugin.calendarAnchorDate = cell.date;
         if (!plugin.calendarDayInspectorPinned) plugin.calendarDayInspectorPlacementPreference = "auto";
         await plugin.selectCalendarDate(cell.date);
         parent.closest(".sws-calendar-workspace")?.querySelector<HTMLElement>(".sws-calendar-day-inspector")?.focus();
-      });
+      }));
     });
     const capacity = Math.max(1, Math.min(4, Math.floor((rowHeight - 56) / 36)));
     observedDays.forEach((day) => {
@@ -1185,7 +1186,7 @@ function toggleOverviewOverflow(plugin: SmartHomepagePlugin, day: HTMLElement, s
       const checkbox = row.createEl("input", { type: "checkbox", attr: { "aria-label": `完成 ${item.todo.text}` } });
       checkbox.checked = item.todo.completed;
       checkbox.addEventListener("click", (event) => event.stopPropagation());
-      checkbox.addEventListener("change", async () => {
+      checkbox.addEventListener("change", handleAsyncAction(async () => {
         checkbox.disabled = true;
         row.toggleClass("is-completed", checkbox.checked);
         try {
@@ -1195,7 +1196,7 @@ function toggleOverviewOverflow(plugin: SmartHomepagePlugin, day: HTMLElement, s
         }
         catch { checkbox.checked = !checkbox.checked; row.toggleClass("is-completed", checkbox.checked); }
         finally { checkbox.disabled = false; }
-      });
+      }));
       row.createSpan({ text: item.todo.text });
     }
   });
@@ -1677,7 +1678,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
   checkbox.disabled = (sourceLocked && !streakGrace) || !ownership.parentCompletionEditable;
   if (ownership.parentCompletionEditable) {
     let completionPending = false;
-    checkbox.addEventListener("change", async () => {
+    checkbox.addEventListener("change", handleAsyncAction(async () => {
       if (completionPending) return;
       completionPending = true;
       checkbox.disabled = true;
@@ -1696,7 +1697,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
         checkbox.disabled = sourceLocked && !streakGrace;
         row.removeClass("is-pending");
       }
-    });
+    }));
   }
   if (todo.important && !inspectorPresentation) lead.createSpan({ text: "★", cls: "sws-calendar-important", attr: { "aria-label": "当日要事" } });
   todoTitle = lead.createSpan({ text: todo.text, cls: "sws-calendar-todo-text" });

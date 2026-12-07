@@ -114,14 +114,14 @@ export function renderPhaseOneProjectMetricTrend(
   for (const tick of scale.ticks) {
     const ty = y(tick);
     svg.createSvg("line", { attr: { x1: String(left), x2: String(right), y1: String(ty), y2: String(ty), class: "sws-project-metric-chart-grid" } });
-    const label = svg.createSvg("text", { attr: { x: String(left - 5), y: String(ty + 3), "text-anchor": "end", class: "sws-project-metric-chart-tick" } }) as SVGTextElement;
+    const label = svg.createSvg("text", { attr: { x: String(left - 5), y: String(ty + 3), "text-anchor": "end", class: "sws-project-metric-chart-tick" } });
     label.textContent = formatMetricTick(tick, scale.precision);
   }
 
   const xPositions = periods.map(period => metricDatePosition(period.periodKey, dates, left, right));
   const tickIndices = selectMetricXTicks(xPositions, 52);
   for (const index of tickIndices) {
-    const label = svg.createSvg("text", { attr: { x: String(xPositions[index]), y: String(bottom + 12), "text-anchor": "middle", class: "sws-project-metric-chart-date" } }) as SVGTextElement;
+    const label = svg.createSvg("text", { attr: { x: String(xPositions[index]), y: String(bottom + 12), "text-anchor": "middle", class: "sws-project-metric-chart-date" } });
     label.textContent = shortDate(periods[index].periodKey);
   }
 

@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { Menu } from "obsidian";
 import SmartHomepagePlugin from "../main";
 import type { DecisionItem } from "../data/decisions";
@@ -227,7 +228,7 @@ function renderCurrentProposal(plugin: SmartHomepagePlugin, parent: HTMLElement,
     cls: "sws-review-current-meta"
   });
   const tools = createToolbar(shell, { label: `${proposal.title} 议案操作`, className: "sws-review-current-actions" });
-  createButton(tools, { text: "打开议案", className: "sws-review-current-secondary", onClick: () => plugin.openFile(proposal.file) });
+  createButton(tools, { text: "打开议案", className: "sws-review-current-secondary", onClick: handleAsyncAction(() => plugin.openFile(proposal.file)) });
 }
 
 function renderCurrentDecision(plugin: SmartHomepagePlugin, parent: HTMLElement, decision: DecisionItem): void {
@@ -258,7 +259,7 @@ function renderCurrentDecision(plugin: SmartHomepagePlugin, parent: HTMLElement,
 
   const tools = createToolbar(shell, { label: `${reviewDecisionTitle(decision.name)} 决议复核`, className: "sws-review-current-actions" });
   createButton(tools, { text: "开始审议", className: "sws-review-current-primary", onClick: () => plugin.createReview(decision) });
-  createButton(tools, { text: "查看决议", className: "sws-review-current-secondary", onClick: () => plugin.openDossier("决议", decision.file) });
+  createButton(tools, { text: "查看决议", className: "sws-review-current-secondary", onClick: handleAsyncAction(() => plugin.openDossier("决议", decision.file)) });
 }
 
 function renderCurrentEyebrow(parent: HTMLElement, kind: string, state: string, danger = false): void {
@@ -405,7 +406,7 @@ function renderMaterialRow(plugin: SmartHomepagePlugin, parent: HTMLElement, mat
   }
   const main = row.createDiv("sws-review-material-main");
   const head = main.createDiv("sws-review-material-head");
-  createButton(head, { text: displayTitle, className: "smart-homepage-file-link sws-review-material-title", onClick: () => plugin.openFile(material.file) });
+  createButton(head, { text: displayTitle, className: "smart-homepage-file-link sws-review-material-title", onClick: handleAsyncAction(() => plugin.openFile(material.file)) });
   if (pending && material.category) {
     createStatusBadge(head, { text: material.category, tone: "neutral", className: "sws-review-material-status" });
   } else if (!pending) {
@@ -472,17 +473,17 @@ function renderProposals(plugin: SmartHomepagePlugin, parent: HTMLElement, propo
 function renderProposalRow(plugin: SmartHomepagePlugin, parent: HTMLElement, proposal: ProposalItem): void {
   const row = parent.createDiv("sws-review-row sws-proposal-row");
   const main = row.createDiv("sws-review-row-main");
-  createButton(main, { text: proposal.title, className: "smart-homepage-file-link sws-proposal-title", onClick: () => plugin.openFile(proposal.file) });
+  createButton(main, { text: proposal.title, className: "smart-homepage-file-link sws-proposal-title", onClick: handleAsyncAction(() => plugin.openFile(proposal.file)) });
   main.createSpan({ text: `${proposal.createdDate} · ${proposal.sourceMaterials.length ? `来源素材 ${proposal.sourceMaterials.length}` : "无来源素材"}`, cls: "smart-homepage-muted sws-proposal-meta" });
   const tools = createToolbar(row, { label: `${proposal.title} 议案操作`, className: "sws-proposal-actions" });
   createStatusBadge(tools, { text: proposal.status, tone: proposal.status === "待议" ? "accent" : "neutral", className: "sws-proposal-status" });
-  createIconButton(tools, { icon: "arrow-up-right", label: `打开议案：${proposal.title}`, className: "sws-proposal-open", onClick: () => plugin.openFile(proposal.file) });
+  createIconButton(tools, { icon: "arrow-up-right", label: `打开议案：${proposal.title}`, className: "sws-proposal-open", onClick: handleAsyncAction(() => plugin.openFile(proposal.file)) });
 }
 
 function renderOpinionRow(plugin: SmartHomepagePlugin, parent: HTMLElement, opinion: OpinionItem): void {
   const row = parent.createDiv("sws-review-row sws-opinion-row is-legacy");
   const main = row.createDiv("sws-review-row-main");
-  createButton(main, { text: opinion.title, className: "smart-homepage-file-link sws-opinion-title", onClick: () => plugin.openFile(opinion.file) });
+  createButton(main, { text: opinion.title, className: "smart-homepage-file-link sws-opinion-title", onClick: handleAsyncAction(() => plugin.openFile(opinion.file)) });
   const next = opinion.nextReviewDate ? `下次 ${opinion.nextReviewDate}` : "尚未排期";
   main.createSpan({ text: `${opinion.status} · 每 ${opinion.cycleDays} 天 · ${opinion.due ? `${next} · 到期` : next}`, cls: `sws-opinion-meta${opinion.due ? " is-due" : ""}` });
   if (opinion.status === "审议中") {

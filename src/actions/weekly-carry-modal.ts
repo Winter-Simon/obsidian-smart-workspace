@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { Modal } from "obsidian";
 import type { App } from "obsidian";
 import type { ProjectItem } from "../data/projects";
@@ -27,11 +28,11 @@ export class WeeklyCarryModal extends Modal {
       const carry = actions.createEl("button", { text: "延续到本周", attr: { type: "button" } });
       carry.disabled = !item.project;
       carry.addEventListener("click", () => { this.close(); this.onCarry(item); });
-      actions.createEl("button", { text: "结束", attr: { type: "button" } }).addEventListener("click", async () => {
+      actions.createEl("button", { text: "结束", attr: { type: "button" } }).addEventListener("click", handleAsyncAction(async () => {
         await this.onDrop(item);
         row.remove();
         if (!list.childElementCount) this.close();
-      });
+      }));
     });
   }
 }

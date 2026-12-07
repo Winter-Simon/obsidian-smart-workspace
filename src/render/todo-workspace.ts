@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { Menu, setIcon } from 'obsidian';
 import { copy, type Todo, type TodoChild } from '../todo/model';
 import { pathToNode } from '../todo/domain';
@@ -553,7 +554,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     onFocusProject: options.onFocusProject,
     confirmedProjectFocusMinutes: options.confirmedProjectFocusMinutes, onRouteChange: () => render(),
     confirmedTodoFocus: focusState, confirmedFocusSessions: options.confirmedFocusSessions,
-    journeySources: options.journeySources, retryFocusHistory: options.retryFocusHistory, now: options.now,
+    journeySources: options.journeySources, retryFocusHistory: options.retryFocusHistory && handleAsyncAction(options.retryFocusHistory), now: options.now,
     confirmedFocusHistory: options.confirmedFocusHistory, statisticsHeader: options.statisticsHeader,
     onToggle: toggleTodo,
   });
@@ -828,10 +829,10 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const currentQuantity = mountTodoInlineQuantity(currentHost);
     const draftCurrent = element('span', currentHost, 'sws-p3-type-initial-current', '0');
     element('span', quantityCreate, 'sws-p3-type-slash', '/');
-    const quantityCreateTarget = element('input', quantityCreate, 'sws-p3-quantity-target') as HTMLInputElement;
+    const quantityCreateTarget = element('input', quantityCreate, 'sws-p3-quantity-target');
     quantityCreateTarget.type = 'number'; quantityCreateTarget.min = '0'; quantityCreateTarget.step = 'any';
     quantityCreateTarget.placeholder = '0'; quantityCreateTarget.setAttribute('aria-label', '计划数量');
-    const quantityCreateUnit = element('input', quantityCreate, 'sws-p3-quantity-unit') as HTMLInputElement;
+    const quantityCreateUnit = element('input', quantityCreate, 'sws-p3-quantity-unit');
     const leaveDefinitionField = (event: PointerEvent) => {
       const active = doc.activeElement;
       if (event.button === 0 && (active === quantityCreateTarget || active === quantityCreateUnit) && !event.composedPath().includes(active)) (active as HTMLInputElement).blur();

@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { Modal, Notice, setIcon } from "obsidian";
 import { FOCUS_LAUNCH_FIELDS, FOCUS_MODES, focusPickerProjects, focusPickerRecent, focusPickerMatches, focusProjectMetricOptions, focusSourceWithMetricChoice, focusChoiceKeepsSubject, type FocusTargetChoice, type FocusTargetGroups } from "../focus/launch-model";
 import type { FocusMode, FocusPlan, FocusRecoveryChoice, FocusSource } from "../focus/types";
@@ -316,7 +317,7 @@ export class FocusRecoveryModal extends Modal {
     const actions = this.contentEl.createDiv("smart-homepage-settings-modal-actions");
     ([ ["count-gap", "继续计入"], ["pause-gap", "中断视为暂停"], ["end-at-heartbeat", "结束于上次活动"], ["discard", "放弃本次"] ] as Array<[FocusRecoveryChoice, string]>).forEach(([choice, label]) => {
       const button = actions.createEl("button", { text: label, cls: choice === "discard" ? "mod-warning" : "" });
-      button.addEventListener("click", async () => { actions.querySelectorAll("button").forEach((item) => item.disabled = true); try { await this.onChoose(choice); this.close(); } catch (error) { new Notice(error instanceof Error ? error.message : "恢复失败。"); actions.querySelectorAll("button").forEach((item) => item.disabled = false); } });
+      button.addEventListener("click", handleAsyncAction(async () => { actions.querySelectorAll("button").forEach((item) => item.disabled = true); try { await this.onChoose(choice); this.close(); } catch (error) { new Notice(error instanceof Error ? error.message : "恢复失败。"); actions.querySelectorAll("button").forEach((item) => item.disabled = false); } }));
     });
   }
   onClose(): void { this.contentEl.empty(); this.onClosed(); }

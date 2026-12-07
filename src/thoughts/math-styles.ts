@@ -2,7 +2,7 @@
  * A Thought BrowserWindow uses a data: document and does not share either.
  */
 export function collectThoughtMathStyles(doc: Pick<Document,"querySelectorAll">): string {
-  const styles=Array.from(doc.querySelectorAll("style")) as HTMLStyleElement[];
+  const styles=Array.from(doc.querySelectorAll("style"));
   return styles.filter(style=>{
     const id=style.id || "";
     const css=style.textContent || "";

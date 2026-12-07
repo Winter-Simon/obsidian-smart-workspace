@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import type { KeyEventEdit } from "../data/key-events";
 import { setIcon } from 'obsidian';
@@ -482,7 +483,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
         if (host.workspaceLevel === 'week') context();
       },
       onSelectProjectDeadline: options.onSelectProjectDeadline ?? (deadline => openCalendarDate(deadline.date)),
-      onOpenCalendarDate: openCalendarDate,
+      onOpenCalendarDate: handleAsyncAction(openCalendarDate),
       onOpenTodoDetail: id => { void openCanonicalTodoDetail(id); },
     },
     onOpenProject: id => {

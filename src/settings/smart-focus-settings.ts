@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { Notice, Setting } from "obsidian";
 import type { SmartHomepageSettings } from "./model";
 import { normalizeForegroundApp, normalizeWebsiteHost, validBrowserKey } from "../focus/smart-focus-rules";
@@ -58,14 +59,14 @@ export function mountSmartFocusSettings(
     input.setValue(String(normalizeSmartGraceMs(read().smartFocusGraceMs) / 1000));
     input.inputEl.type = "number";
     input.inputEl.min = "0"; input.inputEl.max = "60"; input.inputEl.step = "1";
-    input.inputEl.addEventListener("change", async () => {
+    input.inputEl.addEventListener("change", handleAsyncAction(async () => {
       const value = Number(input.getValue());
       if (!input.getValue().trim() || !Number.isFinite(value) || value < 0 || value > 60) {
         new Notice("容忍期请输入 0–60 秒。"); return;
       }
       await persist({ smartFocusGraceMs: normalizeSmartGraceMs(value * 1000) });
       input.setValue(String(normalizeSmartGraceMs(read().smartFocusGraceMs) / 1000));
-    });
+    }));
   });
   const pairing = rows.smartFocusBrowserKey;
   pairing.controlEl.classList.add("sws-focus-pairing-control");

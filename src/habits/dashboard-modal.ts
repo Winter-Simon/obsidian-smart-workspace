@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { Modal, Menu, getIconIds, setIcon, type App } from 'obsidian';
 import { createButton, createIconButton, createSegmentedControl, createModalHeader, createModalSection } from '../ui/primitives';
 import { filterProjectIconIds } from '../actions/modals';
@@ -224,7 +225,7 @@ export class HabitDashboardPage {
     const input=field.createEl('input',{type:'number',value:String(cell.value??0),attr:{min:'0',step:'any','aria-label':'当前数量'}});
     field.createSpan({text:' / '+goal.target+' '+goal.unit});
     const submit=()=>{if(!input.value.trim()||!input.validity.valid){this.errorEl?.setText('请输入有效数量');return;}void this.run(()=>this.store.setValue(id,date,input.valueAsNumber),()=>this.render());};
-    this.editorActions(root,[{label:'取消',onClick:()=>{if(!this.busy)this.render();}},{label:'清除打卡',onClick:()=>this.run(()=>this.store.setValue(id,date,null),()=>this.render())},{label:'保存',cta:true,onClick:submit}]);
+    this.editorActions(root,[{label:'取消',onClick:()=>{if(!this.busy)this.render();}},{label:'清除打卡',onClick:handleAsyncAction(()=>this.run(()=>this.store.setValue(id,date,null),()=>this.render()))},{label:'保存',cta:true,onClick:submit}]);
     input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});input.focus();input.select();
   }
   private editor(habit?:HabitDefinition):void {

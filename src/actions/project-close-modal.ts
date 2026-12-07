@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { App, Modal } from "obsidian";
 export class ProjectCloseModal extends Modal {
   constructor(app: App, private projectName: string, private submit: () => Promise<void>) { super(app); }
@@ -10,10 +11,10 @@ export class ProjectCloseModal extends Modal {
     const footer = this.contentEl.createDiv("sws-definition-footer");
     footer.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
     const confirm = footer.createEl("button", { text: "确认结项", cls: "mod-cta" });
-    confirm.addEventListener("click", async () => {
+    confirm.addEventListener("click", handleAsyncAction(async () => {
       if (confirm.disabled) return; confirm.disabled = true;
       try { await this.submit(); this.close(); }
       catch (reason) { error.setText(reason instanceof Error ? reason.message : String(reason)); confirm.disabled = false; }
-    });
+    }));
   }
 }

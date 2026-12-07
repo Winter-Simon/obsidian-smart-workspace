@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { buildProjectSourceFields, buildProjectStatisticFields, createProjectSetupDialog } from './project-data-setup';
 import {createSplitHandle} from './split';
 import { projectHasOriginalStatistic, projectStatisticSeries, statisticComparator, type ProjectStatistic } from '../data/project-statistics';
@@ -930,7 +931,7 @@ export async function renderCanonicalProjectDossier(
           reload.hidden = false;
         }).finally(() => { writing.delete(id); setSaving(false); });
       };
-      reload.addEventListener('click', async () => {
+      reload.addEventListener('click', handleAsyncAction(async () => {
         const previous = pending.get(id);
         if (!previous || writing.has(id)) return;
         try {
@@ -941,7 +942,7 @@ export async function renderCanonicalProjectDossier(
 
           renderMetrics();
         } catch (error) { errorMessage.setText(String(error)); }
-      });
+      }));
       retract.addEventListener('click', () => {
         if (record.disabled) return;
         const retry = pending.get(id);
@@ -1114,7 +1115,7 @@ export async function renderCanonicalProjectDossier(
     const actions = setup.body.createDiv('sws-project-data-dialog-actions');
     const archive = d.projectPolicy?.state === 'archived' ? ['恢复数据源', 'archive-restore', 'active'] as const : ['归档数据源', 'archive', 'archived'] as const;
     for (const [label, icon, stateName] of [archive, ['删除数据源', 'trash-2', 'deleted'] as const]) {
-      const button = dataIcon(actions, icon, label, async () => {
+      const button = dataIcon(actions, icon, label, handleAsyncAction(async () => {
         if (stateName === 'deleted' && !doc.defaultView?.confirm(`删除「${d.name}」？该数据源、原始记录及其关联指标将从项目工作台移除。`)) return;
         setup.setBusy(true);
         actions.inert = true;
@@ -1122,7 +1123,7 @@ export async function renderCanonicalProjectDossier(
         try { await reviseLifecycle(state, stateName); refreshAfterDialog = true; setup.close(); }
         catch (err) { feedback.setText(String(err)); }
         finally { actions.inert = false; setup.setBusy(false); }
-      });
+      }));
       if (stateName === 'deleted') button.classList.add('is-danger');
     }
     setup.open('管理数据源', trigger, undefined, metricAdd ?? undefined);

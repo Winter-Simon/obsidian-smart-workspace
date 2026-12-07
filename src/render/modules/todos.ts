@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../../ui/async-action";
 import { Menu, Modal, Notice, setIcon } from "obsidian";
 import SmartHomepagePlugin from "../../main";
 import { TodaySubTodo, TodayTodo, TodoLocator, createTodoStableId } from "../../data/diary";
@@ -495,7 +496,7 @@ export function renderDiaryStatusBar(plugin: SmartHomepagePlugin, parent: HTMLEl
     thought.createSpan({ text: "思论", cls: "sws-diary-primary-label" });
     thought.createSpan({ text: String(diaryStatus.thoughtCount), cls: "sws-diary-primary-state" });
     thought.setAttr("aria-label", `今日思论 ${diaryStatus.thoughtCount} 条`);
-    thought.addEventListener("click", () => plugin.openThoughtTitleModal());
+    thought.addEventListener("click", handleAsyncAction(() => plugin.openThoughtTitleModal()));
   }
   if (diaryStatus && showLegacyDailySummaryEntry) {
     const backfill = diagnostics.createEl("button", {
@@ -924,7 +925,7 @@ function renderQueueTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, todo:
   checkbox.disabled = readonly || !ownership.parentCompletionEditable;
   if (ownership.parentCompletionEditable) {
     let completionPending = false;
-    checkbox.addEventListener("change", async () => {
+    checkbox.addEventListener("change", handleAsyncAction(async () => {
       if (completionPending) return;
       completionPending = true;
       checkbox.disabled = true;
@@ -978,7 +979,7 @@ function renderQueueTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, todo:
         checkbox.disabled = readonly || !ownership.parentCompletionEditable;
         row.removeClass("is-pending");
       }
-    });
+    }));
   }
   const children = todo.children;
   const hasDisclosure = Boolean(todo.description || todo.reminderAt || children.length > 0);
@@ -1012,7 +1013,7 @@ function renderQueueTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, todo:
     star.hidden = todo.completed;
     star.disabled = readonly;
     let starPending = false;
-    star.addEventListener("click", async (event) => {
+    star.addEventListener("click", handleAsyncAction(async (event) => {
       event.stopPropagation();
       if (readonly || starPending) return;
       const previous = todo.important;
@@ -1033,7 +1034,7 @@ function renderQueueTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, todo:
         starPending = false;
         star.setAttr("aria-busy", "false");
       }
-    });
+    }));
   }
   if (!readonly && shouldRenderExplicitQueueMenu()) {
     const menu = iconButton(actions, "ellipsis", "更多操作", quantityMenu ? "smart-homepage-quantity-menu" : "");

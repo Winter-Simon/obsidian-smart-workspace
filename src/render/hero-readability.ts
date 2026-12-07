@@ -38,7 +38,7 @@ function mainlineToneSample(plugin: SmartHomepagePlugin, rail: HTMLElement, path
 
 function trimMainlineToneCache(): void {
   while (mainlineTextToneCache.size > MAX_MAINLINE_TONE_CACHE_ENTRIES) {
-    const oldest = mainlineTextToneCache.keys().next().value as string | undefined;
+    const oldest = mainlineTextToneCache.keys().next().value;
     if (!oldest) return;
     mainlineTextToneCache.delete(oldest);
   }

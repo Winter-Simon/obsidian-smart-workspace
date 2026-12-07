@@ -333,7 +333,7 @@ export function mountCanonicalProjectPanel(
       const glyph = html(owner, 'span', 'sws-p3-project-icon');
       glyph.dataset.tone = project?.tone ?? 'violet';
       setIcon(glyph, project?.icon ?? 'folder-kanban');
-      const selector = html(owner, 'select', 'sws-p3-project-inspector-project-select') as HTMLSelectElement;
+      const selector = html(owner, 'select', 'sws-p3-project-inspector-project-select');
       selector.setAttribute('aria-label', '更改所属项目');
       selector.title = '更改所属项目';
       const current = doc.createElement('option');

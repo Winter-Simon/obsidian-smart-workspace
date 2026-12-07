@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { Modal, Notice } from "obsidian";
 import type { App } from "obsidian";
 import { WEEKLY_NOTE_MAX_LENGTH, normalizeWeeklyNote } from "../data/weekly-focus";
@@ -20,7 +21,7 @@ export class WeeklyNoteModal extends Modal {
     const footer = this.contentEl.createDiv("sws-weekly-note-footer");
     footer.createEl("button", { text: "取消", attr: { type: "button" } }).addEventListener("click", () => this.close());
     const save = footer.createEl("button", { text: "保存", cls: "mod-cta", attr: { type: "button" } });
-    save.addEventListener("click", async () => {
+    save.addEventListener("click", handleAsyncAction(async () => {
       if (save.disabled) return;
       save.disabled = true;
       try {
@@ -30,7 +31,7 @@ export class WeeklyNoteModal extends Modal {
         save.disabled = false;
         new Notice(error instanceof Error ? error.message : "保存本周方向失败。");
       }
-    });
+    }));
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }

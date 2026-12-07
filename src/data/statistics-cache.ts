@@ -81,7 +81,7 @@ export class StatisticsSliceCache {
         const end = new Date(year, 11, 31);
         const count = Math.floor((end.getTime() - new Date(year, 0, 1).getTime()) / 86400000) + 1;
         return loadDiaryOverviewWindow(app, settings, count, end, definitions.definitions);
-      }) as WeekDiaryDay[];
+      });
       return { year: days, trend: days, weeklyPlans: await this.ensureWeeklyPlans(app) };
     }
     const key = `trend:${range}` as SliceKey;
@@ -99,7 +99,7 @@ export class StatisticsSliceCache {
         }
       }
       return loadDiaryOverviewWindow(app, settings, range === "30" ? 60 : 180, new Date(), definitions.definitions);
-    }) as WeekDiaryDay[];
+    });
     return { trend: days, weeklyPlans: await this.ensureWeeklyPlans(app) };
   }
 

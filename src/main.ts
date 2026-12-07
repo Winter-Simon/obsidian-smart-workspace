@@ -424,7 +424,7 @@ export default class SmartHomepagePlugin extends Plugin {
   calendarDayInspectorPlacementPreference: "auto" | "left" | "right" = "auto";
   calendarDayInspectorLastFloatingPlacement: "left" | "right" = "right";
   calendarDayInspectorSection: "items" | "record" | "reflection" = "items";
-  calendarWeekDays: 7 = 7;
+  calendarWeekDays = 7 as const;
   calendarSelectedDate = todayDateOnly();
   calendarAnchorDate = todayDateOnly();
   calendarFilter: CalendarFilter = "all";

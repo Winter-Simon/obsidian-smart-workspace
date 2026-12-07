@@ -713,7 +713,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     // full-window repaint on every animation frame was the dropped-frame cause.
     if (event !== 'calendar-resize-reconcile') return;
     if (detail?.width) measuredWidth = detail.width; else measureWidth();
-    const sample = dayRows.values().next().value as CalendarDayRow | undefined;
+    const sample = dayRows.values().next().value;
     if (!sample) return;
     const capacity = calendarTodoMonthRowCapacity(detail?.rowHeight ?? sample.rowHeight);
     if (capacity === reconciledCapacity) return;

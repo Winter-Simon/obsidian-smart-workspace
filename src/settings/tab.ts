@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { AbstractInputSuggest, App, ButtonComponent, Component, MarkdownRenderer, Modal, Notice, PluginSettingTab, type SettingDefinitionItem, Setting, SuggestModal, TFile, TFolder, normalizePath } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import { DEFAULT_FOCUS_ORB_APPEARANCE } from "../focus/orb-appearance";
@@ -291,11 +292,11 @@ class MultilineEditorModal extends Modal {
     const actions = this.contentEl.createDiv("smart-homepage-settings-modal-actions");
     actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: "保存", cls: "mod-cta" });
-    save.addEventListener("click", async () => {
+    save.addEventListener("click", handleAsyncAction(async () => {
       save.disabled = true;
       await this.onSubmit(area.value);
       this.close();
-    });
+    }));
     window.setTimeout(() => area.focus(), 0);
   }
 
@@ -324,7 +325,7 @@ class ConfirmActionModal extends Modal {
     const cancel = actions.createEl("button", { text: "取消" });
     const confirm = actions.createEl("button", { text: this.confirmLabel, cls: "mod-warning" });
     cancel.addEventListener("click", () => this.close());
-    confirm.addEventListener("click", async () => {
+    confirm.addEventListener("click", handleAsyncAction(async () => {
       confirm.disabled = true;
       cancel.disabled = true;
       try {
@@ -334,7 +335,7 @@ class ConfirmActionModal extends Modal {
         confirm.disabled = false;
         cancel.disabled = false;
       }
-    });
+    }));
     window.setTimeout(() => cancel.focus(), 0);
   }
 
@@ -906,9 +907,9 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
             this.plugin.settings[key] = size;
             output.setText(`${size} px`);
           });
-          slider.sliderEl.addEventListener("change", async () => {
+          slider.sliderEl.addEventListener("change", handleAsyncAction(async () => {
             if (await this.persistSettings()) this.plugin.refreshFocusPresentation();
-          });
+          }));
         });
       };
       timerDimensionSlider(this.createSetting(section, "横向计时窗长度", "", "focusCompactWidth"), "focusCompactWidth");
@@ -920,9 +921,9 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
           this.plugin.settings.focusOrbSize = size;
           output.setText(`${size} px`);
         });
-        slider.sliderEl.addEventListener("change", async () => {
+        slider.sliderEl.addEventListener("change", handleAsyncAction(async () => {
           if (await this.persistSettings()) this.plugin.refreshFocusPresentation();
-        });
+        }));
       });
       this.createSetting(section, "圆环进度跟随 Obsidian 主题色", "默认开启。关闭后使用高级设置中的独立进度、轨道和底色；自定义颜色会保留。", "focusOrbFollowTheme")
         .addToggle((toggle) => toggle.setValue(this.plugin.settings.focusOrbFollowTheme).onChange(async (value) => {
@@ -1523,7 +1524,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       input.value = this.plugin.settings.headerBackgroundImagePath;
     });
     setting.addButton((button) => button.setButtonText(this.plugin.settings.headerBackgroundImagePath ? "更换图片" : "选择图片").onClick(() => {
-      new VaultImageSuggestModal(this.app, async (file) => {
+      new VaultImageSuggestModal(this.app, handleAsyncAction(async (file) => {
         if (!isBrandingImagePath(file.path)) return;
         this.plugin.settings.headerBackgroundImagePath = normalizePath(file.path);
         this.plugin.settings.headerBackgroundMode = "custom";
@@ -1532,7 +1533,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         await this.persistSettings();
         await this.plugin.refreshHomepage();
         this.update();
-      }).open();
+      })).open();
     }));
     addSettingIconButton(setting, { icon: "reset", label: "移除题头背景", onClick: async () => {
       this.plugin.settings.headerBackgroundImagePath = "";
@@ -1587,7 +1588,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       input.value = this.plugin.settings.mainlineBackgroundImagePath;
     });
     imageSetting.addButton((button) => button.setButtonText(this.plugin.settings.mainlineBackgroundImagePath ? "更换图片" : "选择图片").onClick(() => {
-      new VaultImageSuggestModal(this.app, async (file) => {
+      new VaultImageSuggestModal(this.app, handleAsyncAction(async (file) => {
         if (!isBrandingImagePath(file.path)) return;
         this.plugin.settings.mainlineBackgroundImagePath = normalizePath(file.path);
         this.plugin.settings.mainlineBackgroundMode = "custom";
@@ -1595,7 +1596,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         status?.setText("");
         await this.persistSettings(true);
         this.update();
-      }).open();
+      })).open();
     }));
     addSettingIconButton(imageSetting, { icon: "reset", label: "恢复默认主线背景", onClick: async () => {
       this.plugin.settings.mainlineBackgroundMode = DEFAULT_SETTINGS.mainlineBackgroundMode;
@@ -1729,11 +1730,11 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     const setting = this.createSetting(parent, "点睛色", "仅用于重点状态和选中控件；可随时改回跟随主题。", "accentColor");
     const input = setting.controlEl.createEl("input", { type: "color", attr: { "aria-label": "选择点睛色" } });
     input.value = /^#[0-9a-f]{6}$/i.test(this.plugin.settings.accentColor) ? this.plugin.settings.accentColor : "#8f3e32";
-    input.addEventListener("change", async () => {
+    input.addEventListener("change", handleAsyncAction(async () => {
       this.plugin.settings.accentColor = input.value;
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-    });
+    }));
     setting.addButton((button) => button.setButtonText("跟随主题").onClick(async () => {
       this.plugin.settings.accentColor = "";
       await this.persistSettings();
@@ -1748,11 +1749,11 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     input.value = /^#[0-9a-f]{6}$/i.test(this.plugin.settings.railFillColor)
       ? this.plugin.settings.railFillColor
       : (/^#[0-9a-f]{6}$/i.test(this.plugin.settings.accentColor) ? this.plugin.settings.accentColor : "#5f4ad8");
-    input.addEventListener("change", async () => {
+    input.addEventListener("change", handleAsyncAction(async () => {
       this.plugin.settings.railFillColor = input.value;
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-    });
+    }));
     setting.addButton((button) => button.setButtonText("跟随主题").onClick(async () => {
       this.plugin.settings.railFillColor = "";
       await this.persistSettings();
@@ -1778,11 +1779,11 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       item.createSpan({ text: label });
       const input = item.createEl("input", { type: "color", attr: { "aria-label": label + "颜色" } });
       input.value = current[key];
-      input.addEventListener("change", async () => {
+      input.addEventListener("change", handleAsyncAction(async () => {
         this.plugin.settings.calendarColors = { ...normalizeCalendarColors(this.plugin.settings.calendarColors), [key]: input.value };
         await this.persistSettings();
         await this.plugin.refreshHomepage();
-      });
+      }));
     });
     setting.addButton((button) => button.setButtonText("恢复默认").onClick(async () => {
       this.plugin.settings.calendarColors = { ...DEFAULT_CALENDAR_COLORS };
@@ -1806,14 +1807,14 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       item.createSpan({ text: label });
       const input = item.createEl("input", { type: "color", attr: { "aria-label": label + "颜色" } });
       input.value = current[key];
-      input.addEventListener("change", async () => {
+      input.addEventListener("change", handleAsyncAction(async () => {
         this.plugin.settings.lightSurfaceColors = {
           ...normalizeLightSurfaceColors(this.plugin.settings.lightSurfaceColors),
           [key]: input.value
         };
         await this.persistSettings();
         await this.plugin.refreshHomepage();
-      });
+      }));
     });
     setting.addButton((button) => button.setButtonText("恢复默认").onClick(async () => {
       this.plugin.settings.lightSurfaceColors = { ...DEFAULT_LIGHT_SURFACE_COLORS };
@@ -2036,9 +2037,9 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
 
   private scheduleSave(refresh = false): void {
     window.clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(async () => {
+    this.saveTimer = window.setTimeout(handleAsyncAction(async () => {
       await this.persistSettings(refresh);
-    }, 350);
+    }), 350);
   }
 
   private async persistSettings(refresh = false): Promise<boolean> {
@@ -2327,7 +2328,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     const input = owner.document.createElement("input");
     input.type = "file";
     input.accept = ".json,application/json";
-    input.addEventListener("change", async () => {
+    input.addEventListener("change", handleAsyncAction(async () => {
       const file = input.files?.[0];
       if (!file) return;
       try {
@@ -2352,7 +2353,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       } catch (error) {
         new Notice(`无法读取设置文件：${error instanceof Error ? error.message : String(error)}`, 5000);
       }
-    });
+    }));
     input.click();
   }
 }

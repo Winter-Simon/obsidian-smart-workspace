@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../../ui/async-action";
 import SmartHomepagePlugin from "../../main";
 import { DecisionItem } from "../../data/decisions";
 import { formatDate } from "../../utils/date";
@@ -44,12 +45,12 @@ function renderDecision(plugin: SmartHomepagePlugin, parent: HTMLElement, decisi
   const row = parent.createDiv(`${structure.row} sws-review-decision-row`);
   const main = row.createDiv(`${structure.main} sws-review-decision-main`);
   const head = main.createDiv("sws-review-decision-head");
-  createButton(head, { text: getWorkspaceDisplayName(decision.name), className: "smart-homepage-file-link sws-review-decision-title", onClick: () => plugin.openDossier("决议", decision.file) });
+  createButton(head, { text: getWorkspaceDisplayName(decision.name), className: "smart-homepage-file-link sws-review-decision-title", onClick: handleAsyncAction(() => plugin.openDossier("决议", decision.file)) });
   createStatusBadge(head, { text: decision.reason, tone: decision.abnormal ? "danger" : "neutral", className: `sws-review-decision-status${decision.abnormal ? " is-abnormal" : ""}` });
   main.createDiv({ text: `${decision.nature} · ${decision.supervision} · ${decision.conclusion}`, cls: "sws-review-decision-meta" });
   renderLatestReview(plugin, main, decision);
   const tools = createToolbar(row, { label: `${getWorkspaceDisplayName(decision.name)} 决议操作`, className: "sws-review-decision-actions" });
-  createIconButton(tools, { icon: "arrow-up-right", label: "查看决议详情", className: "sws-review-decision-open", onClick: () => plugin.openDossier("决议", decision.file) });
+  createIconButton(tools, { icon: "arrow-up-right", label: "查看决议详情", className: "sws-review-decision-open", onClick: handleAsyncAction(() => plugin.openDossier("决议", decision.file)) });
   createButton(tools, { text: "审议", className: "sws-review-decision-review", onClick: () => plugin.createReview(decision) });
 }
 
@@ -61,6 +62,6 @@ function renderLatestReview(plugin: SmartHomepagePlugin, parent: HTMLElement, de
     return;
   }
   const review = decision.latestReview;
-  createButton(row, { text: review.date ? formatDate(review.date) : getWorkspaceDisplayName(review.file.basename), className: "smart-homepage-file-link sws-review-decision-review-link", onClick: () => plugin.openDossier("审议", review.file) });
+  createButton(row, { text: review.date ? formatDate(review.date) : getWorkspaceDisplayName(review.file.basename), className: "smart-homepage-file-link sws-review-decision-review-link", onClick: handleAsyncAction(() => plugin.openDossier("审议", review.file)) });
   row.createSpan({ text: `${decision.daysSinceReview ?? "?"} 天前 · ${decision.conclusion || "待定"}`, cls: `sws-review-decision-review-value${decision.abnormal ? " is-abnormal" : ""}` });
 }

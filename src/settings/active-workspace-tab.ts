@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { PluginSettingTab, type SettingDefinitionItem, Setting, Notice, type App, type Plugin } from 'obsidian';
 import { DEFAULT_CALENDAR_COLORS, DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, normalizePlannerColumnWidth, type PlannerWeekdayKey, type SmartHomepageSettings, type CalendarColorKey, type LightSurfaceColorKey } from './model';
 import { workspaceReviewLayers, type CalendarReviewLayer } from '../data/calendar-review';
@@ -279,7 +280,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     ].some(value => containsQuery(value, query));
     const rowMatches = (row: HTMLElement, query: string) =>
       containsQuery(row.querySelector(':scope > span')?.textContent ?? '', query) ||
-      (Array.from(row.querySelectorAll('input,select,textarea,button')) as HTMLElement[]).some(node => controlMatches(node, query));
+      (Array.from(row.querySelectorAll<HTMLElement>('input,select,textarea,button'))).some(node => controlMatches(node, query));
     const clearHidden = (root: HTMLElement) => {
       root.hidden = false;
       root.querySelectorAll<HTMLElement>('[hidden]').forEach(node => { node.hidden = false; });
@@ -293,14 +294,14 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       if (!body) { root.hidden = true; return false; }
       let anyVisible = false;
       let connectionMatches = false, templateMatches = false;
-      for (const row of Array.from(body.querySelectorAll('.sws-p3-reminder-row')) as HTMLElement[]) {
+      for (const row of Array.from(body.querySelectorAll<HTMLElement>('.sws-p3-reminder-row'))) {
         row.hidden = !rowMatches(row, query);
         if (!row.hidden) {
           connectionMatches ||= !!row.closest('.sws-p3-reminder-connection-group');
           templateMatches ||= !!row.closest('.sws-p3-reminder-template-settings');
         }
       }
-      for (const shortcuts of Array.from(body.querySelectorAll('.sws-p3-reminder-shortcuts')) as HTMLElement[]) {
+      for (const shortcuts of Array.from(body.querySelectorAll<HTMLElement>('.sws-p3-reminder-shortcuts'))) {
         let matchedControl = false;
         for (const item of Array.from(shortcuts.children) as HTMLElement[]) {
           if (item.matches('button')) continue;
@@ -670,11 +671,11 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       new Setting(pane).setName(label).setDesc(description).addText(field => {
         field.setValue(value);
         field.inputEl.setAttribute('aria-label', label);
-        field.inputEl.addEventListener('change', async () => {
+        field.inputEl.addEventListener('change', handleAsyncAction(async () => {
           const patch = patchFor(field.getValue().trim());
           if (!patch) { new Notice(invalid); field.setValue(value); return; }
           if (await save(patch)) this.update();
-        });
+        }));
       });
     };
     const diarySetting = new Setting(dataPane).setName('日记目录').setDesc('闪念、专注日记和日历共用此目录。输入库内路径，或明确选择库根目录。')
@@ -715,7 +716,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         field.setValue(current().projectFolder).setPlaceholder(DEFAULT_SETTINGS.projectFolder);
         suggestFolders(field.inputEl);
         field.inputEl.setAttribute('aria-label', '项目文件夹');
-        field.inputEl.addEventListener('change', async () => {
+        field.inputEl.addEventListener('change', handleAsyncAction(async () => {
           const input = field.getValue();
           const projectFolder = normalizeActiveWorkspaceSettings({ projectFolder: input }).projectFolder;
           if (!projectFolder) {
@@ -724,7 +725,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
             return;
           }
           if (await save({ projectFolder }) && field.getValue() === input) field.setValue(projectFolder);
-        });
+        }));
       });
     new Setting(dataPane).setName('备份与恢复').setHeading();
     new Setting(dataPane).setName('工作台数据').setDesc('待办、习惯、专注等数据位于库根目录的 .smart-workspace。日记和项目笔记使用各自的资料目录。');

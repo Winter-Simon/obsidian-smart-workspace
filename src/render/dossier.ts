@@ -1,3 +1,4 @@
+import { handleAsyncAction } from "../ui/async-action";
 import { propertyText } from "../utils/property-text";
 import { App, Menu, Modal, Notice, setIcon, TFile } from "obsidian";
 import SmartHomepagePlugin from "../main";
@@ -77,7 +78,7 @@ export async function renderDossier(
     }
     const actions = createToolbar(context, { label: "项目档案操作", className: "sws-workspace-header-actions smart-dossier-primary-actions" });
     projectActions = actions;
-    createIconButton(actions, { icon: "file-text", label: "打开正文", className: "smart-homepage-icon-button", onClick: () => plugin.openFile(target.file) });
+    createIconButton(actions, { icon: "file-text", label: "打开正文", className: "smart-homepage-icon-button", onClick: handleAsyncAction(() => plugin.openFile(target.file)) });
     createIconButton(actions, { icon: "pencil", label: "编辑项目", className: "smart-homepage-icon-button", onClick: () => plugin.openProjectEditModal(data.project) });
     if (data.project.lifecycleState === "establishing") createButton(actions, { text: "立项审议", className: "smart-dossier-secondary-action", onClick: () => plugin.openProjectEstablishment(data.project) });
     if (data.project.lifecycleState === "pending") createButton(actions, { text: "确认结项", className: "smart-dossier-secondary-action", onClick: () => plugin.confirmProjectCompletion(data.project) });
@@ -105,7 +106,7 @@ export async function renderDossier(
   }
   if (data.type !== "project") {
     const actions = createToolbar(tabRow, { label: "档案视图操作", className: "smart-dossier-tab-actions" });
-    const source = createButton(actions, { text: "原文 ↗", label: "打开 Markdown 原文", className: "smart-dossier-source-link", onClick: () => plugin.openFile(target.file) });
+    const source = createButton(actions, { text: "原文 ↗", label: "打开 Markdown 原文", className: "smart-dossier-source-link", onClick: handleAsyncAction(() => plugin.openFile(target.file)) });
     source.setAttr("title", "打开 Markdown 原文");
     createIconButton(actions, {
       icon: plugin.dossierSidebarExpanded ? "panel-right-close" : "panel-right-open",
@@ -1596,7 +1597,7 @@ function renderRelations(plugin: SmartHomepagePlugin, parent: HTMLElement, relat
     const section = parent.createDiv("smart-dossier-related-group");
     section.createEl("h4", { text: kind });
     items.forEach((item) => {
-      createButton(section, { text: getWorkspaceDisplayName(item.file.basename), className: "smart-workspace-table-link", onClick: () => plugin.openDossier(item.kind, item.file) });
+      createButton(section, { text: getWorkspaceDisplayName(item.file.basename), className: "smart-workspace-table-link", onClick: handleAsyncAction(() => plugin.openDossier(item.kind, item.file)) });
     });
   });
 }
@@ -1692,7 +1693,7 @@ function renderDossierSidebar(plugin: SmartHomepagePlugin, parent: HTMLElement, 
       const section = parent.createDiv("smart-dossier-related-group");
       section.createEl("h5", { text: kind });
       items.forEach((item) => {
-        createButton(section, { text: getWorkspaceDisplayName(item.file.basename), className: "smart-dossier-sidebar-link", onClick: () => plugin.openDossier(item.kind, item.file) });
+        createButton(section, { text: getWorkspaceDisplayName(item.file.basename), className: "smart-dossier-sidebar-link", onClick: handleAsyncAction(() => plugin.openDossier(item.kind, item.file)) });
       });
     });
   }

@@ -1543,7 +1543,7 @@ export class ProjectCoverEditorModal extends Modal {
     this.renderCurrentPanel();
     const footer = this.contentEl.createDiv("sws-project-cover-footer");
     footer.createEl("button", { text: "取消", attr: { type: "button" } }).addEventListener("click", () => this.close());
-    this.saveButton = footer.createEl("button", { text: "保存封面", cls: "mod-cta", attr: { type: "button" } }) as HTMLButtonElement;
+    this.saveButton = footer.createEl("button", { text: "保存封面", cls: "mod-cta", attr: { type: "button" } });
     this.saveButton.disabled = this.source === "image" && !this.selectedImagePath;
     this.saveButton.addEventListener("click", () => void this.save());
   }
