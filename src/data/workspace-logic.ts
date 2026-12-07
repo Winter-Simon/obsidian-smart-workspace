@@ -1,4 +1,4 @@
-import { headingSubjectEquals, parseSemanticHeading } from "../utils/markdown";
+import { headingSubjectEquals } from "../utils/markdown";
 
 export type WorkspacePressureStatus = "迟滞" | "稍慢" | "正常" | "稍快" | "超前" | "数据不足";
 export type ExecutionStatus = "未开始" | "部分完成" | "完成" | "超额完成";

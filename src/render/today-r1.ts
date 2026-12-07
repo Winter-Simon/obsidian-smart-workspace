@@ -1,4 +1,3 @@
-import { setIcon } from "obsidian";
 import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from "./today-workbench-elements";
 import type SmartHomepagePlugin from "../main";
 import type { TodayTodo } from "../data/todo-types";
@@ -89,7 +88,7 @@ export async function renderR1TodayWorkspace(plugin: SmartHomepagePlugin, parent
     .querySelector<HTMLElement>(".sws-r1-today");
   const restoreInspector = Boolean(previous?.classList.contains("is-inspector-open") && selectedTaskId(plugin));
   const active = previous?.ownerDocument.activeElement;
-  const restoreField = restoreInspector && active instanceof HTMLElement && previous?.contains(active)
+  const restoreField = restoreInspector && active?.instanceOf(HTMLElement) && previous?.contains(active)
     ? active.getAttribute("aria-label") : null;
   if (!restoreInspector) clearTaskSelection(plugin);
   const root = parent.createDiv("sws-r1-today");

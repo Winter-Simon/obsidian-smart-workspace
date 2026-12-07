@@ -24,8 +24,6 @@ import {
   SmartModuleId,
   SmartModuleLayout,
   SmartOpenMode
-  ,SmartBrandingMode
-  ,SmartCalendarWeekPastMode
   ,SETTINGS_SCHEMA_VERSION
 } from "./settings";
 import { DEFAULT_REMINDER_STATE, registerReminderLoop, stopReminderLoop, ReminderState } from "./actions/reminders";
@@ -53,7 +51,7 @@ import { DEFAULT_FOCUS_CJK_FONT, DEFAULT_FOCUS_DISPLAY_FONT, DEFAULT_FOCUS_LATIN
 import { CalendarPeriodModal } from "./actions/calendar-period-modal";
 import { calendarMonthNavigationWeek } from "./render/calendar-week-window";
 import { DailyCloseModal } from "./actions/daily-close-modal";
-import { appendFlashnote, appendTodayRecord, appendTodaySubTodo, appendTodo, appendTodoDetails, deleteTodaySubTodo, deleteTodayTodo, loadTodayTodos, loadTodosForDate, parseTodayTodos, placeTodayTodo, reconcileTodayDailyTasks, reorderTodaySubTodo, reorderTodayTodo, setTodaySubTodoCompleted, setTodayTodoCompleted, setTodayTodoImportant, setTodayTodoQuantity, setTodayTodoReminder, TodoLocator, TodaySubTodo, TodayTodo, updateDiarySection, updateTodaySubTodoDetails, updateTodayTodoDetails } from "./data/diary";
+import { appendFlashnote, appendTodayRecord, appendTodaySubTodo, appendTodo, appendTodoDetails, deleteTodaySubTodo, deleteTodayTodo, loadTodayTodos, loadTodosForDate, placeTodayTodo, reconcileTodayDailyTasks, reorderTodaySubTodo, reorderTodayTodo, setTodaySubTodoCompleted, setTodayTodoCompleted, setTodayTodoImportant, setTodayTodoQuantity, setTodayTodoReminder, TodoLocator, TodaySubTodo, TodayTodo, updateDiarySection, updateTodaySubTodoDetails, updateTodayTodoDetails } from "./data/diary";
 import { childProgress } from "./data/todo-completion";
 import { assertTaskWeight } from "./data/r1-task-progress";
 import { resolveFocusTodo } from "./data/focus-todo-owner";
@@ -97,7 +95,7 @@ import { todoReminderIndexFor } from "./data/reminder-index";
 import { markdownCacheFor } from "./data/markdown-cache";
 import { handleSmartWorkspaceProtocol } from "./data/protocol-action";
 import { createFlashnotePendingToken, FlashnotePendingStore, type FlashnoteCaptureSource, type QuickCaptureTarget } from "./data/flashnote-pending";
-import { quickCaptureBundledIdentityPath, quickCaptureIdentityCachePath, resolveQuickCaptureIdentity } from "./actions/focused-flashnote-capture";
+import { quickCaptureBundledIdentityPath, resolveQuickCaptureIdentity } from "./actions/focused-flashnote-capture";
 import type { FlashnoteWriteResult } from "./data/diary";
 import { createDailyTask, ensureDailyTaskTemplate, loadDailyTaskTemplate, migrateLegacyDailyTaskSettings, readDailyTaskTemplate, updateDailyTask, removeDailyTask } from "./data/daily-tasks";
 import { habitRegistryPath } from "./data/habits";
@@ -107,7 +105,7 @@ import { getWorkspaceDisplayName } from "./utils/display";
 import { diaryPropertyCommitPatch, extractFrontmatterValues, normalizeDiaryHandled } from "./data/diary-capture";
 import { runWorkspaceHealthCheck } from "./data/health-check";
 import { AchievementEditorModal, AchievementImageModal, AchievementImagePreviewModal, ProjectAchievementDisplayModal } from "./actions/feedback-modals";
-import { appendJourneyEventToVault, migrateLegacyJourneyToLedger, readJourneyEvents } from "./data/journey-service";
+import { appendJourneyEventToVault, migrateLegacyJourneyToLedger } from "./data/journey-service";
 import { migrateLegacyAchievementMarkdownToStore } from "./data/achievement-store-service";
 import { automaticJourneyEventId } from "./feedback";
 import { projectMetricProgress } from "./data/workspace";
@@ -142,13 +140,11 @@ import { calendarAnchorForMonth, calendarMovePolicy, shiftCalendarMonth, type Ca
 import { defaultReminderForTodo, reminderDraftFromValue, serializeReminderDraft, type TodoReminderDraft } from "./data/todo-reminder";
 import { calendarIndexFor } from "./data/calendar-index";
 import { appendCalendarTodo, deleteCalendarTodoFromSource, diaryPathForDate, setCalendarTodoCompletion, transferCalendarTodo, type CalendarDestination } from "./data/calendar-mutation";
-import { locateTodoTask } from "./data/todo-parse";
-import { parseTodoLine, serializeTodoLine } from "./data/todo-line";
 import { type MetricSeriesRange, type NumericMetricDefinition } from "./data/project-metrics";
 import { eligibleFocusMetric, focusMetricForProjectAction, uniqueFocusMetricId } from "./data/project-focus-time";
 import { focusMetricUnitSeconds } from "./data/project-focus-time";
 import type { FocusMetricSnapshot } from "./focus/metric-preview";
-import { archiveTemporaryDrafts, ensureRecordTempDraft, ensureThoughtTempDraft, loadTemporaryDrafts, loadThoughtLibrarySnapshots, mergeTemporaryDraftsIntoDiary, safeDraftTitle, type RecordMergeConflict } from "./data/temporary-drafts";
+import { archiveTemporaryDrafts, ensureRecordTempDraft, loadTemporaryDrafts, loadThoughtLibrarySnapshots, mergeTemporaryDraftsIntoDiary, safeDraftTitle, type RecordMergeConflict } from "./data/temporary-drafts";
 import { createThoughtLibraryFile, isThoughtLibraryPath } from "./thoughts/library";
 import { CyberbossBridgeInbox, createBridgeExecutor, createFlashnoteInspector, resolveLocalBridgeFolder } from "./integrations/cyberboss-bridge";
 import { CyberbossFocusSnapshotPublisher, focusBridgeSnapshot } from "./integrations/cyberboss-focus-snapshot";
@@ -177,7 +173,7 @@ import { normalizeRecurrenceDraft, reviseRecurrence } from "./data/recurrence";
 import { createOpinionFile, convertOpinionToDecision, opinionNextReviewDate, setOpinionStatus, updateOpinionReview, type OpinionItem } from "./data/opinions";
 import { FocusCoordinator } from "./focus/coordinator";
 import { createFocusWorkspaceBridge, type FocusWorkspaceBridge, type FocusWorkspacePort } from "./focus/workspace-bridge";
-import type { FocusPlan, FocusSource } from "./focus/types";
+import type { FocusSource } from "./focus/types";
 import type { FocusSession } from "./focus/types";
 import type { NativeCheckpointSettlement } from "./focus/desktop-checkpoint";
 
@@ -2945,7 +2941,7 @@ export default class SmartHomepagePlugin extends Plugin {
         && event.key === "Escape" && !event.defaultPrevented && !event.isComposing
         && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
         && el.querySelector('.smart-workspace-content[data-smart-workspace-level="closeout"]')
-        && !(event.target instanceof HTMLElement && event.target.closest(".modal-container, .menu, [role='dialog']"))
+        && !(event.targetNode?.instanceOf(HTMLElement) && event.targetNode.closest(".modal-container, .menu, [role='dialog']"))
         && !el.ownerDocument.querySelector(".modal-container:not([hidden]) .modal")) {
         event.preventDefault();
         event.stopPropagation();
@@ -3013,7 +3009,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
   private handleRootNavigationMouse(event: MouseEvent): void {
     if (event.button !== 3 && event.button !== 4) return;
-    const target = event.target instanceof Element ? event.target : null;
+    const target = event.targetNode?.instanceOf(Element) ? event.targetNode : null;
     if (!target || this.isNavigationInput(target)) return;
     const canNavigate = event.button === 3 ? this.canNavigateBack() : this.canNavigateForward();
     if (!canNavigate) return;
@@ -3030,7 +3026,7 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private handleRootNavigationKey(event: KeyboardEvent): void {
-    const target = event.target instanceof Element ? event.target : null;
+    const target = event.targetNode?.instanceOf(Element) ? event.targetNode : null;
     if (!target || event.isComposing || this.isNavigationInput(target)) return;
     if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
     const isBack = event.key === "ArrowLeft";
@@ -5333,14 +5329,14 @@ export default class SmartHomepagePlugin extends Plugin {
     this.smartReturnCleanup?.();
     const container = leaf.view.containerEl;
     const mouse = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
+      const target = event.targetNode?.instanceOf(Element) ? event.targetNode : null;
       if (!this.smartReturnArmed || event.button !== 3 || !target || this.isNavigationInput(target)) return;
       event.preventDefault();
       event.stopPropagation();
       void this.returnToHomepageFromLinkedFile();
     };
     const key = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
+      const target = event.targetNode?.instanceOf(Element) ? event.targetNode : null;
       if (!this.smartReturnArmed || !event.altKey || event.key !== "ArrowLeft" || !target || this.isNavigationInput(target)) return;
       event.preventDefault();
       event.stopPropagation();

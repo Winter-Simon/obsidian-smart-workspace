@@ -1,3 +1,4 @@
+import { createIdSuffix } from "../utils/stable-id";
 import { normalizeHeaderControls } from "../utils/ascii-controls";
 import * as timers from "node:timers";
 import type { Socket } from "net";
@@ -275,9 +276,7 @@ function resolveNodeSmtpRuntime(): { net: typeof import("net"); tls: typeof impo
 }
 
 function mailMessageId(): string {
-  const id = globalThis.crypto?.randomUUID?.();
-  if (id) return id;
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return createIdSuffix();
 }
 
 async function openSmtpSocket(config: ResolvedSmtpConfiguration): Promise<Socket> {

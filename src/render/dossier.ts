@@ -11,8 +11,7 @@ import { buildMetricTimeSeries, type MetricSeriesRange, type MetricTimeSeries, t
 import { projectHeaderStatusLine } from "../data/project-detail";
 import { computeNiceMetricScale, defaultProjectMetricChartStyle, formatMetricTick, metricChartDensity, metricDatePosition, metricMarkerPolicy, selectMetricXTicks, type ProjectMetricChartStyle } from "../data/project-metric-chart";
 import { formatMetricDelta, formatMetricTarget, formatMetricValue, metricJudgmentLabel, metricRuleSummary } from "../data/project-metric-presentation";
-import { renderMetricSparkline } from "./project-metric-chart";
-import { calculateProjectOverallProgress, parseProjectTodoMarkdown, projectTodoItemProgress, projectTodoItemSatisfied, setProjectTodoItemCompletion, type ProjectOverallWeights, type ProjectTodoItem } from "../data/project-progress";
+import { calculateProjectOverallProgress, parseProjectTodoMarkdown, projectTodoItemSatisfied, setProjectTodoItemCompletion, type ProjectOverallWeights, type ProjectTodoItem } from "../data/project-progress";
 import { moveProjectTodoDisplayItem, moveProjectTodoDisplayItemRelative, orderProjectTodoDisplayItems, projectTodoDisplayKey, type ProjectTodoDisplayOrders, type ProjectTodoMoveDirection } from "../data/project-todo-order";
 import { updateProjectTaskContent } from "../data/project-task-store";
 
@@ -23,7 +22,7 @@ import { OptimisticSave } from "../utils/optimistic-save";
 import { addProjectTodo, changeProjectTodoCondition, deleteProjectTodo, renameProjectTodo, setProjectTodoDetail } from "../data/project-todo-edit";
 import { ConfirmActionModal, TextInputModal } from "../actions/modals";
 import type { SmartHomepageSettings, SmartProjectChartMode } from "../settings/model";
-import { createButton, createIconButton, createStatusBadge, createToolbar, createWorkspaceTabs } from "../ui/primitives";
+import { createButton, createIconButton, createToolbar, createWorkspaceTabs } from "../ui/primitives";
 import { animateTodoReorder, captureTodoRects } from "./todo-motion";
 import { attachQueueLiveDrag } from "./queue-live-drag";
 import { TodayQuickAddQueue } from "./today-quick-add";
@@ -1719,19 +1718,6 @@ function renderProjectSidebar(parent: HTMLElement, project: ProjectDossierData["
 
 }
 
-/** 日期展示：今天 / 昨日 / 8月18日。 */
-function friendlyDate(dateText: string): string {
-  const today = new Date();
-  const date = new Date(dateText + "T00:00:00");
-  if (Number.isNaN(date.getTime())) return dateText;
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  if (dateText === todayKey) return "今天";
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const yesterdayKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
-  if (dateText === yesterdayKey) return "昨日";
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
-}
 
 function normalizeProjectPropertyLabels(source: Record<string, unknown>): Record<string, unknown> {
   const properties = { ...source };

@@ -35,7 +35,6 @@ import { enableLegacyDailyTodoFence } from '../data/daily-todo-fence';
 import { loadProjectWorkspaceData, type ProjectWorkspaceData } from '../data/workspace';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { phaseOneProjectMetrics } from '../todo/project-metric-phase1';
-import type { FocusSource } from '../focus/types';
 import type { FocusTargetChoice, FocusTargetGroups } from '../focus/launch-model';
 import { mountProjectWorkspace, type ProjectWorkspaceController } from './project-workspace';
 import type SmartHomepagePlugin from '../main';
@@ -240,7 +239,7 @@ export default class IsolatedTodoPlugin extends Plugin {
 
   private syncTraceSurface(): void {
     const view = this.app.workspace.activeLeaf?.view;
-    if (!document.hidden && view instanceof IsolatedTodoView)
+    if (!this.app.workspace.containerEl.ownerDocument.hidden && view instanceof IsolatedTodoView)
       this.traceService?.transitionSurface('workspace:' + view.activeDestination());
     else this.traceService?.closeSurface();
   }
@@ -280,7 +279,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.todoRecurrenceClock = clock;
     const resume = () => { if (this.todoRecurrenceOpened || todayDateOnly() !== armedDay) void clock.wake(); };
     this.registerDomEvent(window, 'focus', resume);
-    this.registerDomEvent(document, 'visibilitychange', () => { if (!document.hidden) resume(); });
+    this.registerDomEvent(this.app.workspace.containerEl.ownerDocument, 'visibilitychange', () => { if (!this.app.workspace.containerEl.ownerDocument.hidden) resume(); });
     return clock;
   }
   private reminderService: TodoReminderService | null = null;
@@ -661,7 +660,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       id: 'open-page-' + page.id, name: '打开' + page.label,
       callback: async () => { const view = await this.open(this.visualProfile.appearance.manualOpenMode); await view?.navigate(page.id); },
     });
-    this.registerDomEvent(document, 'visibilitychange', () => this.syncTraceSurface());
+    this.registerDomEvent(this.app.workspace.containerEl.ownerDocument, 'visibilitychange', () => this.syncTraceSurface());
     await this.configureTrace();
     this.runtime.onCommandCommitted = action => this.recordInteractionTrace({
       event: 'todo-command', category: 'execution', surface: 'workspace:todos', action, result: 'success',
@@ -759,7 +758,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     const accent = this.visualProfile.appearance.accentColor ?? DEFAULT_SETTINGS.accentColor;
     const fill = this.visualProfile.appearance.railFillColor || (accent === '#140bc0' ? 'var(--sws-default-blue,#140bc0)' : accent);
     syncPrimaryRibbonNavigation(this.navigation, level, fill);
-    if (level && !document.hidden) this.traceService?.transitionSurface('workspace:' + level);
+    if (level && !this.app.workspace.containerEl.ownerDocument.hidden) this.traceService?.transitionSurface('workspace:' + level);
     else this.traceService?.closeSurface();
   }
 

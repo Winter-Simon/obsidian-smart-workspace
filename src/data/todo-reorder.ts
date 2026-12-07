@@ -74,9 +74,6 @@ export function insertUserCreatedTopLevelTodo(content: string, heading: string, 
   return lines.join("\n");
 }
 
-function nextTopLevelStart(starts: number[], start: number, sectionEnd: number): number {
-  return starts.find((candidate) => candidate > start) ?? sectionEnd;
-}
 
 export function reorderSiblingSubTodo(content: string, line: number, direction: TodoMoveDirection): string {
   const lines = content.split(/\r?\n/);

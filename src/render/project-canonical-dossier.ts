@@ -39,7 +39,7 @@ interface ProjectDataViewPrefs { range: ProjectMetricRangeDays; metricId?: strin
 const PROJECT_DATA_PREFS = "sws:sw043:project-data:";
 function readProjectDataPrefs(key: string, fallback: ProjectDataViewPrefs): ProjectDataViewPrefs {
   try {
-    const raw = globalThis.localStorage?.getItem(PROJECT_DATA_PREFS + key);
+    const raw = localStorage.getItem(PROJECT_DATA_PREFS + key);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ProjectDataViewPrefs>;
     return {
@@ -51,7 +51,7 @@ function readProjectDataPrefs(key: string, fallback: ProjectDataViewPrefs): Proj
   }
 }
 function writeProjectDataPrefs(key: string, prefs: ProjectDataViewPrefs): void {
-  try { globalThis.localStorage?.setItem(PROJECT_DATA_PREFS + key, JSON.stringify(prefs)); } catch { /* preference only */ }
+  try { localStorage.setItem(PROJECT_DATA_PREFS + key, JSON.stringify(prefs)); } catch { /* preference only */ }
 }
 
 /** Reuses the existing formal 1.2.17 dossier header, tabs and overview grid.
@@ -759,7 +759,7 @@ export async function renderCanonicalProjectDossier(
     }
     function showDesk(state: MetricAggregateState, definition: MetricDefinition, days: ReturnType<typeof projectMetricDailySeries>, historyUnavailable: boolean,
       record?: DataDeskRecordView, legacy?: Parameters<typeof renderProjectDataDesk>[0]['legacy']) {
-      const source = state.definition, id = source.metricId;
+      const source = state.definition;
       const canManage = canWriteMetrics && Boolean(presenter.runtime.reviseMetric);
       const rename = (patch: Partial<MetricDefinition>) => reviseProjectDefinition(state, patch);
       dataDeskView = renderProjectDataDesk({ host: metricDetail, definition, selection: record ? rawDesk : desk, today, record, legacy,

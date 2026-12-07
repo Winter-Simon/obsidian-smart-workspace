@@ -1,5 +1,6 @@
+import { createIdSuffix } from "../utils/stable-id";
 export function createDecisionStableId(randomUuid?: () => string): string {
-  const uuid = randomUuid?.() ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const uuid = createIdSuffix(randomUuid);
   return `decision-${uuid.toLocaleLowerCase()}`;
 }
 

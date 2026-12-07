@@ -5,7 +5,6 @@ import { focusVisualState, focusSourcePresentation } from "./presentation";
 import type { FocusController } from "./controller";
 import { normalizeFocusPlan, type FocusPlan, type FocusSource, type FocusJournalMode } from "./types";
 import { createFocusLaunchDraft, type FocusLaunchDraft, type FocusTargetGroups } from "./launch-model";
-import { focusRoundNumber } from "./time";
 import { keepDesktopOwnerAwake } from "../utils/desktop-awake";
 import { stopwatchTrace, type StopwatchReminderKind } from "./time-trace";
 import { stopwatchOrbProgress } from "./stopwatch-progress";

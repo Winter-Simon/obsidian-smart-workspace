@@ -1,10 +1,9 @@
 import { type App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { addDays, formatDate, startOfDay } from "../utils/date";
-import { loadDailyTaskTemplate, readDailyTaskTemplate } from "./daily-tasks";
+import { readDailyTaskTemplate } from "./daily-tasks";
 import { diaryIndexFor } from "./diary-index";
 import { isScheduleDueOn, recurrenceRuleOn, type RecurrenceSchedule } from "./recurrence";
-import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
 import { readRetainedDailyHistory } from './retained-daily-history';
 
 export type HabitStatus = "active" | "archived";
@@ -92,53 +91,7 @@ export function serializeHabitDefinitions(items: HabitDefinition[]): string {
   return `---\n类型: 习惯库\n---\n# 习惯登记\n\n${body}${body ? "\n" : ""}`;
 }
 
-/** Keep user prose, unknown fields and untouched bytes when editing an archived registry. */
-function preserveHabitRegistryEdit(content: string, next: HabitDefinition[]): string {
-  const original = parseHabitDefinitions(content);
-  const before = new Map(original.map(item => [item.taskId, item]));
-  const after = new Map(next.map(item => [item.taskId, item]));
-  if (before.size !== original.length || after.size !== next.length || original.some(item => !after.has(item.taskId)))
-    throw new Error('Habit registry identity requires review; original content retained');
-  const fields = (item: HabitDefinition): Record<string, string> => ({
-    任务ID: item.taskId, 建立日期: item.createdAt, 首次生效日期: item.effectiveFrom,
-    状态: item.status === 'archived' ? '已归档' : '进行中', 归档日期: item.archivedAt,
-    历史名称: item.historicalNames.join('｜'), 生效区间: (item.activePeriods ?? []).map(period => `${period.from}~${period.to}`).join('｜')
-  });
-  const lines = (content.match(/[^\r\n]*(?:\r\n|\n|$)/g) ?? []).filter(Boolean);
-  const starts = lines.flatMap((line, index) => /^\s*-\s+习惯[：:]/.test(line) ? [index] : []);
-  const newline = content.includes('\r\n') ? '\r\n' : '\n';
-  let result = lines.slice(0, starts[0] ?? lines.length).join('');
-  for (let i = 0; i < starts.length; i++) {
-    const block = lines.slice(starts[i], starts[i + 1] ?? lines.length);
-    const item = parseHabitDefinitions(block.join(''))[0];
-    const updated = item && after.get(item.taskId);
-    if (!item || !updated) { result += block.join(''); continue; }
-    if (item.currentName !== updated.currentName) block[0] = block[0].replace(/^([ \t]*-[ \t]+习惯[：:][ \t]*)[^\r\n]*/, (_all, prefix: string) => prefix + updated.currentName);
-    const oldFields = fields(item), newFields = fields(updated);
-    for (const [label, value] of Object.entries(newFields)) {
-      if (oldFields[label] === value) continue;
-      const pattern = new RegExp(`^([ \\t]+-[ \\t]+${label}[：:][ \\t]*)[^\\r\\n]*`);
-      const matches = block.flatMap((line, index) => pattern.test(line) ? [index] : []);
-      if (matches.length > 1) throw new Error('Habit registry field is ambiguous; original content retained');
-      if (matches.length) block[matches[0]] = block[matches[0]].replace(pattern, (_all, prefix: string) => prefix + value);
-      else {
-        if (block.length && !/\r?\n$/.test(block[block.length - 1])) block[block.length - 1] += newline;
-        block.push(`  - ${label}：${value}${newline}`);
-      }
-    }
-    result += block.join('');
-  }
-  for (const item of next.filter(item => !before.has(item.taskId))) {
-    const rendered = serializeHabitDefinitions([item]);
-    if (result && !result.endsWith('\n')) result += newline;
-    result += newline + rendered.slice(rendered.indexOf('- 习惯：')).replace(/\n/g, newline);
-  }
-  return result;
-}
 
-function editedHabitRegistry(app: App, current: string, definitions: HabitDefinition[]): string {
-  return legacyDailyTodoFenceEnabled(app.vault.adapter) ? preserveHabitRegistryEdit(current, definitions) : serializeHabitDefinitions(definitions);
-}
 
 export function currentNaturalWeek(today = new Date()): string[] {
   const day = today.getDay();
@@ -342,17 +295,4 @@ export async function loadHabitExecutions(app: App, settings: SmartHomepageSetti
     merged.set(key, previous ? { ...previous, completed: previous.completed || execution.completed } : execution);
   }
   return [...merged.values()].sort((a, b) => a.date.localeCompare(b.date) || a.taskId.localeCompare(b.taskId));
-}
-
-async function ensureHabitFile(app: App, path: string): Promise<TFile> {
-  const existing = app.vault.getAbstractFileByPath(path);
-  if (existing instanceof TFile) return existing;
-  const parts = path.split("/").filter(Boolean);
-  parts.pop();
-  let folder = "";
-  for (const part of parts) {
-    folder = folder ? `${folder}/${part}` : part;
-    if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder);
-  }
-  return app.vault.create(path, serializeHabitDefinitions([]));
 }

@@ -10,7 +10,7 @@ import { orderKey, orderScopeId, projectOrderScope } from './order';
 import { findTimeBlockConflicts, validateTimeBlock, type TimeBlock, type TimeBlockConflict } from './time-block';
 import { evaluateMetric, validateMetricDefinition, type MetricDefinition, type MetricEvaluation, type MetricObservation } from './metric-evaluator';
 import { buildSmartFocusCleanupEffect, smartFocusCleanupScope, type SmartFocusResourceCleanupRequest } from './transactions';
-import type { MetricAggregateState, MetricRequest } from './transactions';
+import type { MetricAggregateState } from './transactions';
 export { TodoConflictError } from './transactions';
 export type { Todo, NewTodo, TodoPatch, NewTodoChild, TodoChildPatch } from './model';
 export type { TodoSeries, TodoSeriesPatch } from './series';
@@ -645,7 +645,6 @@ export class TodoStore {
           // External rescheduling may change the needed locks while this command waits.
           const currentScopes = draft.kind === 'reorder' || draft.kind === 'reorder-unscheduled' || draft.kind === 'project-reorder' ? [primaryScope(draft)] : mutationScopes(effect);
           if (!equal(scopes, currentScopes)) return null;
-          const orderScopes = effect.orders.map(orderScopeId).sort();
           if (orderGuard) verifyOrderExpected(this.state, effect, orderGuard);
           verifyScheduleExpected(this.state, effect, scheduleGuard);
           const touchedDates = new Set([...effect.orders.map(o => 'date' in o ? o.date : null), effect.before?.scheduledDate, effect.after?.scheduledDate]);

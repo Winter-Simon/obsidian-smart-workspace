@@ -88,7 +88,7 @@ export function renderR1TaskInspector(
   actions: { close?: () => void; changed: () => Promise<void> }
 ): void {
   const active = parent.ownerDocument.activeElement;
-  const keepChildFocus = active instanceof HTMLInputElement && parent.contains(active)
+  const keepChildFocus = active?.instanceOf(HTMLInputElement) && parent.contains(active)
     && active.getAttribute("aria-label") === "新建子任务";
   const childDraft = keepChildFocus ? (active).value : "";
   parent.empty();
@@ -310,7 +310,7 @@ export function renderR1ProjectTaskInspector(
   plugin: SmartHomepagePlugin
 ): void {
   const active = parent.ownerDocument.activeElement;
-  const keepChildFocus = active instanceof HTMLInputElement && parent.contains(active)
+  const keepChildFocus = active?.instanceOf(HTMLInputElement) && parent.contains(active)
     && active.getAttribute("aria-label") === "添加项目子任务";
   const childDraft = keepChildFocus ? (active).value : "";
   parent.empty();

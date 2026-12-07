@@ -1,4 +1,4 @@
-import type { CompletionFact, DailyFeedbackFacts, DailyOutcome, DailyOutcomeGrade, FeedbackDimensionKey, OutcomeDimension } from "./types";
+import type { DailyFeedbackFacts, DailyOutcome, DailyOutcomeGrade, FeedbackDimensionKey, OutcomeDimension } from "./types";
 import { TODAY_PROGRESS_SCORING_VERSION, type TodayProgressResult } from "./today-progress";
 
 export const OUTCOME_WEIGHTS: Record<FeedbackDimensionKey, number> = {

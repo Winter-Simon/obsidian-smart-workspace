@@ -1,4 +1,4 @@
-import { App, FileSystemAdapter, Modal, setIcon } from "obsidian";
+import { App, Modal, setIcon } from "obsidian";
 import type { DailyCloseInput, DailyClosePreview } from "../data/close-day";
 import type { CloseoutMaterial, CloseoutMaterialGroup } from "../data/closeout-materials";
 import { closeoutEventTitle, closeoutSentence, closeoutExampleMaterials, removeManagedCloseoutParagraph } from "../data/closeout-autodraft";
@@ -375,8 +375,6 @@ export class DailyCloseModal extends Modal {
   }
 
   private updateSourceCount(): void {
-    const actual = this.allMaterials().length;
-    const demo = this.offerExamples ? closeoutExampleMaterials().length : 0;
     this.sourcesCount.setAttribute("aria-label", "浏览今日素材");
     this.libraryCounter?.setText("");
     const count = this.recordInput?.value.replace(/\s/g, "").length ?? 0;

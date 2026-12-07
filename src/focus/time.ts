@@ -1,4 +1,4 @@
-import type { ActiveFocusState, FocusPhase, FocusPhaseKind, FocusPlan, FocusSegment, FocusSession } from "./types";
+import type { ActiveFocusState, FocusPhase, FocusPhaseKind, FocusPlan, FocusSession } from "./types";
 import { closeSmartPhase, phasePauseIntervals } from "./smart-focus-clock";
 
 export function phaseSeconds(phase: FocusPhase, now: number): number {

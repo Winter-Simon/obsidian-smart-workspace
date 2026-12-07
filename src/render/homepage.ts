@@ -1,4 +1,3 @@
-import { todayDateOnly } from "../utils/date";
 import { visibleWorkspaceLevel } from "../data/navigation";
 import SmartHomepagePlugin from "../main";
 import { loadDecisions, loadReviews } from "../data/decisions";
@@ -7,7 +6,7 @@ import { loadDossierData } from "../data/dossiers";
 import { SmartModuleId } from "../settings";
 import { patchHeaderContext, patchWorkspaceNavLevel } from "./header";
 import { setWorkspacePage, ensureHomepageShell, applyRootAppearance } from "./workspace-shell";
-import { dispatchModuleState, patchFeedbackStrip, patchTodayMainlineProjection, renderDispatchConsole, renderDispatchModule } from "./workspace";
+import { dispatchModuleState, patchFeedbackStrip, patchTodayMainlineProjection, renderDispatchModule } from "./workspace";
 import { renderProjectWorkspace } from "./projects";
 import { disposeMarkdownPanes } from "./markdown";
 import { renderDossier } from "./dossier";
@@ -452,41 +451,7 @@ export async function refreshStatisticsWorkspace(plugin: SmartHomepagePlugin, ro
   if (scroller) scroller.scrollTop = scrollTop;
 }
 
-function syncStableDom(current: HTMLElement, fresh: HTMLElement): void {
-  syncAttributes(current, fresh);
-  const original = Array.from(current.childNodes);
-  const nextChildren = Array.from(fresh.childNodes);
-  const keyed = new Map(original.flatMap((node) => node instanceof HTMLElement && node.dataset.smartKey
-    ? [[node.dataset.smartKey, node] as const]
-    : []));
-  nextChildren.forEach((next, index) => {
-    const key = next instanceof HTMLElement ? next.dataset.smartKey : "";
-    const existing = key ? keyed.get(key) : original[index];
-    if (existing instanceof HTMLElement && next instanceof HTMLElement && existing.tagName === next.tagName && existing.className === next.className) {
-      syncStableDom(existing, next);
-      const position = current.childNodes[index];
-      if (position !== existing) current.insertBefore(existing, position ?? null);
-      return;
-    }
-    if (existing instanceof Text && next instanceof Text) {
-      if (existing.data !== next.data) existing.data = next.data;
-      return;
-    }
-    const position = current.childNodes[index];
-    if (position) position.replaceWith(next);
-    else current.appendChild(next);
-  });
-  while (current.childNodes.length > nextChildren.length) current.lastChild?.remove();
-}
 
-function syncAttributes(current: HTMLElement, fresh: HTMLElement): void {
-  Array.from(current.attributes).forEach((attribute) => {
-    if (!fresh.hasAttribute(attribute.name)) current.removeAttribute(attribute.name);
-  });
-  Array.from(fresh.attributes).forEach((attribute) => {
-    if (current.getAttribute(attribute.name) !== attribute.value) current.setAttribute(attribute.name, attribute.value);
-  });
-}
 
 interface ModuleFocusState {
   key: string;
@@ -496,8 +461,8 @@ interface ModuleFocusState {
 }
 
 function captureFocus(module: HTMLElement): ModuleFocusState | null {
-  const active = document.activeElement;
-  if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) || !module.contains(active)) return null;
+  const active = module.ownerDocument.activeElement;
+  if (!(active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement)) || !module.contains(active)) return null;
   const key = active.dataset.smartFocusKey;
   if (!key) return null;
   return { key, value: active.value, selectionStart: active.selectionStart, selectionEnd: active.selectionEnd };

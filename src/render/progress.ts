@@ -17,16 +17,16 @@ export function renderProgress(plugin: SmartHomepagePlugin, parent: HTMLElement,
   root.style.setProperty("--smart-progress-duration", plugin.settings.progressAnimationEnabled ? `${plugin.settings.progressAnimationDuration}ms` : "0ms");
 
   if (mode === "ring") {
-    const svg = document.createElementNS(SVG_NS, "svg");
+    const svg = root.ownerDocument.createElementNS(SVG_NS, "svg");
     svg.setAttribute("viewBox", "0 0 44 44");
     svg.setAttribute("aria-hidden", "true");
     svg.classList.add("smart-progress-svg");
-    const track = document.createElementNS(SVG_NS, "circle");
+    const track = root.ownerDocument.createElementNS(SVG_NS, "circle");
     track.setAttribute("cx", "22");
     track.setAttribute("cy", "22");
     track.setAttribute("r", "18");
     track.classList.add("smart-progress-ring-track");
-    const indicator = document.createElementNS(SVG_NS, "circle");
+    const indicator = root.ownerDocument.createElementNS(SVG_NS, "circle");
     indicator.setAttribute("cx", "22");
     indicator.setAttribute("cy", "22");
     indicator.setAttribute("r", "18");

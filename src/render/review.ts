@@ -385,31 +385,6 @@ function renderMaterials(plugin: SmartHomepagePlugin, parent: HTMLElement, mater
   });
 }
 
-function renderMaterialQueueItem(plugin: SmartHomepagePlugin, parent: HTMLElement, material: ThoughtMaterialItem): void {
-  const displayTitle = reviewMaterialTitle(material.title);
-  const row = parent.createDiv("sws-review-queue-item");
-  row.tabIndex = 0;
-  row.setAttribute("role", "button");
-  row.setAttribute("aria-label", `切换为当前甄别：${displayTitle}`);
-  const copy = row.createDiv("sws-review-queue-item-copy");
-  copy.createDiv({ text: displayTitle, cls: "sws-review-queue-item-title" });
-  copy.createDiv({ text: material.preview.join(" · ") || material.body.slice(0, 88) || "（无正文）", cls: "sws-review-queue-item-preview" });
-  copy.createDiv({ text: material.date, cls: "sws-review-queue-item-meta" });
-  const more = createIconButton(row, { icon: "ellipsis", label: `${displayTitle} 更多操作`, className: "sws-review-queue-more" });
-  more.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const menu = new Menu();
-    menu.addItem((entry) => entry.setTitle("打开来源日记").setIcon("file-text").onClick(() => void plugin.openFile(material.file)));
-    menu.showAtMouseEvent(event);
-  });
-  const select = () => void plugin.selectReviewThoughtMaterial(material);
-  row.addEventListener("click", select);
-  row.addEventListener("keydown", (event) => {
-    if (event.target !== row || (event.key !== "Enter" && event.key !== " ")) return;
-    event.preventDefault();
-    select();
-  });
-}
 
 function renderMaterialRow(plugin: SmartHomepagePlugin, parent: HTMLElement, material: ThoughtMaterialItem, compact: boolean, current = false): HTMLElement {
   const pending = material.status === "待甄别";
@@ -515,11 +490,6 @@ function renderOpinionRow(plugin: SmartHomepagePlugin, parent: HTMLElement, opin
   }
 }
 
-function addReviewOverviewMetric(parent: HTMLElement, label: string, value: number, active: boolean): void {
-  const item = parent.createDiv(`sws-review-overview-metric${active ? " is-active" : ""}`);
-  item.createSpan({ text: label, cls: "sws-review-overview-label" });
-  item.createSpan({ text: String(value), cls: "sws-review-overview-value" });
-}
 
 function reviewMaterialTitle(value: string): string {
   const normalized = value.trim().replace(/^\s*(?:(?:第\s*)?(?:\d+(?:\.\d+)*|[一二三四五六七八九十百]+)(?:\s*[.．、:：)）-]\s*|\s+))+/, "").trim();

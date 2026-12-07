@@ -1,3 +1,4 @@
+import { createIdSuffix } from "../utils/stable-id";
 import type { App, TFile } from "obsidian";
 import { findHeadingSection, parseSemanticHeading, setTaskCompletion } from "../utils/markdown";
 import { parseTodoLine, serializeTodoLine } from "./todo-line";
@@ -55,7 +56,7 @@ const LEGACY_METRIC_DELTA_MARKER = /<!--\s*sws:project-metric-delta:([A-Za-z0-9.
 const MACHINE_SECTION_SUBJECTS = new Set(["项目日志", "指标记录", "度量记录", "执行记录", "历史记录", "周期执行记录"]);
 
 export function createProjectTaskStableId(randomUuid?: () => string): string {
-  const uuid = randomUuid?.() ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const uuid = createIdSuffix(randomUuid);
   return `PT-${uuid.toLocaleUpperCase()}`;
 }
 

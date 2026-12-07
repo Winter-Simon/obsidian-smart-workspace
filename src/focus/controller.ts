@@ -193,7 +193,7 @@ export class FocusController {
       this.nextPersistenceRetryAt = 0;
       this.current = null;
       this.clockAnchor = null;
-    } catch (error) {
+    } catch {
       this.persistenceFailures++;
       this.pendingActivePersist = null;
       this.nextPersistenceRetryAt = performance.now() + this.persistenceRetryDelayMs;

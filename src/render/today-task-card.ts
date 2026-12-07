@@ -2,7 +2,7 @@ import { Menu, setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import type { TodayTodo } from "../data/todo-types";
 import { selectedTaskId, showActionError, type TaskSelectionCallbacks } from "./r1-task";
-import { calculateR1TaskProgress, taskWeight } from "../data/r1-task-progress";
+import { calculateR1TaskProgress } from "../data/r1-task-progress";
 import { createTodayTaskCardElements } from "./today-card-elements";
 
 /** Today's task card is a presentation of the original owner, not another task model. */

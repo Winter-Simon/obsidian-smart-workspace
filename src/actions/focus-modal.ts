@@ -260,7 +260,7 @@ export class FocusStartModal extends Modal {
     }, 0);
     picker.addEventListener("focusout", deferClose); panel.addEventListener("focusout", deferClose);
     const outside = (event: PointerEvent) => {
-      if (!panel.hidden && event.target instanceof Node && !panel.contains(event.target) && !picker.contains(event.target)) close();
+      if (!panel.hidden && event.targetNode?.instanceOf(Node) && !panel.contains(event.targetNode) && !picker.contains(event.targetNode)) close();
     };
     doc.addEventListener("pointerdown", outside, true); view?.addEventListener("resize", place);
     this.sourcePickerCleanup = () => {

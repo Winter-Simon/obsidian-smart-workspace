@@ -24,8 +24,7 @@ import { partitionTodayProjectActions, type TodayProjectAction } from "../../dat
 import { consecutiveTodayProjectActionRuns } from "../../data/today-action-groups";
 import { discreteQuotaIntegerHint } from "../../data/today-quota-presentation";
 import { createSplitHandle } from "../split";
-import { createButton, createIconButton, createStatusBadge } from "../../ui/primitives";
-import { animateTodoReorder, captureTodoRects } from "../todo-motion";
+import { createIconButton, createStatusBadge } from "../../ui/primitives";
 
 interface QueueExpansionEntry {
   key: string;
@@ -135,7 +134,7 @@ function renderProjectActions(plugin: SmartHomepagePlugin, parent: HTMLElement, 
       icon: "calendar-plus",
       label,
       className: `sws-today-project-dispatch-trigger${pendingDispatchCount > 0 ? " is-pending" : ""}`,
-      onClick: (event) => void openTodayProjectDispatchMenu(plugin, event, pendingDispatchIds)
+      onClick: (event) => void openTodayProjectDispatchMenu(plugin, dispatch, event, pendingDispatchIds)
     });
     dispatch.dataset.pendingCount = String(pendingDispatchCount);
   }
@@ -167,16 +166,15 @@ function renderProjectActions(plugin: SmartHomepagePlugin, parent: HTMLElement, 
 let closeProjectDispatchPicker: (() => void) | null = null;
 
 /** Searchable, bounded selector for pending projects (not another full modal). */
-async function openTodayProjectDispatchMenu(plugin: SmartHomepagePlugin, event: MouseEvent, pendingDispatchIds: string[]): Promise<void> {
+async function openTodayProjectDispatchMenu(plugin: SmartHomepagePlugin, anchor: HTMLElement, event: MouseEvent, pendingDispatchIds: string[]): Promise<void> {
   closeProjectDispatchPicker?.();
-  const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
   const data = await plugin.ensureProjectWorkspaceData();
   const pending = new Set(pendingDispatchIds);
   const projects = data.projects
     .filter(project => project.lifecycleState === "running" && pending.has(project.stableId))
     .sort((a, b) => (a.remainingDays ?? Infinity) - (b.remainingDays ?? Infinity));
   if (!projects.length) { new Notice("今日项目调度已全部处理。"); return; }
-  const doc = anchor?.ownerDocument ?? document;
+  const doc = anchor.ownerDocument;
   const view = doc.defaultView;
   const popover = doc.createElement("div");
   popover.className = "sws-project-dispatch-picker";
@@ -205,7 +203,7 @@ async function openTodayProjectDispatchMenu(plugin: SmartHomepagePlugin, event: 
   };
   const dismiss = () => close();
   const onOutside = (pointer: PointerEvent) => {
-    if (pointer.target instanceof Node && !popover.contains(pointer.target) && !anchor?.contains(pointer.target)) close();
+    if (pointer.targetNode?.instanceOf(Node) && !popover.contains(pointer.targetNode) && !anchor?.contains(pointer.targetNode)) close();
   };
   const onKeys = (key: KeyboardEvent) => {
     if (!popover.contains(doc.activeElement)) return;
@@ -566,7 +564,7 @@ function renderQuantityInput(plugin: SmartHomepagePlugin, parent: HTMLElement, o
     display(value);
     input.disabled = true;
     controls.setAttr("aria-busy", "true");
-    const activeControl = document.activeElement instanceof HTMLElement && controls.contains(document.activeElement) ? document.activeElement : null;
+    const activeControl = controls.ownerDocument.activeElement?.instanceOf(HTMLElement) && controls.contains(controls.ownerDocument.activeElement) ? controls.ownerDocument.activeElement : null;
     try {
       if (!await options.onCommit(value, previous)) {
         displayedCurrent = previous;
@@ -681,7 +679,7 @@ function renderUnifiedQueue(plugin: SmartHomepagePlugin, parent: HTMLElement, to
   };
   const syncActiveOrdinals = (): void => {
     Array.from(list.children).forEach((child, index) => {
-      if (!(child instanceof HTMLElement) || !child.matches(".smart-homepage-todo")) return;
+      if (!(child.instanceOf(HTMLElement)) || !child.matches(".smart-homepage-todo")) return;
       const order = child.querySelector<HTMLElement>(".sws-queue-order");
       if (order) order.textContent = String(index + 1).padStart(2, "0");
     });
@@ -689,7 +687,7 @@ function renderUnifiedQueue(plugin: SmartHomepagePlugin, parent: HTMLElement, to
   const insertByRank = (parent: HTMLElement, row: HTMLElement, groupImportant: boolean): void => {
     const rank = Number(row.dataset.swsTodoRank ?? Number.MAX_SAFE_INTEGER);
     const next = Array.from(parent.children).find((child) => {
-      if (!(child instanceof HTMLElement) || !child.matches(".smart-homepage-todo")) return false;
+      if (!(child.instanceOf(HTMLElement)) || !child.matches(".smart-homepage-todo")) return false;
       if (parent === list) {
         const childImportant = child.dataset.swsTodoImportant === "true";
         if (childImportant !== groupImportant) return groupImportant && !childImportant;
@@ -699,7 +697,7 @@ function renderUnifiedQueue(plugin: SmartHomepagePlugin, parent: HTMLElement, to
     parent.insertBefore(row, next ?? null);
   };
   const syncQueueGrouping = (): void => {
-    const rows = Array.from(list.children).filter((child): child is HTMLElement => child instanceof HTMLElement && child.matches(".smart-homepage-todo"));
+    const rows = Array.from(list.children).filter((child): child is HTMLElement => child.instanceOf(HTMLElement) && child.matches(".smart-homepage-todo"));
     rows.forEach((row) => { row.removeClass("is-key-start", "is-ordinary-start"); row.hidden = false; });
     const importantRows = rows.filter((row) => row.dataset.swsTodoImportant === "true");
     const ordinaryRows = rows.filter((row) => row.dataset.swsTodoImportant !== "true");

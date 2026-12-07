@@ -1,3 +1,4 @@
+import { createIdSuffix } from "../utils/stable-id";
 import { addDateOnlyDays, dateOnlyOrdinal, startOfDateOnlyWeek, todayDateOnly } from "../utils/date";
 import { findHeadingSection, parseSemanticHeading } from "../utils/markdown";
 import { formatMetricTarget, formatMetricValue } from "./project-metric-presentation";
@@ -88,7 +89,7 @@ const METRIC_MARKER = /<!--\s*sws:metric:([A-Za-z0-9._-]+)\s*-->/;
 const RECORD_ROW = /^\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*(-?\d+(?:\.\d+)?)\s*\|\s*(.*?)\s*\|\s*$/;
 
 export function createMetricStableId(randomUuid?: () => string): string {
-  const uuid = randomUuid?.() ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const uuid = createIdSuffix(randomUuid);
   return `metric-${uuid.toLocaleLowerCase()}`;
 }
 

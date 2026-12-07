@@ -14,9 +14,9 @@ export interface FocusOrbPreviewModel {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function svgElement<K extends keyof SVGElementTagNameMap>(
-  tag: K, attributes: Record<string, string | number> = {},
+  doc: Document, tag: K, attributes: Record<string, string | number> = {},
 ): SVGElementTagNameMap[K] {
-  const element = document.createElementNS(SVG_NS, tag);
+  const element = doc.createElementNS(SVG_NS, tag);
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value));
   return element;
 }
@@ -34,12 +34,12 @@ function mix(front: string, back: string, amount: number): string {
   const r = a.map((v, i) => Math.round(v * amount + b[i] * (1 - amount)));
   return '#' + r.map(v => v.toString(16).padStart(2, '0')).join('');
 }
-function strokeArc(radius: number, width: number, gap: number, fraction: number, color: string): SVGElement | null {
+function strokeArc(doc: Document, radius: number, width: number, gap: number, fraction: number, color: string): SVGElement | null {
   if (fraction <= 0) return null;
   const capAngle = Math.asin(Math.min(.99, width / (2 * radius))) * 180 / Math.PI;
   const available = Math.max(.01, 360 - gap - 2 * capAngle);
   const sweep = Math.min(available, available * fraction);
-  if (gap === 0 && fraction >= .99999) return svgElement('circle',
+  if (gap === 0 && fraction >= .99999) return svgElement(doc, 'circle',
     { cx: 30, cy: 30, r: radius, fill: 'none', stroke: color, 'stroke-width': width });
   const point = (angle: number) => {
     const a = angle * Math.PI / 180;
@@ -47,7 +47,7 @@ function strokeArc(radius: number, width: number, gap: number, fraction: number,
   };
   const start = -90 + gap / 2 + capAngle;
   const a = point(start), b = point(start + sweep);
-  return svgElement('path', {
+  return svgElement(doc, 'path', {
     d: 'M ' + a.x + ' ' + a.y + ' A ' + radius + ' ' + radius +
       ' 0 ' + (sweep > 180 ? 1 : 0) + ' 1 ' + b.x + ' ' + b.y,
     fill: 'none', stroke: color, 'stroke-width': width,
@@ -64,12 +64,13 @@ function readableInk(face: string): string {
 export function renderFocusOrbPreview(
   container: HTMLElement, input: FocusOrbPreviewModel, dark: boolean,
 ): SVGSVGElement {
+  const doc = container.ownerDocument;
   const { size, followTheme } = {
     size: normalizeFocusOrbSize(input.size),
     followTheme: input.followTheme,
   };
   const a = normalizeFocusOrbAppearance(input.appearance);
-  const themeAccent = getComputedStyle(document.body).getPropertyValue('--interactive-accent').trim() || '#8269b7';
+  const themeAccent = container.win.getComputedStyle(doc.body).getPropertyValue('--interactive-accent').trim() || '#8269b7';
   const face = followTheme ? (dark ? '#292832' : '#fffefc') : a.faceColor;
   const progressColor = followTheme ? themeAccent : a.progressColor;
   const trackColor = followTheme
@@ -78,27 +79,27 @@ export function renderFocusOrbPreview(
   const radius = a.innerRadius;
   const width = a.innerStroke;
   const faceRadius = focusOrbFaceRadius(a);
-  const svg = svgElement('svg', {
+  const svg = svgElement(doc, 'svg', {
     viewBox: '0 0 60 60', width: size, height: size,
     role: 'img', 'aria-label': '番茄钟外观预览 ' + (input.clock || '24:17'),
     'data-face-radius': faceRadius.toFixed(2),
     'data-outer-visible': String(a.outerVisible),
   });
   svg.classList.add('sws-focus-orb-preview');
-  svg.append(svgElement('circle', { cx: 30, cy: 30, r: faceRadius, fill: face }));
-  if (a.outerVisible) svg.append(svgElement('circle', {
+  svg.append(svgElement(doc, 'circle', { cx: 30, cy: 30, r: faceRadius, fill: face }));
+  if (a.outerVisible) svg.append(svgElement(doc, 'circle', {
     cx: 30, cy: 30, r: a.outerRadius, fill: 'none', stroke: outerColor, 'stroke-width': a.outerStroke,
   }));
-  const track = strokeArc(radius, width, a.angularGapDegrees, 1, trackColor);
+  const track = strokeArc(doc, radius, width, a.angularGapDegrees, 1, trackColor);
   if (track) {
     track.setAttribute('opacity', (a.unfilledTrackOpacity / 100).toFixed(2));
     svg.append(track);
   }
-  const filled = strokeArc(radius, width, a.angularGapDegrees,
+  const filled = strokeArc(doc, radius, width, a.angularGapDegrees,
     Math.max(0, Math.min(1, (input.remainingPercent ?? 47) / 100)), progressColor);
   if (filled) svg.append(filled);
 
-  const tomato = svgElement('text', {
+  const tomato = svgElement(doc, 'text', {
     x: 30, y: a.iconTop + a.iconSize * .87,
     'font-size': a.iconSize, 'text-anchor': 'middle',
     'font-family': '"Segoe UI Emoji",sans-serif',
@@ -106,7 +107,7 @@ export function renderFocusOrbPreview(
   tomato.textContent = '🍅';
   svg.append(tomato);
   const font = normalizeFocusFontFamily(input.numericFont, DEFAULT_FOCUS_NUMERIC_FONT);
-  const clock = svgElement('text', {
+  const clock = svgElement(doc, 'text', {
     x: 30, y: a.clockVisualCenterY, 'text-anchor': 'middle',
     'dominant-baseline': 'central', fill: readableInk(face),
     'font-family': font, 'font-size': a.clockRequestedSize,
@@ -136,6 +137,6 @@ export function renderFocusOrbPreview(
   if (svg.isConnected) fit();
   // Hidden panes have zero metrics until selected. This also handles late font
   // availability without storing a calculated font size as a user preference.
-  void document.fonts?.ready.then(() => { if (svg.isConnected) fit(); });
+  void doc.fonts?.ready.then(() => { if (svg.isConnected) fit(); });
   return svg;
 }

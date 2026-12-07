@@ -129,7 +129,8 @@ export function queueAutoScrollVelocity(pointerY: number, viewportTop: number, v
 }
 
 export function isQueueDragExcludedTarget(target: EventTarget | null, row: HTMLElement): boolean {
-  if (typeof Element === "undefined" || !(target instanceof Element)) return true;
+  const elementType = row.ownerDocument.defaultView?.Element;
+  if (!elementType || !(target instanceof elementType)) return true;
   const element = target.closest(QUEUE_DRAG_EXCLUSION_SELECTOR);
   return Boolean(element && element !== row && row.contains(element));
 }
@@ -198,14 +199,14 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
 
   const onPointerDown = (event: PointerEvent) => {
     if (disposed || event.button !== 0 || event.isPrimary === false) return;
-    const target = event.target instanceof Element ? event.target : null;
+    const target = event.targetNode?.instanceOf(Element) ? event.targetNode : null;
     const candidateRow = target?.closest<HTMLElement>(rowSelector);
     if (!candidateRow || candidateRow.parentElement !== list) return;
     const row: HTMLElement = candidateRow;
     const handle = handleSelector && target?.closest(handleSelector);
     const taskSurface = options.dragActivationSelector ? target?.closest(options.dragActivationSelector) : null;
     const bodyCanDrag = isFinePointer(event.pointerType) && Boolean(taskSurface && row.contains(taskSurface));
-    const excluded = isQueueDragExcludedTarget(event.target, row);
+    const excluded = isQueueDragExcludedTarget(event.targetNode, row);
     if (!canStartQueueCardDrag(event.pointerType, Boolean(handle), bodyCanDrag, excluded, Boolean(options.wholeRow))) return;
     const key = row.getAttribute(keyAttribute) ?? "";
     const candidateEntry = entryByKey.get(key);
@@ -233,7 +234,6 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
     let targetIndex = -1;
     let animationFrame = 0;
     let visualFrame = 0;
-    let restoreTimer = 0;
     let disconnectObserver: MutationObserver | null = null;
     let rows: QueueRow<T>[] = [];
     let sourceIndex = -1;
@@ -350,7 +350,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       // the gesture's global lock until a timer or filesystem receipt blocks
       // the next drag even though the pointer has already been released.
       if (duration === 0) cleanup();
-      else restoreTimer = ownerWindow.setTimeout(cleanup, duration);
+      else ownerWindow.setTimeout(cleanup, duration);
     };
 
     const teardownListeners = () => {
@@ -391,7 +391,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       options.onDragStart?.(movingEntry.item);
       const movingGroupKey = options.groupKey?.(movingEntry.item);
       rows = Array.from(list.children)
-        .filter((child): child is HTMLElement => child instanceof HTMLElement && child.matches(rowSelector) && !child.hidden)
+        .filter((child): child is HTMLElement => child.instanceOf(HTMLElement) && child.matches(rowSelector) && !child.hidden)
         .map((element) => {
           const entry = entryByKey.get(element.getAttribute(keyAttribute) ?? "");
           if (!entry || (options.groupKey && options.groupKey(entry.item) !== movingGroupKey)) return null;

@@ -1,6 +1,6 @@
 import { assertLegacyDailyTodoResolutionAllowed } from "./daily-todo-fence";
 import type { App } from "obsidian";
-import { createDailySidecar, dailySidecarPath, normalizeDailySidecar, readDailySidecar, type DailySidecar } from "./daily-sidecar";
+import { dailySidecarPath, normalizeDailySidecar, readDailySidecar, type DailySidecar } from "./daily-sidecar";
 import { appendDailyJournal, listJournalDates, readDailyJournal, type DailyJournalConflict } from "./daily-sidecar-journal";
 import { DailySyncConflictError } from "./daily-sidecar-merge";
 import { trackWriteOperation } from "../utils/write-lifecycle";

@@ -3,7 +3,7 @@ import { addDays, formatDate, formatTime, parseDateOnly, todayDateOnly } from ".
 import type { ProjectCreateOptions, ProjectCreateValue } from "../data/projects";
 import { validateProjectDateRange } from "../data/project-create";
 import type { HealthFinding } from "../data/health-check";
-import type { SubTodoDetailsValue, TodoChildDraft, TodoDetailsValue } from "../data/todo-types";
+import type { SubTodoDetailsValue, TodoDetailsValue } from "../data/todo-types";
 import type { TodoReminderDraft } from "../data/todo-reminder";
 import { serializeReminderDraft } from "../data/todo-reminder";
 import type { ProjectCover } from "../data/project-storage";

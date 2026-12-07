@@ -10,7 +10,6 @@ import { createCalendarWeekScroll } from './calendar-week-scroll';
 import { calendarMonthVisibleCount, calendarTodoMonthRowCapacity } from './calendar-layout';
 import { captureCalendarPerspectiveMotion, type CalendarPerspectiveMotion } from './calendar-perspective-motion';
 import { createCalendarWorkspaceElements, createCalendarStage, createCalendarMonthSurface, createCalendarOverviewElements, createCalendarOverviewDay, createCalendarEventStrip, createCalendarHeaderControls, createCalendarDayInspectorFrame } from './calendar-elements';
-import { iconButton } from './shared';
 import type { DiaryCalendarKeyEvents, DiaryHistory } from '../data/diary';
 import type { CalendarProjectDeadline } from '../data/calendar-project-deadlines';
 import {

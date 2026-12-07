@@ -989,7 +989,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         jump.onclick = () => {
           const anchor = target();
           if (!anchor) return;
-          if (anchor.parentElement instanceof HTMLDetailsElement) anchor.parentElement.open = true;
+          if (anchor.parentElement?.instanceOf(HTMLDetailsElement)) anchor.parentElement.open = true;
           setOpen(false);
           anchor.tabIndex = -1;
           anchor.focus({preventScroll:true});

@@ -4,15 +4,14 @@ import { preserveLegacyTodoSections } from "./legacy-todo-sections";
 import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled, legacyTodoRetiredForActiveView } from "./daily-todo-fence";
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
-import { addDays, diaryDatePath, formatDate, lastNDates, todayDateOnly, todayPath, parseDateOnly } from "../utils/date";
-import { appendUnderHeading, countMeaningfulLines, extractSectionLines, findHeadingSection, parseTasks, type ParsedTask, setTaskCompletion } from "../utils/markdown";
+import { addDays, diaryDatePath, formatDate, lastNDates, todayDateOnly, parseDateOnly } from "../utils/date";
+import { appendUnderHeading, countMeaningfulLines, extractSectionLines, findHeadingSection, setTaskCompletion } from "../utils/markdown";
 import { ensureTodayTodoStableIds, parseTodayTodosCore, locateTodoTask } from "./todo-parse";
-import { serializeTodoLine } from "./todo-line";
 import type { SubTodoDetailsValue, TodoDetailsValue, TodoLocator, TodoQuantity, TodaySubTodo, TodayTodo } from "./todo-types";
-import { expectedDailyTasksForDate, readDailyTaskTemplate, reconcileDailyTaskContent } from "./daily-tasks";
+import { expectedDailyTasksForDate, readDailyTaskTemplate } from "./daily-tasks";
 import { habitObligationSatisfied, loadHabitDefinitions, type HabitDefinition } from "./habits";
-import { addTodoStableMarker, appendSubTodoAt, deleteTodoBlock, deleteTodoLine, replaceTodoBlockDetails, replaceTodoLineDetails, setTodoImportantMarker } from "./todo-edit";
-import { insertUserCreatedTopLevelTodo, placeTopLevelTodo, reorderSiblingSubTodo, reorderTopLevelTodo, setTodoImportantAndReposition, type TodoMoveDirection, type TodoPlacement } from "./todo-reorder";
+import { addTodoStableMarker, appendSubTodoAt, deleteTodoBlock, deleteTodoLine, replaceTodoBlockDetails, replaceTodoLineDetails } from "./todo-edit";
+import { placeTopLevelTodo, reorderSiblingSubTodo, reorderTopLevelTodo, setTodoImportantAndReposition, type TodoMoveDirection, type TodoPlacement } from "./todo-reorder";
 import { updateTodoLineQuantity } from "./todo-line";
 import { ensureExistingOrCreate, replaceDiaryRecord, missingRequiredDiaryProperties } from "./diary-editor";
 import { ensureVaultFolder } from "./ensure-vault-folder";
@@ -245,11 +244,6 @@ function ensureDiaryDateMetadata(content: string, date: string): string {
   return `---\n${withDate.replace(/\n+$/, "")}\n---${content.slice(end + 3)}`;
 }
 
-function extractTodoSectionBody(content: string, heading: string): string {
-  const section = findHeadingSection(content, heading);
-  if (!section) return "";
-  return content.split(/\r?\n/).slice(section.startLine + 1, section.endLine).join("\n").trim();
-}
 
 
 export interface FlashnoteWriteResult {
@@ -1158,21 +1152,6 @@ function setTaskLineCompletion(line: string, completed: boolean): string {
   return line.replace(/^(\s*-\s+)\[[ xX]\]/, `$1[${completed ? "x" : " "}]`);
 }
 
-function normalizeTodoMetaLines(lines: string[], todo: TodayTodo): void {
-  for (let index = todo.endLine - 1; index > todo.line; index--) {
-    if (lines[index].trim() === "") {
-      lines.splice(index, 1);
-    }
-  }
-
-  const end = Math.min(todo.endLine, lines.length);
-  for (let index = todo.line + 1; index < end; index++) {
-    lines[index] = lines[index]
-      .replace(/^(\s+)-\s+任务描述：\s*(.*)$/, "$1<small>任务描述：$2</small>")
-      .replace(/^(\s+)任务描述：\s*(.*)$/, "$1<small>任务描述：$2</small>")
-      .replace(/^(\s+)提醒时间：/, "$1- 提醒时间：");
-  }
-}
 
 function findTodoBlockEnd(lines: string[], startLine: number): number {
   for (let index = startLine + 1; index < lines.length; index++) {
@@ -1191,12 +1170,6 @@ function findTodoMetaLine(lines: string[], startLine: number, field: string): nu
   return null;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
 
 /** Original diary Owner's narrow non-Todo read port. Does not consult sidecars,
  * load habits, reconcile task identities, create a file or invoke any writer. */
@@ -1329,9 +1302,6 @@ function findFirstSection(content: string, headings: string[]) {
   return null;
 }
 
-function escapeTodoHtml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 export function tomorrow(): Date {
   return addDays(new Date(), 1);

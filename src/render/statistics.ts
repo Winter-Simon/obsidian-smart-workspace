@@ -6,12 +6,9 @@ import type { StatisticsTab, StatisticsTrendRange } from "../main";
 import type { WeekDiaryDay } from "../data/diary";
 import type { HabitDashboardItem, HabitExecution } from "../data/habits";
 import { calculateBestHabitStreak, calculateHabitStreak, habitDayStatus, habitStreakUnit } from "../data/habits";
-import { buildMonthTrend, buildRollingAverage, eligibleRecordedDays, hasRecordedHistory, executionComparison, gapStatisticsSummary, habitTooltipLines, literalRecordText, mondayFirstMonthLeading, splitExecutionWindows, trendDateTickIndices, trendPlotY, TREND_PLOT_HEIGHT, TREND_PLOT_TOP, TREND_VIEW_HEIGHT, yearHeatmapLevel, yearTooltipLines, type GapStatisticsSummary, type MonthTrendPoint } from "../data/statistics";
+import { buildMonthTrend, buildRollingAverage, eligibleRecordedDays, hasRecordedHistory, executionComparison, gapStatisticsSummary, habitTooltipLines, splitExecutionWindows, trendDateTickIndices, trendPlotY, TREND_PLOT_HEIGHT, TREND_PLOT_TOP, TREND_VIEW_HEIGHT, yearHeatmapLevel, yearTooltipLines, type GapStatisticsSummary, type MonthTrendPoint } from "../data/statistics";
 import { addDays, formatDate } from "../utils/date";
-import { bindStatisticsTooltip, StatisticsTooltipController } from "./statistics-tooltip";
-import { calculateStreakStatus, resolveStreakFact, resolveStreakRuleState, streakRuleVersionForDate } from "../feedback/streak";
-import { gradeForScore } from "../feedback/daily-outcome";
-import { gradeLabel } from "../feedback/presentation";
+import { StatisticsTooltipController } from "./statistics-tooltip";
 import type { WeeklyPlan } from "../data/weekly-focus";
 import type { FocusSession } from "../focus/types";
 import { buildFocusStatisticsSummary, type FocusMainlineIdentity } from "../focus/statistics";
@@ -380,151 +377,10 @@ function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today:
   frame.appendChild(svg);
 }
 
-function renderGradeDistribution(parent: HTMLElement, points: MonthTrendPoint[]): void {
-  const section = parent.createDiv("sws-statistics-grade-distribution");
-  section.createEl("h3", { text: "评级分布" });
-  const counts = new Map<string, number>([["S", 0], ["A", 0], ["B", 0], ["C", 0], ["D", 0]]);
-  points.forEach((point) => {
-    if (point.progress === null) return;
-    const grade = gradeForScore(point.progress);
-    const bucket = grade === "S" ? "S" : grade[0];
-    counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
-  });
-  const row = section.createDiv("sws-statistics-grade-distribution-row");
-  counts.forEach((count, grade) => {
-    const item = row.createSpan({ cls: "sws-statistics-grade-distribution-item grade-" + grade.toLowerCase() });
-    item.createEl("strong", { text: grade });
-    item.createSpan({ text: " " + count });
-  });
-}
 
-function renderMonth(plugin: SmartHomepagePlugin, parent: HTMLElement, days: WeekDiaryDay[]): void {
-  const today = formatDate(new Date());
-  const toolbar = createToolbar(parent, { label: "月统计导航", className: "sws-statistics-period" });
-  createButton(toolbar, { text: "‹", label: "上个月", onClick: () => plugin.shiftStatisticsMonth(-1) });
-  toolbar.createEl("strong", { text: monthTitle(plugin.statisticsMonthAnchor) });
-  createButton(toolbar, {
-    text: "›",
-    label: "下个月",
-    disabled: plugin.statisticsMonthAnchor.slice(0, 7) >= today.slice(0, 7),
-    onClick: () => plugin.shiftStatisticsMonth(1)
-  });
-  createButton(toolbar, { text: "回到本月", className: "sws-statistics-return-current", onClick: () => plugin.resetStatisticsMonth() });
-  const recorded = eligibleRecordedDays(days, today);
-  renderSummary(parent, recorded.length, average(recorded.map((day) => day.progress)), recorded.filter((day) => day.closed).length);
-  const monthDays = days.filter((day) => day.date.slice(0, 7) === plugin.statisticsMonthAnchor.slice(0, 7));
-  const trend = buildMonthTrend(monthDays, today);
-  const defaultDay = monthDays.find((day) => day.date === today) ?? monthDays.filter((day) => day.date <= today && hasRecordedHistory(day)).at(-1) ?? monthDays[0] ?? null;
-  let selectedDate = defaultDay?.date ?? "";
-  const report = parent.createDiv("sws-statistics-month-report");
-  const trendHost = report.createDiv("sws-statistics-trend-host");
-  const mapHost = report.createDiv("sws-statistics-date-map-host");
-  const detailHost = report.createDiv("sws-statistics-day-detail-host");
-  const updateSelection = (date: string) => {
-    selectedDate = date;
-    trendHost.empty();
-    mapHost.empty();
-    detailHost.empty();
-    renderMonthTrend(trendHost, trend, selectedDate, updateSelection);
-    renderMonthDateMap(plugin, mapHost, monthDays, today, selectedDate, updateSelection);
-    renderSelectedMonthDay(detailHost, monthDays.find((day) => day.date === selectedDate) ?? null, today, plugin);
-  };
-  updateSelection(selectedDate);
-}
 
-function renderMonthTrend(parent: HTMLElement, points: MonthTrendPoint[], selectedDate: string, selectDate: (date: string) => void): void {
-  const section = parent.createDiv("sws-statistics-trend");
-  const heading = section.createDiv("sws-statistics-section-heading");
-    heading.createEl("h3", { text: "月度完成度走势" });
-  heading.createSpan({ text: "缺失日保留为空段", cls: "smart-homepage-muted" });
-  const frame = section.createDiv("sws-statistics-trend-chart");
-  const doc = frame.ownerDocument;
-  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 900 ${TREND_VIEW_HEIGHT}`);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "当月每日进度趋势");
-  svg.classList.add("sws-statistics-trend-svg");
-  const xFor = (index: number) => points.length <= 1 ? 450 : 54 + index * (792 / (points.length - 1));
-  const yFor = (progress: number) => trendPlotY(progress);
-  [100, 50, 0].forEach((value) => {
-    const line = doc.createElementNS("http://www.w3.org/2000/svg", "line");
-    line.setAttribute("x1", "54"); line.setAttribute("x2", "846"); line.setAttribute("y1", String(yFor(value))); line.setAttribute("y2", String(yFor(value)));
-    line.classList.add("sws-statistics-trend-gridline");
-    svg.appendChild(line);
-    const label = doc.createElementNS("http://www.w3.org/2000/svg", "text");
-    label.setAttribute("x", "4"); label.setAttribute("y", String(yFor(value) + 4)); label.textContent = `${value}%`; label.classList.add("sws-statistics-trend-axis");
-    svg.appendChild(label);
-  });
-  const movingAverage = buildRollingAverage(points, 7);
-  let segment: number[] = [];
-  const flush = () => {
-    if (!segment.length) return;
-    const path = doc.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    path.setAttribute("points", segment.map((index) => `${xFor(index)},${yFor(movingAverage[index].progress!)}`).join(" "));
-    path.classList.add("sws-statistics-trend-average-line");
-    svg.appendChild(path);
-    segment = [];
-  };
-  movingAverage.forEach((point, index) => { if (point.progress === null) flush(); else segment.push(index); });
-  flush();
-  points.forEach((point, index) => {
-    const x = xFor(index);
-    if (point.progress === null) {
-      return;
-    }
-    const stem = doc.createElementNS("http://www.w3.org/2000/svg", "line");
-    stem.setAttribute("x1", String(x)); stem.setAttribute("x2", String(x)); stem.setAttribute("y1", String(yFor(0))); stem.setAttribute("y2", String(yFor(point.progress)));
-    stem.classList.add("sws-statistics-trend-raw-stem"); svg.appendChild(stem);
-    const pointEl = doc.createElementNS("http://www.w3.org/2000/svg", "circle");
-    pointEl.setAttribute("cx", String(x)); pointEl.setAttribute("cy", String(yFor(point.progress))); pointEl.setAttribute("r", point.date === selectedDate ? "5" : "3.5");
-    pointEl.setAttribute("tabindex", "0"); pointEl.setAttribute("role", "button"); pointEl.setAttribute("aria-label", `${point.date}；进度 ${Math.round(point.progress)}%${point.closed ? "；已收卷" : ""}`);
-    pointEl.classList.add("sws-statistics-trend-point");
-    if (point.date === selectedDate) pointEl.classList.add("is-selected");
-    if (point.date === formatDate(new Date())) pointEl.classList.add("is-today");
-    if (point.closed) pointEl.classList.add("is-closed");
-    pointEl.addEventListener("click", () => selectDate(point.date));
-    pointEl.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectDate(point.date); } });
-    svg.appendChild(pointEl);
-  });
-  frame.appendChild(svg);
-  const labels = section.createDiv("sws-statistics-trend-labels");
-  trendDateTickIndices(points.length).forEach((index) => {
-    const point = points[index];
-    labels.createSpan({ text: `${Number(point.date.slice(5, 7))}/${Number(point.date.slice(8))}`, cls: point.date === selectedDate ? "is-selected" : "" });
-  });
-}
 
-function renderMonthDateMap(plugin: SmartHomepagePlugin, parent: HTMLElement, days: WeekDiaryDay[], today: string, selectedDate: string, selectDate: (date: string) => void): void {
-  const section = parent.createDiv("sws-statistics-date-map");
-  section.createEl("h3", { text: "日期定位" });
-  const grid = section.createDiv("sws-statistics-date-map-grid");
-  ["一", "二", "三", "四", "五", "六", "日"].forEach((weekday) => grid.createDiv({ text: weekday, cls: "sws-statistics-date-map-weekday" }));
-  for (let index = 0; index < mondayFirstMonthLeading(plugin.statisticsMonthAnchor); index++) grid.createDiv("sws-statistics-date-map-blank");
-  days.forEach((day) => {
-    const future = day.date > today;
-    const progress = hasRecordedHistory(day) && !future ? Math.max(0, Math.min(100, day.progress)) : 0;
-    const classes = ["sws-statistics-date-map-day", day.date === selectedDate ? "is-selected" : "", day.date === today ? "is-today" : "", !hasRecordedHistory(day) ? "is-missing" : "", future ? "is-future" : "", day.closed ? "is-closed" : ""].filter(Boolean).join(" ");
-    const button = grid.createEl("button", { cls: classes, attr: { type: "button", "data-date": day.date, "aria-label": `${day.date}；${future ? "未来日期" : !hasRecordedHistory(day) ? "无日记数据" : `进度 ${Math.round(day.progress)}%`}` } });
-    button.style.setProperty("--sws-day-progress", `${progress}%`);
-    button.createSpan({ text: String(Number(day.date.slice(8))), cls: "sws-statistics-date-map-number" });
-    button.addEventListener("click", () => selectDate(day.date));
-  });
-}
 
-function renderSelectedMonthDay(parent: HTMLElement, day: WeekDiaryDay | null, today: string, plugin: SmartHomepagePlugin): void {
-  const section = parent.createDiv("sws-statistics-day-detail");
-  section.createEl("h3", { text: "所选日期" });
-  if (!day) { section.createDiv({ text: "本月暂无日期数据。", cls: "smart-homepage-empty" }); return; }
-  const future = day.date > today;
-  const meta = section.createDiv("sws-statistics-day-detail-meta");
-  meta.createEl("strong", { text: `${Number(day.date.slice(5, 7))}月${Number(day.date.slice(8, 10))}日` });
-  meta.createSpan({ text: future ? "未来日期" : hasRecordedHistory(day) ? `${Math.round(day.progress)}% · ${gradeLabel(gradeForScore(day.progress))}` : "无日记数据" });
-  if (!future && hasRecordedHistory(day)) meta.createSpan({ text: day.closed ? "已收卷" : "未收卷", cls: day.closed ? "is-closed" : "" });
-  const record = literalRecordText(day);
-  section.createDiv({ text: record || "暂无实录。", cls: record ? "sws-statistics-day-detail-record" : "sws-statistics-day-detail-empty" });
-  if (!day.exists && day.hasFrozenHistory) section.createDiv({ text: "日记源暂不可用，显示已保存的收卷记录。", cls: "smart-homepage-muted" });
-  if (day.exists && day.file) createButton(section, { text: "打开日记", onClick: () => plugin.openCalendarDiary(day.date) });
-}
 
 function renderYear(plugin: SmartHomepagePlugin, parent: HTMLElement, days: WeekDiaryDay[]): void {
   const today = formatDate(new Date());
@@ -583,7 +439,6 @@ function summaryValue(parent: HTMLElement, label: string, value: string): void {
 }
 
 function average(values: number[]): number | null { return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null; }
-function monthTitle(value: string): string { const [year, month] = value.slice(0, 7).split("-"); return `${year} 年 ${Number(month)} 月`; }
 export function disposeStatisticsTooltips(root: Element): void {
   const owners = [root, ...Array.from(root.querySelectorAll("[data-statistics-tooltip-owner]"))];
   owners.forEach((owner) => { statisticsTooltipControllers.get(owner)?.dispose(); statisticsTooltipControllers.delete(owner); });

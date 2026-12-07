@@ -11,7 +11,7 @@ import {
   calendarOutlookScheduleOrder, calendarOutlookVisibleSchedule,
   isoWeekNumber, monthAnchor, todoMatchesCalendarFilter, calendarTodoVisibleInCalendar, type CalendarDayCell, type CalendarDaySummary, type CalendarListSection, type CalendarPerspective
 } from "../data/calendar";
-import { calendarDayMenuActions, calendarTodoMenuPolicy, type CalendarTodoMenuAction } from "../data/calendar-menu";
+import { calendarTodoMenuPolicy, type CalendarTodoMenuAction } from "../data/calendar-menu";
 import { calendarIndexFor } from "../data/calendar-index";
 import { loadInboxTodos } from "../data/calendar-mutation";
 import { loadProjects, type ProjectItem } from "../data/projects";
@@ -28,14 +28,14 @@ import {
   projectQuantityPresentation,
   quantityEditorOwnedBy
 } from "../data/todo-presentation";
-import { addDateOnlyDays, compareDateOnly, parseDateOnly, startOfDateOnlyWeek, todayDateOnly } from "../utils/date";
+import { addDateOnlyDays, parseDateOnly, startOfDateOnlyWeek, todayDateOnly } from "../utils/date";
 import { iconButton } from "./shared";
 import { renderProgress, updateProgress } from "./progress";
 import { attachQueueLiveDrag } from "./queue-live-drag";
 import { loadWeeklyPlan } from "../data/weekly-focus";
 import { readDailySidecar, type DailyGapSnapshot } from "../data/daily-sidecar";
 import { parseKeyEvents, type KeyEvent } from "../data/key-events";
-import { calendarReviewMatchingPreset, calendarReviewPresetLayers, calendarReviewTodoRank, calendarReviewTodoVisible, normalizeCalendarReviewLayers, type CalendarReviewLayer, type CalendarReviewPreset } from "../data/calendar-review";
+import { calendarReviewMatchingPreset, calendarReviewPresetLayers, calendarReviewTodoRank, calendarReviewTodoVisible, normalizeCalendarReviewLayers, type CalendarReviewLayer } from "../data/calendar-review";
 import { TodayQuickAddQueue } from "./today-quick-add";
 import { createCalendarWorkspaceElements, createCalendarStage, createCalendarMonthSurface, createCalendarOverviewElements, createCalendarOverviewDay, createCalendarEventStrip, createCalendarHeaderControls, createCalendarDayInspectorFrame } from './calendar-elements';
 
@@ -189,8 +189,8 @@ export async function renderCalendarWorkspace(plugin: SmartHomepagePlugin, paren
   bindCalendarWorkspaceEscape(plugin, root, state);
   root.addEventListener("click", (event) => {
     if (!plugin.calendarDayInspectorOpen || plugin.calendarDayInspectorPinned) return;
-    if (!(event.target instanceof Element)) return;
-    if (event.target.closest(".sws-calendar-overview-day, .sws-calendar-day-inspector, .sws-calendar-hover-preview, button, a")) return;
+    if (!(event.targetNode?.instanceOf(Element))) return;
+    if (event.targetNode.closest(".sws-calendar-overview-day, .sws-calendar-day-inspector, .sws-calendar-hover-preview, button, a")) return;
     closeCalendarInspector(plugin, root, state);
   });
   await renderCalendarStage(plugin, root, state);
@@ -896,12 +896,12 @@ function renderOverview(
       patchOverviewRecord(state, false);
       observedDays.push(day);
       day.addEventListener("click", (event) => {
-        if (event.target instanceof Element && event.target.closest("button, a, .sws-calendar-overview-event, .sws-calendar-overview-more")) return;
+        if (event.targetNode?.instanceOf(Element) && event.targetNode.closest("button, a, .sws-calendar-overview-event, .sws-calendar-overview-more")) return;
         if (!plugin.calendarDayInspectorPinned) plugin.calendarDayInspectorPlacementPreference = "auto";
         void plugin.selectCalendarDate(cell.date);
       });
       day.addEventListener("dblclick", (event) => {
-        if (event.target instanceof Element && event.target.closest("button, a, .sws-calendar-overview-event, .sws-calendar-overview-more")) return;
+        if (event.targetNode?.instanceOf(Element) && event.targetNode.closest("button, a, .sws-calendar-overview-event, .sws-calendar-overview-more")) return;
         event.preventDefault(); void plugin.openCalendarDiary(cell.date);
       });
       head.addEventListener("keydown", async (event) => {
@@ -983,8 +983,10 @@ function suppressNativeTooltips(root: HTMLElement): NativeTooltipGuard {
   });
   observer?.observe(root, { attributes: true, attributeFilter: ["title"], childList: true, subtree: true });
   const clearEventTarget = (event: Event): void => {
-    if (!(event.target instanceof Element) || !root.contains(event.target)) return;
-    let current: Element | null = event.target;
+    const target = event.target;
+    const elementType = root.ownerDocument.defaultView?.Element;
+    if (!elementType || !(target instanceof elementType) || !root.contains(target)) return;
+    let current: Element | null = target;
     while (current) {
       clearTitle(current);
       if (current === root) break;
@@ -1149,10 +1151,6 @@ function patchOverviewRecord(state: OverviewDayState, _pastHidden: boolean): voi
   state.recordArea.toggleClass("is-hidden", state.keyEvents.length === 0);
 }
 
-/** Week/List keep their existing todo-only ordering while sharing the same priority helper. */
-function overviewEventOrder(todos: CalendarOverviewEntry[]): CalendarOverviewEntry[] {
-  return calendarOverviewScheduleOrder(todos.map((todo) => ({ kind: "todo" as const, todo }))).map(({ todo }) => todo);
-}
 
 function overviewEventClass(todo: CalendarOverviewEntry, date: string): string {
   if (todo.completed) return "is-completed";
@@ -1206,16 +1204,16 @@ function toggleOverviewOverflow(plugin: SmartHomepagePlugin, day: HTMLElement, s
   positionPreview(state.root, day, popover);
   state.more?.setAttribute("aria-expanded", "true");
   const onDocumentPointer = (event: PointerEvent): void => {
-    if (event.target instanceof Node && (day.contains(event.target) || popover.contains(event.target))) return;
+    if (event.targetNode?.instanceOf(Node) && (day.contains(event.targetNode) || popover.contains(event.targetNode))) return;
     close();
   };
   const onDocumentKey = (event: KeyboardEvent): void => { if (event.key === "Escape") close(); };
-  document.addEventListener("pointerdown", onDocumentPointer, true);
-  document.addEventListener("keydown", onDocumentKey, true);
+  state.root.ownerDocument.addEventListener("pointerdown", onDocumentPointer, true);
+  state.root.ownerDocument.addEventListener("keydown", onDocumentKey, true);
   activeOverviewOverflow = {
     close: () => {
-      document.removeEventListener("pointerdown", onDocumentPointer, true);
-      document.removeEventListener("keydown", onDocumentKey, true);
+      state.root.ownerDocument.removeEventListener("pointerdown", onDocumentPointer, true);
+      state.root.ownerDocument.removeEventListener("keydown", onDocumentKey, true);
       closeOverviewOverflowFor(state);
     }
   };
@@ -1887,11 +1885,6 @@ function renderSubTodos(plugin: SmartHomepagePlugin, item: HTMLElement, todo: To
   });
 }
 
-function renderProjectQuantitySummary(parent: HTMLElement, presentation: ReturnType<typeof projectQuantityPresentation>): void {
-  const summary = parent.createDiv("sws-project-quantity-summary");
-  summary.createSpan({ text: `${Math.round(presentation.percent)}% · ${presentation.status}` });
-  presentation.amounts.forEach((amount) => summary.createSpan({ text: amount }));
-}
 
 function showHistoricalTodoMenu(plugin: SmartHomepagePlugin, event: MouseEvent, todo: TodayTodo, date: string): void {
   const menu = new Menu();
@@ -1961,62 +1954,7 @@ function showSubTodoMenu(plugin: SmartHomepagePlugin, event: MouseEvent, owner: 
   menu.showAtMouseEvent(event);
 }
 
-async function showDayMenu(plugin: SmartHomepagePlugin, event: MouseEvent, date: string): Promise<void> {
-  const today = todayDateOnly();
-  const todayTodos = await readTodosForDate(plugin.app, plugin.settings, today);
-  const todayLocked = Boolean((await calendarIndexFor(plugin.app).snapshot(plugin.settings)).get(today)?.hasLockedOutcome);
-  const movable = todayTodos.filter((todo) => !todo.completed && calendarMovePolicy(todo.source, todayLocked).movable);
-  const important = todayTodos.filter((todo) => todo.important && !todo.completed && calendarMovePolicy(todo.source, todayLocked).copyable);
-  const actions = calendarDayMenuActions({ date, today, movableTodayCount: movable.length, copyableImportantCount: important.length });
-  const menu = new Menu();
-  if (actions.includes("create")) menu.addItem((item) => item.setTitle("新增待办").setIcon("plus").onClick(() => plugin.openCalendarQuickTodo(date)));
-  if (actions.includes("open-diary")) menu.addItem((item) => item.setTitle("打开日记").setIcon("book-open").onClick(() => void plugin.openCalendarDiary(date)));
-  if (actions.length > 2) menu.addSeparator();
-  if (actions.includes("move-today-open")) menu.addItem((item) => item.setTitle("将今日未完成移到此日").setIcon("calendar-arrow-down").onClick(() => void plugin.transferTodayCalendarTodos(date, "move")));
-  if (actions.includes("copy-today-important")) menu.addItem((item) => item.setTitle("复制今日要事到此日").setIcon("copy-check").onClick(() => void plugin.transferTodayCalendarTodos(date, "copy-important")));
-  menu.showAtMouseEvent(event);
-}
 
-function attachDayHoverPreview(root: HTMLElement, button: HTMLElement, date: string, summary?: CalendarDaySummary): void {
-  daySummaryByCell.set(button, summary);
-  let timer: number | null = null;
-  let preview: HTMLElement | null = null;
-  const close = () => {
-    if (timer !== null) window.clearTimeout(timer);
-    timer = null;
-    const closing = preview;
-    preview = null;
-    if (!closing) return;
-    closing.addClass("is-closing");
-    window.setTimeout(() => closing.remove(), 130);
-  };
-  button.addEventListener("mouseenter", () => {
-    timer = window.setTimeout(() => {
-      timer = null;
-      const current = daySummaryByCell.get(button);
-      if (!current || (!current.openTodoCount && !current.completedTodoCount)) return;
-      root.querySelectorAll<HTMLElement>(".sws-calendar-hover-preview").forEach((element) => element.remove());
-      preview = root.createDiv("sws-calendar-hover-preview");
-      const heading = preview.createDiv("sws-calendar-hover-preview-head");
-      heading.createSpan({ text: "日历概览", cls: "sws-calendar-hover-preview-kicker" });
-      heading.createEl("strong", { text: compactDateLabel(date), cls: "sws-calendar-hover-preview-title" });
-      preview.createDiv({ text: `${current.openTodoCount}项未完成`, cls: "sws-calendar-hover-count" });
-      if (current.topOpenTodos.length) {
-        const list = preview.createDiv("sws-calendar-hover-list");
-        current.topOpenTodos.forEach((todo) => list.createDiv({
-          text: `${todo.important ? "★" : "□"} ${todo.title}`,
-          cls: "sws-calendar-hover-task",
-          attr: { "aria-label": todo.title }
-        }));
-      }
-      if (current.openTodoCount > current.topOpenTodos.length) preview.createDiv({ text: `+${current.openTodoCount - current.topOpenTodos.length}项`, cls: "sws-calendar-hover-more" });
-      if (current.completedTodoCount) preview.createDiv({ text: `已完成 ${current.completedTodoCount}项`, cls: "sws-calendar-hover-completed" });
-      positionPreview(root, button, preview);
-    }, 350);
-  });
-  button.addEventListener("mouseleave", close);
-  button.addEventListener("blur", close);
-}
 
 function attachKeyEventsHoverPreview(plugin: SmartHomepagePlugin, root: HTMLElement, anchor: HTMLElement, date: string, keyEvents: readonly KeyEvent[], closed = false): void {
   let timer: number | null = null;
@@ -2268,17 +2206,7 @@ function groupProjectDeadlines(deadlines: CalendarProjectDeadline[]): Map<string
   return result;
 }
 
-async function loadSelectedCalendarDeadlines(plugin: SmartHomepagePlugin): Promise<CalendarDeadlineMap> {
-  if (!plugin.settings.calendarProjectDeadlinesEnabled) return new Map();
-  const projects = await loadProjects(plugin.app, plugin.settings);
-  const candidates = projectDeadlineCandidates(projects);
-  return groupProjectDeadlines(selectedProjectDeadlines(candidates, [], true));
-}
 
-function renderProjectDeadlineMarker(parent: HTMLElement, count: number): void {
-  const marker = parent.createSpan({ cls: "sws-calendar-project-deadline-marker", attr: { "aria-label": `项目截止 ${count} 项` } });
-  marker.setText("◆");
-}
 
 function renderProjectDeadlineStrip(plugin: SmartHomepagePlugin, parent: HTMLElement, deadline: CalendarProjectDeadline, className: string, append = true, suppressNativeTooltip = false): HTMLElement {
   const accessibleLabel = `项目截止 · ${deadline.projectName} · ${deadline.date}`;

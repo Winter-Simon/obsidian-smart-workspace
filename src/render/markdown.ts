@@ -29,7 +29,7 @@ export async function renderMarkdownPane(
   renderer.load();
   await MarkdownRenderer.render(plugin.app, content, pane, file.path, renderer);
   renderer.registerDomEvent(pane, "click", (event) => {
-    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a.internal-link") : null;
+    const link = event.targetNode?.instanceOf(Element) ? event.targetNode.closest<HTMLAnchorElement>("a.internal-link") : null;
     if (!link) return;
     const linkpath = link.dataset.href || link.getAttribute("href") || "";
     const target = plugin.app.metadataCache.getFirstLinkpathDest(linkpath, file.path);

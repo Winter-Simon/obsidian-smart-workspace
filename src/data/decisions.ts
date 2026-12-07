@@ -47,14 +47,6 @@ function cleanWikiTarget(value: unknown): string {
   return target.replace(/\.md$/, "").trim();
 }
 
-function resolveTarget(target: string, decisions: TFile[]): TFile | null {
-  const normalized = target.replace(/\\/g, "/");
-  const exact = decisions.find((file) => file.path.replace(/\.md$/, "") === normalized);
-  if (exact) return exact;
-  const basename = normalized.split("/").pop();
-  const matches = decisions.filter((file) => file.basename === basename);
-  return matches.length === 1 ? matches[0] : null;
-}
 
 function isDaily(supervision: string): boolean {
   return supervision.includes("日度") || supervision.includes("每日") || supervision.includes("每天");

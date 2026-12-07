@@ -1,6 +1,6 @@
 import { setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
-import type { TodaySubTodo, TodayTodo } from "../data/todo-types";
+import type { TodayTodo } from "../data/todo-types";
 import { parseDateOnly, todayDateOnly } from "../utils/date";
 import { showActionError } from "./r1-task";
 import { todayDraftsFor } from "./today-drafts";
@@ -8,13 +8,6 @@ import { createTodayInspectorChildRow, createTodayInspectorSection as section } 
 
 interface InspectorActions { close(): void; changed(): Promise<void>; subtasksChanged?(): Promise<void>; }
 
-function iconButton(parent: HTMLElement, icon: string, label: string): HTMLButtonElement {
-  const button = parent.createEl("button", { cls: "sws-r1-today-inspector-icon", attr: {
-    type: "button", "aria-label": label, title: label
-  } });
-  setIcon(button, icon);
-  return button;
-}
 
 function saveAction(button: HTMLButtonElement, task: () => Promise<unknown>): void {
   if (button.disabled) return;
@@ -33,9 +26,9 @@ export function renderTodayTaskInspector(
   const previousKey = parent.dataset.draftKey ?? "";
   const priorScroll = previousKey === key ? parent.scrollTop : 0;
   const focused = parent.ownerDocument.activeElement;
-  const focusField = previousKey === key && focused instanceof HTMLElement && parent.contains(focused)
+  const focusField = previousKey === key && focused?.instanceOf(HTMLElement) && parent.contains(focused)
     ? (focused.getAttribute("aria-label") ?? "") : "";
-  const unfinishedChildDraft = focusField === "新增子任务" && focused instanceof HTMLInputElement ? focused.value : null;
+  const unfinishedChildDraft = focusField === "新增子任务" && focused?.instanceOf(HTMLInputElement) ? focused.value : null;
   if (previousKey) {
     let store = rememberedSections.get(plugin);
     if (!store) { store = new Map(); rememberedSections.set(plugin, store); }

@@ -61,7 +61,7 @@ export class TodoWorkspacePresenter {
   private options: { id: () => string; now: () => Date; retryDelays: number[] };
   private undoRecord: { id: string; before: Todo[]; timeBlock: TimeBlock | null; selected: boolean; epoch: number; deletion: Promise<TodoCommandReceipt>; restoration: Promise<void> | null } | null = null;
   constructor(runtime: TodoWorkspacePort, options: Partial<{ id: () => string; now: () => Date; retryDelays: number[] }> = {}) {
-    this.runtime = runtime; this.options = { id: () => globalThis.crypto.randomUUID(), now: () => new Date(), retryDelays: [250, 750], ...options };
+    this.runtime = runtime; this.options = { id: () => crypto.randomUUID(), now: () => new Date(), retryDelays: [250, 750], ...options };
     this.unsubscribe = runtime.subscribe(() => this.notify());
   }
   subscribe(listener: (change?: 'card-selection') => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }

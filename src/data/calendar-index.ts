@@ -1,4 +1,4 @@
-import { App, TFile } from "obsidian";
+import { App } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { diaryDateFromPath, summarizeCalendarDay, type CalendarDaySummary } from "./calendar";
 import { diaryIndexFor } from "./diary-index";

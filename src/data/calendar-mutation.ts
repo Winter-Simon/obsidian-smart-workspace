@@ -3,9 +3,8 @@ import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled, legacyTodoRe
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { appendUnderHeading } from "../utils/markdown";
-import { todayDateOnly } from "../utils/date";
-import { calendarMovePolicy, copyTodoSubtree, extractTodoSubtree, retargetTodoReminderDate } from "./calendar";
-import { loadTodosForDate, parseTodayTodos, setTodayTodoCompleted } from "./diary";
+import { calendarMovePolicy, copyTodoSubtree, extractTodoSubtree } from "./calendar";
+import { parseTodayTodos, setTodayTodoCompleted } from "./diary";
 import { addDailyTodoInstance, dailyTodoFromDetails, readDailyTodoInstances, removeDailyTodoInstance } from "./daily-todo-store";
 import { readDailySidecar, type DailyTodo } from "./daily-sidecar";
 import { dailyTodoFromParsed } from "./diary-v2-migration";
@@ -327,8 +326,4 @@ function diaryIsLocked(content: string): boolean {
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character] ?? character));
-}
-
-function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(4)));
 }

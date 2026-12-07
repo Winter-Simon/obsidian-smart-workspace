@@ -1,4 +1,5 @@
-import { normalizeProjectSourcePath, resolveProjectSource, conservativeProjectBasenameAlias } from "./project-source";
+import { createIdSuffix } from "../utils/stable-id";
+import { normalizeProjectSourcePath, conservativeProjectBasenameAlias } from "./project-source";
 export { normalizeProjectSourcePath, resolveProjectSource, conservativeProjectBasenameAlias } from "./project-source";
 import { TFile, normalizePath, type App } from "obsidian";
 import type { SmartHomepageSettings } from "../settings/model";
@@ -26,7 +27,7 @@ export interface ProjectIdentityRekey {
 }
 
 export function createProjectStableId(randomUuid?: () => string): string {
-  const uuid = randomUuid?.() ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const uuid = createIdSuffix(randomUuid);
   return `project-${uuid.toLocaleLowerCase()}`;
 }
 

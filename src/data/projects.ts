@@ -12,7 +12,7 @@ import { markdownCacheFor } from "./markdown-cache";
 import { isProjectBodyPath } from "./project-path";
 import type { CustomProjectMilestone } from "../feedback/milestones";
 import { createProjectStableId, projectRuntimeIdentityKey } from "./project-identity";
-import { projectOwnMetricProgress, type ProjectLifecycleState } from "./project-lifecycle";
+import { type ProjectLifecycleState } from "./project-lifecycle";
 import { evaluateProjectMetrics, type NumericMetricDefinition, type NumericMetricEvaluation, type NumericMetricRecord } from "./project-metrics";
 import { calculateProjectOverallProgress, parseProjectTodoMarkdown, type ProjectTodoItem } from "./project-progress";
 import { readProjectArchiveProjection, type LegacyProjectReadOnlyState, ensureProjectStorageMigration, ensureProjectTaskStorage, readProjectSidecar, runtimeMetricFromSidecar, runtimeRecordFromSidecar, updateProjectPresentationSidecar, type ProjectCover, type ProjectMachineEvent, type ProjectSidecar } from "./project-storage";

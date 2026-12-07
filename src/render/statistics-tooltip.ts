@@ -18,11 +18,11 @@ export interface StatisticsTooltipMetrics {
   positionUpdateCount: number;
 }
 
-const browserEnvironment = (): StatisticsTooltipEnvironment => ({
-  createTooltip: () => document.body.createDiv("sws-statistics-tooltip"),
-  viewport: () => ({ width: window.innerWidth, height: window.innerHeight }),
-  setTimer: (callback, delay) => window.setTimeout(callback, delay),
-  clearTimer: (handle) => window.clearTimeout(handle)
+const browserEnvironment = (owner: HTMLElement): StatisticsTooltipEnvironment => ({
+  createTooltip: () => owner.ownerDocument.body.createDiv("sws-statistics-tooltip"),
+  viewport: () => ({ width: owner.win.innerWidth, height: owner.win.innerHeight }),
+  setTimer: (callback, delay) => owner.win.setTimeout(callback, delay),
+  clearTimer: (handle) => owner.win.clearTimeout(handle)
 });
 
 /** Owns one persistent, lazily-created tooltip for one Month workspace. */
@@ -44,7 +44,7 @@ export class StatisticsTooltipController {
 
   constructor(
     owner: HTMLElement,
-    environment: StatisticsTooltipEnvironment = browserEnvironment(),
+    environment: StatisticsTooltipEnvironment = browserEnvironment(owner),
     hoverIntentMs = 1000
   ) {
     this.owner = owner;

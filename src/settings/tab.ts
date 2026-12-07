@@ -220,24 +220,25 @@ async function chooseQuickCaptureImage(): Promise<PickedQuickCaptureImage | null
 
 function chooseQuickCaptureImageWithFileInput(): Promise<PickedQuickCaptureImage | null> {
   return new Promise((resolve) => {
-    const input = createEl("input");
+    const owner = activeWindow;
+    const input = owner.document.createElement("input");
     input.type = "file";
     input.accept = ".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp,image/x-icon";
     input.hidden = true;
-    document.body.appendChild(input);
+    owner.document.body.appendChild(input);
     let settled = false;
     const finish = (value: PickedQuickCaptureImage | null): void => {
       if (settled) return;
       settled = true;
       input.remove();
-      window.removeEventListener("focus", onFocus);
+      owner.removeEventListener("focus", onFocus);
       resolve(value);
     };
-    const onFocus = (): void => { window.setTimeout(() => {
+    const onFocus = (): void => { owner.setTimeout(() => {
       if (!input.files?.length) finish(null);
     }, 250); };
     input.addEventListener("change", () => finish(input.files?.[0] ? { mechanism: "file-input", file: input.files[0] } : null), { once: true });
-    window.addEventListener("focus", onFocus, { once: true });
+    owner.addEventListener("focus", onFocus, { once: true });
     input.click();
   });
 }
@@ -2069,7 +2070,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
   private buildSubpageNavigation(): void {
     this.categoryPanes.forEach((pane, category) => {
       const sections = Array.from(pane.children).filter((child): child is HTMLElement =>
-        child instanceof HTMLElement && child.classList.contains("smart-homepage-settings-section")
+        child.instanceOf(HTMLElement) && child.classList.contains("smart-homepage-settings-section")
       );
       const available = SETTINGS_SUBPAGES[category].filter((item) =>
         sections.some((section) => section.dataset.settingsSubpage === item.id)
@@ -2320,7 +2321,8 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
   }
 
   private importSettings(): void {
-    const input = createEl("input");
+    const owner = activeWindow;
+    const input = owner.document.createElement("input");
     input.type = "file";
     input.accept = ".json,application/json";
     input.addEventListener("change", async () => {

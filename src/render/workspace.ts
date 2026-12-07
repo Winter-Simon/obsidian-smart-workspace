@@ -475,15 +475,7 @@ function formatMainlineFocusDuration(seconds: number): string {
   return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
 }
 
-function streakTitle(report: TodayReport): string {
-  const prefix = "连续 " + report.streak.current + " 天";
-  if (report.streak.todayState === "pending") return prefix + "；今日尚未结算";
-  return prefix + (report.streak.todayQualified ? "；今日计入 Streak" : "；今日未计入 Streak");
-}
 
-function streakVisibleKey(report: TodayReport): string {
-  return `${report.streak.current}|${report.streak.best}|${report.streak.todayQualified}|${report.streak.todayState}`;
-}
 
 
 export function renderHabitWeekGrid(parent: HTMLElement, habits: TodayReport["habits"], showStreak: boolean, showHeader = true): void {
@@ -521,9 +513,6 @@ function habitStatusLabel(status: TodayReport["habits"][number]["week"][number][
 
 
 
-function formatAmount(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
 
 /** Patch only the execution projection; never rerender Todo inputs or the splitter. */
 export function patchTodayFocus(plugin: SmartHomepagePlugin, root: HTMLElement): void {

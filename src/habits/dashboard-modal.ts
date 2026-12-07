@@ -87,7 +87,7 @@ export class HabitDashboardPage {
     try { this.snapshot = await this.store.read(); if (this.opened) this.render(); }
     catch (error) {
       if (!this.opened || !this.dashboardEl) return;
-      const root=this.frame();
+      this.frame();
       this.errorEl?.setText('习惯档案读取失败：'+String(error));
       createButton(this.dashboardEl,{text:'重试',onClick:()=>this.load()});
     }
@@ -247,7 +247,7 @@ export class HabitDashboardPage {
     search.addEventListener('input',draw);draw();
     const target=identity.createDiv('sws-hb-target');
     const kind=target.createDiv('sws-hb-kind');
-    const modeLabel=kind.createSpan({cls:'sws-hb-row-label',text:'完成方式'});
+    kind.createSpan({cls:'sws-hb-row-label',text:'完成方式'});
     let goalKind:'boolean'|'quantity'=prior?.goal.kind??'boolean';
     const switcher=createSegmentedControl<'boolean'|'quantity'>(kind,{label:'完成方式',active:goalKind,items:[{id:'boolean',label:'普通'},{id:'quantity',label:'数量型'}],onChange:next=>{goalKind=next;setQuantityExpanded(next==='quantity');for(const [id,btn] of switcher.buttons){btn.toggleClass('is-active',id===next);btn.setAttr('aria-pressed',String(id===next));}}});
     for(const [id,btn] of switcher.buttons){ const label=id==='boolean'?'普通打卡':'数量型目标'; btn.empty(); setIcon(btn,id==='boolean'?'circle-check':'trending-up'); btn.setAttribute('aria-label',label); btn.title=label; }
