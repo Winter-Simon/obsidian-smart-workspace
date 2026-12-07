@@ -4758,6 +4758,13 @@ details[open] > summary .smart-homepage-toggle-mark::before {
 }
 
 /* Settings */
+.setting-item.sws-settings-editor-row {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 .smart-homepage-settings {
   --smart-settings-accent: var(--interactive-accent);
   --smart-settings-nav-width: 11.5rem;

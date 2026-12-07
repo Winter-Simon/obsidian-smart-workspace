@@ -1,4 +1,4 @@
-import { PluginSettingTab, Setting, Notice, type App, type Plugin } from 'obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, Setting, Notice, type App, type Plugin } from 'obsidian';
 import { DEFAULT_CALENDAR_COLORS, DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, normalizePlannerColumnWidth, type PlannerWeekdayKey, type SmartHomepageSettings, type CalendarColorKey, type LightSurfaceColorKey } from './model';
 import { workspaceReviewLayers, type CalendarReviewLayer } from '../data/calendar-review';
 import { mountTodoReminderSettings } from '../render/todo-reminder-panel';
@@ -160,6 +160,19 @@ const applySettingsDraft = (target: Record<string, unknown>, path: string, value
   cursor[parts[parts.length - 1]] = value;
 };
 
+const activeSettingsCategories: { id: ActiveSettingsCategory; label: string; description: string }[] = [
+  { id: 'general', label: '通用', description: '控制工作台何时打开，以及如何处理已有标签。' },
+  { id: 'navigation', label: '导航页', description: '页面入口和题头菜单顺序。' },
+  { id: 'appearance', label: '外观', description: '字体、题头、界面密度、配色和动画反馈。' },
+  { id: 'flashnote', label: '闪念', description: '快速记录、写入位置、日记规则、小窗图标和系统快捷键。' },
+  { id: 'focus', label: '番茄钟', description: '智能专注全局策略、计时器外观与高级参数。' },
+  { id: 'planner', label: '规划', description: '调整日期列宽和每日可用容量。' },
+  { id: 'projects', label: '项目', description: '卡片布局与执行页正文。' },
+  { id: 'calendar', label: '日历', description: '月历显示、回顾层和事项配色。' },
+  { id: 'data', label: '数据目录', description: '日记和项目资料目录、完整备份和本地行为记录。' },
+  { id: 'mail', label: '提醒', description: '连接邮箱、设置收件人和默认提醒方式。' },
+];
+
 export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
   private reminder?: ReturnType<typeof mountTodoReminderSettings>;
   private reminderErrorObserver?: MutationObserver;
@@ -198,15 +211,22 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
   selectCategory(category: ActiveSettingsCategory): void {
     this.activeCategory = category;
     this.searchQuery = '';
-    if (this.containerEl.isConnected) this.display();
+    if (this.containerEl.isConnected) this.update();
   }
-  display(): void {
-    for (const dispose of this.indexCleanup.splice(0)) dispose();
-    this.reminderErrorObserver?.disconnect();
-    this.reminderErrorObserver = undefined;
-    this.reminder?.dispose();
-    const el = this.containerEl;
-    el.empty();
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [{
+      name: "工作台设置",
+      aliases: activeSettingsCategories.flatMap(category => [category.label, category.description]),
+      render: setting => {
+        setting.settingEl.empty();
+        setting.settingEl.addClass("sws-settings-editor-row");
+        this.renderEditor(setting.settingEl.createDiv());
+        return () => this.disposeControls();
+      },
+    }];
+  }
+
+  private renderEditor(el: HTMLElement): void {
     el.addClass('sws-active-settings');
     const applyTypography = () => {
       const settings = this.read();
@@ -229,21 +249,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const shell = el.createDiv('sws-active-settings-shell');
     const nav = shell.createEl('nav', { cls: 'sws-active-settings-nav', attr: { 'aria-label': '设置分类' } });
     const content = shell.createDiv('sws-active-settings-content');
-    const categories: { id: ActiveSettingsCategory; label: string; description: string }[] = [
-      { id: 'general', label: '通用', description: '控制工作台何时打开，以及如何处理已有标签。' },
-      { id: 'navigation', label: '导航页', description: '页面入口和题头菜单顺序。' },
-      { id: 'appearance', label: '外观', description: '字体、题头、界面密度、配色和动画反馈。' },
-      { id: 'flashnote', label: '闪念', description: '快速记录、写入位置、日记规则、小窗图标和系统快捷键。' },
-      { id: 'focus', label: '番茄钟', description: '智能专注全局策略、计时器外观与高级参数。' },
-      { id: 'planner', label: '规划', description: '调整日期列宽和每日可用容量。' },
-      { id: 'projects', label: '项目', description: '卡片布局与执行页正文。' },
-      { id: 'calendar', label: '日历', description: '月历显示、回顾层和事项配色。' },
-      { id: 'data', label: '数据目录', description: '日记和项目资料目录、完整备份和本地行为记录。' },
-      { id: 'mail', label: '提醒', description: '连接邮箱、设置收件人和默认提醒方式。' },
-    ];
     const panes = new Map<ActiveSettingsCategory, HTMLElement>();
     const navButtons = new Map<ActiveSettingsCategory, HTMLButtonElement>();
-    for (const category of categories) {
+    for (const category of activeSettingsCategories) {
       const button = nav.createEl('button', { text: category.label, attr: { type: 'button' } });
       button.addEventListener('click', () => {
         this.activeCategory = category.id;
@@ -343,7 +351,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       const query = this.searchQuery.trim().toLocaleLowerCase();
       el.classList.toggle('is-searching', Boolean(query));
       let matches = 0;
-      for (const category of categories) {
+      for (const category of activeSettingsCategories) {
         const pane = panes.get(category.id)!;
         const categoryMatch = !!query && [category.label, category.description]
           .some(value => value.toLocaleLowerCase().includes(query));
@@ -615,7 +623,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .addButton(field => field.setButtonText('恢复外观').onClick(async () => {
         orbAppearance = normalizeFocusOrbAppearance(DEFAULT_FOCUS_ORB_APPEARANCE);
         preview();
-        if (await save({ focusOrbAppearance: { ...orbAppearance } })) this.display();
+        if (await save({ focusOrbAppearance: { ...orbAppearance } })) this.update();
       }));
 
     const openingPane = panes.get('general')!;
@@ -665,7 +673,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         field.inputEl.addEventListener('change', async () => {
           const patch = patchFor(field.getValue().trim());
           if (!patch) { new Notice(invalid); field.setValue(value); return; }
-          if (await save(patch)) this.display();
+          if (await save(patch)) this.update();
         });
       });
     };
@@ -680,17 +688,17 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
             new Notice('请输入库内的相对目录。');
             return;
           }
-          void save({ diaryFolder: value }).then(ok => { if (ok) this.display(); });
+          void save({ diaryFolder: value }).then(ok => { if (ok) this.update(); });
         });
       })
       .addButton(button => button.setButtonText('使用库根目录').onClick(async () => {
-        if (await save({ diaryFolder: '' })) this.display();
+        if (await save({ diaryFolder: '' })) this.update();
       }))
       .addButton(button => button.setButtonText('使用 Obsidian 日记目录').onClick(async () => {
         try {
           const folder = await readObsidianDiaryFolder(this.app.vault.adapter, this.app.vault.configDir, true);
           if (folder === undefined) throw new Error('Obsidian 日记目录格式无效');
-          if (await save({ diaryFolder: folder })) this.display();
+          if (await save({ diaryFolder: folder })) this.update();
         } catch {
           new Notice('未找到有效的 Obsidian 日记配置。请选择库内目录或点击「使用库根目录」。');
         }
@@ -761,14 +769,14 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .addButton(button => button.setButtonText('选择图片').onClick(() => {
         new VaultImagePicker(this.app, file => {
           imagePath.value = file.path;
-          void save({ brandingMode: 'custom', brandingImagePath: file.path }).then(() => this.display());
+          void save({ brandingMode: 'custom', brandingImagePath: file.path }).then(() => this.update());
         }).open();
       }));
     new Setting(flashnotePane).setName('记录与写入').setHeading();
     new Setting(flashnotePane).setName('启用闪念')
       .setDesc('随手记录想法，按提交时间追加到当天日记。关闭后暂停闪念小窗和系统快捷键，已保存的笔记仍可阅读。')
       .addToggle(toggle => toggle.setValue(current().flashnoteEnabled).onChange(async value => {
-        if (await save({ flashnoteEnabled: value })) this.display();
+        if (await save({ flashnoteEnabled: value })) this.update();
       }));
     ruleText(flashnotePane, '闪念文件名', '用 {date} 表示提交日期。默认 {date}.md 写入日记；例如 闪念-{date}.md 会单独建档，日历和专注仍使用原日记。',
       current().flashnoteFilename, input => validFlashnoteFilename(input) ? {flashnoteFilename: input} : undefined,
@@ -779,7 +787,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       '请输入一行 Markdown 标题，例如 ## 灵感，并避开旧版待办专用标题。');
     new Setting(flashnotePane).setName('闪念时间格式').addDropdown(field => field
       .addOptions({bold: '加粗时间', plain: '普通时间', none: '只写正文'}).setValue(current().flashnoteTimeStyle)
-      .onChange(async value => { if (await save({flashnoteTimeStyle: value as Settings['flashnoteTimeStyle']})) this.display(); }));
+      .onChange(async value => { if (await save({flashnoteTimeStyle: value as Settings['flashnoteTimeStyle']})) this.update(); }));
     const bound = this.hasDiaryBinding?.() ?? current().diaryFolder !== undefined;
     new Setting(flashnotePane).setName('闪念写入位置')
       .setDesc(bound ? `今天写入 ${flashnotePath(current(), new Date())}，段落为「${current().flashnoteHeadings[0] ?? '# 2 浮记'}」。示例：${flashnoteEntry(current(), "我的想法", new Date())}。`
@@ -802,11 +810,11 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .setDesc(current().quickCaptureIdentityMode === 'custom' ? current().quickCaptureIdentityImagePath : '默认使用 Obsidian 的紫色图标。')
       .addButton(button => button.setButtonText('选择库内图片').onClick(() => {
         new VaultImagePicker(this.app, file => {
-          void save({ quickCaptureIdentityMode: 'custom', quickCaptureIdentityImagePath: file.path }).then(() => this.display());
+          void save({ quickCaptureIdentityMode: 'custom', quickCaptureIdentityImagePath: file.path }).then(() => this.update());
         }, file => /\.(png|jpe?g|gif|ico)$/i.test(file.path)).open();
       }))
       .addButton(button => button.setButtonText('使用默认图标').onClick(() =>
-        void save({ quickCaptureIdentityMode: 'default' }).then(() => this.display())));
+        void save({ quickCaptureIdentityMode: 'default' }).then(() => this.update())));
     new Setting(flashnotePane).setName('快捷键').setHeading();
     const shortcutHost = this.flashnoteShortcutHost;
     const shortcutStatus = shortcutHost?.globalFlashnoteShortcutStatus()
@@ -821,7 +829,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       } catch (error) {
         new Notice(`闪念快捷键保存失败：${error instanceof Error ? error.message : String(error)}`);
       }
-      this.display();
+      this.update();
     };
     const shortcutSetting = new Setting(flashnotePane)
       .setName('全局闪念快捷键')
@@ -861,11 +869,11 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     for (const [key, label, fallback] of [['accentColor', '强调色', DEFAULT_SETTINGS.accentColor], ['railFillColor', '导航栏颜色', '#e7e9e8']] as const) {
       new Setting(appearancePane).setName(label).addColorPicker(field => field.setValue(current()[key] || fallback)
         .onChange(value => save({ [key]: value }))).addButton(field => field.setButtonText('跟随主题')
-        .onClick(async () => { if (await save({ [key]: '' })) this.display(); }));
+        .onClick(async () => { if (await save({ [key]: '' })) this.update(); }));
     }
     new Setting(appearancePane).setName('项目数据 · 零值标记色').setDesc('仅用于已记录的 0；未填写的日期保持空白。')
       .addColorPicker(field => field.setValue(current().recordZeroColor || '#ba7832').onChange(value => save({ recordZeroColor: value })))
-      .addButton(field => field.setButtonText('恢复默认').onClick(async () => { if (await save({ recordZeroColor: '#ba7832' })) this.display(); }));
+      .addButton(field => field.setButtonText('恢复默认').onClick(async () => { if (await save({ recordZeroColor: '#ba7832' })) this.update(); }));
     for (const key of Object.keys(surfaceLabels) as LightSurfaceColorKey[]) {
       new Setting(appearancePane).setName('浅色主题 · ' + surfaceLabels[key]).addColorPicker(field => field.setValue(current().lightSurfaceColors[key])
         .onChange(value => save({ lightSurfaceColors: { [key]: value } })));
@@ -933,7 +941,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         .onChange(value => save({ calendarColors: { [key]: value } })));
     }
     new Setting(calendarPane).setName('恢复日历默认配色').addButton(field => field.setButtonText('恢复默认').onClick(async () => {
-      if (await save({ calendarColors: { ...DEFAULT_CALENDAR_COLORS } })) this.display();
+      if (await save({ calendarColors: { ...DEFAULT_CALENDAR_COLORS } })) this.update();
     }));
     this.reminder = mountTodoReminderSettings(panes.get('mail')!);
     const reminderError = el.querySelector<HTMLElement>('.sws-p3-reminder-error');
@@ -1037,11 +1045,15 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     }
     updateView();
   }
-  hide(): void {
+  private disposeControls(): void {
     for (const dispose of this.indexCleanup.splice(0)) dispose();
     this.reminderErrorObserver?.disconnect();
     this.reminderErrorObserver = undefined;
     this.reminder?.dispose();
     this.reminder = undefined;
+  }
+  hide(): void {
+    this.disposeControls();
+    super.hide();
   }
 }

@@ -1,4 +1,4 @@
-import { AbstractInputSuggest, App, ButtonComponent, Component, MarkdownRenderer, Modal, Notice, PluginSettingTab, Setting, SuggestModal, TFile, TFolder, normalizePath } from "obsidian";
+import { AbstractInputSuggest, App, ButtonComponent, Component, MarkdownRenderer, Modal, Notice, PluginSettingTab, type SettingDefinitionItem, Setting, SuggestModal, TFile, TFolder, normalizePath } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import { DEFAULT_FOCUS_ORB_APPEARANCE } from "../focus/orb-appearance";
 import { FOCUS_TIMER_DIMENSIONS, normalizeFocusTimerDimension, type FocusTimerDimension } from "../focus/timer-window-size";
@@ -386,14 +386,25 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
-  display(): void {
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [{
+      name: "工作台设置",
+      aliases: SETTINGS_CATEGORIES.map(category => category.label),
+      render: setting => {
+        setting.settingEl.empty();
+        setting.settingEl.addClass("sws-settings-editor-row");
+        this.renderEditor(setting.settingEl.createDiv());
+        return () => this.revokeQuickCapturePreviewUrl();
+      },
+    }];
+  }
+
+  private renderEditor(containerEl: HTMLElement): void {
     if (!this.interactionTraceOpened) {
       this.interactionTraceOpened = true;
       this.plugin.recordInteractionTrace({ event: "settings-open", surface: "settings", category: "management" });
     }
-    const { containerEl } = this;
     this.revokeQuickCapturePreviewUrl();
-    containerEl.empty();
     containerEl.addClass("smart-homepage-settings");
     this.categoryPanes.clear();
     this.navigationButtons.clear();
@@ -925,7 +936,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
           this.plugin.settings.focusOrbAppearance = { ...DEFAULT_FOCUS_ORB_APPEARANCE };
           if (await this.persistSettings()) {
             this.plugin.refreshFocusPresentation();
-            this.display();
+            this.update();
           }
         }));
       const updateOrb = async (): Promise<void> => {
@@ -1241,7 +1252,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       new Setting(section).setName("导入设置").setDesc("从 Smart WorkSpace JSON 配置恢复。")
         .addButton((button) => button.setButtonText("选择文件").onClick(() => this.importSettings()));
       new Setting(section).setName("恢复全部默认设置").setDesc("清除当前自定义设置；不会删除日记、项目或其他 Vault 文件。")
-        .addButton((button) => button.setButtonText("恢复默认").setWarning().onClick(() => this.confirmResetAll()));
+        .addButton((button) => button.setButtonText("恢复默认").setDestructive().onClick(() => this.confirmResetAll()));
     });
     this.section(parent, "compatibility", "兼容状态", "历史字段和运行时自动状态继续保留兼容，但不再作为用户设置逐项展示。", (section) => {
       const placements = Object.values(SETTING_PLACEMENTS);
@@ -1520,7 +1531,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         status?.setText("");
         await this.persistSettings();
         await this.plugin.refreshHomepage();
-        this.display();
+        this.update();
       }).open();
     }));
     addSettingIconButton(setting, { icon: "reset", label: "移除题头背景", onClick: async () => {
@@ -1528,7 +1539,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.headerBackgroundMode = "hidden";
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     } });
     status = setting.descEl.createSpan({ cls: "smart-branding-image-status" });
     const path = this.plugin.settings.headerBackgroundImagePath;
@@ -1538,7 +1549,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     opacitySetting.settingEl.dataset.visibleWhenValue = "custom";
     opacitySetting.addSlider((slider) => slider
       .setLimits(0, 100, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.headerBackgroundTransparency)
       .onChange((value) => {
         this.plugin.settings.headerBackgroundTransparency = Math.min(100, Math.max(0, Math.round(value)));
@@ -1548,7 +1558,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.headerBackgroundTransparency = DEFAULT_SETTINGS.headerBackgroundTransparency;
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     } });
     opacitySetting.settingEl.toggle(this.plugin.settings.headerBackgroundMode === "custom");
     setting.settingEl.toggle(this.plugin.settings.headerBackgroundMode === "custom");
@@ -1562,7 +1572,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       .onChange(async (value) => {
         this.plugin.settings.mainlineBackgroundMode = value as SmartHomepageSettings["mainlineBackgroundMode"];
         await this.persistSettings(true);
-        this.display();
+        this.update();
       }));
 
     const imageSetting = this.createSetting(parent, "主线背景图片", "从 Vault 选择图片。建议使用横向图片；图片只作为表现层，不改变主线数据。", "mainlineBackgroundImagePath");
@@ -1584,7 +1594,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         if (input) input.value = this.plugin.settings.mainlineBackgroundImagePath;
         status?.setText("");
         await this.persistSettings(true);
-        this.display();
+        this.update();
       }).open();
     }));
     addSettingIconButton(imageSetting, { icon: "reset", label: "恢复默认主线背景", onClick: async () => {
@@ -1599,7 +1609,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.mainlineBackgroundZoom = DEFAULT_SETTINGS.mainlineBackgroundZoom;
       this.plugin.settings.mainlineBackgroundTextTone = DEFAULT_SETTINGS.mainlineBackgroundTextTone;
       await this.persistSettings(true);
-      this.display();
+      this.update();
     } });
     status = imageSetting.descEl.createSpan({ cls: "smart-branding-image-status" });
     const path = this.plugin.settings.mainlineBackgroundImagePath;
@@ -1610,7 +1620,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     transparency.settingEl.dataset.visibleWhenValue = "custom";
     transparency.addSlider((slider) => slider
       .setLimits(0, 100, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.mainlineBackgroundTransparency)
       .onChange((value) => {
         this.plugin.settings.mainlineBackgroundTransparency = Math.min(100, Math.max(0, Math.round(value)));
@@ -1622,7 +1631,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     overlay.settingEl.dataset.visibleWhenValue = "custom";
     overlay.addSlider((slider) => slider
       .setLimits(0, 100, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.mainlineBackgroundOverlayStrength)
       .onChange((value) => {
         this.plugin.settings.mainlineBackgroundOverlayStrength = Math.min(100, Math.max(0, Math.round(value)));
@@ -1650,7 +1658,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         this.plugin.settings.mainlineBackgroundPosition = value as SmartHomepageSettings["mainlineBackgroundPosition"];
         this.plugin.settings.mainlineBackgroundFocalY = value === "top" ? 0 : value === "bottom" ? 100 : 50;
         await this.persistSettings(true);
-        this.display();
+        this.update();
       }));
 
     const focalX = this.createSetting(parent, "横向取景", "0% 偏左，50% 居中，100% 偏右。拖动时主页实时更新。", "mainlineBackgroundFocalX");
@@ -1658,7 +1666,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     focalX.settingEl.dataset.visibleWhenValue = "custom";
     focalX.addSlider((slider) => slider
       .setLimits(0, 100, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.mainlineBackgroundFocalX)
       .onChange((value) => {
         this.plugin.settings.mainlineBackgroundFocalX = Math.min(100, Math.max(0, Math.round(value)));
@@ -1670,7 +1677,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     focalY.settingEl.dataset.visibleWhenValue = "custom";
     focalY.addSlider((slider) => slider
       .setLimits(0, 100, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.mainlineBackgroundFocalY)
       .onChange((value) => {
         this.plugin.settings.mainlineBackgroundFocalY = Math.min(100, Math.max(0, Math.round(value)));
@@ -1683,7 +1689,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     zoom.settingEl.dataset.visibleWhenValue = "custom";
     zoom.addSlider((slider) => slider
       .setLimits(100, 220, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.mainlineBackgroundZoom)
       .onChange((value) => {
         this.plugin.settings.mainlineBackgroundZoom = Math.min(220, Math.max(100, Math.round(value)));
@@ -1733,7 +1738,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.accentColor = "";
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     }));
   }
 
@@ -1752,7 +1757,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.railFillColor = "";
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     }));
   }
 
@@ -1783,7 +1788,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.calendarColors = { ...DEFAULT_CALENDAR_COLORS };
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     }));
   }
   private addLightSurfaceColors(parent: HTMLElement): void {
@@ -1814,7 +1819,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.lightSurfaceColors = { ...DEFAULT_LIGHT_SURFACE_COLORS };
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     }));
   }
 
@@ -1822,7 +1827,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     const setting = this.createSetting(parent, "主页字体大小", "调整整个 Smart WorkSpace 的正文大小，推荐 17px。", "homepageFontSize");
     setting.addSlider((slider) => slider
       .setLimits(10, 40, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.homepageFontSize)
       .onChange((value) => {
         this.plugin.settings.homepageFontSize = value;
@@ -1832,7 +1836,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.homepageFontSize = DEFAULT_SETTINGS.homepageFontSize;
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     } });
   }
 
@@ -1862,7 +1866,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         ? this.createSetting(parent, field.name, field.desc, "closeoutMaterialTitleFontSize")
         : this.createSetting(parent, field.name, field.desc, "closeoutMaterialMetaFontSize");
       setting.addSlider((slider) => slider.setLimits(field.min, field.max, 1)
-        .setDynamicTooltip().setValue(this.plugin.settings[field.key])
+        .setValue(this.plugin.settings[field.key])
         .onChange((value) => {
           this.plugin.settings[field.key] = value;
           applyLive(field.variable, value);
@@ -1873,7 +1877,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         this.plugin.settings[field.key] = fallback;
         applyLive(field.variable, fallback);
         await this.persistSettings();
-        this.display();
+        this.update();
       } });
     }
   }
@@ -1883,7 +1887,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     const configure = (setting: Setting, key: DailyFlowKey, min: number, max: number, step: number, unit: string) => {
       setting.addSlider(slider => slider
         .setLimits(min, max, step)
-        .setDynamicTooltip()
         .setValue(this.plugin.settings[key])
         .onChange(value => {
           this.plugin.settings[key] = value;
@@ -1892,7 +1895,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       addSettingIconButton(setting, { icon: "reset", label: `恢复默认 ${DEFAULT_SETTINGS[key]}${unit}`, onClick: async () => {
         this.plugin.settings[key] = DEFAULT_SETTINGS[key];
         await this.persistSettings(true);
-        this.display();
+        this.update();
       } });
     };
     configure(this.createSetting(parent, "每日进度 · 粒子加速", "勾选任务时的额外流速（0–100%）；默认 18%，短暂维持后柔和回落。", "dailyFlowBoostPercent"), "dailyFlowBoostPercent", 0, 100, 1, "%");
@@ -1905,7 +1908,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     const setting = this.createSetting(parent, "圆环数字大小", "控制圆环中央百分比，默认 14px。", "progressRingFontSize");
     setting.addSlider((slider) => slider
       .setLimits(5, 50, 1)
-      .setDynamicTooltip()
       .setValue(this.plugin.settings.progressRingFontSize)
       .onChange((value) => {
         this.plugin.settings.progressRingFontSize = value;
@@ -1915,7 +1917,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.plugin.settings.progressRingFontSize = DEFAULT_SETTINGS.progressRingFontSize;
       await this.persistSettings();
       await this.plugin.refreshHomepage();
-      this.display();
+      this.update();
     } });
   }
 
@@ -1993,13 +1995,13 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
           }
           this.plugin.settings[key] = items;
           await this.persistSettings();
-          this.display();
+          this.update();
         }).open();
       }))
       .addButton((button) => button.setButtonText("恢复默认").onClick(async () => {
         this.plugin.settings[key] = [...defaults] as SmartHomepageSettings[K];
         await this.persistSettings();
-        this.display();
+        this.update();
       }));
   }
 
@@ -2021,7 +2023,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     addSettingIconButton(setting, { icon: "reset", label: "跟随印章图片", onClick: async () => {
       this.plugin.settings.notificationImagePath = "";
       await this.persistSettings();
-      this.display();
+      this.update();
     } });
   }
 
@@ -2304,7 +2306,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         await this.plugin.clearMailAuthorizationCode();
         if (!await this.persistSettings(true)) throw new Error("保存失败");
         this.activeCategory = "appearance";
-        this.display();
+        this.update();
         new Notice("Smart WorkSpace 设置已恢复默认。", 3000);
       }
     ).open();
@@ -2339,7 +2341,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
             try {
               await this.plugin.importSettings(imported);
               this.activeCategory = "appearance";
-              this.display();
+              this.update();
               new Notice("Smart WorkSpace 设置已导入并完成兼容检查。", 3000);
             } catch (error) {
               new Notice(`设置导入失败：${error instanceof Error ? error.message : String(error)}`, 5000);
