@@ -1,3 +1,4 @@
+import { resolveDesktopRuntime } from "../utils/desktop-runtime";
 import type { FocusStartProbe } from "./start-latency-probe";
 import { FocusCheckpointModal } from "../actions/focus-checkpoint";
 import { FocusCheckpointWindow, type NativeCheckpointSettlement, type NativeCheckpointView } from "./desktop-checkpoint";
@@ -420,10 +421,7 @@ export class FocusCoordinator {
   private async askScreenResume(): Promise<boolean> {
     // Prefer a real OS dialog: the user may have switched away from Obsidian.
     try {
-      const require = (window as unknown as { require?: (id: string) => any }).require;
-      const electron = require?.("electron");
-      const remote = electron?.remote ?? require?.("@electron/remote");
-      const dialog = remote?.dialog;
+      const dialog = resolveDesktopRuntime()?.dialog;
       if (dialog?.showMessageBox) {
         const result = await dialog.showMessageBox({
           type: "question", title: "Smart WorkSpace · 专注",

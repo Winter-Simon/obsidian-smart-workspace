@@ -937,7 +937,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       update(node);
       onCancel?.();
     };
-    const toggle = (current: TodoChild, onDraftOpened?: () => void) => {
+    const toggle = (current: TodoChild, onDraftOpened?: () => void): void => {
       if (runtime.metricWritesDisabled) return;
       if (current.quantity || quantityMetric(id)) {
         const nextHidden = current.quantityHidden !== true;
@@ -946,7 +946,6 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           ? { kind: 'patch', todoId: rootId, patch: { quantityHidden: nextHidden } }
           : { kind: 'edit-child', todoId: rootId, targetId: id, patch: { quantityHidden: nextHidden } });
         submit(result);
-        return result;
       } else if (!current.children.length) {
         if (creating) cancelDraft();
         else {

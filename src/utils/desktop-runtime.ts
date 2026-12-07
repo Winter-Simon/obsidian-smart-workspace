@@ -7,6 +7,9 @@ export interface DesktopRuntime {
     removeListener(event: "display-added" | "display-removed" | "display-metrics-changed", callback: () => void): void;
   };
   Menu?: typeof Menu;
+  dialog?: {
+    showMessageBox(options: import("electron").MessageBoxOptions): Promise<number | import("electron").MessageBoxReturnValue>;
+  };
   getCurrentWebContents?(): WebContents;
   require?(id: "node:vm"): typeof import("node:vm");
 }

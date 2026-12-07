@@ -1,3 +1,4 @@
+import { normalizeHeaderControls } from "../utils/ascii-controls";
 import * as timers from "node:timers";
 import type { Socket } from "net";
 import type { TLSSocket } from "tls";
@@ -210,7 +211,7 @@ export function buildMailMessage(config: ResolvedSmtpConfiguration, message: Loc
 
 export function normalizeMailMessage(message: LocalMailMessage): Required<LocalMailMessage> {
   const header = (value: string | undefined, max: number) =>
-    Array.from((value ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim()).slice(0, max).join("");
+    Array.from(normalizeHeaderControls(value ?? "").trim()).slice(0, max).join("");
   return { subject: header(message.subject, 180) || "Smart WorkSpace 待办提醒",
     body: message.body.replace(/\r\n?/g, "\n"),
     fromName: header(message.fromName, 80) || "Smart WorkSpace" };

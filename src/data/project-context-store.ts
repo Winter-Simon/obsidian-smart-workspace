@@ -1,8 +1,15 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { serializeOwnerWrite } from '../utils/serialized-write';
 import { parseYaml, type App, TFile } from 'obsidian';
 import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
 import { ProjectContextIndex } from './project-context-index';
 import { CONTEXT_KEY, checkTarget, contextExcerpt, contextFilename, contextMarkdown, createVerifiedNote, notePrefix, validateNotePath } from './project-context-files';
+
+function parseFields(source: string): Record<string, unknown> {
+  const value: unknown = parseYaml(source) ?? {};
+  if (!isRendererRecord(value)) throw Error('笔记属性应为键值表，未修改笔记。');
+  return value;
+}
 
 export function attachContextMarker(raw:string,id:string):string {
   const marker = contextMarkdown(id).split('\n')[1];
@@ -11,8 +18,8 @@ export function attachContextMarker(raw:string,id:string):string {
   if (!header) throw Error('属性区不完整，未修改笔记。');
   // Prepending a block key to a flow-style YAML mapping would invalidate it.
   if (/^\s*[{[]/.test(header[2])) throw Error('属性区不是块映射，未修改笔记。');
-  const fm = parseYaml(header[2]) ?? {};
-  if (typeof fm !== 'object' || Array.isArray(fm) || CONTEXT_KEY in fm || '项目类型' in fm || '项目ID' in fm)
+  const fm = parseFields(header[2]);
+  if (CONTEXT_KEY in fm || '项目类型' in fm || '项目ID' in fm)
     throw Error('笔记已有关联或是项目源文件，未修改。');
   const at=3+header[1].length;
   return raw.slice(0,at)+marker+header[1]+raw.slice(at);
@@ -130,7 +137,7 @@ export class ProjectContextStore {
         guard();
         if(source===target)return;
         await Promise.all([checkTarget(this.app,source,true),checkTarget(this.app,projectPath,true)]);
-        const fields=(raw:string)=>parseYaml(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)?.[1] ?? '') ?? {};
+        const fields=(raw:string)=>parseFields(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)?.[1] ?? '');
         const [ctx,proj]=await Promise.all([vault.read(file).then(fields),vault.read(project).then(fields)]);
         if(ctx[CONTEXT_KEY]!==id || '项目类型' in ctx || '项目ID' in ctx || !proj['项目类型'] ||
            CONTEXT_KEY in proj || (proj['项目ID'] ?? proj.id)!==id || (proj['项目保留状态'] ?? 'active')!=='active')
@@ -160,7 +167,7 @@ export class ProjectContextStore {
     return serializeOwnerWrite(vault.adapter,'context-body:'+s.path,async()=>{
       guard();
       await Promise.all([checkTarget(this.app,s.path,true),checkTarget(this.app,s.projectPath,true)]);
-      const fm=parseYaml(header(await vault.read(project))?.[1] ?? '') ?? {};
+      const fm=parseFields(header(await vault.read(project))?.[1] ?? '');
       if (!fm['项目类型'] || CONTEXT_KEY in fm || (fm['项目ID'] ?? fm.id)!==id ||
           (fm['项目保留状态'] ?? 'active')!=='active') throw Error('项目身份或状态已变化。');
       const saved=await vault.process(s.file,raw=>{
@@ -168,7 +175,7 @@ export class ProjectContextStore {
         const h=header(raw);
         if(raw!==s.raw || !h || !Number.isInteger(s.from) || !Number.isInteger(s.to) ||
            s.from<h[0].length || s.to<s.from || s.to>raw.length) throw Error('原文已变化或编辑范围无效。');
-        const fields=parseYaml(h[1]);
+        const fields=parseFields(h[1]);
         if(fields?.[CONTEXT_KEY]!==id || '项目类型' in fields || '项目ID' in fields) throw Error('笔记关联已变化。');
         const old=raw.slice(s.from,s.to);
         return raw.slice(0,s.from)+patchBlock(old,changes,h[0].match(/\r?\n/)![0])+raw.slice(s.to);
@@ -192,7 +199,7 @@ export class ProjectContextStore {
       const projectPath=project.path;
       await checkTarget(this.app,projectPath,true);
       const proj=await vault.read(project);
-      const fm=parseYaml(/^---\r?\n([\s\S]*?)\r?\n---/.exec(proj)?.[1] ?? '') ?? {};
+      const fm=parseFields(/^---\r?\n([\s\S]*?)\r?\n---/.exec(proj)?.[1] ?? '');
       if ((fm['项目ID'] ?? fm.id) !== id || !fm['项目类型']) throw Error('项目身份已变化，未写入。');
       if(this.index.files(id).length || project.path !== projectPath) throw Error('项目或关联已变化。');
       let file:TFile;

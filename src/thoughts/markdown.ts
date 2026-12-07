@@ -14,7 +14,7 @@ export function sanitizeThoughtMarkdown(container: HTMLElement): string {
       if(["src","href","xlink:href"].includes(name)) {
         const svg=element.namespaceURI==="http://www.w3.org/2000/svg";
         if(svg && value.startsWith("#")) continue;
-        if(name==="src" || /^(?:javascript|data|vbscript|file|obsidian):/i.test(value.replace(/[\u0000-\u0020]/g,"")))element.removeAttribute(attribute.name);
+        if(name==="src" || /^(?:javascript|data|vbscript|file|obsidian):/i.test(Array.from(value).filter(character => character.charCodeAt(0) > 32).join("")))element.removeAttribute(attribute.name);
       }
       if(name==="style" && /url\s*\(|expression\s*\(|@import|position\s*:\s*fixed/i.test(value))element.removeAttribute("style");
     }

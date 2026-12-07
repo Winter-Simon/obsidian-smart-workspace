@@ -11,7 +11,7 @@ export interface CyberbossFocusSnapshot {
 }
 
 interface SnapshotFiles {
-  mkdir(path: string, options: { recursive: true }): Promise<void>;
+  mkdir(path: string, options: { recursive: true }): Promise<string | void>;
   writeFile(path: string, text: string, encoding: "utf8"): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   unlink(path: string): Promise<void>;

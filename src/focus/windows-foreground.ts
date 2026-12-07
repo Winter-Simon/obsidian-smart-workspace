@@ -109,9 +109,16 @@ export function workerForegroundSource(Worker:ForegroundWorkerConstructor,parent
   };
 }
 
+interface WorkerHost {
+  require(id: "node:worker_threads"): Pick<typeof import("node:worker_threads"), "Worker">;
+}
+interface WorkerHostLoader {
+  (id: "electron"): { remote?: WorkerHost };
+  (id: "@electron/remote"): WorkerHost;
+}
 function startHostForeground(onChunk:(chunk:unknown)=>void,onEnd:()=>void):()=>void {
   if(typeof window==="undefined"||typeof process==="undefined"||process.platform!=="win32")return ()=>{};
-  const req=(window as unknown as {require?:(id:string)=>any}).require;
+  const req=(window as Window & { require?: WorkerHostLoader }).require;
   if(!req)return ()=>{};
   // Obsidian's renderer cannot create Node Workers. Use an Electron host
   // Worker, never a renderer-side synchronous spawn as a fallback.

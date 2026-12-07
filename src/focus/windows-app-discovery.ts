@@ -1,3 +1,4 @@
+import { isC0 } from "../utils/ascii-controls";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { normalizeForegroundApp } from "./smart-focus-rules";
 import { normalizeFocusResourceIcon } from "./smart-focus-catalog";
@@ -49,7 +50,7 @@ export function parseDiscoveredFocusApps(raw:string):DiscoveredFocusApp[]{
     if (!isRendererRecord(item)) continue;
     const identity=normalizeForegroundApp(item.identity);
     if(!identity||seen.has(identity))continue;
-    const name=typeof item.name==="string"?item.name.replace(/[\x00-\x1f]/g," ").trim().slice(0,100):"";
+    const name=typeof item.name==="string"?Array.from(item.name, character => isC0(character) ? " " : character).join("").trim().slice(0,100):"";
     seen.set(identity,{name:name||identity,identity});
   }
   return [...seen.values()].sort((a,b)=>a.name.localeCompare(b.name));

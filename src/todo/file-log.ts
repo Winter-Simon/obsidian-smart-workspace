@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import type { DataAdapter } from 'obsidian';
 import { createHash, randomUUID } from 'node:crypto';
 import { canonical, type JsonValue } from './model';
@@ -67,9 +68,9 @@ function sourceFingerprints(value: unknown): asserts value is TodoSourceFingerpr
   if (!Array.isArray(value)) conflict('Invalid Todo source fingerprints');
   const seen = new Set<string>();
   for (const source of value) {
-    if (!source || typeof source.path !== 'string' || !source.path || source.path.includes('\\') ||
+    if (!isRendererRecord(source) || typeof source.path !== 'string' || !source.path || source.path.includes('\\') ||
         source.path.startsWith('/') || source.path.includes(':') || source.path.split('/').some((part: string) => !part || part === '.' || part === '..') ||
-        !hex.test(source.sha256) || !Number.isSafeInteger(source.bytes) || source.bytes < 0 || seen.has(source.path) ||
+        typeof source.sha256 !== "string" || !hex.test(source.sha256) || typeof source.bytes !== "number" || !Number.isSafeInteger(source.bytes) || source.bytes < 0 || seen.has(source.path) ||
         canonical(source) !== canonical({ path: source.path, sha256: source.sha256, bytes: source.bytes }))
       conflict('Invalid or duplicate Todo source fingerprint');
     seen.add(source.path);

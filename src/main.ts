@@ -307,6 +307,12 @@ declare const __SWS_FOCUS_REHEARSAL_VAULT_ROOT__: string;
 declare const __SWS_FOCUS_LOCAL_VAULT_ROOT__: string;
 const FOCUS_BRIDGE_ONLY_BUILD = typeof __SWS_FOCUS_BRIDGE_ONLY__ !== "undefined" && __SWS_FOCUS_BRIDGE_ONLY__;
 
+interface LocalBridgeLoader {
+  (id: "fs"): typeof import("node:fs");
+  (id: "crypto"): typeof import("node:crypto");
+  (id: "process"): NodeJS.Process;
+}
+
 export default class SmartHomepagePlugin extends Plugin {
   /** D2-gated, existing canonical Runtime Presenter. Never instantiate a
    * second TodoStore or switch legacy writers during ordinary Project render. */
@@ -724,7 +730,7 @@ export default class SmartHomepagePlugin extends Plugin {
         dispose: () => thoughtMarkdown.dispose(),
         openLink: async (href, path) => {
           if (/^https?:\/\//i.test(href)) {
-            const host = window as unknown as { require?: (name: string) => any };
+            const host = window as Window & { require?: (name: "electron") => Pick<typeof import("electron"), "shell"> };
             await host.require?.("electron")?.shell?.openExternal(href);
           } else if (!/^[a-z][a-z\d+.-]*:/i.test(href)) await this.app.workspace.openLinkText(href, path);
         },
@@ -738,7 +744,7 @@ export default class SmartHomepagePlugin extends Plugin {
     // closed; the plugin performs all canonical Vault/Sidecar transactions.
     // Never expose this mailbox on a network interface or sync it between PCs.
     try {
-      const desktopWindow = window as Window & { require?: (name: string) => any };
+      const desktopWindow = window as Window & { require?: LocalBridgeLoader };
       const nodeFs = desktopWindow.require?.("fs")?.promises;
       const nodeCrypto = desktopWindow.require?.("crypto");
       const nodeProcess = desktopWindow.require?.("process");
@@ -820,7 +826,7 @@ export default class SmartHomepagePlugin extends Plugin {
       name: "CyberBoss：导出一次专注状态（仅本机）",
       callback: () => {
         void (async () => {
-          const desktopWindow = window as Window & { require?: (name: string) => any };
+          const desktopWindow = window as Window & { require?: LocalBridgeLoader };
           const nodeFs = desktopWindow.require?.("fs")?.promises;
           const nodeCrypto = desktopWindow.require?.("crypto");
           const nodeProcess = desktopWindow.require?.("process");

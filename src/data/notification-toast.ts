@@ -1,3 +1,4 @@
+import { isAsciiControl } from "../utils/ascii-controls";
 export type SmartNotificationAction = "flashnote" | "homepage" | "review";
 export const FLASHNOTE_TOAST_INPUT_ID = "flashnoteInput";
 
@@ -17,7 +18,7 @@ export interface WindowsToastContent {
 }
 
 export function normalizeNotificationAppName(value: string): string {
-  const normalized = value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64);
+  const normalized = Array.from(value).filter(character => !isAsciiControl(character)).join("").trim().slice(0, 64);
   return normalized || "Obsidian";
 }
 

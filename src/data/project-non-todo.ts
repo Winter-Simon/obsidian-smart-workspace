@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { canonical } from "../todo/model";
 import { parseYaml, normalizePath, type App } from 'obsidian';
 import type { ProjectItem, ProjectRetention } from './projects';
@@ -16,15 +17,24 @@ import * as storage from './project-storage';
 function options(project: ProjectItem): storage.ProjectSidecarWriteOptions {
   return { allowIncompleteNonTodo: project.legacyReadOnly?.reason === 'incomplete-sidecar' };
 }
+function requireProjectFields(value: unknown): asserts value is Record<string, unknown> {
+  if (!isRendererRecord(value)) throw new Error('Project owner metadata is invalid');
+}
+function fieldText(value: unknown): string {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || value instanceof Date) return value.toString();
+  throw new Error('Invalid project metadata field');
+}
 function metadata(raw: string): Record<string, unknown> {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
   if (!match) throw new Error('Project owner metadata is unavailable');
-  const value = parseYaml(match[1]) as Record<string, unknown>;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Project owner metadata is invalid');
+  const value: unknown = parseYaml(match[1]);
+  requireProjectFields(value);
   return value;
 }
 function verifyIdentity(project: ProjectItem, value: Record<string, unknown>): void {
-  const id = String(value['项目ID'] ?? value.id ?? '').trim();
+  const id = fieldText(value['项目ID'] ?? value.id ?? '').trim();
   if ((project.hasPersistentId ? id !== project.stableId : Boolean(id)) || project.file.path !== project.legacyReadOnly?.sourcePath)
     throw new Error('Project identity changed; reload before editing');
 }
@@ -41,7 +51,8 @@ async function patchBodyMetadata(app: App, project: ProjectItem, change: (value:
   await serializeOwnerWrite(app, project.file.path, async () => {
     await bodyOwner(app, project);
     let expected: Record<string, unknown> | undefined;
-    await app.fileManager.processFrontMatter(project.file, value => {
+    await app.fileManager.processFrontMatter(project.file, (value: unknown) => {
+      requireProjectFields(value);
       verifyIdentity(project, value); change(value); expected = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
     });
     if (!expected) throw new Error('Project metadata callback did not run');
@@ -76,7 +87,7 @@ export async function updateProjectHandoff(app: App, project: ProjectItem, expec
 export async function updateProjectCover(app: App, project: ProjectItem, cover: storage.ProjectCover): Promise<void> {
   const expected = JSON.stringify(project.cover);
   if (await bodyOwner(app, project)) await patchBodyMetadata(app, project, value => {
-    const current = value['项目封面'] ?? storage.defaultProjectCover(String(value['项目类型'] ?? ''));
+    const current = value['项目封面'] ?? storage.defaultProjectCover(fieldText(value['项目类型'] ?? ''));
     if (JSON.stringify(current) !== expected) throw new Error('Project cover changed; reload before editing');
     value['项目封面'] = structuredClone(cover);
   });
@@ -204,8 +215,9 @@ export async function saveProjectProgressPlan(app: App, project: ProjectItem, pl
     if (!project.hasPersistentId) throw new Error('项目缺少稳定 ID');
     const expected = canonical(project.phaseOnePlan ?? null);
     await serializeOwnerWrite(app, project.file.path, async () => {
-      await app.fileManager.processFrontMatter(project.file, fields => {
-        if (String(fields['项目ID'] ?? fields.id ?? '').trim() !== project.stableId ||
+      await app.fileManager.processFrontMatter(project.file, (fields: unknown) => {
+        requireProjectFields(fields);
+        if (fieldText(fields['项目ID'] ?? fields.id ?? '').trim() !== project.stableId ||
             canonical(storage.readProgressPlan(fields['项目评价一期']) ?? null) !== expected)
           throw new Error('项目或评价配置已变化，请刷新后重试');
         fields['项目评价一期'] = structuredClone(plan);
@@ -267,8 +279,9 @@ export async function editProjectDetails(app: App, project: ProjectItem, draft: 
       const parent = target.split('/').slice(0, -1).join('/');
       if (parent && !await app.vault.adapter.exists(parent)) await app.vault.adapter.mkdir(parent);
       let expected: Record<string, unknown> | undefined;
-      await app.fileManager.processFrontMatter(project.file, fields => {
-        const id = String(fields['项目ID'] ?? fields.id ?? '').trim();
+      await app.fileManager.processFrontMatter(project.file, (fields: unknown) => {
+        requireProjectFields(fields);
+        const id = fieldText(fields['项目ID'] ?? fields.id ?? '').trim();
         if (project.hasPersistentId ? id !== project.stableId : Boolean(id)) throw new Error('Project identity changed');
         for (const [key, value] of Object.entries(buildProjectUpdateFrontmatter(draft))) {
           if (value === undefined || value === null || value === '') delete fields[key]; else fields[key] = value;
@@ -327,9 +340,10 @@ export async function setProjectRetention(app: App, project: ProjectItem, next: 
   await serializeOwnerWrite(app, project.file.path, async () => {
     if (app.vault.getAbstractFileByPath(project.file.path) !== project.file)
       throw new Error('项目来源已变化');
-    await app.fileManager.processFrontMatter(project.file, value => {
+    await app.fileManager.processFrontMatter(project.file, (value: unknown) => {
+      requireProjectFields(value);
       const current = value['项目保留状态'] ?? 'active';
-      const id = String(value['项目ID'] ?? value.id ?? '').trim();
+      const id = fieldText(value['项目ID'] ?? value.id ?? '').trim();
       if (id !== project.stableId || current !== (project.retention ?? 'active'))
         throw new Error('项目状态已变化，请重新打开');
       if (next === 'active') delete value['项目保留状态'];
@@ -346,11 +360,12 @@ export async function reopenPhaseOneProject(app: App, project: ProjectItem): Pro
   if (!project.hasPersistentId || !project.completed) throw new Error('项目当前无法重新打开');
   const reopenedAt = new Date().toISOString();
   await serializeOwnerWrite(app, project.file.path, async () => {
-    await app.fileManager.processFrontMatter(project.file, fields => {
-      if (String(fields['项目ID'] ?? fields.id ?? '').trim() !== project.stableId ||
+    await app.fileManager.processFrontMatter(project.file, (fields: unknown) => {
+      requireProjectFields(fields);
+      if (fieldText(fields['项目ID'] ?? fields.id ?? '').trim() !== project.stableId ||
           fields['状态'] !== '已完成' || fields['完成情况'] !== true ||
-          String(fields['结项日期'] ?? '') !== project.completedAt ||
-          ['archived', 'deleted'].includes(String(fields['项目保留状态'])))
+          fieldText(fields['结项日期'] ?? '') !== project.completedAt ||
+          ['archived', 'deleted'].includes(fieldText(fields['项目保留状态'])))
         throw new Error('项目状态已变化，请重新打开');
       fields['状态'] = '进行中';
       fields['完成情况'] = false;

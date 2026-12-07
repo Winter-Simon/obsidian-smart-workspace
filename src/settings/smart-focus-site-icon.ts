@@ -43,15 +43,19 @@ export function safeSiteIconRedirectTarget(from:string,location:string):string|n
     return next.href;
   }catch{return null}
 }
+interface IconModuleLoader {
+  (id: "node:https"): typeof import("node:https");
+  (id: "node:dns"): typeof import("node:dns");
+}
 async function nativeRead(url:string,signal:AbortSignal,limit:number,redirects=0,visited:ReadonlySet<string>=new Set()):Promise<Blob|undefined>{
-  const req=typeof require==="function"?require:typeof window!=="undefined"?(window as unknown as {require?:(id:string)=>any}).require:undefined;
+  const req: IconModuleLoader | undefined = typeof require==="function"?require:typeof window!=="undefined"?(window as Window & { require?: IconModuleLoader }).require:undefined;
   if(!req||signal.aborted||redirects>3)return;
   let target:URL;try{target=new URL(url)}catch{return}
   const host=target.hostname.toLowerCase().replace(/\.$/,"");
   if(target.protocol!=="https:"||!publicIconHostname(host)||target.username||target.password||
     target.port&&target.port!=="443"||target.hash||visited.has(target.href))return;
-  const dns=req("node:dns").promises as typeof import("node:dns").promises;
-  const https=req("node:https") as typeof import("node:https");
+  const dns=req("node:dns").promises;
+  const https=req("node:https");
   const addresses=await dns.lookup(host,{family:4,all:true,verbatim:true});
   if(signal.aborted||!addresses.length||addresses.some((item: {address:string})=>!publicIconIPv4(item.address)))return;
   const address=addresses[0].address;

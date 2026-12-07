@@ -4,13 +4,23 @@ export interface FocusPowerMonitor {
   removeListener(event: string, listener: () => void): void;
 }
 
+interface PowerModule { powerMonitor?: FocusPowerMonitor }
+interface PowerModuleLoader {
+  (id: "electron"): (PowerModule & { remote?: PowerModule }) | undefined;
+  (id: "@electron/remote"): PowerModule | undefined;
+}
+
 export function resolveFocusPowerMonitor(): FocusPowerMonitor | null {
   if (typeof window === "undefined") return null;
-  const require = (window as unknown as { require?: (id: string) => any }).require;
+  const load = (window as Window & { require?: PowerModuleLoader }).require;
   try {
-    const electron = require?.("electron");
-    const remote = electron?.remote ?? require?.("@electron/remote");
-    return remote?.powerMonitor ?? electron?.powerMonitor ?? null;
+    const electron = load?.("electron");
+    if (electron?.remote?.powerMonitor) return electron.remote.powerMonitor;
+    try {
+      return load?.("@electron/remote")?.powerMonitor ?? electron?.powerMonitor ?? null;
+    } catch {
+      return electron?.powerMonitor ?? null;
+    }
   } catch { return null; }
 }
 

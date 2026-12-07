@@ -27,7 +27,7 @@ export interface BridgeReceipt {
 }
 
 interface Files {
-  mkdir(path: string, options: { recursive: true }): Promise<void>;
+  mkdir(path: string, options: { recursive: true }): Promise<string | void>;
   readFile(path: string, encoding: "utf8"): Promise<string>;
   writeFile(path: string, data: string, encoding: "utf8"): Promise<void>;
   rename(from: string, to: string): Promise<void>;

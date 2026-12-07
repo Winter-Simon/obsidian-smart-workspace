@@ -1,3 +1,4 @@
+import { isC0 } from "../utils/ascii-controls";
 import type { SmartObservation } from "./smart-focus-policy";
 import { normalizeSmartFocusStrategy, type SmartFocusStrategy } from "./smart-focus-strategy";
 export const validBrowserKey = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -6,7 +7,7 @@ export const validBrowserKey = (value: unknown): value is string => typeof value
 export function normalizeForegroundApp(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const app=value.trim().toLowerCase().replace(/\.exe$/,"");
-  return app && app.length<=128 && !/[\\/:\x00-\x1f]/.test(app) ? app : null;
+  return app && app.length<=128 && !/[\\/:]/.test(app) && !Array.from(app).some(isC0) ? app : null;
 }
 export type SmartFocusDecision = "allow" | "deny";
 export type SmartFocusRule = { kind: "app" | "site"; value: string; decision: SmartFocusDecision };

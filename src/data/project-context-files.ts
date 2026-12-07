@@ -1,10 +1,11 @@
+import { isC0 } from "../utils/ascii-controls";
 import type { App, FileSystemAdapter, TFile } from 'obsidian';
 
 export const CONTEXT_KEY = 'sw-project-context';
 
 function safeSegment(part: string): boolean {
   return !!part && part === part.trim() && !part.startsWith('.') && !part.endsWith('.') &&
-    part.toLowerCase() !== '_tasks' && !/[<>:"/\\|?*\x00-\x1f]/.test(part) &&
+    part.toLowerCase() !== '_tasks' && !/[<>:"/\\|?*]/.test(part) && !Array.from(part).some(isC0) &&
     !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part);
 }
 export function validateNotePath(path: string): void {
