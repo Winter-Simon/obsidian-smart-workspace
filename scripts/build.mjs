@@ -14,7 +14,7 @@ await mkdir(join(output, extension), { recursive: true });
 for (const file of ['manifest.json', 'background.js', 'options.html', 'options.js', 'README.md']) {
   await copyFile(join(extension, file), join(output, extension, file));
 }
-const guide = await readFile('README.md', 'utf8');
+const guide = await readFile('README.zh-CN.md', 'utf8');
 const main = await esbuild.build({
   metafile: true, entryPoints: ['src/dev/todo-standalone-plugin.ts'],
   outfile: join(output, 'main.js'),
