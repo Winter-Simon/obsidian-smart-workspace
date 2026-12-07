@@ -293,7 +293,7 @@ export function mountCanonicalProjectPanel(
           submit(() => ui.send({ kind: 'reorder-children', todoId: root.todoId, parentId: parent.todoId, ids }));
         },
       });
-      cleaners.push(behavior.dispose);
+      cleaners.push(() => behavior.dispose());
       parts.titleInput?.addEventListener('change', () => {
         const title = parts.titleInput!.value.trim();
         if (!title || title === child.title) return;
@@ -379,7 +379,7 @@ export function mountCanonicalProjectPanel(
     retry.setAttribute('aria-label', '重试保存任务描述');
     const draftBinding = drafts.bind(todo.todoId, description, status, retry);
     draftBinding.update(todo.description);
-    cleaners.push(draftBinding.dispose);
+    cleaners.push(() => draftBinding.dispose());
     input.addEventListener('change', () => {
       const value = input.value.trim();
       if (value && value !== todo.title)
@@ -537,7 +537,7 @@ export function mountCanonicalProjectPanel(
           onSelect: value => ui.select(value),
           onToggle: value => submit(() => ui.toggle(value, value)),
         });
-        cleaners.push(behavior.dispose);
+        cleaners.push(() => behavior.dispose());
         behavior.update({ title: task.title, completed: task.completed,
           important: task.important, selected: ui.selectedId === task.todoId,
           pending: ui.isPending(task.todoId) });

@@ -1230,7 +1230,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     let projected = todo;
     return { host, updateQuantityIcon, get todo() { return projected; },
       get holdingCompletion() { return sharedBehavior.holdingCompletion; },
-      cancelCompletionFeedback: sharedBehavior.cancelCompletionFeedback,
+      cancelCompletionFeedback: () => sharedBehavior.cancelCompletionFeedback(),
       setSelected(selected: boolean) { row.classList.toggle('is-selected', selected); },
       dispose: () => { sharedBehavior.dispose(); quantity.dispose(); patchChildren.dispose(); }, update(current: Todo) {
       projected = current;

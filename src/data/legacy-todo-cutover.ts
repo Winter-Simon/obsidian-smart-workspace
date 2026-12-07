@@ -90,11 +90,11 @@ export async function prepareLegacyTodoCutover(app: App, hooks: LegacyTodoCutove
     return;
   }
   hooks.stopBackgroundAdmission();
-  const reminders = observe("reminder-stop", hooks.stopReminders);
+  const reminders = observe("reminder-stop", () => hooks.stopReminders());
   // Synchronous fence+snapshot: all previously admitted adapter operations
   // are captured, and any late old Todo command sees the new guard.
   const writes = fenceAndDrainLegacyTodoWrites(app);
-  const background = observe("background-drain", hooks.drainBackground);
+  const background = observe("background-drain", () => hooks.drainBackground());
   const outcomes = (await Promise.all([writes, reminders, background])).flat();
   assertLegacyCalendarDrainSucceeded(outcomes);
   // Detect external changes throughout the drain window before publication.

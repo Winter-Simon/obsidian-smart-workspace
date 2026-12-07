@@ -12,7 +12,7 @@ export function createProjectSetupDialog(host: HTMLElement, onClose: () => void)
     modal.body.replaceChildren();
     const form = modal.body.createEl('form', { cls: 'sws-project-slim-setup' });
     const fields = form.createDiv('sws-rule-fields');
-    const { focus, read } = build(fields);
+    const editor = build(fields);
     fields.classList.toggle('has-multiple-fields', fields.children.length > 1);
     const error = form.createDiv({ cls: 'sws-project-data-error', attr: { role: 'alert' } });
     const footer = form.createDiv('sws-project-data-dialog-actions');
@@ -24,14 +24,14 @@ export function createProjectSetupDialog(host: HTMLElement, onClose: () => void)
       if (submit.disabled) return;
       error.empty();
       let draft: T;
-      try { draft = read(); } catch (err) { error.setText(err instanceof Error ? err.message : String(err)); return; }
+      try { draft = editor.read(); } catch (err) { error.setText(err instanceof Error ? err.message : String(err)); return; }
       submit.disabled = form.inert = true;
       modal.setBusy(true);
       try { await save(draft); modal.close(); }
       catch (err) { error.setText(err instanceof Error ? err.message : String(err)); }
       finally { submit.disabled = form.inert = false; modal.setBusy(false); }
     };
-    modal.open(title, trigger, focus);
+    modal.open(title, trigger, editor.focus);
   }
   return { ...modal, openSetup: open };
 }

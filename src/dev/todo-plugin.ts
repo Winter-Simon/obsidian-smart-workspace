@@ -157,15 +157,18 @@ class IsolatedTodoView extends ItemView {
     this.pagePicker = mountHeaderPagePicker(header, this.activeDestination(), level => void this.navigate(level),
       () => this.host.workspaceSettings().workspacePageOrder);
     this.registerDomEvent(this.contentEl.ownerDocument, 'keydown', event => {
-      if (this.host.app.workspace.activeLeaf?.view !== this || !this.mounted) return;
+      if (this.host.app.workspace.getActiveViewOfType(IsolatedTodoView) !== this || !this.mounted) return;
       this.host.cycleRibbon(event, this.contentEl, this.mounted.activeDestination(), level => void this.navigate(level));
     }, true);
-    const mounted = this.mounted; this.host.flushers.add(mounted.flush); this.removeFlush = () => { this.host.flushers.delete(mounted.flush); };
+    const mounted = this.mounted;
+    const flush = () => mounted.flush();
+    this.host.flushers.add(flush);
+    this.removeFlush = () => { this.host.flushers.delete(flush); };
   }
   activeDestination() { return this.mounted?.activeDestination() ?? 'dispatch'; }
   private syncPage(page: WorkspaceDestination): void {
     this.pagePicker?.select(page);
-    if (this.host.app.workspace.activeLeaf?.view === this) this.host.syncNavigation(page);
+    if (this.host.app.workspace.getActiveViewOfType(IsolatedTodoView) === this) this.host.syncNavigation(page);
   }
   private onWorkspaceNavigate(level: PrimaryWorkspaceLevel): void {
     this.syncPage(this.activeDestination());
@@ -238,8 +241,8 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
 
   private syncTraceSurface(): void {
-    const view = this.app.workspace.activeLeaf?.view;
-    if (!this.app.workspace.containerEl.ownerDocument.hidden && view instanceof IsolatedTodoView)
+    const view = this.app.workspace.getActiveViewOfType(IsolatedTodoView);
+    if (!this.app.workspace.containerEl.ownerDocument.hidden && view)
       this.traceService?.transitionSurface('workspace:' + view.activeDestination());
     else this.traceService?.closeSurface();
   }
@@ -665,8 +668,8 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.runtime.onCommandCommitted = action => this.recordInteractionTrace({
       event: 'todo-command', category: 'execution', surface: 'workspace:todos', action, result: 'success',
     });
-    const initialView = this.app.workspace.activeLeaf?.view;
-    this.syncNavigation(initialView instanceof IsolatedTodoView ? initialView.activeDestination() : null);
+    const initialView = this.app.workspace.getActiveViewOfType(IsolatedTodoView);
+    this.syncNavigation(initialView?.activeDestination() ?? null);
     if (focusStartProbeEnabled && this.testVaultMode && this.ownsFocusRuntime) this.addCommand({
       id: 'arm-focus-start-latency-probe', name: '诊断：记录下一次待办专注启动耗时',
       callback: () => { armFocusStartProbe(); new Notice('分段诊断已准备：请在 30 秒内点击待办的专注按钮。'); },

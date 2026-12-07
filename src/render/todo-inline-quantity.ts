@@ -68,11 +68,11 @@ export function mountTodoInlineQuantity(parent: HTMLElement, compact = parent.ma
     if (next === state.current) { reset(); return; }
     const generation = draftGeneration;
     const capturedHeads = [...(startedHeads ?? state.revision)];
-    const action = state.save;
+    const submittedState = state;
     pending = true;
     element.classList.add('is-saving');
     try {
-      await action(next, capturedHeads);
+      await submittedState.save(next, capturedHeads);
       if (generation === draftGeneration) {
         changed = failed = false;
         input.removeAttribute('aria-invalid');

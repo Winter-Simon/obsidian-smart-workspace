@@ -93,7 +93,7 @@ export function mountResourceTags(host: HTMLElement, options:{
       const resource=index.get(r.resourceId);
       tag(resource?resource.name+(resource.archived?"（已归档）":""):"缺失资源 "+r.resourceId,resource?.kind,()=>options.change(options.rules.filter(x=>x.resourceId!==r.resourceId)),resource?options.explanation?.(resource,decision):"资源不存在，请修复引用",resource);
     }
-    for(const r of options.legacy??[])if(r.decision===decision)tag(r.name,r.kind,r.remove,"旧规则，直接按原进程名或域名匹配");
+    for(const r of options.legacy??[])if(r.decision===decision)tag(r.name,r.kind,()=>r.remove(),"旧规则，直接按原进程名或域名匹配");
     sfIcon(tags,"plus",decision==="allow"?"添加允许":"添加禁止",()=>open(decision)).disabled=!!options.pending;
   }
   return root;

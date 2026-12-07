@@ -462,9 +462,9 @@ export function renderProjectDataDesk(o: DeskOptions) {
         .filter((point): point is NonNullable<typeof point> => point !== undefined);
       disposePlot = drawDeskChart(chartContent, period,
         chartEnd, span, unit, null, {
-          anchorDate: record.date, canInspect: o.guardAction, editable: record.canEditDay,
+          anchorDate: record.date, canInspect: () => o.guardAction(), editable: date => record.canEditDay(date),
           pinnedDate: selection.recordPin?.sourceId === d.metricId ? selection.recordPin.date : undefined,
-          renderReading: record.renderBubbleReading,
+          renderReading: (host, date) => record.renderBubbleReading(host, date),
           setPinned: day => { selection.recordPin = day ? { sourceId: d.metricId, date: day } : undefined; },
         }).dispose;
     } else if (o.legacy) {
@@ -621,7 +621,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
     };
     rest();
   }
-  if (o.legacy) rename(o.legacy.name, o.renameLegacy);
+  if (o.legacy) rename(o.legacy.name, name => o.renameLegacy(name));
   else if (selected) rename(selected.name, name => o.saveRules(rules.map(rule => rule.id === selected.id ? { ...rule, name } : rule)));
   else if (o.renameMetric) rename(d.name, o.renameMetric);
   const menu = o.projectMenu;

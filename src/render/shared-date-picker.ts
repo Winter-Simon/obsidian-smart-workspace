@@ -28,7 +28,8 @@ const localToday = (): string => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
-export function openSharedDatePicker({ anchor, currentDate, minDate, maxDate, granularity, onClose, clearLabel = '清除日期', surface, dateInputLabel, onConfirm }: SharedDatePickerOptions): SharedDatePickerHandle {
+export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDatePickerHandle {
+  const { anchor, currentDate, minDate, maxDate, granularity, clearLabel = '清除日期', surface, dateInputLabel } = options;
   const doc = anchor.ownerDocument;
   const win = doc.defaultView;
   if (!win) throw new Error('日期选择器必须挂载于活动文档');
@@ -60,7 +61,7 @@ export function openSharedDatePicker({ anchor, currentDate, minDate, maxDate, gr
   const finish = (date: string | null) => {
     if (disposed || !opened) return;
     close(true);
-    onConfirm(date);
+    options.onConfirm(date);
   };
   const position = () => {
     if (!opened || disposed) return;
@@ -208,7 +209,7 @@ export function openSharedDatePicker({ anchor, currentDate, minDate, maxDate, gr
     doc.removeEventListener('keydown', keydown, true);
     doc.defaultView?.removeEventListener('resize', position);
     doc.defaultView?.removeEventListener('scroll', position, true);
-    popup.remove(); onClose?.();
+    popup.remove(); options.onClose?.();
     if (restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true });
   }
   function dispose() {

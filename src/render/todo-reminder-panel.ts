@@ -683,7 +683,7 @@ export function mountTodoReminderPanel(host: HTMLElement, options: TodoReminderP
     if (dialog || !owner || owner !== context || previous?.error === null) return;
     dialog = openReminderEditorDialog(button, content => {
       editor=mountReminderEditor(content,options,false,{ previous, submit(intent) {
-        if (startScheduleUpdate(options.todoId, { ...intent, error: null, write: options.updateReminderAt })) close();
+        if (startScheduleUpdate(options.todoId, { ...intent, error: null, write: value => options.updateReminderAt(value) })) close();
       } });
       return () => {
         editor?.dispose(); editor=null; dialog=null;

@@ -81,7 +81,7 @@ async function writeHostDeviceSnapshot(adapter: DataAdapter, serialized: string)
       return full;
     };
     await renameFile(inside(from), inside(to));
-  } : adapter.rename;
+  } : adapter.rename?.bind(adapter);
   if (typeof rename !== 'function') throw new Error('本机设置不支持原子保存，已保留原设置。');
   for (const folder of ['.smart-workspace', DEVICE_ROOT])
     if (!await adapter.exists(folder)) await adapter.mkdir(folder);
@@ -90,7 +90,7 @@ async function writeHostDeviceSnapshot(adapter: DataAdapter, serialized: string)
   try {
     await adapter.write(temp, serialized);
     if (await adapter.read(temp) !== serialized) throw new Error('本机设置临时文件验证失败');
-    try { await rename.call(adapter, temp, path); }
+    try { await rename(temp, path); }
     catch (error) {
       if (await adapter.read(path).catch(() => null) !== serialized) throw error;
     }
@@ -107,7 +107,7 @@ async function writeHostDeviceSnapshot(adapter: DataAdapter, serialized: string)
     const current = await adapter.exists(path) ? await adapter.read(path) : null;
     if (current === serialized) {
       if (previous === null) await adapter.remove(path);
-      else { await adapter.write(temp, previous); await rename.call(adapter, temp, path); }
+      else { await adapter.write(temp, previous); await rename(temp, path); }
     } else if (current !== previous) {
       throw new Error('本机设置出现未知写入状态，已保留文件供恢复。', { cause: error });
     }
@@ -137,9 +137,8 @@ async function writeDeviceSnapshot(adapter: DataAdapter, serialized: string): Pr
   // consumers accidentally seeing a partly written JSON on the same device.
   const temp = path + ".tmp";
   await adapter.write(temp, serialized);
-  const rename = (adapter as DataAdapter & { rename?: (from: string, to: string) => Promise<void> }).rename;
-  if (rename) {
-    try { await rename.call(adapter, temp, path); }
+  if (typeof adapter.rename === 'function') {
+    try { await adapter.rename(temp, path); }
     catch {
       await adapter.write(path, serialized);
       await adapter.remove(temp);

@@ -56,7 +56,7 @@ async function nativeRead(url:string,signal:AbortSignal,limit:number,redirects=0
     target.port&&target.port!=="443"||target.hash||visited.has(target.href))return;
   const dns=req("node:dns").promises;
   const https=req("node:https");
-  const addresses=await dns.lookup(host,{family:4,all:true,verbatim:true});
+  const addresses=await dns.lookup(host,{family:4,all:true,order:"verbatim"});
   if(signal.aborted||!addresses.length||addresses.some((item: {address:string})=>!publicIconIPv4(item.address)))return;
   const address=addresses[0].address;
   return new Promise((resolve,reject)=>{

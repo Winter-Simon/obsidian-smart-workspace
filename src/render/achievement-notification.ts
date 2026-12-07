@@ -124,7 +124,7 @@ export class AchievementNotificationCoordinator {
     card.append(footer);
     fragment.append(card);
     const notice = new Notice(fragment, this.dismissDelay);
-    notice.noticeEl.addClass("sws-achievement-native-notice");
+    notice.containerEl.addClass("sws-achievement-native-notice");
     notice.messageEl.addClass("sws-achievement-native-message");
     this.activeNotice = notice;
     this.onShown?.(batch);

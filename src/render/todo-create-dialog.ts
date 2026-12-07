@@ -179,7 +179,7 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
   const initial = nextWholeHourReminder(now());
   let pickedDate: string | null = initial.date;
   const reminder = mountReminderScheduleFields(fields, { date: () => pickedDate, onDate: value => { pickedDate = value; }, time: initial.time, now });
-  ui.ownFields(reminder.dispose);
+  ui.ownFields(() => reminder.dispose());
   ui.body.append(ui.error);
   ui.body.addEventListener('submit', event => {
     event.preventDefault();
@@ -207,7 +207,7 @@ export function openTodoReminderDialog(options: TodoReminderDialogOptions): Todo
   let pickedDate: string | null = initial.date;
   const fields = ui.doc.createElement('div'); fields.className = 'sws-reminder-schedule-fields'; ui.body.append(fields);
   const reminder = mountReminderScheduleFields(fields, { date: () => pickedDate, onDate: value => { pickedDate = value; }, time: initial.time, now });
-  ui.ownFields(reminder.dispose);
+  ui.ownFields(() => reminder.dispose());
   const clear = ui.doc.createElement('button'); clear.type = 'button'; clear.textContent = '清除提醒';
   ui.submit.before(clear);
   clear.addEventListener('click', () => { pickedDate = null; ui.body.requestSubmit(); });

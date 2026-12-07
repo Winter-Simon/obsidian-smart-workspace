@@ -246,7 +246,7 @@ export function mountProjectWorkspace(
     const cards = projectContextCards(root,contexts.store,p=>view.remaining.get(p.file.path) ?? 0);
     const unmount = renderProjectWorkspace(facade, root, view.data, {
       readOnly: true,
-      continuation: cards.mount,
+      continuation: (parent, project) => cards.mount(parent, project),
       onTitleSettled: flushListRefresh,
       titleWriter: projection => {
         const binding = bindingByFile.get(projection.file);

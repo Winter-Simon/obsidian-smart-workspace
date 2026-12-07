@@ -420,6 +420,6 @@ export function mountInspectorSmartFocus(host: HTMLElement, options: {
   let expanded=false;
   const sync=()=>{section.dataset.expanded=String(expanded);toggle.setAttribute("aria-expanded",String(expanded));reveal.inert=!expanded;reveal.setAttribute("aria-hidden",String(!expanded))};
   toggle.addEventListener("click",()=>{expanded=!expanded;sync()});sync();
-  const editor=mountTodoStrategyEditor(inner,{readDefaults:options.readDefaults,save:options.save,onSummary:text=>{summary.textContent=text}});
+  const editor=mountTodoStrategyEditor(inner,{readDefaults:()=>options.readDefaults(),save:value=>options.save(value),onSummary:text=>{summary.textContent=text}});
   return {update:(value:unknown)=>editor.update(value),dispose(){editor.dispose();section.remove()}};
 }

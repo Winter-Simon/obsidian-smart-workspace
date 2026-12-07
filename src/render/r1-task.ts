@@ -319,7 +319,7 @@ export function renderR1ProjectTaskInspector(
   const heading = head.createDiv("sws-r1-inspector-heading");
   heading.createSpan({ text: "项目任务", cls: "sws-r1-inspector-label" });
   heading.createEl("button", { text: "×", cls: "sws-r1-inspector-close", attr: { type: "button", "aria-label": "关闭项目任务详情" } })
-    .addEventListener("click", callbacks.close);
+    .addEventListener("click", () => callbacks.close());
   const title = head.createEl("input", {
     type: "text", cls: "sws-r1-today-title-direct sws-project-inspector-title",
     attr: { "aria-label": "项目任务名称（Enter 或失焦保存）", maxlength: "500" }

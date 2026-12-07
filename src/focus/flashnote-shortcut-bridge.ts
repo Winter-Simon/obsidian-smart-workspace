@@ -29,14 +29,14 @@ export function createFlashnoteShortcutBridge(host: {
         if (!accelerator || captured.enabled !== undefined && typeof captured.enabled !== 'boolean') return false;
         const next = { enabled: captured.enabled ?? previous.enabled, accelerator };
         const oldRegistration = controller.registered ? controller.accelerator : null;
-        if (next.enabled && !controller.enable(next.accelerator, host.invoke).ok) return false;
+        if (next.enabled && !controller.enable(next.accelerator, () => host.invoke()).ok) return false;
         if (!next.enabled) controller.disable();
         host.apply(next);
         try { await host.persist(); return true; }
         catch (error) {
           host.apply(previous);
           if (oldRegistration) {
-            if (!controller.enable(oldRegistration, host.invoke).ok) throw new Error('闪念快捷键保存失败且原注册恢复失败', { cause: error });
+            if (!controller.enable(oldRegistration, () => host.invoke()).ok) throw new Error('闪念快捷键保存失败且原注册恢复失败', { cause: error });
           } else controller.disable();
           return false;
         }

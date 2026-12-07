@@ -270,7 +270,7 @@ export function addModalActions(parent: HTMLElement, actions: ModalActionSpec[])
     row.addButton((button) => {
       button.setButtonText(action.label);
       if (action.cta) button.setCta();
-      if (action.warning) button.setWarning();
+      if (action.warning) button.setDestructive();
       if (action.disabled) button.setDisabled(true);
       button.onClick(() => void action.onClick());
     });
