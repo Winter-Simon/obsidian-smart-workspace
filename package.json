@@ -25,5 +25,8 @@
   "overrides": {
     "@codemirror/state": "$@codemirror/state",
     "@codemirror/view": "$@codemirror/view"
+  },
+  "dependencies": {
+    "dompurify": "3.5.1"
   }
 }

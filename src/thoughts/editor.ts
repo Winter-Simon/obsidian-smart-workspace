@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { EditorState, StateField, StateEffect, Compartment, Transaction, EditorSelection } from "@codemirror/state";
 import { EditorView, Decoration, WidgetType, keymap, drawSelection, placeholder, type DecorationSet } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
@@ -23,7 +24,8 @@ class RenderedBlock extends WidgetType {
     const el=view.dom.ownerDocument.createElement("div");el.className="thought-preview-block markdown-rendered";el.dataset.from=String(this.block.from);el.dataset.to=String(this.block.to);
     renderedNodes.set(el,this.block);
     // HTML is sanitized by the plugin-owned Obsidian renderer, not interpreted as editable content.
-    el.innerHTML=this.block.html;el.setAttribute("aria-label","Markdown 预览，点击编辑");
+    el.replaceChildren(DOMPurify.sanitize(this.block.html, { RETURN_DOM_FRAGMENT: true }) ?? "");
+    el.setAttribute("aria-label","Markdown 预览，点击编辑");
     el.addEventListener("mousedown",event=>{
       const target=event.target as Element,link=target.closest("a");
       if(link && (event.ctrlKey||event.metaKey)){event.preventDefault();window.smartThought.send({action:"link",href:link.getAttribute("data-href")||link.getAttribute("href")});return;}
@@ -59,7 +61,7 @@ class InlineMathWidget extends WidgetType {
     const doc=view.dom.ownerDocument, el=doc.createElement("span");
     el.className="thought-inline-math";
     const rendered=doc.createElement("div");
-    rendered.innerHTML=this.block.html; // Obsidian-owned sanitized projection.
+    rendered.replaceChildren(DOMPurify.sanitize(this.block.html, { RETURN_DOM_FRAGMENT: true }) ?? "");
     const math=rendered.querySelector(".math-inline");
     if(math)el.appendChild(math);
     else el.textContent=this.block.source;
@@ -132,6 +134,8 @@ function extensions(){return [history(),drawSelection(),EditorView.lineWrapping,
     compositionend(){composing=false;setTimeout(()=>{view?.dispatch({effects:composition.of(false)});window.thoughtUI.edit();schedule();},0);return false;}
   })];}
 function mount(source:string){view=new EditorView({state:EditorState.create({doc:source,extensions:extensions()}),parent:document.getElementById("body")!});currentSource=source;schedule();}
+let mathSheet: CSSStyleSheet | undefined;
+let installedMathCss = "";
 window.thoughtEditor={
   get content(){return view?.state.doc.toString()??"";},get composing(){return composing||Boolean(view?.composing);},get view(){return view;},
   initialize(source:string){if(!view)mount(source);},focus(){view?.focus();},
@@ -140,13 +144,24 @@ window.thoughtEditor={
   paused(value:boolean){if(view&&value!==paused){paused=value;view.dispatch({effects:readOnly.reconfigure([EditorState.readOnly.of(value),EditorView.editable.of(!value)])});}},
   previewMatches(p:any){return Boolean(view && p.request===request && p.content===view.state.doc.toString() && !this.composing);},
   accept(p:any){if(!this.previewMatches(p))return false;
-    let math=document.getElementById("thought-math-styles");if(!math){math=document.createElement("style");math.id="thought-math-styles";document.head.appendChild(math);}if(p.mathCss&&math.textContent!==p.mathCss)math.textContent=p.mathCss;
+    if (typeof p.mathCss === "string" && p.mathCss && p.mathCss !== installedMathCss) {
+      if (!mathSheet) {
+        mathSheet = new CSSStyleSheet();
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, mathSheet];
+      }
+      mathSheet.replaceSync(p.mathCss);
+      installedMathCss = p.mathCss;
+    }
     view!.dispatch({effects:projection.of(p.blocks),annotations:Transaction.addToHistory.of(false)});return true;},
   schedule,blocks:thoughtBlocks,
   destroy(){if(timer)clearTimeout(timer);view?.destroy();view=null;}
 };
 const fontCache=new Set<string>();
 window.thoughtUI={...(window.thoughtUI||{}),groups:thoughtLauncherGroups,dateLabel:thoughtDateLabel,
+  renderPin(target: HTMLElement, svg: string) {
+    target.replaceChildren(DOMPurify.sanitize(svg, { RETURN_DOM_FRAGMENT: true, USE_PROFILES: { svg: true } }) ?? "");
+    target.querySelector("svg")?.setAttribute("data-calendar-pin", "true");
+  },
   theme(theme:ThoughtTheme){if(!theme)return;for(const key of THOUGHT_THEME_KEYS){const value=theme[key];if(typeof value==="string" && value.length<1024)document.documentElement.style.setProperty("--thought-"+key,value);}
     document.body.classList.toggle("theme-dark",theme.dark==="true");
     for(const font of theme.fontFaces||[]){const key=JSON.stringify(font);if(fontCache.has(key))continue;

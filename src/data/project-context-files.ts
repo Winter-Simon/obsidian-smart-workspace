@@ -13,8 +13,7 @@ export function validateNotePath(path: string): void {
 // Only the desktop file boundary needs Node. Metadata-only surfaces (including
 // browser readers) must be loadable without resolving native modules.
 async function nativeFs(): Promise<typeof import('node:fs/promises')> {
-  const specifier = 'node:fs/promises';
-  return typeof require === 'function' ? require(specifier) : import(specifier);
+  return typeof require === 'function' ? require('node:fs/promises') : import('node:fs/promises');
 }
 async function inspect(path: string) {
   const { lstat } = await nativeFs();

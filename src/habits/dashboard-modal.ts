@@ -8,7 +8,6 @@ import { RecurrenceEditor } from '../actions/recurrence-editor';
 import { addDateOnlyDays, dateOnlyOrdinal, todayDateOnly, endOfDateOnlyWeek } from '../utils/date';
 import { habitStatistics, normalizeHabitRule, projectHabitCell, canEditHabitCell, type HabitCell, type HabitDefinition, type HabitGoal, type HabitSnapshot } from './model';
 import type { HabitDraft, HabitStore } from './store';
-import { HABIT_DASHBOARD_CSS } from './dashboard-style';
 import { habitLiquidPath } from './liquid-progress';
 
 const icons = ['sprout', 'book-open', 'dumbbell', 'moon', 'droplet', 'languages', 'footprints', 'heart', 'pen-line', 'repeat'];
@@ -46,7 +45,6 @@ export class HabitDashboardPage {
   private headerContext: HTMLElement | null = null;
   constructor(private readonly app: App, private readonly store: HabitStore, private readonly parent: HTMLElement, private readonly back: () => void, private readonly settings: () => SmartHomepageSettings) {
     this.opened = true;
-    parent.createEl('style', { text: HABIT_DASHBOARD_CSS });
     this.dashboardEl = parent.createDiv('sws-hb-page');
     this.headerToolbar = parent.ownerDocument.createElement('div');
     this.headerToolbar.className = 'sws-hb-weekbar';

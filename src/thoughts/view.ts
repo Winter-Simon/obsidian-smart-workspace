@@ -190,7 +190,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('pointerdown',e=>{if(!$('menu').hidden&&!$('menu').contains(e.target)&&!$('more').contains(e.target))closeMenu()});
 window.snapshotThought=()=>({content:content(),replacement});
 window.renderThought=p=>{
- if(p.kind==='theme'){window.thoughtUI.theme(p.theme);if(p.pinGlyph)document.querySelectorAll('[data-icon="pin"]').forEach(el=>{el.innerHTML=p.pinGlyph;el.querySelector('svg')?.setAttribute('data-calendar-pin','true')});return}
+ if(p.kind==='theme'){window.thoughtUI.theme(p.theme);if(p.pinGlyph)document.querySelectorAll('[data-icon="pin"]').forEach(el=>window.thoughtUI.renderPin?.(el,p.pinGlyph));return}
  if(p.kind==='preview'){if(window.thoughtEditor.accept(p)){$('preview-error').hidden=true;$('preview-error').title='';}return}
  if(p.kind==='preview-error'){if(window.thoughtEditor.previewMatches(p)){$('preview-error').hidden=false;$('preview-error').title=String(p.message||'公式预览失败；Markdown 原文未改变');}return}
  if(p.kind==='launcher'){records=p.records||[];today=p.today||'';projectChoices($('create-project'),p.projects,undefined,'不关联项目');busy=false;$('create-button').disabled=false;const error=p.error||'';$('create-error').textContent=error;$('create-error').hidden=!error;$('launcher-error').textContent=error;$('launcher-error').hidden=!error;show(p.create?'create':mode==='create'?'create':'launcher');choices();return}

@@ -3,7 +3,6 @@ import { DEFAULT_CALENDAR_COLORS, DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, norma
 import { workspaceReviewLayers, type CalendarReviewLayer } from '../data/calendar-review';
 import { mountTodoReminderSettings } from '../render/todo-reminder-panel';
 import type { InteractionTraceEvent } from '../data/interaction-trace';
-import { activeWorkspaceSettingsStyle } from './active-workspace-settings-style';
 import { applyWorkspaceTypography, workspaceUiFont, WORKSPACE_FONT_DEFAULTS, WORKSPACE_FONT_FIELDS } from './workspace-typography';
 import { isBrandingImagePath } from '../data/branding';
 import { validateNotePath } from '../data/project-context-files';
@@ -217,7 +216,6 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         ? 'var(--sws-default-blue, #140bc0)' : accent || 'var(--interactive-accent)');
     };
     applyTypography();
-    const styles = el.createEl('style'); styles.textContent = activeWorkspaceSettingsStyle;
     const header = el.createDiv('sws-active-settings-header');
     header.createEl('h2', { cls: 'sws-active-settings-title', text: 'Smart WorkSpace 设置' });
     const toolbar = header.createDiv('sws-active-settings-toolbar');

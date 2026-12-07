@@ -36,7 +36,7 @@ const main = await esbuild.build({
 for (const file of imageFiles) {
   await copyFile(join('assets', file), join(assets, file));
 }
-const css = ['src/base.css', ...['todo-workspace', 'planner-workspace', 'sw022-calendar-project', 'statistics-review'].map(name => 'src/dev/' + name + '.css')];
+const css = ['src/base.css', 'src/habits/dashboard-style.css', 'src/settings/active-workspace-settings-style.css', ...['todo-workspace', 'planner-workspace', 'sw022-calendar-project', 'statistics-review'].map(name => 'src/dev/' + name + '.css')];
 await writeFile(join(output, 'styles.css'), (await Promise.all(css.map(file => readFile(file, 'utf8')))).join('\n'));
 await copyFile('manifest.json', join(output, 'manifest.json'));
 await copyFile('LICENSE', join(output, 'LICENSE'));
