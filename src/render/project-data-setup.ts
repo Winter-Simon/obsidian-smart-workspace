@@ -13,6 +13,7 @@ export function createProjectSetupDialog(host: HTMLElement, onClose: () => void)
     const form = modal.body.createEl('form', { cls: 'sws-project-slim-setup' });
     const fields = form.createDiv('sws-rule-fields');
     const { focus, read } = build(fields);
+    fields.classList.toggle('has-multiple-fields', fields.children.length > 1);
     const error = form.createDiv({ cls: 'sws-project-data-error', attr: { role: 'alert' } });
     const footer = form.createDiv('sws-project-data-dialog-actions');
     const submit = footer.createEl('button', { cls: 'mod-cta', attr: { type: 'submit', 'aria-label': title === '新建数据源' ? '创建数据源' : '创建指标' } });

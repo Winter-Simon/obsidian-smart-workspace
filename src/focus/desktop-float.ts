@@ -54,7 +54,7 @@ export function sampleFocusOrbTheme(host: Document | null = typeof document === 
   const resolve = host?.defaultView?.getComputedStyle;
   if (!body?.appendChild || !host?.createElement || !resolve) return null;
   const probe = host.createElement("span");
-  probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;width:0;height:0;color:var(--text-normal);background-color:var(--background-primary);border:1px solid transparent;border-top-color:var(--interactive-accent);border-right-color:var(--divider-color,var(--background-modifier-border));border-bottom-color:var(--text-muted)";
+  probe.classList.add("sws-orb-theme-probe");
   try {
     body.appendChild(probe);
     const computed = resolve.call(host.defaultView, probe);

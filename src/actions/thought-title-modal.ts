@@ -11,6 +11,7 @@ export class ThoughtTitleModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-thought-title-modal");
     this.contentEl.createEl("h2", { text: "新建思论" });
     new Setting(this.contentEl).setName("题目").addText((text) => {
@@ -63,6 +64,7 @@ export class ThoughtDraftPickerModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-thought-draft-picker");
     this.contentEl.createEl("h2", { text: "今日思论" });
     const list = this.contentEl.createDiv("sws-thought-draft-list");

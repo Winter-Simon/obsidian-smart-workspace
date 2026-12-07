@@ -6,9 +6,10 @@ import { loadProjectDispatchData, loadProjectWorkspaceData, ProjectDispatchData,
 import { loadDossierData } from "../data/dossiers";
 import { SmartModuleId } from "../settings";
 import { patchHeaderContext, patchWorkspaceNavLevel } from "./header";
-import { ensureHomepageShell, applyRootAppearance } from "./workspace-shell";
+import { setWorkspacePage, ensureHomepageShell, applyRootAppearance } from "./workspace-shell";
 import { dispatchModuleState, patchFeedbackStrip, patchTodayMainlineProjection, renderDispatchConsole, renderDispatchModule } from "./workspace";
 import { renderProjectWorkspace } from "./projects";
+import { disposeMarkdownPanes } from "./markdown";
 import { renderDossier } from "./dossier";
 import { loadAchievementWorkspace } from "../data/achievement-service";
 import { disposeStatisticsTooltips, renderStatistics } from "./statistics";
@@ -52,6 +53,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   const level = plugin.workspaceLevel;
   const dossierKey = `${plugin.dossierTarget?.kind ?? ""}:${plugin.dossierTarget?.file.path ?? ""}`;
   const isCurrentRequest = (): boolean => plugin.homepageRequestSequence === requestSequence
+    && plugin.hasRenderedRoot(el)
     && plugin.workspaceLevel === level
     && `${plugin.dossierTarget?.kind ?? ""}:${plugin.dossierTarget?.file.path ?? ""}` === dossierKey;
   const liveContent = el.querySelector<HTMLElement>(".smart-workspace-content");
@@ -62,6 +64,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
     liveContent.setAttr("aria-busy", "true");
     (liveContent as HTMLElement & { inert?: boolean }).inert = true;
   }
+  let staged: HTMLElement | undefined;
   try {
   const plan = routeLoaderPlan(level, plugin.dossierTarget?.kind);
   const primaryCacheStatus = level === "dispatch" ? plugin.dispatchCacheStatus()
@@ -165,6 +168,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   const staging = document.createElement("div");
   staging.dataset.smartWorkspaceLevel = level;
   const content = staging.createDiv("smart-workspace-content");
+  staged = content;
   content.dataset.smartWorkspaceLevel = level;
   if (level === "dispatch" && dispatch) {
     await renderR1TodayWorkspace(plugin, content, dispatch);
@@ -209,13 +213,14 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   if (!isCurrentRequest()) { disposeCalendarWorkspace(content); return; }
   const shell = ensureHomepageShell(plugin, el, level);
   applyRootAppearance(plugin, el);
+  disposeMarkdownPanes(shell);
   disposeCalendarWorkspace(shell);
   shell.replaceChildren(...Array.from(content.childNodes));
   if (level === "closeout") {
     const host = shell.querySelector<HTMLElement>(".sws-closeout-page-host");
     if (host) plugin.mountCloseoutPage(host);
   }
-  shell.dataset.smartWorkspaceLevel = level;
+  setWorkspacePage(shell, level);
   // Route content and Rail identity commit in the same task.
   patchWorkspaceNavLevel(el, level);
   shell.setAttr("aria-busy", "false");
@@ -240,6 +245,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   if (level === "dispatch" && dispatch && primaryCacheStatus !== "stale") plugin.primeAchievementWorkspace(dispatch);
   if (level !== "closeout") plugin.scheduleWorkspacePrefetch();
   } finally {
+    if (staged) disposeMarkdownPanes(staged);
     // If loading, including the Thought registry, fails before atomic commit,
     // restore interaction on the still-visible page. A superseded render must
     // not unlock the surface owned by the newer request.

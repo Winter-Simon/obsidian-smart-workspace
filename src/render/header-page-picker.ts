@@ -8,6 +8,7 @@ const pages = WORKSPACE_PAGES.map(page => ({
 
 export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDestination,
   navigate: (page: WorkspaceDestination) => void, readOrder: () => readonly string[] = () => []) {
+  header.classList.add('sws-has-page-picker');
   const group = header.createDiv('sws-header-page-group');
   const context = header.querySelector<HTMLElement>('.sws-page-context')!;
   const doc = header.ownerDocument;
@@ -53,7 +54,13 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   }
   const observer = new ResizeObserver(fitTools);
   for (const element of [header, context, actions, trigger]) observer.observe(element);
-  const changes = new MutationObserver(fitTools);
+  function syncContext() {
+    context.classList.toggle('sws-empty-tools', !context.querySelector(':scope > :not(.sws-page-context-glyph,.sws-page-context-title):not(:empty)'));
+    context.classList.toggle('sws-project-heading', !!context.querySelector(':scope > .sws-project-masthead-identity'));
+    fitTools();
+  }
+  syncContext();
+  const changes = new MutationObserver(syncContext);
   changes.observe(context, {childList: true, subtree: true, characterData: true});
   more.onclick = () => {
     if (tools.classList.contains('is-open')) { closeTools(); return; }
@@ -120,6 +127,8 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   return { select, dispose() {
     menu?.hide(); closeTools(); observer.disconnect(); changes.disconnect();
     doc.removeEventListener('pointerdown', outside); doc.removeEventListener('keydown', escape);
+    header.classList.remove('sws-has-page-picker');
+    context.classList.remove('sws-empty-tools', 'sws-project-heading');
     header.insertBefore(context, group); group.remove();
   } };
 }

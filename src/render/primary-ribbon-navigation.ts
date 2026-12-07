@@ -23,6 +23,7 @@ export function orderedWorkspacePages(order: unknown) {
 
 interface PrimaryRibbonHost<T extends string> {
   leftRibbon: unknown;
+  registerCleanup(callback: () => void): void;
   addRibbonIcon(icon: string, title: string, action: () => void): HTMLElement;
   navigate(level: T): void | Promise<void>;
   prefetch(level: T): void | Promise<void>;
@@ -56,6 +57,11 @@ export function createRibbonEntries<T extends WorkspaceDestination>(host: Primar
     action.addEventListener("pointerenter", () => void host.prefetch(item.id));
     action.addEventListener("focus", () => void host.prefetch(item.id));
     navigation.set(item.id, action);
+  });
+  const containers = new Set([...navigation.values()].map(action => action.parentElement).filter(node => node?.matches('.side-dock-actions')));
+  for (const container of containers) container?.classList.add('sws-ribbon-actions');
+  host.registerCleanup(() => {
+    for (const container of containers) container?.classList.remove('sws-ribbon-actions');
   });
   return navigation;
 }

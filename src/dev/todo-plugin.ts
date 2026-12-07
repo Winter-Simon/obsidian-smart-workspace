@@ -648,6 +648,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.registerWorkspaceEntries();
     this.navigation = createRibbonEntries<WorkspaceDestination>({
       leftRibbon: this.app.workspace.leftRibbon,
+      registerCleanup: callback => this.register(callback),
       addRibbonIcon: (icon, title, action) => this.addRibbonIcon(icon, title, action),
       navigate: async level => { const view = await this.open(this.visualProfile.appearance.manualOpenMode); await view?.navigate(level); },
       prefetch: async () => {},

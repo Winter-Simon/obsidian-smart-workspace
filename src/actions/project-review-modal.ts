@@ -147,6 +147,7 @@ export class NumericMetricRecordModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-project-metric-record-modal");
     this.contentEl.createEl("h2", { text: `记录 · ${this.metric.name}` });
     this.contentEl.createDiv({ text: this.project.name, cls: "smart-homepage-modal-hint" });

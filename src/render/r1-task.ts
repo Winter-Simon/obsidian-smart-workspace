@@ -363,7 +363,7 @@ export function renderR1ProjectTaskInspector(
   note.value = task.detail ?? "";
   const fitNote = () => {
     if (!note.isConnected) return;
-    note.style.height = "auto";
+    note.setCssStyles({ height: "auto" });
     note.style.height = Math.max(112, Math.min(note.scrollHeight, 360)) + "px";
     note.style.overflowY = note.scrollHeight > 360 ? "auto" : "hidden";
   };

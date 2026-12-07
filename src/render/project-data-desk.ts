@@ -146,6 +146,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
       text: old === null ? emptyLabel(date) : formatProjectDeskRecord(d, old) });
     return null;
   }
+  slot.classList.add('has-editor');
   const line = slot.createDiv(`sws-desk-inline sws-desk-day-editor${o.rail ? ' is-rail-reading' : ''}`);
 
   const affordance = line.createSpan('sws-desk-reading-affordance');
@@ -518,7 +519,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
     if (!editor) return;
     const editBox = editor.body;
     editBox.replaceChildren();
-    const fields = editBox.createDiv('sws-rule-fields');
+    const fields = editBox.createDiv('sws-rule-fields has-multiple-fields');
     createProjectProperty(fields, '数据源').createSpan({ cls: 'sws-rule-unit', text: d.name });
     const composer = buildProjectStatisticFields(fields, () => ({ name: d.name, unit, scale }), existing);
     const error = editBox.createSpan({ cls: 'sws-project-data-error', attr: { role: 'alert' } });
@@ -563,6 +564,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
     title.empty();
     const prefix = record ? '重命名数据源：' : '重命名统计项：';
     const label = record ? '数据源名称' : '统计项名称';
+    title.classList.add('has-title-field');
     const field = title.createSpan('sws-desk-title-box');
     const measure = field.createSpan({cls:'sws-desk-title-measure', attr:{'aria-hidden':'true'}});
     const input = field.createEl('input', { cls: 'sws-desk-title-field sws-desk-editor-input', attr: { type: 'text', maxlength: '80' } });

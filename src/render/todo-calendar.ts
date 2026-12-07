@@ -585,6 +585,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     renderEventStrips(date, row, shown);
     const hidden = schedule.length - shown.length;
     if (hidden > 0) {
+      row.day.classList.add('has-calendar-overflow');
       const more = row.more ?? row.day.createEl('button', { cls: 'sws-calendar-overview-more', attr: { type: 'button', 'aria-label': '显示被折叠的日程', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' } });
       if (!row.more) { row.more = more; more.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); toggleOverflow(date, row); }); more.addEventListener('keydown', event => event.stopPropagation()); }
       const label = '+' + hidden;
@@ -597,6 +598,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     } else if (row.more) {
       if (activeOverflow?.trigger === row.more) closeOverflow(false);
       row.more.remove(); row.more = undefined;
+      row.day.classList.remove('has-calendar-overflow');
     }
     const hasEvents = schedule.length > 0 || visibleKeyEventsFor(row).length > 0 || row.badges.childElementCount > 0;
     if (row.paintedHasEvents !== hasEvents) { row.day.classList.toggle('has-events', hasEvents); row.paintedHasEvents = hasEvents; }

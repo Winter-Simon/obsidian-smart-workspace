@@ -6,17 +6,17 @@
  * Planner-only layout without touching shared Today/Inspector styles.
  */
 
-.smart-homepage-root:has(.sws-p3-isolated[data-route="planner"]) > .sws-workspace-body {
+.smart-homepage-root[data-sws-page="week"] > .sws-workspace-body {
   flex: 1 1 0; min-height: 0;
 }
-.smart-homepage-root .smart-workspace-content:has(> .sws-p3-isolated[data-route="planner"]),
+.smart-homepage-root .smart-workspace-content[data-smart-workspace-level="week"],
 .sws-p3-isolated[data-route="planner"] {
   display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
 }
 .sws-p3-product-layout.sws-p3-isolated[data-route="planner"] > .sws-r1-today-layout {
   flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1fr); transition: none;
 }
-.sws-workspace-main:has(.sws-p3-isolated[data-route="planner"]:not([hidden])) > .smart-homepage-header {
+.sws-workspace-main[data-sws-page="week"] > .smart-homepage-header {
   margin-block-end: 0;
 }
 .sws-p3-isolated[data-route="planner"] .sws-r1-today-main > .sws-r1-today-header {
@@ -67,7 +67,7 @@
 }
 
 /* ---------------------------------------------------------------- toolbar */
-.sws-page-context:has(> .sws-p3-planner-toolbar) { overflow: visible; }
+.smart-homepage-root[data-sws-page="week"] .sws-page-context { overflow: visible; }
 .sws-page-context > .sws-p3-planner-toolbar { flex: none; }
 :is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-toolbar {
   position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
@@ -353,7 +353,7 @@
 .sws-p3-isolated .sws-p3-planner-task-title {
   display: block; width: 100%; min-width: 0; padding: 0; overflow: hidden;
   border: 0; background: transparent; box-shadow: none; color: var(--sws-planner-text);
-  font-size: var(--planner-task-size) !important; font-weight: 500; line-height: 1.35; text-align: left;
+  font-size: var(--planner-task-size); font-weight: 500; line-height: 1.35; text-align: left;
   white-space: nowrap; text-overflow: ellipsis; cursor: grab;
 }
 .sws-p3-isolated .sws-p3-planner-task-title[hidden],

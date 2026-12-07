@@ -32,6 +32,7 @@ export function createProjectDataDialog(host: HTMLElement, size?: "wide") {
 
 /** A top-layer popover anchored to a quiet action. Opening it never participates in layout. */
 export function createProjectDataPopover(host: HTMLElement, className: string, minWidth = 160) {
+  host.closest('.sws-rule-field-value')?.classList.add('has-choice');
   const root = host.createDiv('sws-project-data-choice');
   const trigger = root.createEl('button', { cls: 'sws-project-choice-trigger', attr: { type: 'button', 'aria-expanded': 'false' } });
   const caption = trigger.createSpan();
@@ -53,7 +54,7 @@ export function createProjectDataPopover(host: HTMLElement, className: string, m
     panel.style.width = `${panelWidth}px`;
     // Short choice lists should show every option when the viewport allows it.
     // Keep the old cap for richer popovers (e.g. extra rule configuration).
-    panel.style.maxHeight = 'none';
+    panel.setCssStyles({ maxHeight: "none" });
     const naturalHeight = panel.getBoundingClientRect().height;
     const preferredHeight = panel.classList.contains('sws-project-choice-options') ? naturalHeight : Math.min(252, naturalHeight);
     const placeAbove = below < preferredHeight && above > below;

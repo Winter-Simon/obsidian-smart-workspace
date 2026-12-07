@@ -5,7 +5,7 @@ import type { ProjectItem } from "../data/projects";
 import { DossierData, ProjectDossierData, RelatedFile } from "../data/dossiers";
 import { addDays, formatDate } from "../utils/date";
 import { createSplitHandle } from "./split";
-import { renderMarkdownPane, withoutFrontmatter } from "./markdown";
+import { disposeMarkdownPanes, renderMarkdownPane, withoutFrontmatter } from "./markdown";
 import { getWorkspaceDisplayName, hasMeaningfulText } from "../utils/display";
 import { buildMetricTimeSeries, type MetricSeriesRange, type MetricTimeSeries, type NumericMetricEvaluation } from "../data/project-metrics";
 import { projectHeaderStatusLine } from "../data/project-detail";
@@ -53,6 +53,7 @@ export async function renderDossier(
     if (plugin.canNavigateBack()) {
       createIconButton(title, { icon: "arrow-left", label: "返回上一工作页面", className: "sws-project-v8-back", onClick: () => void plugin.navigateBack() });
     }
+    title.classList.add('has-project-cover');
     const cover = title.createDiv(`sws-project-dossier-cover is-${data.project.cover.tone ?? "slate"}`);
     if (data.project.cover.kind === "image" && data.project.cover.path) cover.createEl("img", { attr: { src: plugin.app.vault.adapter.getResourcePath(data.project.cover.path), alt: "" } });
     else setIcon(cover, data.project.cover.icon || "folder-kanban");
@@ -133,8 +134,17 @@ export async function patchDossierWorkspace(plugin: SmartHomepagePlugin, root: H
   const scroller = root.closest<HTMLElement>(".view-content") ?? root.parentElement;
   const scrollTop = scroller?.scrollTop ?? 0;
   const staging = document.createElement("div");
-  await renderDossier(plugin, staging, data);
-  content.replaceChildren(...Array.from(staging.childNodes));
+  const target = plugin.dossierTarget;
+  const request = plugin.homepageRequestSequence;
+  try {
+    await renderDossier(plugin, staging, data);
+    if (!plugin.hasRenderedRoot(root) || !root.contains(content) ||
+        plugin.dossierTarget !== target || plugin.homepageRequestSequence !== request) return false;
+    disposeMarkdownPanes(content);
+    content.replaceChildren(...Array.from(staging.childNodes));
+  } finally {
+    disposeMarkdownPanes(staging);
+  }
   if (scroller) scroller.scrollTop = scrollTop;
   return true;
 }
@@ -601,7 +611,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
     }
     tooltip.hidden = false;
     tooltip.toggleClass("is-locked", Boolean(lockedDate));
-    tooltip.style.visibility = "hidden";
+    tooltip.setCssStyles({ visibility: "hidden" });
     const shellBounds = shell.getBoundingClientRect();
     const anchorBounds = anchor.getBoundingClientRect();
     const gap = 9;
@@ -611,7 +621,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
     const topPosition = preferredTop >= 8 ? preferredTop : anchorBounds.bottom - shellBounds.top + gap;
     tooltip.style.left = `${leftPosition}px`;
     tooltip.style.top = `${Math.max(8, Math.min(topPosition, shell.clientHeight - tooltip.offsetHeight - 8))}px`;
-    tooltip.style.visibility = "";
+    tooltip.style.removeProperty("visibility");
   };
   series.raw.forEach((point, index) => {
     const latest = index === series.raw.length - 1;

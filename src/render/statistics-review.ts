@@ -219,6 +219,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
           const row = list.createEl('li');
           row.createSpan({ cls: 'sws-sr-done-mark', text: '✓', attr: { 'aria-hidden': 'true' } });
           if (ports.openTask) {
+            row.classList.add('is-actionable');
             const item = addButton(row, task.title, () => ports.openTask?.(task.id));
             item.dataset.statsTask = task.id;
             if (taskId === task.id) item.focus({ preventScroll: true });

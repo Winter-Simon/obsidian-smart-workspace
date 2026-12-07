@@ -147,6 +147,7 @@ export class DailyCloseModal extends Modal {
     this.modalEl.addClass("sws-closeout-v2");
     this.modalEl.addClass("sws-closeout-v12");
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     if (!this.inlineExit) createModalHeader(this.contentEl, {
       title: "实录",
@@ -677,7 +678,7 @@ export class DailyCloseModal extends Modal {
   }
 
   private autoGrowEvent(input: HTMLTextAreaElement): void {
-    input.style.height = "auto";
+    input.setCssStyles({ height: "auto" });
     const max = 220;
     const actual = input.scrollHeight + 1;
     input.style.height = Math.min(max, Math.max(30, actual)) + "px";
@@ -688,7 +689,7 @@ export class DailyCloseModal extends Modal {
     const view = this.recordInput.ownerDocument.defaultView;
     const max = Math.min(360, Math.max(150, Math.round((view?.innerHeight ?? 800) * .38)));
     if (this.inlineExit) return;
-    this.recordInput.style.height = "auto";
+    this.recordInput.setCssStyles({ height: "auto" });
     const height = this.recordInput.scrollHeight + 2;
     this.recordInput.style.height = Math.min(max, Math.max(92, height)) + "px";
     this.recordInput.style.overflowY = height > max ? "auto" : "hidden";

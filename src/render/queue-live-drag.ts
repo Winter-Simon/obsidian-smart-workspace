@@ -264,7 +264,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         const target = plan ? rows.find(item => item.item === plan.target)?.element : null;
         if (plan && !target) return;
         const positions = new Map(rows.map(item => [item.element, item.element.getBoundingClientRect().top]));
-        row.style.transform = "none";
+        row.setCssStyles({ transform: "none" });
         if (target) list.insertBefore(row, plan!.placement === "before" ? target : target.nextSibling);
         else list.insertBefore(row, originalNext?.parentNode === list ? originalNext : null);
         options.onLiveOrderChange?.();
@@ -306,7 +306,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       applyInsertion(canDropHere() ? queueInsertionIndex(centerY, rowMidpoints(), sourceIndex) : sourceIndex);
       if (options.liveDomReorder) {
         // Use a layout coordinate, not the currently transformed visual top.
-        row.style.transform = "none";
+        row.setCssStyles({ transform: "none" });
         const layoutTop = row.getBoundingClientRect().top;
         row.style.transform = `translate3d(0, ${rows[sourceIndex]!.top - layoutTop + pointerY - startY + currentScrollDelta()}px, 0)`;
       } else {
@@ -322,12 +322,16 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       });
     };
 
+    const overflowOwners: Element[] = [];
+    for (let owner = list.parentElement; owner; owner = owner.parentElement) {
+      if (owner.matches('.sws-p3-child-list,.sws-p3-inspector-children,.sws-p3-completed')) overflowOwners.push(owner);
+    }
     const finishRestore = (animate: boolean, onRestored?: () => void) => {
       if (!dragging) return;
       const duration = !options.liveDomReorder && animate && !reduced ? QUEUE_SIBLING_MOTION_MS : 0;
       rows.forEach((item) => {
         item.element.style.transition = duration ? `transform ${duration}ms cubic-bezier(0.2, 0.8, 0.2, 1)` : "none";
-        item.element.style.transform = "translate3d(0, 0, 0)";
+        item.element.setCssStyles({ transform: "translate3d(0, 0, 0)" });
         item.element.classList.remove("is-live-displaced");
       });
       const cleanup = () => {
@@ -337,6 +341,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
           item.element.classList.remove("is-queue-dragging");
           item.element.removeAttribute("aria-grabbed");
         });
+        for (const owner of overflowOwners) owner.classList.remove("sws-drag-within");
         list.classList.remove("is-queue-live-dragging");
         delete list.dataset.swsQueueInsertion;
         onRestored?.();
@@ -411,15 +416,15 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
           position: item.element.style.position,
           zIndex: item.element.style.zIndex
         });
-        item.element.style.willChange = "transform";
+        item.element.setCssStyles({ willChange: "transform" });
         item.element.style.transition = reduced || options.liveDomReorder || item.element === row
           ? "none" : `transform ${QUEUE_SIBLING_MOTION_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
       });
+      for (const owner of overflowOwners) owner.classList.add("sws-drag-within");
       list.classList.add("is-queue-live-dragging");
       row.classList.add("is-queue-dragging");
       row.setAttribute("aria-grabbed", "true");
-      row.style.position = "relative";
-      row.style.zIndex = "5";
+      row.setCssStyles({ position: "relative", zIndex: "5" });
       ownerDocument.getSelection()?.removeAllRanges();
       try { row.setPointerCapture(pointerId); } catch { /* Document listeners remain the fallback. */ }
       scrollContainer.addEventListener("scroll", onScroll, { passive: true });
@@ -488,8 +493,8 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
           const originalNext = row.nextSibling;
           // Only this sibling group moves. There is no store write until onCommit.
           rows.forEach(item => {
-            item.element.style.transition = "none";
-            item.element.style.transform = "none";
+            item.element.setCssStyles({ transition: "none" });
+            item.element.setCssStyles({ transform: "none" });
           });
           const first = new Map(rows.map(item => [item.element, item.element.getBoundingClientRect().top]));
           list.insertBefore(row, plan.placement === "before" ? target : target.nextSibling);

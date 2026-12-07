@@ -48,7 +48,7 @@ export function resizeTodoDescription(input: HTMLTextAreaElement): void {
   const lineHeight = Number.parseFloat(style.lineHeight) || 22;
   const minHeight = lineHeight * 2 + 2;
   const maxHeight = lineHeight * 6 + 2;
-  input.style.height = "auto";
+  input.setCssStyles({ height: "auto" });
   input.style.height = `${Math.min(maxHeight, Math.max(minHeight, input.scrollHeight))}px`;
   input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
 }
@@ -98,6 +98,7 @@ export class TodoEditModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-todo-rich-edit-modal");
     this.contentEl.createEl("h2", { text: "修改待办" });
     new Setting(this.contentEl).setName("标题").addText((text) => {
@@ -278,6 +279,7 @@ export class DateInputModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     this.contentEl.createEl("h2", { text: this.titleText });
     new Setting(this.contentEl).setName("日期").addText((text) => {
@@ -311,6 +313,7 @@ export class DiaryMergeConflictModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-diary-merge-conflict-modal");
     this.contentEl.createEl("h2", { text: "实录临时稿冲突" });
     this.contentEl.createDiv({ text: "正式日记和实录临时稿都有不同内容，请选择收卷方式。", cls: "smart-homepage-modal-hint" });
@@ -344,6 +347,7 @@ export class ConfirmActionModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     this.contentEl.createEl("h2", { text: this.titleText });
     this.contentEl.createEl("p", { text: this.message });
@@ -385,6 +389,7 @@ export class ProjectAdjustmentModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     this.contentEl.createEl("h2", { text: "调整今日额度" });
     this.contentEl.createDiv("smart-homepage-modal-hint").setText(this.projectName);
@@ -430,6 +435,7 @@ export class ProjectDeadlineModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     this.contentEl.createEl("h2", { text: "延后截止日期" });
     this.contentEl.createDiv("smart-homepage-modal-hint").setText(this.projectName);
@@ -474,6 +480,7 @@ export class TextInputModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     contentEl.addClass("smart-workspace-modal");
     if (this.options.className) {
       this.modalEl.addClass(this.options.className);
@@ -554,6 +561,7 @@ export class TodoInputModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     contentEl.addClass("smart-workspace-modal");
     contentEl.createEl("h2", { text: this.headingText });
     contentEl.createDiv("smart-homepage-modal-time").setText(`当前时间：${formatTime(new Date())}`);
@@ -619,6 +627,7 @@ export class TodayTodoCreateModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     contentEl.addClass("smart-workspace-modal", "sws-today-todo-create-modal");
     contentEl.createEl("h2", { text: "新建待办" });
     new Setting(contentEl).setName("标题").addText((text) => {
@@ -722,6 +731,7 @@ export class SubtaskInputModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     contentEl.addClass("smart-workspace-modal");
     contentEl.createEl("h2", { text: "添加子待办" });
     contentEl.createDiv("smart-homepage-modal-hint").setText(this.parentTitle);
@@ -811,6 +821,7 @@ export class SubtaskEditModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     contentEl.addClass("smart-workspace-modal", "sws-subtodo-edit-modal");
     contentEl.createEl("h2", { text: "修改子待办" });
     contentEl.createDiv("smart-homepage-modal-hint").setText(this.parentTitle);
@@ -886,6 +897,7 @@ export class TodoReminderModal extends Modal {
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     contentEl.addClass("smart-workspace-modal");
     contentEl.createEl("h2", { text: "设置待办提醒" });
     contentEl.createDiv("smart-homepage-modal-hint").setText(this.todoTitle);
@@ -978,7 +990,9 @@ export class ReviewWizardModal extends Modal {
   private render(): void {
     const { contentEl } = this;
     contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     contentEl.addClass("smart-workspace-modal");
+    this.modalEl.addClass("sws-review-wizard-shell");
     contentEl.addClass("sws-review-wizard-modal");
     createModalHeader(contentEl, {
       title: "决议审议",
@@ -1207,6 +1221,7 @@ export class ProjectCreateModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     const editing = Boolean(this.value.name);
     if (editing) {
@@ -1294,7 +1309,7 @@ export class ProjectCreateModal extends Modal {
     new Setting(body).setName("项目描述").setDesc("显示在项目 Card 与案卷总览中，不复制正文。")
       .addTextArea((area) => {
         area.inputEl.rows = 2;
-        area.inputEl.style.resize = "none";
+        area.inputEl.setCssStyles({ resize: "none" });
         area.setValue(this.value.description).setPlaceholder("一句话说明这个项目").onChange((raw) => { this.value.description = raw; });
       });
     new Setting(body).setName("截止日期").addText((text) => {

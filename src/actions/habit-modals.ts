@@ -20,7 +20,7 @@ export class DailyTasksModal extends Modal {
     if (focused) this.openEditor(focused);
   }
   private render(): void {
-    this.contentEl.empty(); this.contentEl.addClass("smart-workspace-modal", "smart-daily-tasks-modal");
+    this.contentEl.empty(); this.modalEl.addClass("sws-modal-surface"); this.contentEl.addClass("smart-workspace-modal", "smart-daily-tasks-modal");
     this.contentEl.createEl("h2", { text: "每日任务" });
     const list = this.contentEl.createDiv("smart-daily-task-list");
     this.tasks.forEach((task) => {
@@ -68,6 +68,7 @@ export class DailyTaskEditorModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "smart-daily-task-editor-modal", "sws-definition-editor");
     createModalHeader(this.contentEl, { title: this.titleText, description: "定义任务内容、重复规则和可选子待办。" });
     const body = this.contentEl.createDiv("sws-definition-body");

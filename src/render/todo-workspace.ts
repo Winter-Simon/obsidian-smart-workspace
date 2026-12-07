@@ -824,6 +824,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const isChild = id !== rootId;
     const quantityCreate = element('form', typeControl, 'sws-p3-type-inline');
     quantityCreate.hidden = true;
+    typeControl.classList.add('is-quantity-closed');
     const currentHost = element('span', quantityCreate, 'sws-p3-type-current');
     const currentQuantity = mountTodoInlineQuantity(currentHost);
     const draftCurrent = element('span', currentHost, 'sws-p3-type-initial-current', '0');
@@ -904,6 +905,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const existing = Boolean(metric || node.quantity);
       const numeric = existing ? node.quantityHidden !== true : creating;
       quantityCreate.hidden = !numeric;
+      typeControl.classList.toggle('is-quantity-closed', !numeric);
+      if (isChild) typeControl.parentElement?.classList.toggle('is-editing-quantity', numeric);
       quantityCreate.inert = !numeric;
       // Keep the last painted values during the root editor's exit animation.
       if (!numeric && !isChild) return false;
@@ -1016,6 +1019,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           let compactQuantity: ReturnType<typeof mountTodoInlineQuantity> | undefined;
           const paintCompactQuantity = (current: TodoChild) => {
             const progress = legacyNested ? null : inlineQuantity(current, rootId);
+            controls.element.classList.toggle('has-progress-rail', !!progress);
             if (!progress) { compactQuantity?.dispose(); compactQuantity = undefined; return; }
             if (!compactQuantity) {
               compactQuantity = mountTodoInlineQuantity(controls.element, true);
@@ -1251,6 +1255,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const digits = (value: number) => String(value).length;
       const currentChars = measure ? digits(measure.current) : digits(current.children.filter(child => child.completed).length);
       const targetChars = measure ? digits(measure.target) + 1 + Array.from(measure.unit).reduce((n,ch)=>n+(ch.charCodeAt(0)>255?2:1),0) : digits(current.children.length);
+      row.classList.toggle('has-project-link', !!current.projectId && !projectScoped);
+      row.classList.toggle('has-child-count', current.children.length > 0);
       row.dataset.progressCurrent = String(currentChars); row.dataset.progressTarget = String(targetChars);
       row.dataset.progressTargetDigits = String(measure ? digits(measure.target) : digits(current.children.length));
       updateQuantityIcon();
@@ -1314,7 +1320,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     control.value = initial;
     const fit = win.CSS.supports('field-sizing', 'content') ? undefined : () => {
       if (!control.isConnected || !control.clientWidth) return;
-      control.style.height = 'auto';
+      control.setCssStyles({ height: "auto" });
       control.style.height = `${control.scrollHeight + control.offsetHeight - control.clientHeight}px`;
     };
     let observer: ResizeObserver | undefined;
@@ -1330,10 +1336,14 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const status = element('div', host, 'sws-r1-today-note-status'); status.setAttribute('aria-live', 'polite');
     const retry = element('button', host, 'sws-r1-today-draft-retry', '重试未保存草稿');
     retry.type = 'button'; retry.setAttribute('aria-label', '重试任务描述草稿');
-    const binding = draftSession.bind(id, control, status, retry, fit);
-    fit?.(); // The fallback measures after the binding restores any unconfirmed draft.
+    const syncDescription = () => {
+      host.classList.toggle('has-description', control.value.length > 0);
+      fit?.();
+    };
+    const binding = draftSession.bind(id, control, status, retry, syncDescription);
+    syncDescription();
     disposeInspectorLayout = () => { observer?.disconnect(); binding.dispose(); };
-    return (value: string) => binding.update(value);
+    return (value: string) => { binding.update(value); syncDescription(); };
   }
   function estimatedTime(host: HTMLElement, todo: Todo, boundary: HTMLElement) {
     const wrap = element('div', host, 'sws-p3-estimate');
@@ -1585,6 +1595,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const displayedDate = nextDate ?? current.scheduledDate;
       dateRow.hidden = Boolean(projectScoped && nextDate);
       date.hidden = Boolean(nextDate);
+      dateControl.classList.toggle('is-readonly', date.hidden);
       dateLabel.setAttribute('aria-hidden', String(!nextDate));
       date.setAttribute('aria-label', current.scheduledDate ? `修改计划日期：${current.scheduledDate}` : '设置计划日期');
       projectPicker.update(current.projectId);
@@ -1912,6 +1923,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     inspector.hidden = selected === null;
     inspectorEmpty.hidden = !open || selected !== null || calendarMode;
     calendarSidebar.hidden = !calendarMode || !calendarDay || selected !== null;
+    aside.classList.toggle('shows-calendar-day', !calendarSidebar.hidden);
     toggleSidebar.setAttribute('aria-expanded', String(open));
     updateNarrowDetail();
     renderInspector(selected);

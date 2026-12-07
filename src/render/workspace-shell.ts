@@ -1,5 +1,15 @@
 import { renderHeader, renderPrimaryNavigation, type WorkspaceHeaderHost } from "./header";
 
+export function setWorkspacePage(content: HTMLElement, level: string): void {
+  content.dataset.smartWorkspaceLevel = level;
+  const root = content.closest<HTMLElement>('.smart-homepage-root');
+  if (root) root.dataset.swsPage = level;
+  const main = content.parentElement;
+  if (main?.classList.contains('sws-workspace-main')) main.dataset.swsPage = level;
+  const leaf = content.closest<HTMLElement>('.workspace-leaf-content');
+  leaf?.classList.toggle('sws-closeout-view', level === 'closeout');
+}
+
 /** Original V1 constructors shared by the production workspace and isolated Todo host.
  * No data loader, task writer, Vault lookup or alternate Shell implementation. */
 export function ensureHomepageShell(plugin: WorkspaceHeaderHost, root: HTMLElement, level: WorkspaceHeaderHost["workspaceLevel"]): HTMLElement {
@@ -25,7 +35,7 @@ export function ensureHomepageShell(plugin: WorkspaceHeaderHost, root: HTMLEleme
   // early restyles the old Week/Today DOM as Calendar (and vice versa), causing
   // the whole workspace to visibly jump for a frame. New shells may be labelled
   // immediately because they contain no previous-route DOM.
-  if (!content.dataset.smartWorkspaceLevel) content.dataset.smartWorkspaceLevel = level;
+  if (!content.dataset.smartWorkspaceLevel) setWorkspacePage(content, level);
   return content;
 }
 

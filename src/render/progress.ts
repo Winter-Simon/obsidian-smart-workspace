@@ -63,7 +63,7 @@ export function updateProgress(root: HTMLElement, value: number | null, animate 
   if (!indicator) return;
   const offset = String(100 - percent);
   if (!animate) {
-    indicator.style.transition = "none";
+    indicator.setCssStyles({ transition: "none" });
     indicator.style.strokeDashoffset = offset;
     window.requestAnimationFrame(() => indicator.style.removeProperty("transition"));
   } else {

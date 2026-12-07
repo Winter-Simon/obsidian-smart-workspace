@@ -81,6 +81,8 @@ export function createSplitHandle(
     const width = parent.clientWidth || 0;
     const { stacked } = splitBounds(width, { ...options, dividerPx });
     parent.toggleClass("is-stacked", stacked);
+    if (parent.classList.contains('sws-project-ledger-layout'))
+      parent.closest('.sws-project-data-mount')?.classList.toggle('has-stacked-ledger', stacked);
     handle.toggleClass("is-hidden", stacked);
     if (stacked) return;
     apply(preferred(), false);

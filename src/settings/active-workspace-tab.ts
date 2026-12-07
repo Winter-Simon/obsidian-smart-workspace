@@ -217,7 +217,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     };
     applyTypography();
     const header = el.createDiv('sws-active-settings-header');
-    header.createEl('h2', { cls: 'sws-active-settings-title', text: 'Smart WorkSpace 设置' });
+    new Setting(header).setName('Smart WorkSpace 设置').setHeading().setClass('sws-active-settings-title');
     const toolbar = header.createDiv('sws-active-settings-toolbar');
     const search = toolbar.createEl('input', { type: 'search', cls: 'sws-active-settings-search',
       placeholder: '搜索设置', attr: { 'aria-label': '搜索设置' } });
@@ -258,7 +258,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       button.setAttribute('aria-controls', pane.id);
       pane.setAttribute('role', 'region');
       pane.setAttribute('aria-label', category.label);
-      pane.createEl('h3', { cls: 'sws-active-settings-pane-title', text: category.label });
+      new Setting(pane).setName(category.label).setHeading().setClass('sws-active-settings-pane-title');
       panes.set(category.id, pane);
     }
     const noMatches = content.createDiv({ cls: 'sws-active-settings-no-match',
@@ -949,7 +949,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     }
     for (const category of ['appearance', 'focus'] as const) {
       const pane = panes.get(category)!;
-      const selector = ':scope > .setting-item-heading, .sws-sf-section > .sws-sf-line > h4, .sws-focus-orb-preview-heading > strong, .sws-focus-orb-advanced > summary';
+      const selector = ':scope > .setting-item-heading:not(.sws-active-settings-pane-title), .sws-sf-section > .sws-sf-line > h4, .sws-focus-orb-preview-heading > strong, .sws-focus-orb-advanced > summary';
       const groups = Array.from(pane.querySelectorAll<HTMLElement>(selector));
       if (groups.length < 2) continue;
       const title = pane.querySelector('.sws-active-settings-pane-title')!;

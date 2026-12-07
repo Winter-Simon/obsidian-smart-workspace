@@ -12,7 +12,10 @@ export function projectContextCards(root:HTMLElement,store:ProjectContextStore,r
     let text=files.length>1?'上下文关联冲突':'';
     if(files.length===1)try{text=await store.preview(files[0]) || text;}catch{text='上下文暂不可读取';}
     if(!text && !p.handoff?.trim()){const count=remaining(p);if(count>0)text=count+" 项待办";}
-    if(!disposed && requests.get(el)===token && visible.has(el))el.setText(text);
+    if (!disposed && requests.get(el) === token && visible.has(el)) {
+      el.setText(text);
+      el.closest('.sws-project-card')?.classList.toggle('is-context-empty', !text && !p.handoff?.trim());
+    }
   }
   const Observer = root.ownerDocument.defaultView?.IntersectionObserver ?? IntersectionObserver;
   const observer=new Observer(entries=>{
@@ -23,6 +26,10 @@ export function projectContextCards(root:HTMLElement,store:ProjectContextStore,r
   });
   const off=store.listen(id=>{for(const [el,p] of visible)if(p.stableId===id)void paint(el,p);});
   return {mount(parent:HTMLElement,p:ProjectItem){
+    parent.classList.add('has-context-summary');
+    const card = parent.closest('.sws-project-card');
+    card?.classList.add('has-context-summary');
+    card?.classList.toggle('is-context-empty', !p.handoff?.trim());
     const summary=parent.createDiv({cls:'sws-context-summary',text:'',attr:{'data-sw063':'summary'}});
     if(p.handoff?.trim())parent.createDiv({cls:'sws-context-handoff',text:'交接 · '+p.handoff.slice(0,160)});
     projects.set(summary,p);observer.observe(summary);

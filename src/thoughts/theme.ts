@@ -19,11 +19,11 @@ export function readThoughtTheme(doc: Document, settings: Pick<SmartHomepageSett
   // not the homepage's decorative display font. Resolve nested CSS vars on a
   // real element before projecting the value into an isolated BrowserWindow.
   const heading=doc.createElement("h1");
-  heading.style.fontFamily="var(--h1-font, var(--font-text, sans-serif))";
+  heading.setCssStyles({ fontFamily: "var(--h1-font, var(--font-text, sans-serif))" });
   root.appendChild(heading);
   const markdownHeadingFont=win.getComputedStyle(heading).fontFamily||value("--font-text",body.fontFamily);
   const canvas=doc.createElement("canvas");canvas.width=canvas.height=1;const context=canvas.getContext("2d");
-  const color=(key:string,fallback:string)=>{probe.style.color="";probe.style.color=value(key,fallback);const resolved=win.getComputedStyle(probe).color||fallback;
+  const color=(key:string,fallback:string)=>{probe.style.removeProperty("color");probe.style.color=value(key,fallback);const resolved=win.getComputedStyle(probe).color||fallback;
     if(!context)return resolved;context.clearRect(0,0,1,1);context.fillStyle=resolved;context.fillRect(0,0,1,1);const pixel=context.getImageData(0,0,1,1).data;return `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${pixel[3]/255})`;};
   const dark=doc.body.classList.contains("theme-dark");
   const result: ThoughtTheme={

@@ -57,6 +57,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   const plus = createIconButton(stepper, { icon: "plus", label: "增加项目列数", className: "sws-project-columns-step" });
   if (!options.readOnly) createButton(controls, { text: "新建项目", className: "mod-cta", onClick: () => plugin.openProjectCreateModal() });
   const grid = workspace.createDiv("sws-project-card-grid");
+  grid.classList.toggle('has-continuations', !!options.continuation);
   const cardCache = new Map<string, { element: HTMLElement; columns: number }>();
   let effectiveColumns = 0;
   let autoColumns = plugin.settings.projectGridAutoColumns;
@@ -202,6 +203,7 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
     else void plugin.openDossier("项目", project.file, [...lineage, project.name], "总览");
   };
   const save = options.titleWriter?.(project);
+  heading.classList.toggle('has-detail-key', !!save);
   if (save) mountEditableCardTitle(heading, displayName, save, options.onTitleSettled);
   // Without a writer the visible title is the ordinary keyboard detail button.
   const detail = heading.createEl("button", { text: save ? "进入详情" : displayName,
@@ -251,6 +253,7 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
     track.createDiv("sws-project-card-progress-fill").style.width = `${Math.max(0, Math.min(100, project.overallProgress))}%`;
   }
   if (options.continuation) {
+    card.classList.add('has-continuation');
     const owner = options.continuation;
     const continuation = card.createDiv("sws-project-continuation");
     owner(continuation,project);

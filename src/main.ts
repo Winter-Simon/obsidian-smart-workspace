@@ -7,7 +7,7 @@ import { OptimisticSave } from "./utils/optimistic-save";
 import { syncCompletedTodoVisibility } from "./render/modules/todos";
 import { normalizeCalendarReviewLayers } from "./data/calendar-review";
 import { patchTodayFocus, patchTodayMainlineProjection, refreshTodayFocusHistory } from "./render/workspace";
-import { FileSystemAdapter, ItemView, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
+import { FileSystemAdapter, ItemView, MarkdownRenderChild, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
 import {
   cloneDefaultSettings,
   DEFAULT_SETTINGS,
@@ -71,6 +71,7 @@ import { installWorkspacePageScrollbar } from "./render/page-scrollbar";
 import { disposeCalendarWorkspace, invalidateCalendarWorkspaceData, invalidateWeekWorkspaceData, prefetchCalendarWorkspaceData, scrollCalendarToDate, patchCalendarMonthCompletedPastEvents, patchCalendarMonthPastEvents, refreshCalendarDayData, updateCalendarToolbar } from "./render/calendar";
 import { disposeStatisticsTooltips } from "./render/statistics";
 import { registerNativeTooltipGuards } from "./ui/native-tooltip-guard";
+import { disposeMarkdownPanes } from "./render/markdown";
 import { patchDossierWorkspace, patchProjectDataPanel, patchProjectMetricsFromData } from "./render/dossier";
 import type { DossierData } from "./data/dossiers";
 import { evaluateProjectMetrics } from "./data/project-metrics";
@@ -284,6 +285,7 @@ class SmartHomepageView extends ItemView {
       this.plugin.activateInteractionSurface();
     } catch (error) {
       console.error("[Smart WorkSpace] workspace render failed", error);
+      disposeMarkdownPanes(this.contentEl);
       this.contentEl.empty();
       this.contentEl.addClass("smart-homepage-root");
       const panel = this.contentEl.createDiv("smart-homepage-empty");
@@ -799,7 +801,10 @@ export default class SmartHomepagePlugin extends Plugin {
     this.registerView(SMART_WORKSPACE_VIEW, (leaf) => new SmartHomepageView(leaf, this, SMART_WORKSPACE_VIEW));
     this.registerView(LEGACY_SMART_HOMEPAGE_VIEW, (leaf) => new SmartHomepageView(leaf, this, LEGACY_SMART_HOMEPAGE_VIEW));
 
-    this.registerMarkdownCodeBlockProcessor("smart-homepage", async (_source: string, el: HTMLElement, _ctx: MarkdownPostProcessorContext) => {
+    this.registerMarkdownCodeBlockProcessor("smart-homepage", async (_source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
+      const child = new MarkdownRenderChild(el);
+      child.register(() => this.unregisterRoot(el));
+      ctx.addChild(child);
       this.registerRoot(el);
       await renderHomepage(this, el);
     });
@@ -1025,7 +1030,7 @@ export default class SmartHomepagePlugin extends Plugin {
     this.focusCoordinator?.dispose();
     document.body.style.removeProperty("--sws-modal-opacity");
     clearNotificationContexts();
-    this.renderedRoots.forEach((root) => disposeCalendarWorkspace(root));
+    this.renderedRoots.forEach((root) => this.unregisterRoot(root));
     this.renderedRoots.clear();
     this.disposeProjectBodyEditor();
   }
@@ -1173,6 +1178,7 @@ export default class SmartHomepagePlugin extends Plugin {
     this.primaryRibbonNavigation.clear();
     const navigation = createPrimaryRibbonNavigation({
       leftRibbon: this.app.workspace.leftRibbon,
+      registerCleanup: callback => this.register(callback),
       addRibbonIcon: (icon, title, action) => this.addRibbonIcon(icon, title, action),
       navigate: level => this.navigateFromPrimaryRibbon(level),
       prefetch: level => this.prefetchWorkspaceLevel(level)
@@ -2944,7 +2950,12 @@ export default class SmartHomepagePlugin extends Plugin {
     });
   }
 
+  hasRenderedRoot(el: HTMLElement): boolean {
+    return this.renderedRoots.has(el);
+  }
+
   unregisterRoot(el: HTMLElement): void {
+    disposeMarkdownPanes(el);
     disposeCalendarWorkspace(el);
     disposeStatisticsTooltips(el);
     this.renderedRoots.delete(el);
@@ -5785,6 +5796,7 @@ export default class SmartHomepagePlugin extends Plugin {
     if (!active) { this.openFocusLauncher(); return; }
     const modal = new Modal(this.app);
     modal.onOpen = () => {
+      modal.modalEl.addClass("sws-modal-surface");
       modal.contentEl.addClass("smart-workspace-modal", "sws-focus-launcher");
       modal.contentEl.style.setProperty("--sws-focus-font-display", this.settings.focusFontCjk);
       modal.contentEl.style.setProperty("--sws-focus-font-cjk", this.settings.focusFontCjk);

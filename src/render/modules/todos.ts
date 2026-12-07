@@ -6,7 +6,6 @@ import { childProgress, groupCompletionState, hasQuantityTargets, snapshotComple
 import { iconButton } from "../shared";
 import { renderProgress, updateProgress } from "../progress";
 import type { RecordSupervisionItem } from "../../data/record-supervision";
-import { TODO_LEAD_CLASS } from "../../data/todo-layout";
 import { parseQuantityPreview, recordQuantityPatch } from "../../data/quantity-refresh";
 import type { TodayDiaryStatus } from "../../data/workspace";
 import {
@@ -725,6 +724,7 @@ function renderUnifiedQueue(plugin: SmartHomepagePlugin, parent: HTMLElement, to
     todo.completed = requested;
     const actions = row.querySelector<HTMLElement>(".smart-homepage-todo-actions");
     const focus = actions?.querySelector<HTMLElement>(".sws-todo-focus-action");
+    actions?.classList.toggle('has-focus-action', !requested);
     if (requested) focus?.remove();
     else if (actions && !focus) {
       const button = iconButton(actions, "play", `开始专注：${todo.text}`);
@@ -795,12 +795,11 @@ function renderManualTodoCreateForm(plugin: SmartHomepagePlugin, parent: HTMLEle
     row.dataset.swsTodoKey = job.stableId;
     row.setAttr("aria-label", `正在保存：${text}`);
     const main = row.createDiv("smart-homepage-todo-main");
-    const lead = main.createDiv(TODO_LEAD_CLASS);
-    const sequence = lead.createSpan({ cls: "sws-queue-sequence" });
+    const sequence = main.createSpan({ cls: "sws-queue-sequence" });
     const order = list.children.length;
     sequence.createSpan({ text: String(order).padStart(2, "0"), cls: "sws-queue-order" });
-    const check = lead.createEl("input", { type: "checkbox", cls: "sws-queue-completion", attr: { "aria-label": `完成 ${text}` } });
-    const label = lead.createSpan({ text, cls: "smart-homepage-todo-title is-parent-title" });
+    const check = main.createEl("input", { type: "checkbox", cls: "sws-queue-completion", attr: { "aria-label": `完成 ${text}` } });
+    const label = main.createSpan({ text, cls: "smart-homepage-todo-title is-parent-title" });
     check.addEventListener("change", () => {
       job.checked = check.checked;
       row.toggleClass("is-complete", job.checked);
@@ -911,18 +910,15 @@ function renderQueueTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, todo:
     void plugin.moveTodoInQueue(todo, event.key === "ArrowUp" ? "up" : "down");
   });
   const main = row.createDiv("smart-homepage-todo-main");
-  const identity = main;
-  const lead = identity.createDiv(TODO_LEAD_CLASS);
   const dragLabel = readonly ? "已收卷" : todo.stableId ? "拖动排序" : "缺少稳定标识，暂不可排序";
   const hasDragHandle = shouldRenderQueueDragHandle(plugin);
-  lead.toggleClass("has-drag-handle", hasDragHandle);
-  const sequence = lead.createSpan({ cls: "sws-queue-sequence", attr: { "aria-label": order > 0 ? `序号 ${order}` : "" } });
+  const sequence = main.createSpan({ cls: "sws-queue-sequence", attr: { "aria-label": order > 0 ? `序号 ${order}` : "" } });
   if (hasDragHandle) sequence.createSpan({ text: "⠿", cls: "sws-queue-drag-handle", attr: { title: dragLabel, "aria-label": dragLabel, role: "img" } });
   if (order > 0) sequence.createSpan({ text: String(order).padStart(2, "0"), cls: "sws-queue-order" });
   const ownership = projectQuantityPresentation(todo);
-  const checkbox = lead.createEl("input", { type: "checkbox", cls: "sws-queue-completion", attr: { "aria-label": `完成 ${todo.text}` } });
-  const todoTitle = lead.createSpan({ text: todo.text, cls: `smart-homepage-todo-title is-parent-title${initiallyComplete ? " smart-homepage-done" : ""}` });
-  const importanceMarker = lead.createSpan({ text: "", cls: "sws-queue-important-marker", attr: { "aria-label": "重要" } });
+  const checkbox = main.createEl("input", { type: "checkbox", cls: "sws-queue-completion", attr: { "aria-label": `完成 ${todo.text}` } });
+  const todoTitle = main.createSpan({ text: todo.text, cls: `smart-homepage-todo-title is-parent-title${initiallyComplete ? " smart-homepage-done" : ""}` });
+  const importanceMarker = main.createSpan({ text: "", cls: "sws-queue-important-marker", attr: { "aria-label": "重要" } });
   importanceMarker.hidden = !todo.important;
   checkbox.checked = initiallyComplete;
   checkbox.indeterminate = groupState === "partial";
@@ -990,9 +986,10 @@ function renderQueueTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, todo:
   const hasDisclosure = Boolean(todo.description || todo.reminderAt || children.length > 0);
   row.toggleClass("has-disclosure", hasDisclosure);
   const quantityMenu = Boolean(quantityEditorOwnedBy(todo) && todo.quantity);
-  const actions = identity.createDiv(`smart-homepage-todo-actions sws-todo-action-rail${quantityMenu ? " smart-homepage-quantity-actions" : ""}`);
+  const actions = main.createDiv(`smart-homepage-todo-actions sws-todo-action-rail${quantityMenu ? " smart-homepage-quantity-actions" : ""}`);
   if (!todo.completed) {
     const focus = iconButton(actions, "play", `开始专注：${todo.text}`);
+    actions.classList.add("has-focus-action");
     focus.addClass("sws-todo-focus-action");
     focus.disabled = readonly;
     focus.addEventListener("click", (event) => {
@@ -1049,7 +1046,7 @@ function renderQueueTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, todo:
   else if (ownership.leaves.length) renderProjectQuantitySummary(main, ownership);
   // Keep the legacy compact class as a compatibility hook while the metadata
   // track becomes the single place for reminder/disclosure information.
-  const meta = lead.createDiv("sws-queue-compact-meta");
+  const meta = main.createDiv("sws-queue-compact-meta");
   meta.addClass("sws-queue-meta");
   if (todo.description || todo.reminderAt || children.length > 0) {
     const details = row.createEl("details", { cls: "smart-homepage-todo-detail" });
@@ -1220,9 +1217,8 @@ function renderManualSubTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, o
     });
   }
   row.style.setProperty("--smart-todo-indent", `${Math.max(0, child.depth - 1) * 16}px`);
-  const lead = row.createDiv(TODO_LEAD_CLASS);
-  const check = lead.createEl("input", { type: "checkbox", attr: { "aria-label": `完成 ${child.text}` } });
-  const childTitle = lead.createSpan({ text: child.text, cls: `smart-homepage-subtodo-title${shownComplete ? " smart-homepage-done" : ""}` });
+  const check = row.createEl("input", { type: "checkbox", attr: { "aria-label": `完成 ${child.text}` } });
+  const childTitle = row.createSpan({ text: child.text, cls: `smart-homepage-subtodo-title${shownComplete ? " smart-homepage-done" : ""}` });
   check.checked = shownComplete;
   const projectQuantityLeaf = isProjectQuantityLeaf(owner, child);
   // Numeric facts are owned by quantity inputs; a checkbox must never claim
@@ -1243,9 +1239,8 @@ function renderManualSubTodo(plugin: SmartHomepagePlugin, parent: HTMLElement, o
       new Notice(`子待办状态保存失败：${error instanceof Error ? error.message : String(error)}`, 5000);
     });
   });
-  const quantityControls = child.quantity ? row.createDiv("smart-workspace-quantity-child-controls") : row;
-  if (child.quantity) renderManualQuantity(plugin, quantityControls, owner, child, child.quantity.current, child.quantity.total, child.quantity.unit, { showProgress: false });
-  const actions = quantityControls.createDiv(`smart-homepage-todo-actions${child.quantity ? " smart-homepage-quantity-actions" : ""}`);
+  if (child.quantity) renderManualQuantity(plugin, row, owner, child, child.quantity.current, child.quantity.total, child.quantity.unit, { showProgress: false });
+  const actions = row.createDiv(`smart-homepage-todo-actions${child.quantity ? " smart-homepage-quantity-actions" : ""}`);
   if (!readonly && shouldRenderExplicitQueueMenu()) {
     const menu = iconButton(actions, "ellipsis", "子待办操作", child.quantity ? "smart-homepage-quantity-menu" : "");
     menu.addClass("sws-queue-overflow", "sws-todo-touch-menu");

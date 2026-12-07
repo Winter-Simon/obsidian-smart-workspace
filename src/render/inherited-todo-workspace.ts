@@ -3,7 +3,7 @@ import { setIcon } from 'obsidian';
 import { todayFocusSeconds, formatFocusDuration } from '../focus/time-projection';
 import { DEFAULT_SETTINGS, normalizeCalendarColors, normalizePlannerColumnWidth, type SmartHomepageSettings } from '../settings/model';
 import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS } from '../settings/workspace-typography';
-import { ensureHomepageShell, applyRootAppearance } from './workspace-shell';
+import { setWorkspacePage, ensureHomepageShell, applyRootAppearance } from './workspace-shell';
 import { patchHeaderBranding, patchHeaderContext, patchWorkspaceNavLevel, type WorkspaceHeaderHost } from './header';
 import { mountTodoWorkspace, type TodoWorkspaceViewOptions } from './todo-workspace';
 import type { TodoWorkspacePort } from './todo-workspace-presenter';
@@ -202,7 +202,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
         previousSelectedTodoId = null;
         beginInboxHistoryReturn(mounted!, originToken, false);
       }
-      host.workspaceLevel = level; content.dataset.smartWorkspaceLevel = level; patchWorkspaceNavLevel(parent, level);
+      host.workspaceLevel = level; setWorkspacePage(content, level); patchWorkspaceNavLevel(parent, level);
       if (level === 'calendar') {
         mounted!.setRoute('today');
         calendar ??= mountTodoCalendar(mounted!.layout, mounted!.presenter, {
@@ -239,7 +239,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     habitPage.dispose(); habitPage = undefined; habitSurface?.remove(); habitSurface = undefined;
     parent.querySelector('[data-sws-header-action=habits]')?.setAttribute('aria-current', 'false');
     if (restore && mounted) {
-      content.dataset.smartWorkspaceLevel = isInbox() ? 'inbox' : host.workspaceLevel;
+      setWorkspacePage(content, isInbox() ? 'inbox' : host.workspaceLevel);
       mounted.root.hidden = host.workspaceLevel === 'projects' && !!options.externalProjectSurface && !isInbox();
       if (host.workspaceLevel === 'calendar' && !isInbox()) { if (calendar) calendar.show(); else void host.setWorkspaceLevel('calendar'); }
       patchWorkspaceNavLevel(parent, isInbox() ? null : host.workspaceLevel);
@@ -254,7 +254,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     options.onHabitVisibility?.(true, host.workspaceLevel, isInbox());
     habitSurface = content.createDiv('sws-habits-route');
     habitPage = options.mountHabitPage(habitSurface, () => closeHabitPage());
-    content.dataset.smartWorkspaceLevel = 'habits';
+    setWorkspacePage(content, 'habits');
     patchWorkspaceNavLevel(parent, null);
     parent.querySelector('[data-sws-header-action=habits]')?.setAttribute('aria-current', 'page');
     context();
@@ -369,7 +369,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
       if (!isInbox() && mounted) {
         if (host.workspaceLevel === 'dispatch') todayListScrollTop = mounted.taskListSurface.scrollTop;
         host.workspaceLevel = 'dispatch';
-        content.dataset.smartWorkspaceLevel = 'inbox';
+        setWorkspacePage(content, 'inbox');
         mounted.batchRouteUpdates(() => {
           mounted!.collapseInspector();
           mounted!.setRoute('inbox');
@@ -449,7 +449,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
         previousSelectedTodoId = previousLevel === 'dispatch' ? current.presenter.selectedId : null;
         current.collapseInspector();
         host.workspaceLevel = 'dispatch';
-        content.dataset.smartWorkspaceLevel = 'inbox';
+        setWorkspacePage(content, 'inbox');
         current.setRoute('inbox');
       });
       current.taskListSurface.scrollTop = inboxListScrollTop;

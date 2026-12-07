@@ -16,9 +16,9 @@
 .sws-sr-switch button:focus-visible, .sws-statistics-review .sws-desk-plot svg:focus-visible {
   outline: 2px solid var(--interactive-accent, #5151c2); outline-offset: 2px;
 }
-.smart-homepage-root .sws-page-context:has(> .sws-sr-toolbar) > .sws-page-context-glyph { display: none; }
+.smart-homepage-root[data-sws-page="statistics"] .sws-page-context > .sws-page-context-glyph { display: none; }
 @container smart-homepage-page (max-width: 760px) {
-  .smart-homepage-root .smart-homepage-header .sws-page-context.is-page-identity:has(> .sws-sr-toolbar) {
+  .smart-homepage-root[data-sws-page="statistics"] .smart-homepage-header .sws-page-context.is-page-identity {
     grid-column: 1 / -1; grid-row: 2; justify-self: center;
   }
 }
@@ -51,7 +51,7 @@
   --sws-record-heat-size: clamp(9px, calc((100cqi - 164px) / 53), 16px);
 }
 .sws-statistics-review .sws-record-calendar-id {
-  flex-wrap: wrap; column-gap: 12px; row-gap: 0;
+  flex-wrap: wrap; gap: 0 12px;
 }
 .sws-statistics-review .sws-sr-grid {
   display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(235px, 29%);
@@ -90,7 +90,7 @@
   padding: 8px 4px; line-height: 1.45;
 }
 .sws-sr-done-mark { color: var(--interactive-accent); text-align: center; font-size: .86em; }
-.sws-statistics-review .sws-sr-completions li:has(button):is(:hover,:focus-within) {
+.sws-statistics-review .sws-sr-completions li.is-actionable:is(:hover,:focus-within) {
   background: var(--background-modifier-hover); border-radius: 4px;
 }
 .sws-statistics-review .sws-sr-session {

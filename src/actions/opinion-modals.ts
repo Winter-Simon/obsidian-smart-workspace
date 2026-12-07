@@ -14,6 +14,7 @@ export class OpinionCreateModal extends Modal {
 
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-opinion-modal");
     this.contentEl.createEl("h2", { text: "新建意见" });
     new Setting(this.contentEl).setName("标题").addText((text) => {
@@ -63,6 +64,7 @@ export class OpinionReviewModal extends Modal {
   constructor(app: App, private readonly opinion: OpinionItem, private readonly onSubmit: (note: string) => Promise<void> | void) { super(app); }
   onOpen(): void {
     this.contentEl.empty();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-opinion-modal");
     this.contentEl.createEl("h2", { text: "审议意见" });
     this.contentEl.createDiv({ text: this.opinion.title, cls: "smart-homepage-modal-hint" });

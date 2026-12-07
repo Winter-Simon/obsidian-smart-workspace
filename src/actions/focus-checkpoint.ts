@@ -85,6 +85,7 @@ export class FocusCheckpointModal extends Modal {
   onOpen(): void {
     const root = this.contentEl;
     root.empty();
+    this.modalEl.addClass("sws-modal-surface");
     root.addClass("smart-workspace-modal", "sws-focus-checkpoint");
     if (this.view.fontDisplay) root.style.setProperty("--sws-focus-font-display", this.view.fontDisplay);
     if (this.view.fontCjk) root.style.setProperty("--sws-focus-font-cjk", this.view.fontCjk);
@@ -190,6 +191,7 @@ export class FocusTargetReachedModal extends Modal {
   onOpen(): void {
     const root = this.contentEl;
     root.empty();
+    this.modalEl.addClass("sws-modal-surface");
     root.addClass("smart-workspace-modal", "sws-focus-target-reached");
     setIcon(root.createDiv("sws-focus-target-glyph"), "timer");
     root.createEl("h2", { text: "目标已到 · 仍在计时" });
@@ -204,7 +206,7 @@ export class FocusTargetReachedModal extends Modal {
 }
 function bindAutoGrow(textarea: HTMLTextAreaElement): void {
   const grow = () => {
-    textarea.style.height = "auto";
+    textarea.setCssStyles({ height: "auto" });
     const max = 132;
     const scroll = Number(textarea.scrollHeight) || 44;
     textarea.style.height = `${Math.min(max, Math.max(44, scroll))}px`;

@@ -119,7 +119,7 @@ export function renderTodayTaskInspector(
     note.value = initialNote.value;
     const fitNote = () => {
       if (!note.isConnected || !description.open) return;
-      note.style.height = "auto";
+      note.setCssStyles({ height: "auto" });
       const contentHeight = note.scrollHeight;
       note.style.height = `${Math.max(112, Math.min(contentHeight, 360))}px`;
       note.style.overflowY = contentHeight > 360 ? "auto" : "hidden";

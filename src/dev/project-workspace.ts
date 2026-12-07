@@ -239,6 +239,7 @@ export function mountProjectWorkspace(
     detailRequest++;
     activeDossierCleanup?.(); activeDossierCleanup = null;
     listCleanup?.(); listCleanup = null;
+    root.classList.remove('is-execution-tab');
     root.replaceChildren();
     const view = displayData();
     const cards = projectContextCards(root,contexts.store,p=>view.remaining.get(p.file.path) ?? 0);
@@ -302,6 +303,7 @@ export function mountProjectWorkspace(
     listCleanup?.(); listCleanup = null;
     menuEvents?.abort(); menuEvents = null;
     activeDossierCleanup?.(); activeDossierCleanup = null;
+    root.classList.remove('is-execution-tab');
     root.replaceChildren();
 
     const header = root.createDiv("smart-dossier-header sws-workspace-header sws-project-v4-header sws-sw022-project-context sws-project-v3-unified-header");
@@ -348,6 +350,7 @@ export function mountProjectWorkspace(
       const more = actions.createEl("details", { cls: "sws-project-more" });
       const moreTrigger = more.createEl("summary", { attr: { "aria-label": "更多项目操作", title: "更多项目操作" } });
       setIcon(moreTrigger, "ellipsis");
+      more.addEventListener('toggle', () => actions.classList.toggle('has-open-menu', more.open));
       const menu = more.createDiv("sws-project-more-items");
       menu.setAttribute('popover', 'auto');
       const win = root.ownerDocument.defaultView;
@@ -501,6 +504,7 @@ export function mountProjectWorkspace(
     }
     // Execution already owns a complete Today workbench. A dossier wrapper
     // would add a second inset around the very same task and capture lanes.
+    root.classList.toggle('is-execution-tab', tab === '执行');
     const main = tab === "执行" ? root.createDiv("sws-project-execution-mount")
       : root.createDiv("smart-dossier-split is-sidebar-collapsed is-project-fullwidth").createDiv("smart-dossier-main");
     if (tab === '数据') main.classList.add('sws-project-data-mount');

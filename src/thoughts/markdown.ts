@@ -72,7 +72,7 @@ export class ThoughtMarkdownRenderer {
       const component=this.owner.addChild(new Component()), target=this.doc.createElement("div");
       target.className="markdown-rendered";
       // Obsidian queues math typesetting for connected render roots.
-      target.style.cssText="position:fixed;left:-100000px;top:0;width:640px;visibility:hidden;pointer-events:none";
+      target.classList.add("sws-thought-markdown-probe");
       target.setAttribute("aria-hidden","true");this.doc.body.appendChild(target);
       try {
         const displayMath=kind==="block" && /^\s{0,3}\$\$/.test(source);

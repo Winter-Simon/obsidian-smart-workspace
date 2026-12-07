@@ -2,7 +2,7 @@ import { App, Modal } from "obsidian";
 export class ProjectCloseModal extends Modal {
   constructor(app: App, private projectName: string, private submit: () => Promise<void>) { super(app); }
   onOpen(): void {
-    this.contentEl.empty(); this.contentEl.addClass("smart-workspace-modal", "sws-definition-editor");
+    this.contentEl.empty(); this.modalEl.addClass("sws-modal-surface"); this.contentEl.addClass("smart-workspace-modal", "sws-definition-editor");
     this.contentEl.createEl("h2", { text: "确认项目结项" });
     const body = this.contentEl.createDiv("sws-definition-body");
     body.createEl("p", { text: `“${this.projectName}”确认结项后，将保留项目正文、待办、指标数据与历史。` });

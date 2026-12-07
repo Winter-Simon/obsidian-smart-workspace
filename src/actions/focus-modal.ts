@@ -30,7 +30,7 @@ export class FocusStartModal extends Modal {
     this.source = structuredClone(initialSource);
   }
   onOpen(): void {
-    const content = this.contentEl; content.empty(); content.addClass("smart-workspace-modal", "sws-focus-launcher");
+    const content = this.contentEl; content.empty(); this.modalEl.addClass("sws-modal-surface"); content.addClass("smart-workspace-modal", "sws-focus-launcher");
     this.modalEl.addClass("sws-focus-launch-modal");
     const bodyFont = this.fonts.body || DEFAULT_FOCUS_CJK_FONT;
     const numericFont = this.fonts.numeric || DEFAULT_FOCUS_NUMERIC_FONT;
@@ -309,6 +309,7 @@ function focusSourceContext(source: FocusSource): string {
 export class FocusRecoveryModal extends Modal {
   constructor(app: Modal["app"], private onChoose: (choice: FocusRecoveryChoice) => Promise<void>, private onClosed: () => void = () => {}) { super(app); }
   onOpen(): void {
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-focus-recovery-modal");
     this.contentEl.createEl("h2", { text: "恢复专注记录" });
     this.contentEl.createDiv({ text: "检测到应用中断或电脑休眠。请选择如何处理这段间隔；不会自动计入专注。" });

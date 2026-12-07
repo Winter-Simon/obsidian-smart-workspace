@@ -630,10 +630,10 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
   }
   inspector.removeClass("is-closing");
   inspector.removeAttribute("inert");
-  inspector.style.position = "";
-  inspector.style.left = "";
-  inspector.style.top = "";
-  inspector.style.width = "";
+  inspector.style.removeProperty("position");
+  inspector.style.removeProperty("left");
+  inspector.style.removeProperty("top");
+  inspector.style.removeProperty("width");
   inspector.dataset.placement = plugin.calendarDayInspectorPinned ? "pinned-right" : `floating-${plugin.calendarDayInspectorLastFloatingPlacement}`;
   const date = plugin.calendarSelectedDate;
   const section = plugin.calendarDayInspectorSection;
@@ -1722,8 +1722,8 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
     if (!agendaCollapsed && todo.reminderAt) row.createSpan({ text: reminderLabel(todo.reminderAt), cls: "sws-calendar-todo-reminder" });
     if (quantityEditorOwnedBy(todo) && todo.quantity) {
       compactQuantity?.remove();
-      const quantityHost = agendaCollapsed ? trackExpanded(row.createDiv("sws-calendar-agenda-expanded-quantity")) : row;
-      renderCalendarQuantity(plugin, quantityHost, todo.text, todo.quantity.current, todo.quantity.total, todo.quantity.unit, (sourceLocked && !streakGrace) || todo.file.path === plugin.settings.calendarInboxPath, (value) => plugin.setCalendarTodoQuantity(todo, value));
+      const control = renderCalendarQuantity(plugin, row, todo.text, todo.quantity.current, todo.quantity.total, todo.quantity.unit, (sourceLocked && !streakGrace) || todo.file.path === plugin.settings.calendarInboxPath, (value) => plugin.setCalendarTodoQuantity(todo, value));
+      if (agendaCollapsed) trackExpanded(control);
     }
     const menuButton = iconButton(row, "ellipsis", "任务操作");
     menuButton.addClass("sws-calendar-todo-menu");
@@ -1789,7 +1789,7 @@ function renderCalendarQuantity(
   disabled: boolean,
   onCommit: (value: number) => Promise<void>,
   options: { showProgress?: boolean } = {}
-): void {
+): HTMLElement {
   const quantity = parent.createDiv("sws-calendar-todo-quantity smart-workspace-quantity-controls");
   const progress = options.showProgress !== false
     ? renderProgress(plugin, quantity, total > 0 ? current / total * 100 : null, `${label}完成进度`, "smart-homepage-quantity-progress sws-calendar-todo-progress")
@@ -1841,6 +1841,7 @@ function renderCalendarQuantity(
     if (event.key === "Enter") { event.preventDefault(); input.blur(); }
     if (event.key === "Escape") { event.preventDefault(); display(displayedCurrent); input.blur(); }
   });
+  return quantity;
 }
 
 function renderCalendarQuantitySummary(parent: HTMLElement, current: number, total: number, unit: string): HTMLElement {

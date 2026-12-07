@@ -729,7 +729,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       row.style.transform = state.original;
     }
     session.source.classList.remove('is-planner-drag-source');
-    session.source.style.cursor = '';
+    session.source.style.removeProperty("cursor");
     session.source.style.opacity = session.sourceOpacity;
     session.source.style.pointerEvents = session.sourcePointerEvents;
     delete root.dataset.dragging;
@@ -797,10 +797,10 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     session.sourceHeight = session.source.offsetHeight;
     const gap = Number.parseFloat(win.getComputedStyle(session.sourceList).rowGap) || 0;
     session.sourceStep = session.sourceHeight + gap;
-    session.source.style.opacity = '0';
-    session.source.style.pointerEvents = 'none';
+    session.source.setCssStyles({ opacity: "0" });
+    session.source.setCssStyles({ pointerEvents: "none" });
     session.source.classList.add('is-planner-drag-source');
-    session.source.style.cursor = 'grabbing';
+    session.source.setCssStyles({ cursor: "grabbing" });
     // Keep subsequent pointer events on the board while positioning rows from cached geometry.
     try { root.setPointerCapture(session.pointerId); } catch { /* Window listeners also handle synthetic or interrupted input. */ }
     root.classList.add('is-planner-dragging');

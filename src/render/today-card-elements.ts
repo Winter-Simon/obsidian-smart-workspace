@@ -23,6 +23,7 @@ function createCompletionMark(button: HTMLButtonElement): void {
 
   svg.append(pulse, face, check);
   button.replaceChildren(svg);
+  button.parentElement?.classList.add('has-completion-control');
   button.classList.add('sws-completion-control', 'sws-completion-no-transition');
   doc.defaultView?.requestAnimationFrame(() => button.classList.remove('sws-completion-no-transition'));
 }
@@ -199,6 +200,7 @@ export function bindTodayTaskCardBehavior(
         parts.check.classList.toggle('is-complete', visualCompleted);
       } else {
         if (customControlActive) {
+          parts.row.classList.remove('has-completion-control');
           parts.check.classList.remove('sws-completion-control', 'sws-completion-no-transition',
             'is-complete', 'is-completion-feedback');
           customControlActive = false;

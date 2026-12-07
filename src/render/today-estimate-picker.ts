@@ -15,15 +15,15 @@ export interface TaskEstimatePickerController {
 const style = `
 /* Visual isolation: Obsidian themes may apply heavy button/input defaults. */
 .sws-today-clock-anchor { display:inline-flex; align-items:center; max-width:100%; }
-.sws-today-clock-toggle {
-  display:inline-flex; align-items:center; justify-content:flex-end; gap:7px; min-width:0; height:31px !important; min-height:31px !important;
-  box-sizing:border-box; padding:3px 8px; border:0 !important; border-radius:6px;
-  background:transparent !important; box-shadow:none !important; background-image:none !important;
-  color:var(--text-muted,#777580); cursor:pointer; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif !important;
-  font-size:12px !important; font-weight:520; line-height:20px; white-space:nowrap;
+.sws-today-clock-anchor > button.sws-today-clock-toggle {
+  display:inline-flex; align-items:center; justify-content:flex-end; gap:7px; min-width:0; height:31px; min-height:31px;
+  box-sizing:border-box; padding:3px 8px; border:0; border-radius:6px;
+  background:transparent; box-shadow:none; background-image:none;
+  color:var(--text-muted,#777580); cursor:pointer; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+  font-size:12px; font-weight:520; line-height:20px; white-space:nowrap;
 }
 .sws-today-clock-toggle:hover,.sws-today-clock-toggle[aria-expanded="true"] {
-  color:var(--text-normal,#33323b); background:var(--background-modifier-hover,#f5f4f8) !important;
+  color:var(--text-normal,#33323b); background:var(--background-modifier-hover,#f5f4f8);
 }
 .sws-today-clock-toggle svg { display:block; width:15px; height:15px; flex:none; stroke:currentColor; }
 .sws-today-clock-toggle .sws-today-clock-chevron { width:13px; height:13px; color:#b7b3bf; transition:transform .16s; }
@@ -304,7 +304,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
     const left = Math.max(leftLimit,Math.min(rightLimit-width,rect.right-width));
     popup.style.width = width+'px';
     popup.style.maxHeight = Math.max(0,win.innerHeight-16)+'px';
-    popup.style.overflowY = 'auto';
+    popup.setCssStyles({ overflowY: "auto" });
     const height = Math.min(popup.scrollHeight,Math.max(0,win.innerHeight-16));
     const above=rect.top-8, below=win.innerHeight-rect.bottom-8;
     const useAbove=above>=height+8 || (below<height+8 && above>=below);

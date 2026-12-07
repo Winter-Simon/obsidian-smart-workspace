@@ -387,7 +387,7 @@ function patchHistoryAttention(action: HTMLButtonElement, entries: readonly Dail
   // Keep the entry point visible even when there are no outstanding gaps.
   // Motion is CSS-driven and applies only to has-pending, never the green tick.
   action.hidden = false;
-  action.style.display = "";
+  action.style.removeProperty("display");
   if (previousCount === String(state.count) && previousSignature === state.signature) return false;
   action.dataset.smartHistoryCount = String(state.count);
   action.dataset.smartHistorySignature = state.signature;

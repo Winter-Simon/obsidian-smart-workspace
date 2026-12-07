@@ -93,7 +93,7 @@ export async function renderCanonicalProjectDossier(
   if(settingsAction){setIcon(settingsAction.createSpan(),'sliders-horizontal');settingsAction.createSpan({text:'项目进度构成'});actionsHost?.prepend(settingsAction);}
   let refreshAfterDialog = false;
   const metricEditor = v3 && canWriteMetrics ? createProjectDataDialog(root) : null;
-  metricEditor?.dialog.classList.add('sws-project-quick-editor');
+  metricEditor?.dialog.classList.add('sws-project-quick-editor', 'sws-metric-quick-editor');
   const setup = metricEditor ? createProjectSetupDialog(root, () => {
     if (refreshAfterDialog) renderMetrics();
   }) : null;
@@ -217,6 +217,7 @@ export async function renderCanonicalProjectDossier(
   const legacyBaselineField = v3 ? createProjectProperty(goalRow, '初始值') : undefined;
   const legacyTargetField = v3 ? createProjectProperty(goalRow, '目标值') : undefined;
   const legacyUnitField = v3 ? createProjectProperty(goalRow, '单位') : undefined;
+  legacyUnitField?.classList.add('has-unit');
   const legacyUnitValue = legacyUnitField?.createSpan({ cls: 'sws-rule-unit', text: '分钟' });
   if (legacyRuleRow) {
     goalRow.classList.add('sws-rule-fields', 'sws-metric-editor-values');
@@ -225,6 +226,7 @@ export async function renderCanonicalProjectDossier(
     legacyTargetField!.append(targetInput);
     legacyUnitField!.prepend(unitInput);
     const range = createProjectProperty(legacyRuleRow, '范围');
+    range.classList.add('has-choice');
     range.append(windowSelect.root, windowCount);
     createProjectProperty(legacyRuleRow, '统计方式').append(aggregateSelect.root);
     createProjectProperty(legacyRuleRow, '判定').append(comparatorSelect.root);
@@ -739,6 +741,7 @@ export async function renderCanonicalProjectDossier(
       const name = state.definition.name + statusSuffix(state.definition);
       const button = metricList.createEl('button', { cls: 'sws-project-metric-ledger-row',
         attr: { type: 'button', 'aria-pressed': String(state === selected), 'aria-label': name, title: name } });
+      button.classList.add('sws-named-ledger-row');
       button.createSpan({ cls: 'sws-project-metric-ledger-name', text: name });
       button.onclick = () => {
         if (id === selectedMetricId) return;

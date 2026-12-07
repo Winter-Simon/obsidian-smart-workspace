@@ -1,4 +1,4 @@
-import { AbstractInputSuggest, App, ButtonComponent, MarkdownRenderer, Modal, Notice, PluginSettingTab, Setting, SuggestModal, TFile, TFolder, normalizePath } from "obsidian";
+import { AbstractInputSuggest, App, ButtonComponent, Component, MarkdownRenderer, Modal, Notice, PluginSettingTab, Setting, SuggestModal, TFile, TFolder, normalizePath } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import { DEFAULT_FOCUS_ORB_APPEARANCE } from "../focus/orb-appearance";
 import { FOCUS_TIMER_DIMENSIONS, normalizeFocusTimerDimension, type FocusTimerDimension } from "../focus/timer-window-size";
@@ -279,6 +279,7 @@ class MultilineEditorModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     this.contentEl.createEl("h2", { text: this.title });
     const area = this.contentEl.createEl("textarea", {
@@ -314,6 +315,7 @@ class ConfirmActionModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal");
     this.contentEl.createEl("h2", { text: this.title });
     this.contentEl.createEl("p", { text: this.message });
@@ -341,18 +343,21 @@ class ConfirmActionModal extends Modal {
 }
 
 class UserGuideModal extends Modal {
-  constructor(app: App, private readonly plugin: SmartHomepagePlugin) { super(app); }
+  private readonly renderer = new Component();
 
   async onOpen(): Promise<void> {
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-user-guide-modal");
     this.contentEl.createEl("h2", { text: "帮助与规则" });
     const body = this.contentEl.createDiv("sws-user-guide-body");
-    await MarkdownRenderer.renderMarkdown(USER_GUIDE_MARKDOWN, body, "docs/USER_GUIDE.md", this.plugin);
+    this.renderer.load();
+    await MarkdownRenderer.render(this.app, USER_GUIDE_MARKDOWN, body, "docs/USER_GUIDE.md", this.renderer);
+    if (!body.isConnected) return;
     const actions = this.contentEl.createDiv("smart-homepage-settings-modal-actions");
     actions.createEl("button", { text: "关闭" }).addEventListener("click", () => this.close());
   }
 
-  onClose(): void { this.contentEl.empty(); }
+  onClose(): void { this.renderer.unload(); this.contentEl.empty(); }
 }
 
 export class SmartHomepageSettingTab extends PluginSettingTab {
@@ -394,7 +399,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     this.subpageButtons.clear();
     this.renderedSettingKeys.clear();
     const heading = containerEl.createDiv("smart-homepage-settings-heading");
-    heading.createEl("h2", { text: "Smart WorkSpace 设置" });
+    new Setting(heading).setName("Smart WorkSpace 设置").setHeading();
     heading.createEl("p", { text: "按使用场景整理工作区；修改会自动保存。" });
     const toolbar = heading.createDiv("smart-homepage-settings-toolbar");
     const search = toolbar.createDiv("smart-homepage-settings-search");
@@ -418,7 +423,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     jumpTo("番茄钟圆环 · 大小与外观", "focus", "focus");
     jumpTo("全局快捷键", "common", "shortcuts");
     const help = shortcuts.createEl("button", { text: "使用手册", attr: { type: "button" } });
-    help.addEventListener("click", () => new UserGuideModal(this.app, this.plugin).open());
+    help.addEventListener("click", () => new UserGuideModal(this.app).open());
     this.saveStatusEl = toolbar.createSpan({ text: "设置自动保存", cls: "smart-homepage-settings-save-status", attr: { role: "status", "aria-live": "polite" } });
 
     this.searchResultsEl = containerEl.createDiv("smart-homepage-settings-search-results");
@@ -450,7 +455,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       pane.dataset.settingsCategory = category.id;
       pane.setAttr("role", "region");
       pane.setAttr("aria-labelledby", `sws-settings-nav-${category.id}`);
-      pane.createEl("h2", { text: category.label, cls: "smart-homepage-settings-category-title" });
+      new Setting(pane).setName(category.label).setHeading().setClass("smart-homepage-settings-category-title");
       pane.createEl("p", { text: category.description, cls: "smart-homepage-settings-category-description" });
       this.categoryPanes.set(category.id, pane);
     });
@@ -495,7 +500,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
   private renderAppearance(parent: HTMLElement): void {
     const preview = parent.createDiv("smart-homepage-settings-preview");
     preview.dataset.settingsSubpage = "interface";
-    preview.createEl("h1", { text: "Smart WorkSpace", cls: "sws-product-wordmark" });
+    preview.createDiv({ text: "Smart WorkSpace", cls: "sws-product-wordmark" });
     preview.style.setProperty("--smart-title-font", this.plugin.settings.smartTitleFontFamily);
     preview.style.setProperty("--sws-wordmark-font", this.plugin.settings.smartWordmarkFontFamily);
 
@@ -1297,7 +1302,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       details.createEl("p", { text: desc, cls: "setting-item-description" });
       body = details.createDiv("sws-settings-section-body");
     } else {
-      section.createEl("h3", { text: title });
+      new Setting(section).setName(title).setHeading();
       section.createEl("p", { text: desc, cls: "setting-item-description" });
     }
     const previousSection = this.renderingSection;
@@ -2235,7 +2240,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       sectionDetails.addClass("is-search-revealed");
     }
     if (entry.element.style.display === "none") {
-      entry.element.style.display = "";
+      entry.element.style.removeProperty("display");
       entry.element.addClass("is-search-revealed");
     }
     entry.element.addClass("is-search-target");

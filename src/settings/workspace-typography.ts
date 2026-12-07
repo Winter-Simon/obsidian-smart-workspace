@@ -20,13 +20,15 @@ export function applyWorkspaceTypography(el: HTMLElement, settings: Partial<Smar
   const theme = 'var(--font-interface, system-ui)';
   const body = 'var(--sws-font-body)';
   const family = (value: string | undefined, fallback: string) => value?.trim() ? `${value.trim()}, ${fallback}` : fallback;
-  el.style.setProperty('--sws-font-body', family(workspaceUiFont(settings), theme));
-  el.style.setProperty('--sws-v1-ui-font', body);
-  el.style.setProperty('--smart-title-font', family(settings.smartTitleFontFamily, body));
-  el.style.setProperty('--sws-font-display', 'var(--smart-title-font)');
-  el.style.setProperty('--sws-wordmark-font', family(settings.smartWordmarkFontFamily, body));
-  el.style.setProperty('--sws-font-numeric', family(settings.progressRingFontFamily, body));
-  el.style.setProperty('--smart-ring-font', 'var(--sws-font-numeric)');
+  el.setCssProps({
+    '--sws-font-body': family(workspaceUiFont(settings), theme),
+    '--sws-v1-ui-font': body,
+    '--smart-title-font': family(settings.smartTitleFontFamily, body),
+    '--sws-font-display': 'var(--smart-title-font)',
+    '--sws-wordmark-font': family(settings.smartWordmarkFontFamily, body),
+    '--sws-font-numeric': family(settings.progressRingFontFamily, body),
+    '--smart-ring-font': 'var(--sws-font-numeric)'
+  });
   if (settings.projectContextFontSize !== undefined) el.style.setProperty('--sws-context-font-size', `${settings.projectContextFontSize}px`);
   if (settings.homepageFontSize !== undefined) el.style.setProperty('--smart-base-font-size', `${settings.homepageFontSize}px`);
 }

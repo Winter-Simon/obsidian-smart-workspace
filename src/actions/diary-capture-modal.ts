@@ -21,6 +21,7 @@ export class DiaryRelayModal extends Modal {
   onOpen(): void {
     this.contentEl.empty();
     this.inputs.clear();
+    this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-diary-property-modal");
     this.contentEl.createEl("h2", { text: "今日属性" });
     const fields: Array<[keyof DiaryPropertyPatchValue, string, string]> = [

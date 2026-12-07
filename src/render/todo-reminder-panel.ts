@@ -42,7 +42,7 @@ function animateReminderDisclosure(fold: HTMLDetailsElement, content: HTMLElemen
     motion?.cancel();
     motion = undefined;
     closing = false;
-    content.style.overflow = '';
+    content.style.removeProperty("overflow");
     content.inert = false;
     if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       fold.open = open;
@@ -52,7 +52,7 @@ function animateReminderDisclosure(fold: HTMLDetailsElement, content: HTMLElemen
     const to = open ? content.getBoundingClientRect().height : 0;
     closing = !open;
     content.inert = closing;
-    content.style.overflow = 'clip';
+    content.setCssStyles({ overflow: "clip" });
     const animation = content.animate(
       [{ height: from + 'px', boxSizing: 'border-box' }, { height: to + 'px', boxSizing: 'border-box' }],
       { duration: 150, easing: 'ease-out', fill: 'both' },
@@ -63,7 +63,7 @@ function animateReminderDisclosure(fold: HTMLDetailsElement, content: HTMLElemen
       fold.open = open;
       closing = false;
       content.inert = false;
-      content.style.overflow = '';
+      content.style.removeProperty("overflow");
       motion = undefined;
       animation.cancel();
     };
@@ -176,6 +176,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   systemEnabled.setAttribute('aria-label', '启用本任务系统通知');
   const taskRow = line('邮件提醒');
   const enabled = create(taskRow, 'input'); enabled.type = 'checkbox'; enabled.setAttribute('aria-label', '启用本任务邮件提醒');
+  for (const row of [globalRow, systemGlobalRow, systemRow, taskRow]) row.classList.add('sws-checkbox-row');
   const contactRow = create(body, 'div', 'sws-p3-reminder-row sws-p3-reminder-recipient');
   create(contactRow, 'span', '', '收件人');
   const contacts = mountReminderRecipientPicker(contactRow, value => {

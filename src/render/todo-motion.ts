@@ -72,12 +72,12 @@ export function animateTodoReorder(root: HTMLElement, before: ReadonlyMap<string
   deltas.forEach(({ key, x, y }) => {
     const element = byKey.get(key);
     if (!element) return;
-    element.style.transition = "none";
+    element.setCssStyles({ transition: "none" });
     element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     element.addEventListener("transitionend", onTransitionEnd);
     requestAnimationFrame(() => {
       element.style.transition = `transform ${duration}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
-      element.style.transform = "translate3d(0, 0, 0)";
+      element.setCssStyles({ transform: "translate3d(0, 0, 0)" });
     });
     window.setTimeout(() => cleanup(element), duration + 80);
   });
