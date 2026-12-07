@@ -45,4 +45,4 @@ The plugin is built under `build/smart-workspace-desktop/`. The plugin and stand
 
 ## License
 
-The published 2.0.11 source has no project-level license. Bundled third-party components are covered by the terms listed in `THIRD-PARTY-NOTICES.txt` in the plugin ZIP.
+Smart WorkSpace is licensed under the [MIT License](LICENSE). Copyright © 2026 Winter-Simon. Bundled third-party components retain their own licenses, listed in `THIRD-PARTY-NOTICES.txt` in the plugin ZIP.
