@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, TFile } from "obsidian";
 import { SmartHomepageSettings } from "../settings";
 import { parseDate } from "../utils/date";
@@ -111,7 +112,7 @@ function frontmatterOf(app: App, file: TFile): Record<string, unknown> {
 }
 
 function reviewTarget(app: App, file: TFile): string | null {
-  const raw = String(frontmatterOf(app, file)["对应决议"] ?? "");
+  const raw = propertyText(frontmatterOf(app, file)["对应决议"] ?? "");
   const match = /\[\[([^|\]]+)/.exec(raw);
   return (match?.[1] ?? raw).split("/").pop()?.replace(/\.md$/, "") ?? null;
 }

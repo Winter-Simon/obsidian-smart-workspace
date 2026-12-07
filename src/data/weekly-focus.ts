@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import type { App } from "obsidian";
 import { normalizePath } from "obsidian";
 import { addDateOnlyDays } from "../utils/date";
@@ -42,7 +43,7 @@ export async function saveWeeklyPlan(app: App, plan: WeeklyPlan): Promise<void> 
 }
 
 export function normalizeWeeklyNote(value: unknown): string {
-  return String(value ?? "").replace(/\s+/g, " ").trim().slice(0, WEEKLY_NOTE_MAX_LENGTH);
+  return propertyText(value ?? "").replace(/\s+/g, " ").trim().slice(0, WEEKLY_NOTE_MAX_LENGTH);
 }
 
 export async function saveWeeklyNote(app: App, weekStart: string, value: string, now = new Date().toISOString()): Promise<WeeklyPlan> {

@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { trackVaultOperation, processLegacyTodoFile, replaceLegacyTodoFile } from "./vault-write-lifecycle";
 import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled, legacyTodoRetiredForActiveView } from "./daily-todo-fence";
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
@@ -318,7 +319,7 @@ function diaryIsLocked(content: string): boolean {
   if (!yaml) return false;
   try {
     const frontmatter = parseYaml(yaml) as Record<string, unknown> | null;
-    return frontmatter?.["日终收卷"] === true || String(frontmatter?.["日终收卷"] ?? "") === "true" || Boolean(frontmatter?.["今日战果锁定时间"]);
+    return frontmatter?.["日终收卷"] === true || propertyText(frontmatter?.["日终收卷"] ?? "") === "true" || Boolean(frontmatter?.["今日战果锁定时间"]);
   } catch {
     return false;
   }

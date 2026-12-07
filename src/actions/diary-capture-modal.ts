@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, Modal, Setting } from "obsidian";
 import { diaryPropertyCommitPatch, normalizeDiaryTime, shiftDiaryTimeByMinutes, tokenizeDiaryListInput } from "../data/diary-capture";
 import type { DiaryPropertyPatchValue, DiaryRelayPropertyKey } from "../data/diary-capture";
@@ -53,10 +54,10 @@ export class DiaryRelayModal extends Modal {
   }
 
   private initialValue(key: keyof DiaryPropertyPatchValue): string {
-    if (key === "sleepTime") return normalizeDiaryTime(String(this.frontmatter["睡觉时间"] ?? ""));
-    if (key === "wakeTime") return normalizeDiaryTime(String(this.frontmatter["起床时间"] ?? ""));
+    if (key === "sleepTime") return normalizeDiaryTime(propertyText(this.frontmatter["睡觉时间"] ?? ""));
+    if (key === "wakeTime") return normalizeDiaryTime(propertyText(this.frontmatter["起床时间"] ?? ""));
     const source = key === "keywords" ? this.frontmatter["关键词"] : this.frontmatter["人物"];
-    return Array.isArray(source) ? source.map(String).join(" ") : String(source ?? "").trim();
+    return Array.isArray(source) ? source.map(propertyText).join(" ") : propertyText(source ?? "").trim();
   }
 
   private attachSuggestions(input: HTMLInputElement, key: "关键词" | "人物"): void {

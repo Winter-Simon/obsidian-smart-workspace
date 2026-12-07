@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { appendUnderHeading, findHeadingSection, normalizeHeadingSubject } from "../utils/markdown";
 
 export const DIARY_CORE_PROPERTY_KEYS = ["关键词", "人物", "睡觉时间", "起床时间", "复盘"];
@@ -100,21 +101,21 @@ export function inferDiaryPropertyType(key: string, value: unknown, fallback?: u
 }
 
 export function stringifyDiaryProperty(value: unknown): string {
-  if (Array.isArray(value)) return value.map((item) => String(item)).join("、");
+  if (Array.isArray(value)) return value.map(propertyText).join("、");
   if (value === null || value === undefined) return "";
-  return String(value);
+  return propertyText(value);
 }
 
 export function diaryPropertyValue(raw: unknown, original: unknown, type?: DiaryPropertyType): unknown {
-  if (type === "list") return Array.isArray(raw) ? raw.map((item) => String(item).trim()).filter(Boolean) : [];
+  if (type === "list") return Array.isArray(raw) ? raw.map((item) => propertyText(item).trim()).filter(Boolean) : [];
   if (type === "boolean") return Boolean(raw);
   if (type === "number") {
     const number = Number(raw);
     return raw === "" || !Number.isFinite(number) ? null : number;
   }
-  if (type === "time") return normalizeDiaryTime(String(raw ?? ""));
-  if (type === "date") return normalizeDiaryDate(String(raw ?? ""));
-  const value = String(raw ?? "").trim();
+  if (type === "time") return normalizeDiaryTime(propertyText(raw ?? ""));
+  if (type === "date") return normalizeDiaryDate(propertyText(raw ?? ""));
+  const value = propertyText(raw ?? "").trim();
   if (typeof original === "boolean") {
     if (value.toLowerCase() === "true" || value === "是") return true;
     if (value.toLowerCase() === "false" || value === "否") return false;
@@ -150,8 +151,8 @@ export interface DiaryRelayStatus {
 }
 
 export function normalizeDiaryHandled(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map(String).filter((item) => item.length > 0);
-  const raw = String(value ?? "").trim();
+  if (Array.isArray(value)) return value.map(propertyText).filter((item) => item.length > 0);
+  const raw = propertyText(value ?? "").trim();
   return raw ? raw.split(/[、,，\s]+/).map((item) => item.trim()).filter(Boolean) : [];
 }
 
@@ -167,8 +168,8 @@ export function diaryRelayStatus(frontmatter: Record<string, unknown>): DiaryRel
 }
 
 export function diaryRelayItemComplete(key: DiaryRelayPropertyKey, value: unknown, handled: ReadonlySet<string>): boolean {
-  if (key === "睡觉时间" || key === "起床时间") return Boolean(normalizeDiaryTime(String(value ?? "")));
-  if (Array.isArray(value) && value.map(String).some((item) => item.trim())) return true;
+  if (key === "睡觉时间" || key === "起床时间") return Boolean(normalizeDiaryTime(propertyText(value ?? "")));
+  if (Array.isArray(value) && value.map(propertyText).some((item) => item.trim())) return true;
   if (typeof value === "string" && value.trim()) return true;
   return handled.has(key);
 }

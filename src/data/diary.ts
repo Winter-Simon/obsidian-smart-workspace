@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { DAILY_FILENAME, flashnoteEntry, flashnotePath } from "../settings/flashnote-rule";
 import { trackVaultOperation, processLegacyTodoFile } from "./vault-write-lifecycle";
 import { preserveLegacyTodoSections } from "./legacy-todo-sections";
@@ -1024,7 +1025,7 @@ function parseGuardRule(frontmatter: Record<string, unknown> | undefined): Guard
     requireClose: isTruthy(frontmatter["守成要求收卷"]),
     requireCoreHabit: isTruthy(frontmatter["守成要求核心习惯"]),
     requireFinanceReconcile: isTruthy(frontmatter["守成要求财政核对"]),
-    coreHabitId: String(frontmatter["守成核心习惯ID"] ?? "")
+    coreHabitId: propertyText(frontmatter["守成核心习惯ID"] ?? "")
   };
 }
 

@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { createIdSuffix } from "../utils/stable-id";
 import { addDateOnlyDays, dateOnlyOrdinal, startOfDateOnlyWeek, todayDateOnly } from "../utils/date";
 import { findHeadingSection, parseSemanticHeading } from "../utils/markdown";
@@ -430,7 +431,7 @@ export function serializeMetricWindow(window: NumericMetricWindow): string {
 }
 
 export function parseMetricWindow(value: unknown): NumericMetricWindow {
-  const raw = String(value ?? "all-history").trim().toLocaleLowerCase();
+  const raw = propertyText(value ?? "all-history").trim().toLocaleLowerCase();
   if (raw === "natural-week" || raw === "自然周") return { kind: "natural-week" };
   const rolling = /^(?:rolling[-_ ]?|最近)(\d+)(?:[-_ ]?days?|日)?$/.exec(raw);
   if (rolling) return { kind: "rolling-days", days: Math.max(1, Number(rolling[1])) };
@@ -547,30 +548,30 @@ function aggregateLabel(value: NumericMetricAggregate): string {
 }
 
 function normalizeDataKind(value: unknown): NumericMetricDataKind {
-  const raw = String(value ?? "current").trim().toLocaleLowerCase();
+  const raw = propertyText(value ?? "current").trim().toLocaleLowerCase();
   return raw === "record" || raw === "recorded-series" || raw === "记录" || raw === "记录型" ? "record" : "current";
 }
 
 function normalizeAggregate(value: unknown): NumericMetricAggregate {
-  const raw = String(value ?? "latest").trim().toLocaleLowerCase();
+  const raw = propertyText(value ?? "latest").trim().toLocaleLowerCase();
   return (["latest", "average", "sum", "max", "min"] as const).find((item) => item === raw) ?? ({ 最新: "latest", 平均: "average", 均值: "average", 合计: "sum", 最大: "max", 最高: "max", 最小: "min", 最低: "min" } as Record<string, NumericMetricAggregate>)[raw] ?? "latest";
 }
 
 function normalizeComparator(value: unknown): NumericMetricComparator {
-  const raw = String(value ?? ">=").trim().toLocaleLowerCase();
+  const raw = propertyText(value ?? ">=").trim().toLocaleLowerCase();
   if (raw === "<=" || raw === "lte" || raw === "不高于") return "<=";
   if (raw === "between" || raw === "range" || raw === "区间") return "between";
   return ">=";
 }
 
 function normalizeFrequency(value: unknown): NumericMetricSampleFrequency {
-  const raw = String(value ?? "manual").trim().toLocaleLowerCase();
+  const raw = propertyText(value ?? "manual").trim().toLocaleLowerCase();
   if (raw === "daily" || raw === "每日") return "daily";
   if (raw === "weekly" || raw === "每周") return "weekly";
   return "manual";
 }
 
-function text(value: unknown): string { return String(value ?? "").trim(); }
+function text(value: unknown): string { return propertyText(value ?? "").trim(); }
 function truth(value: unknown): boolean { return value === true || ["true", "yes", "1", "是"].includes(String(value).trim().toLocaleLowerCase()); }
 function numberOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;

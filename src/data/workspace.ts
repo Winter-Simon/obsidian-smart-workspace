@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { addDays, formatDate, startOfDateOnlyWeek } from "../utils/date";
@@ -192,8 +193,8 @@ async function loadTodayDiaryStatus(app: App, settings: SmartHomepageSettings, d
   ]);
   return {
     closed,
-    sleepTime: normalizeDiaryTime(String(frontmatter["睡觉时间"] ?? "")),
-    wakeTime: normalizeDiaryTime(String(frontmatter["起床时间"] ?? "")),
+    sleepTime: normalizeDiaryTime(propertyText(frontmatter["睡觉时间"] ?? "")),
+    wakeTime: normalizeDiaryTime(propertyText(frontmatter["起床时间"] ?? "")),
     keywordCount: frontmatterListCount(frontmatter["关键词"]),
     peopleCount: frontmatterListCount(frontmatter["人物"]),
     missingRequiredProperties: missingRequiredDiaryProperties(frontmatter),
@@ -209,7 +210,7 @@ async function loadTodayDiaryStatus(app: App, settings: SmartHomepageSettings, d
 
 function frontmatterListCount(value: unknown): number {
   if (Array.isArray(value)) return value.map(String).map((item) => item.trim()).filter(Boolean).length;
-  return String(value ?? "").split(/\s+/).map((item) => item.trim()).filter(Boolean).length;
+  return propertyText(value ?? "").split(/\s+/).map((item) => item.trim()).filter(Boolean).length;
 }
 
 export function projectMetricProgress(project: ProjectItem): number | null {
@@ -249,7 +250,7 @@ function buildTodayReport(
       requireClose: frontmatterTruth(frontmatter["守成要求收卷"]),
       requireCoreHabit: frontmatterTruth(frontmatter["守成要求核心习惯"]),
       requireFinanceReconcile: false,
-      coreHabitId: String(frontmatter["守成核心习惯ID"] ?? "")
+      coreHabitId: propertyText(frontmatter["守成核心习惯ID"] ?? "")
     };
     const rule = historical?.guardRule ?? (file.basename === date ? null : storedRule) ?? (file.basename === date
       ? { requireRecord: settings.guardRequireRecord, requireClose: settings.guardRequireClose, requireCoreHabit: false, requireFinanceReconcile: false, coreHabitId: "" }
@@ -282,7 +283,7 @@ function buildTodayReport(
     const missingRequiredProperties = missingRequiredDiaryProperties(frontmatter);
     const ruleVersion = streakRuleVersionForDate(streakRule, file.basename);
     const legacyQualified = legacyEligibilityByDate.get(file.basename) ?? false;
-    const excused = historical?.dayState === "leave" || String(frontmatter["日状态"] ?? "").trim() === "请假";
+    const excused = historical?.dayState === "leave" || propertyText(frontmatter["日状态"] ?? "").trim() === "请假";
     // Use the same normalized overview fact consumed by Statistics whenever
     // the day is in the loaded history window. Only dates outside that window
     // fall back to local raw facts, and never to a fabricated completion value.

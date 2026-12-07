@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { addDateOnlyDays, todayDateOnly } from "../utils/date";
@@ -25,7 +26,7 @@ export interface OpinionCreateValue {
   cycleDays: number;
 }
 
-function text(value: unknown): string { return String(value ?? "").trim(); }
+function text(value: unknown): string { return propertyText(value ?? "").trim(); }
 
 function cycle(value: unknown): number {
   const parsed = Math.trunc(Number(value));

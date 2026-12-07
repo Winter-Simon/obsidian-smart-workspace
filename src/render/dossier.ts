@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, Menu, Modal, Notice, setIcon, TFile } from "obsidian";
 import SmartHomepagePlugin from "../main";
 import { DecisionItem, ReviewItem } from "../data/decisions";
@@ -1672,7 +1673,7 @@ function renderDossierSidebar(plugin: SmartHomepagePlugin, parent: HTMLElement, 
     Object.entries(properties ?? {}).filter(([key]) => key !== "position").slice(0, 18).forEach(([key, value]) => {
       const row = list.createDiv();
       row.createSpan({ text: key });
-      row.createEl("strong", { text: Array.isArray(value) ? value.join("、") : String(value ?? "—") });
+      row.createEl("strong", { text: Array.isArray(value) ? value.map(propertyText).join("、") : propertyText(value ?? "—") });
     });
   }
 
@@ -1748,5 +1749,5 @@ function dossierStatus(data: DossierData): string {
 
 function textField(frontmatter: Record<string, unknown>, key: string): string {
   const value = frontmatter[key];
-  return Array.isArray(value) ? value.join("、") : String(value ?? "");
+  return Array.isArray(value) ? value.map(propertyText).join("、") : propertyText(value ?? "");
 }

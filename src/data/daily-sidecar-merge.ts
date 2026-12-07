@@ -20,9 +20,11 @@ const keyOf = (item: unknown): string | null => {
     && typeof item.stableId === "string") {
     return `project-ref:${JSON.stringify([item.projectPath, item.scheduleDate, item.stableId])}`;
   }
-  const field = ["id", "weekStart", "todoId", "stableId", "actionId", "projectId", "correctedAt"].find(k =>
-    typeof item[k] === "string" && Boolean(item[k]));
-  return field ? `${field}:${item[field]}` : null;
+  for (const field of ["id", "weekStart", "todoId", "stableId", "actionId", "projectId", "correctedAt"]) {
+    const value = item[field];
+    if (typeof value === "string" && value) return `${field}:${value}`;
+  }
+  return null;
 };
 function uniqueItems(items: unknown[]): boolean {
   const keys = items.map(keyOf);

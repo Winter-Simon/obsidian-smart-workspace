@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { trackVaultOperation } from "./vault-write-lifecycle";
 import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled } from "./daily-todo-fence";
 import { replaceLegacyMigrationSource } from "./legacy-migration-source";
@@ -100,7 +101,7 @@ export const migrateDailyFile = trackVaultOperation('daily-sidecar-migration:mig
             requireClose: truth(frontmatter["守成要求收卷"]),
             requireCoreHabit: truth(frontmatter["守成要求核心习惯"]),
             requireFinanceReconcile: false,
-            coreHabitId: String(frontmatter["守成核心习惯ID"] ?? "")
+            coreHabitId: propertyText(frontmatter["守成核心习惯ID"] ?? "")
           }
         }
       };
@@ -153,4 +154,4 @@ function migratedTodayProgress(value: number, weights: TodayProgressWeights): To
 }
 
 function isMachineKey(value: string): boolean { return MACHINE_KEYS.some((pattern) => pattern.test(value)); }
-function truth(value: unknown): boolean { return value === true || String(value ?? "").trim().toLocaleLowerCase() === "true"; }
+function truth(value: unknown): boolean { return value === true || propertyText(value ?? "").trim().toLocaleLowerCase() === "true"; }

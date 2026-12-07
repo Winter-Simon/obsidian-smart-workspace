@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { daysBetween, parseDate } from "../utils/date";
@@ -36,8 +37,8 @@ export interface ReviewItem {
 }
 
 function text(value: unknown): string {
-  if (Array.isArray(value)) return value.map((item) => String(item)).join("、");
-  return String(value ?? "").trim();
+  if (Array.isArray(value)) return value.map(propertyText).join("、");
+  return propertyText(value ?? "").trim();
 }
 
 function cleanWikiTarget(value: unknown): string {

@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { trackVaultOperation } from "./vault-write-lifecycle";
 import { replaceLegacyMigrationSource } from "./legacy-migration-source";
 import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled } from "./daily-todo-fence";
@@ -927,9 +928,9 @@ async function ensureAdapterFolder(app: App, path: string): Promise<void> {
 
 function stableJson(value: unknown): string { return `${JSON.stringify(value, null, 2)}\n`; }
 function normalizeReviewInterval(value: unknown): number { const parsed = Math.trunc(Number(value)); return Number.isFinite(parsed) ? Math.min(365, Math.max(1, parsed)) : 7; }
-function dateOnly(value: unknown): string | null { const normalized = String(value ?? "").trim(); return /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : null; }
+function dateOnly(value: unknown): string | null { const normalized = propertyText(value ?? "").trim(); return /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : null; }
 function safeProjectId(value: string): string { return value.replace(/[^A-Za-z0-9._-]/g, "-"); }
-function text(value: unknown): string { return String(value ?? "").trim(); }
+function text(value: unknown): string { return propertyText(value ?? "").trim(); }
 function truth(value: unknown): boolean { return value === true || ["true", "1", "yes", "是"].includes(text(value).toLocaleLowerCase()); }
 function numberOrNull(value: unknown): number | null { const number = Number(value); return value === "" || value === null || value === undefined || !Number.isFinite(number) ? null : number; }
 function yamlScalar(value: string): string { return /^[A-Za-z0-9._-]+$/.test(value) ? value : JSON.stringify(value); }

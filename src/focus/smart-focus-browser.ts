@@ -35,12 +35,12 @@ export class BrowserEvidenceProtocol {
   }
   report(data: Record<string, unknown>): boolean {
     const { app, grant, host, proof } = data;
-    if (!isBrowser(app) || !isNonce(grant) || (host !== null && normalizeWebsiteHost(host) !== host)) return false;
+    if (!isBrowser(app) || !isNonce(grant) || (host !== null && (typeof host !== "string" || normalizeWebsiteHost(host) !== host))) return false;
     const issued = this.grants.get(app);
     if (!issued || issued.nonce !== grant || this.now() - issued.at > 2000 ||
         !verified(this.key, `report:${app}:${grant}:${host ?? ""}`, proof)) return false;
     this.grants.delete(app);
-    this.reports.set(app, { host: host as string | null, at: this.now() });
+    this.reports.set(app, { host, at: this.now() });
     return true;
   }
   evidence(app: string | null): SmartBrowserEvidence | undefined {

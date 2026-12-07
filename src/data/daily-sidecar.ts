@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, normalizePath } from "obsidian";
 import type { DailyOutcome, GuardRuleSnapshot } from "../feedback/types";
 import type { TodayProgressResult } from "../feedback/today-progress";
@@ -393,12 +394,12 @@ export function normalizeDailyMainlineTarget(value: unknown): DailyMainlineTarge
   const selectedAt = typeof source.selectedAt === "string" && /^\d{4}-\d{2}-\d{2}T/.test(source.selectedAt) ? source.selectedAt : "";
   if (!selectedAt) return undefined;
   if (source.kind === "todo") {
-    const todoId = String(source.todoId ?? "").trim();
-    const filePath = normalizePath(String(source.filePath ?? "").trim());
+    const todoId = propertyText(source.todoId ?? "").trim();
+    const filePath = normalizePath(propertyText(source.filePath ?? "").trim());
     return todoId && filePath ? { kind: "todo", todoId, filePath, selectedAt } : undefined;
   }
   if (source.kind === "project-action") {
-    const actionId = String(source.actionId ?? "").trim();
+    const actionId = propertyText(source.actionId ?? "").trim();
     return actionId ? { kind: "project-action", actionId, selectedAt } : undefined;
   }
   return undefined;

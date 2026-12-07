@@ -1,3 +1,4 @@
+import { propertyText } from "./property-text";
 export function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
@@ -27,7 +28,7 @@ export function daysBetween(from: Date, to: Date): number {
 export function parseDate(value: unknown): Date | null {
   if (!value) return null;
   if (value instanceof Date) return value;
-  const raw = String(value).trim();
+  const raw = propertyText(value).trim();
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
   if (dateOnly) {
     const year = Number(dateOnly[1]);

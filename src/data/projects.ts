@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { knownContextNote, contextHeader } from "./project-context-files";
 import { readProgressPlan, type ProjectProgressPlan } from "./project-storage";
 import { legacyDailyTodoFenceEnabled, legacyTodoRetiredForActiveView } from "./daily-todo-fence";
@@ -80,13 +81,13 @@ export interface ProjectItem {
 }
 
 function text(value: unknown): string {
-  if (Array.isArray(value)) return value.map((item) => String(item)).join("、");
-  return String(value ?? "").trim();
+  if (Array.isArray(value)) return value.map(propertyText).join("、");
+  return propertyText(value ?? "").trim();
 }
 
 function textArray(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((item) => String(item)).filter(Boolean);
-  const raw = String(value ?? "").trim();
+  if (Array.isArray(value)) return value.map(propertyText).filter(Boolean);
+  const raw = propertyText(value ?? "").trim();
   return raw ? [raw] : [];
 }
 
@@ -257,8 +258,8 @@ function parseProjectMilestones(value: unknown): CustomProjectMilestone[] {
     const threshold = raw.threshold ?? raw["阈值"];
     const numeric = threshold === null || threshold === undefined || threshold === "" ? null : Number(threshold);
     return {
-      id: String(raw.id ?? `milestone-${index + 1}`).trim(),
-      name: String(raw.name ?? raw["名称"] ?? "未命名节点").trim(),
+      id: propertyText(raw.id ?? `milestone-${index + 1}`).trim(),
+      name: propertyText(raw.name ?? raw["名称"] ?? "未命名节点").trim(),
       threshold: numeric !== null && Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric)) : null,
       completed: raw.completed === true || raw["完成"] === true
     };

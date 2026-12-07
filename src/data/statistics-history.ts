@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import type { DailyOutcome, DailyOutcomeGrade, FeedbackDimensionKey } from "../feedback/types";
 
 export interface LockedStatisticsSnapshot {
@@ -53,7 +54,7 @@ export function resolveHistoricalProgress(frontmatter: Record<string, unknown>, 
 }
 
 export function parseLockedOutcome(frontmatter: Record<string, unknown> | undefined, date: string): DailyOutcome | null {
-  const rawGrade = String(frontmatter?.["今日战果等级"] ?? "");
+  const rawGrade = propertyText(frontmatter?.["今日战果等级"] ?? "");
   // D+ was emitted by the pre-0.18.3 mapper. Read it as the new D endpoint
   // without rewriting historical Markdown on load.
   const grade = rawGrade === "D+" ? "D" : rawGrade;
@@ -81,10 +82,10 @@ export function parseLockedOutcome(frontmatter: Record<string, unknown> | undefi
     habits: Number(frontmatter?.["今日进度权重习惯"] ?? 15)
   };
   return {
-    date, state: "locked", grade, label: String(frontmatter?.["今日战果说明"] ?? ""), score,
+    date, state: "locked", grade, label: propertyText(frontmatter?.["今日战果说明"] ?? ""), score,
     ...(Number.isFinite(parsedScore) ? { progress: score } : {}),
-    scoringVersion: String(frontmatter?.["今日进度计分版本"] ?? "category-bucket-v1"), weights, dimensions,
-    lockedAt: String(frontmatter?.["今日战果锁定时间"] ?? "")
+    scoringVersion: propertyText(frontmatter?.["今日进度计分版本"] ?? "category-bucket-v1"), weights, dimensions,
+    lockedAt: propertyText(frontmatter?.["今日战果锁定时间"] ?? "")
   };
 }
 

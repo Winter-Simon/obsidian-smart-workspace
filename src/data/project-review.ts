@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App } from "obsidian";
 import type { ProjectItem } from "./projects";
 import { evaluateNumericMetric, type NumericMetricDefinition } from "./project-metrics";
@@ -329,5 +330,5 @@ function flattenWithTrail(items: ProjectTodoItem[], trail: string[] = []): Array
 function checklistFingerprint(path: string, text: string, trail: string[]): string { return stableHash(`${path}|${trail.join(" › ")}|${text}`); }
 function actionId(projectId: string, kind: string, source: string, date: string): string { return `project-action-${stableHash(`${projectId}|${kind}|${source}|${date}`)}`; }
 function sameTrail(left: string[], right: string[]): boolean { return left.length === right.length && left.every((value, index) => value === right[index]); }
-function validDate(value: unknown): string | null { const normalized = String(value ?? ""); return /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : null; }
+function validDate(value: unknown): string | null { const normalized = propertyText(value ?? ""); return /^\d{4}-\d{2}-\d{2}$/.test(normalized) ? normalized : null; }
 function stableHash(value: string): string { let hash = 2166136261; for (const char of value) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); } return (hash >>> 0).toString(36).toUpperCase(); }

@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { createDecisionStableId } from "./decision-identity";
@@ -106,7 +107,7 @@ export function createProposalStableId(): string {
   return `proposal-${createDecisionStableId().replace(/^decision-/, "")}`;
 }
 
-function text(value: unknown): string { return String(value ?? "").trim(); }
+function text(value: unknown): string { return propertyText(value ?? "").trim(); }
 
 function list(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(text).filter(Boolean);

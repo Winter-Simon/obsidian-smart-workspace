@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { parseYaml, type App, type FileSystemAdapter, TFolder, TFile } from 'obsidian';
 import { getWorkspaceDisplayName } from '../utils/display';
 import { serializeOwnerWrite } from '../utils/serialized-write';
@@ -64,7 +65,7 @@ export async function renameProjectTitle(app: App, folder: string, project: Proj
     await checkTarget(app,target);
     const original = await app.vault.read(file);
     const fields = parseYaml(/^---\r?\n([\s\S]*?)\r?\n---/.exec(original)?.[1] ?? '') as Record<string,unknown> | null;
-    if (!fields?.['项目类型'] || CONTEXT_KEY in fields || String(fields['项目ID'] ?? fields.id ?? '').trim() !== stableId ||
+    if (!fields?.['项目类型'] || CONTEXT_KEY in fields || propertyText(fields['项目ID'] ?? fields.id ?? '').trim() !== stableId ||
         ['archived','deleted'].includes(String(fields['项目保留状态']))) throw Error('项目身份或保留状态已变化，请刷新。');
     assertReferences(fields,references);
     // Only cached headers, only on a changed name. Never load other note bodies.

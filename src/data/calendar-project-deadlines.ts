@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { knownContextNote, contextHeader } from "./project-context-files";
 import { parseYaml, type App, type TFile } from "obsidian";
 import type { ProjectItem } from "./projects";
@@ -44,11 +45,11 @@ export async function loadCalendarProjectDeadlinesReadOnly(
       continue;
     }
     if (!frontmatter["项目类型"]) continue;
-    const status = normalizeProjectStatus(String(frontmatter["状态"] ?? ""), frontmatter["完成情况"]);
+    const status = normalizeProjectStatus(propertyText(frontmatter["状态"] ?? ""), frontmatter["完成情况"]);
     const completed = status === "已完成";
     const abolished = status === "废止";
     projects.push({
-      stableId: String(frontmatter["项目ID"] || frontmatter.id || file.path).trim() || file.path,
+      stableId: propertyText(frontmatter["项目ID"] || frontmatter.id || file.path).trim() || file.path,
       name: file.basename,
       dueDate: parseDate(frontmatter["计划日期"]),
       file,
