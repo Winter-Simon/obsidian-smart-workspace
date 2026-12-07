@@ -1,3 +1,4 @@
+// @ts-check
 const base = "http://127.0.0.1:47831";
 const iconBase = "http://127.0.0.1:47832";
 /** @param {string} value */
@@ -6,7 +7,9 @@ const bytes = value => Uint8Array.from(value.match(/../g) ?? [], pair => parseIn
 const hex = value => Array.from(new Uint8Array(value), b => b.toString(16).padStart(2, "0")).join("");
 const encoder = new TextEncoder();
 const keyPattern = /^[a-f0-9]{64}$/;
-let running = false, pending = false, timer;
+let running = false, pending = false;
+/** @type {number | undefined} */
+let timer;
 /** @param {CryptoKey} key @param {string} message */
 async function hmac(key, message) {
   return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
@@ -27,6 +30,7 @@ async function readReply(response) {
   return Object.fromEntries(Object.entries(value));
 }
 let lastIconId="",iconRunning=false,lastIconDiagnostic="";
+/** @param {string} reason */
 function iconDiagnostic(reason,id=""){
   const signature=reason+":"+id;if(signature===lastIconDiagnostic)return;lastIconDiagnostic=signature;
   console.debug("[Smart Focus] favicon lookup:", reason);
@@ -108,7 +112,8 @@ async function fetchRequestedIcon(key,app){
     grantedId=id;
     const sibling=host.startsWith("www.")?host.slice(4):"www."+host;
     const tabs=await chrome.tabs.query({url:[`http://${host}/*`,`https://${host}/*`,`http://${sibling}/*`,`https://${sibling}/*`]});
-    const candidates=tabs.filter(tab=>!tab.incognito&&typeof tab.url==="string");
+    const candidates = tabs.flatMap(tab => !tab.incognito && typeof tab.url === "string"
+      ? [{ url: tab.url, favIconUrl: tab.favIconUrl, active: tab.active }] : []);
     candidates.sort((a,b)=>Number(Boolean(b.active))-Number(Boolean(a.active)));
     if(!candidates.length){iconDiagnostic("no-matching-tab",id);return}
     let png;

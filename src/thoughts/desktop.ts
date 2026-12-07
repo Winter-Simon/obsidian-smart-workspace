@@ -1,3 +1,5 @@
+import type { BrowserWindow } from "electron";
+import { isRendererRecord, resolveDesktopRuntime, type DesktopRuntime } from "../utils/desktop-runtime";
 import { TFile, type App } from "obsidian";
 import { bindFocusHostLifecycleCleanup } from "../focus/desktop-float";
 import { keepDesktopOwnerAwake } from "../utils/desktop-awake";
@@ -10,7 +12,7 @@ import type { ThoughtMarkdownProjection } from "./markdown";
 
 export interface ThoughtDisplay { id: string | number; scaleFactor: number; workArea: ThoughtBounds }
 export interface ThoughtDesktopRuntime {
-  remote: any;
+  remote: DesktopRuntime;
   preloadPath: string;
   editorScript?: string;
   launcherScript?: string;
@@ -31,7 +33,7 @@ export interface ThoughtDesktopBridge {
   openLink?(href: string, path: string): Promise<void>;
   dispose?(): void;
 }
-interface ThoughtWindowSlot { win: any; ready: Promise<void>; error: string; closing: boolean; themeSeen?: string; boundsTimer?: number }
+interface ThoughtWindowSlot { win: BrowserWindow; ready: Promise<void>; error: string; closing: boolean; themeSeen?: string; boundsTimer?: number }
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** Keep bundled JavaScript byte-for-byte intact when inserting it into HTML.
@@ -49,10 +51,9 @@ export function thoughtWindowDocument(ownerKey: string, editorScript: string): s
 export function resolveThoughtDesktopRuntime(app: App, pluginDirectory: string): ThoughtDesktopRuntime | null {
   if (typeof window === "undefined") return null;
   try {
-    const host = window as unknown as { require?: (id: string) => any; __swsThoughtCleanup?: Record<string, Promise<void>> };
+    const host = window as unknown as { require?: { (id: "path"): typeof import("node:path"); (id: "os"): typeof import("node:os"); (id: "crypto"): typeof import("node:crypto"); (id: "fs"): typeof import("node:fs") }; __swsThoughtCleanup?: Record<string, Promise<void>> };
     const require = host.require;
-    const electron = require?.("electron");
-    const remote = electron?.remote ?? require?.("@electron/remote");
+    const remote = resolveDesktopRuntime();
     if (!remote?.BrowserWindow || !remote.screen) return null;
     const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
     const base = adapter.getBasePath?.();
@@ -75,7 +76,10 @@ export function resolveThoughtDesktopRuntime(app: App, pluginDirectory: string):
       loadLauncherScript: () => cachedLauncherScript ??= nativeFs.readFileSync(path.join(base, pluginDirectory, "assets", "thought-launcher.js"), "utf8"),
       iconPath: path.join(base, pluginDirectory, "assets", "smart-workspace-icon.ico"),
       recovery: {
-        read: async (id) => { try { return JSON.parse(await fs.readFile(recoveryPath(id), "utf8")); } catch (error) { if ((error as { code?: string }).code === "ENOENT") return null; throw error; } },
+        read: async (id) => { try { const draft: unknown = JSON.parse(await fs.readFile(recoveryPath(id), "utf8"));
+          if (!isRendererRecord(draft) || draft.thoughtId !== id || typeof draft.content !== "string" ||
+              typeof draft.baseHash !== "string" || typeof draft.updatedAt !== "number") throw new Error("思论恢复记录格式无效。");
+          return { thoughtId: id, content: draft.content, baseHash: draft.baseHash, updatedAt: draft.updatedAt, conflict: draft.conflict === true }; } catch (error) { if ((error as { code?: string }).code === "ENOENT") return null; throw error; } },
         write: async (draft) => { await fs.mkdir(recoveryFolder, { recursive: true }); const target = recoveryPath(draft.thoughtId); await fs.writeFile(`${target}.tmp`, JSON.stringify(draft), "utf8"); await fs.rename(`${target}.tmp`, target); },
         remove: async (id) => { try { await fs.unlink(recoveryPath(id)); } catch (error) { if ((error as { code?: string }).code !== "ENOENT") throw error; } }
       },
@@ -142,7 +146,7 @@ export class ThoughtDesktopWindows {
       }
       await this.workspace.initialize();
       if (this.bridge.theme) { this.refreshTheme(); this.themeTimer = window.setInterval(() => { if (this.slots.size || this.launcher) this.refreshTheme(); }, 1000); }
-      for (const event of ["display-added", "display-removed", "display-metrics-changed"]) this.runtime.remote.screen.on?.(event, this.displayChanged);
+      for (const event of ["display-added", "display-removed", "display-metrics-changed"] as const) this.runtime.remote.screen.on?.(event, this.displayChanged);
     })().catch((error) => { this.initializePromise = null; throw error; });
   }
   get windowCount(): number { return this.slots.size; }
@@ -176,10 +180,10 @@ export class ThoughtDesktopWindows {
       : this.runtime.loadEditorScript?.() ?? this.runtime.editorScript ?? "";
     const html = thoughtWindowDocument(this.runtime.ownerKey, script);
     const slot: ThoughtWindowSlot = { win, ready: Promise.resolve(), error: "", closing: false };
-    win.webContents.on("will-navigate", (event: any) => event.preventDefault());
+    win.webContents.on("will-navigate", (event) => event.preventDefault());
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     slot.ready = win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    win.webContents.on("preload-error", (_event: any, _path: string, error: Error) => this.fail(slot, error));
+    win.webContents.on("preload-error", (_event, _path: string, error: Error) => this.fail(slot, error));
     return slot;
   }
   private displays(): ThoughtDisplay[] { return this.runtime.remote.screen.getAllDisplays(); }
@@ -217,7 +221,7 @@ export class ThoughtDesktopWindows {
       const slot = this.nativeWindow({ x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2), width, height }, true);
       this.launcher = slot;
       slot.win.on("closed", () => { if (this.launcher === slot) this.launcher = null; });
-      slot.win.webContents.on("ipc-message", (_event: any, channel: string, command: unknown) => {
+      slot.win.webContents.on("ipc-message", (_event, channel: string, command: unknown) => {
         if (channel === "sws-thought-command" && this.launcher === slot) void this.launcherCommand(slot, command).catch((error) => this.fail(slot, error));
       });
       await slot.ready;
@@ -307,9 +311,9 @@ export class ThoughtDesktopWindows {
       };
       slot.win.on("move", changed); slot.win.on("resize", changed);
       slot.win.on("restore", () => slot.win.setAlwaysOnTop(this.workspace.projection(id).record.alwaysOnTop));
-      slot.win.on("close", (event: any) => { event.preventDefault(); void this.close(id).catch((error) => this.fail(slot, error)); });
+      slot.win.on("close", (event) => { event.preventDefault(); void this.close(id).catch((error) => this.fail(slot, error)); });
       slot.win.on("closed", () => { if (slot.boundsTimer) window.clearTimeout(slot.boundsTimer); if (this.slots.get(id) === slot) this.slots.delete(id); });
-      slot.win.webContents.on("ipc-message", (_event: any, channel: string, command: unknown) => {
+      slot.win.webContents.on("ipc-message", (_event, channel: string, command: unknown) => {
         if (channel === "sws-thought-command" && this.slots.get(id) === slot) void this.command(id, slot, command).catch((error) => this.fail(slot, error));
       });
       slot.win.webContents.on("render-process-gone", () => { void this.workspace.preserve(id).catch((error) => console.error("[Smart WorkSpace] thought recovery failed", error)); slot.win.destroy(); });
@@ -399,8 +403,8 @@ export class ThoughtDesktopWindows {
   }
   private async capture(id: string, slot: ThoughtWindowSlot): Promise<void> {
     if (slot.win.isDestroyed()) return;
-    const snapshot = await slot.win.webContents.executeJavaScript("window.snapshotThought?.()");
-    if (snapshot && typeof snapshot.content === "string") this.workspace.edit(id, snapshot.content, snapshot.replacement);
+    const snapshot: unknown = await slot.win.webContents.executeJavaScript("window.snapshotThought?.()");
+    if (isRendererRecord(snapshot) && typeof snapshot.content === "string") this.workspace.edit(id, snapshot.content, typeof snapshot.replacement === "number" ? snapshot.replacement : undefined);
   }
   private async rememberBounds(id: string, slot: ThoughtWindowSlot, clamp = false): Promise<void> {
     if (slot.win.isDestroyed()) return;
@@ -461,7 +465,7 @@ export class ThoughtDesktopWindows {
       throw error;
     }).finally(() => {
       this.unsubscribe();
-      for (const event of ["display-added", "display-removed", "display-metrics-changed"]) this.runtime.remote.screen.removeListener?.(event, this.displayChanged);
+      for (const event of ["display-added", "display-removed", "display-metrics-changed"] as const) this.runtime.remote.screen.removeListener?.(event, this.displayChanged);
       this.launcher?.win.destroy();
       for (const slot of this.slots.values()) { if (slot.boundsTimer) window.clearTimeout(slot.boundsTimer); if (safeToClose) slot.win.destroy(); }
       if (safeToClose) this.slots.clear();
