@@ -289,7 +289,7 @@ function buildMetricTrend(days: WeekDiaryDay[], metric: TrendMetric, today: stri
   const ratio = (done: number, total: number): number | null => total > 0 ? (done / total) * 100 : null;
   return days.map((day) => {
     const progress = !hasRecordedHistory(day) || day.date > today ? null : metric === "important" ? ratio(day.importantCompletedCount, day.importantTotalCount) : metric === "projects" ? ratio(day.projectCompletedCount, day.projectTotalCount) : metric === "todos" ? ratio(day.todoCompletedCount, day.todoTotalCount) : metric === "habits" ? ratio(day.habitCompletedCount, day.habitTotalCount) : day.closed && (day.journalComplete ?? day.recordQualified) ? 100 : 0;
-    return { ...day, progress, future: day.date > today } as MonthTrendPoint;
+    return { ...day, progress, future: day.date > today };
   });
 }
 

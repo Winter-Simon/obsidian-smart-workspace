@@ -123,7 +123,7 @@ function replaceTodoChildren(lines: string[], startLine: number, children: reado
     const reminder = findMetaLine(lines, startLine, "提醒时间");
     return reminder ?? findBlockEnd(lines, startLine);
   })();
-  for (let index = taskLines.length - 1; index >= 0; index--) lines.splice(taskLines[index]!, 1);
+  for (let index = taskLines.length - 1; index >= 0; index--) lines.splice(taskLines[index], 1);
   const serialized = children.map((child) => {
     const stableId = child.stableId || createStableId();
     const model = (child.stableId ? existing.get(child.stableId) : undefined) ?? {

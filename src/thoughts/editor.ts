@@ -13,7 +13,19 @@ import type { ThoughtRenderedBlock } from "./markdown";
 import { thoughtLauncherGroups, thoughtDateLabel } from "./launcher";
 import { THOUGHT_THEME_KEYS, type ThoughtTheme } from "./theme";
 
-declare global { interface Window { thoughtUI:any; smartThought:any; thoughtEditor:any; } }
+interface PreviewReply {
+  request: number;
+  content: string;
+  mathCss?: string;
+  blocks: ThoughtRenderedBlock[];
+}
+declare global {
+  interface Window {
+    thoughtUI: { edit(): void; replacement(): number; groups?: typeof thoughtLauncherGroups; dateLabel?: typeof thoughtDateLabel; renderPin?(target: HTMLElement, svg: string): void; theme?(theme: ThoughtTheme): void };
+    smartThought: { send(command: Record<string, unknown>): void };
+    thoughtEditor: typeof editor;
+  }
+}
 const projection=StateEffect.define<ThoughtRenderedBlock[]>(), composition=StateEffect.define<boolean>();
 interface PreviewState { blocks:ThoughtRenderedBlock[]; decorations:DecorationSet; composing:boolean }
 const renderedNodes=new WeakMap<HTMLElement,ThoughtRenderedBlock>();
@@ -31,8 +43,8 @@ class RenderedBlock extends WidgetType {
       if(link && (event.ctrlKey||event.metaKey)){event.preventDefault();window.smartThought.send({action:"link",href:link.getAttribute("data-href")||link.getAttribute("href")});return;}
       if(event.button!==0)return;event.preventDefault();
       // Capture a text offset before replacing the widget. The revealed source stays in the same EditorState.
-      let textOffset=0;const doc=el.ownerDocument, position=(doc as any).caretPositionFromPoint?.(event.clientX,event.clientY);
-      const range=position ? (()=>{const r=doc.createRange();r.setStart(position.offsetNode,position.offset);return r;})() : (doc as any).caretRangeFromPoint?.(event.clientX,event.clientY);
+      let textOffset=0;const doc=el.ownerDocument, position=doc.caretPositionFromPoint?.(event.clientX,event.clientY);
+      const range=position ? (()=>{const r=doc.createRange();r.setStart(position.offsetNode,position.offset);return r;})() : doc.caretRangeFromPoint?.(event.clientX,event.clientY);
       if(range && el.contains(range.startContainer)){const prefix=doc.createRange();prefix.selectNodeContents(el);prefix.setEnd(range.startContainer,range.startOffset);textOffset=prefix.toString().length;}
       const from=Number(el.dataset.from),to=Number(el.dataset.to), source=view.state.sliceDoc(from,to);
       const visible=el.textContent||"", needle=visible.slice(Math.max(0,textOffset-10),textOffset+10).trim();
@@ -136,14 +148,14 @@ function extensions(){return [history(),drawSelection(),EditorView.lineWrapping,
 function mount(source:string){view=new EditorView({state:EditorState.create({doc:source,extensions:extensions()}),parent:document.getElementById("body")!});currentSource=source;schedule();}
 let mathSheet: CSSStyleSheet | undefined;
 let installedMathCss = "";
-window.thoughtEditor={
+const editor={
   get content(){return view?.state.doc.toString()??"";},get composing(){return composing||Boolean(view?.composing);},get view(){return view;},
   initialize(source:string){if(!view)mount(source);},focus(){view?.focus();},
   replace(source:string){if(this.composing)return false;if(!view){mount(source);return true;}const scroll=view.scrollDOM.scrollTop;
     applying=true;const wasPaused=paused;paused=false;view.setState(EditorState.create({doc:source,extensions:extensions()}));this.paused(wasPaused);applying=false;view.scrollDOM.scrollTop=scroll;schedule();return true;},
   paused(value:boolean){if(view&&value!==paused){paused=value;view.dispatch({effects:readOnly.reconfigure([EditorState.readOnly.of(value),EditorView.editable.of(!value)])});}},
-  previewMatches(p:any){return Boolean(view && p.request===request && p.content===view.state.doc.toString() && !this.composing);},
-  accept(p:any){if(!this.previewMatches(p))return false;
+  previewMatches(p:PreviewReply){return Boolean(view && p.request===request && p.content===view.state.doc.toString() && !this.composing);},
+  accept(p:PreviewReply){if(!this.previewMatches(p))return false;
     if (typeof p.mathCss === "string" && p.mathCss && p.mathCss !== installedMathCss) {
       if (!mathSheet) {
         mathSheet = new CSSStyleSheet();
@@ -156,6 +168,7 @@ window.thoughtEditor={
   schedule,blocks:thoughtBlocks,
   destroy(){if(timer)window.clearTimeout(timer);view?.destroy();view=null;}
 };
+window.thoughtEditor=editor;
 const fontCache=new Set<string>();
 window.thoughtUI={...(window.thoughtUI||{}),groups:thoughtLauncherGroups,dateLabel:thoughtDateLabel,
   renderPin(target: HTMLElement, svg: string) {

@@ -237,7 +237,7 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
     const defaultsSection=sfEl(content,"div","sws-sf-section");
     heading(defaultsSection,"全局默认");
     defaultSelector(defaultsSection,catalog.defaultDecision??"deny",v=>void save({...catalog,defaultDecision:v}));
-    const legacy=legacyKeys.flatMap((key,i)=>(read()[key]??[]).map(name=>({name,kind:(i%2?"site":"app") as "site"|"app",decision:(i<2?"allow":"deny") as "allow"|"deny",remove:()=>void save(catalog,{[key]:(read()[key]??[]).filter(x=>x!==name)})})));
+    const legacy=legacyKeys.flatMap((key,i)=>(read()[key]??[]).map(name=>({name,kind:(i%2?"site":"app"),decision:(i<2?"allow":"deny"),remove:()=>void save(catalog,{[key]:(read()[key]??[]).filter(x=>x!==name)})} as const)));
     mountResourceTags(defaultsSection,{resources:catalog.resources,rules:catalog.defaultRules??[],legacy,defaultDecision:catalog.defaultDecision??"deny",change:rules=>{
       const changed=changedResourceIdentities(catalog,catalog.defaultRules??[],rules);
       const patch:SmartFocusProductPatch={};

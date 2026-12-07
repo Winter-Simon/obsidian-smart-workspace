@@ -64,7 +64,7 @@ export async function readSyncedMachineStore<T extends object>(
     throw error;
   }
   if (result.conflicts.length) {
-    const error = new DailySyncConflictError(result.conflicts[0]!.field, "存在尚未复核的多设备修改");
+    const error = new DailySyncConflictError(result.conflicts[0].field, "存在尚未复核的多设备修改");
     conflictHandlers.get(adapter)?.(error);
     throw error;
   }

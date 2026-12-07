@@ -92,13 +92,13 @@ export async function loadDecisions(app: App, settings: SmartHomepageSettings): 
   const items: DecisionItem[] = [];
   const identityCounts = new Map<string, number>();
   decisionFiles.forEach((file) => {
-    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
     const id = text(frontmatter?.["决议ID"]);
     if (id) identityCounts.set(id, (identityCounts.get(id) ?? 0) + 1);
   });
 
   for (const file of decisionFiles) {
-    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
     if (!frontmatter || text(frontmatter["类型"]) !== "决议" || text(frontmatter["状态"]) !== "生效") continue;
 
     const supervision = text(frontmatter["监督"]);
@@ -158,7 +158,7 @@ export async function loadReviews(app: App, settings: SmartHomepageSettings): Pr
     .filter((file) => file.path.startsWith(`${settings.reviewFolder}/`));
   return reviewFiles
     .map((file): ReviewItem | null => {
-      const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+      const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
       if (!frontmatter || text(frontmatter["类型"]) !== "审议") return null;
       const targetPath = cleanWikiTarget(frontmatter["对应决议"]);
       return {

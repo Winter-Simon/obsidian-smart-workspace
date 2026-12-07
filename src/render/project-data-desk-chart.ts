@@ -221,7 +221,7 @@ export function drawDeskChart(
   }
   let current = selectedIndex();
   const info = (i: number) => days[i] + ' · ' + (vals[i] === null
-    ? (records ? '未记录' : '暂无结果') : Number(vals[i]!.toFixed(2)) + (unit ? ' ' + unit : ''));
+    ? (records ? '未记录' : '暂无结果') : Number(vals[i].toFixed(2)) + (unit ? ' ' + unit : ''));
   const restore = () => {
     current = selectedIndex();
     tip.hidden = true;

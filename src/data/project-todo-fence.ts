@@ -34,11 +34,11 @@ export function preserveLegacyProjectTaskContent(adapter: object, before: string
   };
   const original = protectedLines(before), updated = protectedLines(after);
   if (facts(before) !== facts(after) || original.length !== updated.length || original.some((line, index) =>
-    line.text.replace(/\r\n/g, '\n') !== updated[index]!.text.replace(/\r\n/g, '\n')))
+    line.text.replace(/\r\n/g, '\n') !== updated[index].text.replace(/\r\n/g, '\n')))
     throw new Error('Legacy Todo Project task write blocked; preserve the original checklist');
   for (let index = updated.length - 1; index >= 0; index--) {
-    const line = updated[index]!;
-    after = after.slice(0, line.start) + original[index]!.text + after.slice(line.end);
+    const line = updated[index];
+    after = after.slice(0, line.start) + original[index].text + after.slice(line.end);
   }
   return after;
 }

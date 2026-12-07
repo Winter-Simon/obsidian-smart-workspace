@@ -994,7 +994,7 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
   migrated.calendarMonthShowKeyEvents = migrated.calendarMonthShowKeyEvents !== false;
   migrated.calendarThoughtDefaultExpansion = (["collapsed", "first", "all"].includes(String(migrated.calendarThoughtDefaultExpansion))
     ? String(migrated.calendarThoughtDefaultExpansion)
-    : DEFAULT_SETTINGS.calendarThoughtDefaultExpansion) as SmartCalendarThoughtExpansion;
+    : DEFAULT_SETTINGS.calendarThoughtDefaultExpansion);
   migrated.calendarReviewDisplayLayers = normalizeCalendarReviewLayers(migrated.calendarReviewDisplayLayers);
   migrated.calendarProjectDeadlinesEnabled = migrated.calendarProjectDeadlinesEnabled !== false;
   if (!Array.isArray(migrated.calendarProjectDeadlineIds)) migrated.calendarProjectDeadlineIds = [];
@@ -1007,7 +1007,7 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
   migrated.mainlineBackgroundZoom = normalizeMainlineBackgroundZoom(migrated.mainlineBackgroundZoom);
   migrated.mainlineBackgroundTextTone = (["auto", "dark", "light"].includes(String(migrated.mainlineBackgroundTextTone))
     ? String(migrated.mainlineBackgroundTextTone)
-    : DEFAULT_SETTINGS.mainlineBackgroundTextTone) as SmartMainlineBackgroundTextTone;
+    : DEFAULT_SETTINGS.mainlineBackgroundTextTone);
   migrated.weeklyMainlineBackgroundMode = migrated.weeklyMainlineBackgroundMode === "custom" ? "custom" : "hidden";
   if (typeof migrated.weeklyMainlineBackgroundImagePath !== "string") migrated.weeklyMainlineBackgroundImagePath = "";
   const weeklyTransparency = Number(migrated.weeklyMainlineBackgroundTransparency);
@@ -1018,13 +1018,13 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
   migrated.weeklyMainlineBackgroundFit = migrated.weeklyMainlineBackgroundFit === "contain" ? "contain" : "cover";
   migrated.weeklyMainlineBackgroundPosition = (["center", "top", "bottom"].includes(String(migrated.weeklyMainlineBackgroundPosition))
     ? String(migrated.weeklyMainlineBackgroundPosition)
-    : DEFAULT_SETTINGS.weeklyMainlineBackgroundPosition) as SmartMainlineBackgroundPosition;
+    : DEFAULT_SETTINGS.weeklyMainlineBackgroundPosition);
   migrated.weeklyMainlineBackgroundFocalX = normalizeMainlineBackgroundFocalPoint(migrated.weeklyMainlineBackgroundFocalX, DEFAULT_SETTINGS.weeklyMainlineBackgroundFocalX);
   migrated.weeklyMainlineBackgroundFocalY = normalizeMainlineBackgroundFocalPoint(migrated.weeklyMainlineBackgroundFocalY, DEFAULT_SETTINGS.weeklyMainlineBackgroundFocalY);
   migrated.weeklyMainlineBackgroundZoom = normalizeMainlineBackgroundZoom(migrated.weeklyMainlineBackgroundZoom);
   migrated.weeklyMainlineBackgroundTextTone = (["auto", "dark", "light"].includes(String(migrated.weeklyMainlineBackgroundTextTone))
     ? String(migrated.weeklyMainlineBackgroundTextTone)
-    : DEFAULT_SETTINGS.weeklyMainlineBackgroundTextTone) as SmartMainlineBackgroundTextTone;
+    : DEFAULT_SETTINGS.weeklyMainlineBackgroundTextTone);
   migrated.calendarProjectDeadlineIds = (migrated.calendarProjectDeadlineIds as unknown[]).map(String).filter(Boolean);
   migrated.focusOrbSize = normalizeFocusOrbSize(migrated.focusOrbSize);
   migrated.focusCompactWidth = normalizeFocusTimerDimension("focusCompactWidth", migrated.focusCompactWidth);

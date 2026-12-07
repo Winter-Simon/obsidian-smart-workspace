@@ -35,8 +35,8 @@ export function characterMap(block:SourceBlock) {
   }});
   for(const m of source.matchAll(/\[\[([^\]\n]+)\]\]/g)){
     const [target,alias]=m[1].split('|'),label=(alias??target).trim();
-    const lo=m.index!+2+(alias===undefined?0:target.length+1)+(alias??target).indexOf(label);
-    hide(m.index!,lo);hidden.fill(0,lo,lo+label.length);hide(lo+label.length,m.index!+m[0].length);
+    const lo=m.index+2+(alias===undefined?0:target.length+1)+(alias??target).indexOf(label);
+    hide(m.index,lo);hidden.fill(0,lo,lo+label.length);hide(lo+label.length,m.index+m[0].length);
   }
   const positions:number[]=[];
   for(let i=0;i<source.length;i++)if(!hidden[i] && !/\s/.test(source[i]))positions.push(i);

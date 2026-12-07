@@ -173,7 +173,7 @@ export class FocusCheckpointWindow {
   async update(view: NativeCheckpointView & { todoCanComplete?: boolean }): Promise<void> {
     // Ignore late projection reads after a different session opened or this surface cleared.
     if (!this.view || this.view.key !== view.key) return;
-    this.view = { ...this.view, ...structuredClone(view) } as NativeCheckpointView & { todoCanComplete?: boolean };
+    this.view = { ...this.view, ...structuredClone(view) };
     if (this.window && !this.window.isDestroyed?.()) { await this.paint(); this.resize(this.settlementLayout); }
   }
 

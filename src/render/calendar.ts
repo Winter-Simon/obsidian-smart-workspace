@@ -239,7 +239,7 @@ export async function renderTacticalWeekWorkspace(plugin: SmartHomepagePlugin, p
 export async function refreshTacticalWeekWorkspace(plugin: SmartHomepagePlugin, root: HTMLElement): Promise<void> {
   const current = root.querySelector<HTMLElement>(".sws-weekly-execution-workspace");
   if (plugin.workspaceLevel !== "week" || !current) return;
-  const staging = document.createElement("div");
+  const staging = createDiv();
   const context = await renderTacticalWeekWorkspace(plugin, staging);
   if (plugin.workspaceLevel !== "week" || !current.isConnected) return;
   const fresh = staging.querySelector<HTMLElement>(".sws-weekly-execution-workspace");
@@ -262,7 +262,7 @@ export async function refreshCalendarStage(plugin: SmartHomepagePlugin, root: HT
   if (!state) {
     const parent = root.parentElement;
     if (!parent) return;
-    const staging = document.createElement("div");
+    const staging = createDiv();
     await renderCalendarWorkspace(plugin, staging);
     root.replaceWith(staging.firstElementChild!);
     return;
@@ -322,7 +322,7 @@ async function ensureWeekWorkspaceSnapshot(plugin: SmartHomepagePlugin, allowSta
   const promise = (async (): Promise<WeekWorkspaceSnapshot> => {
     const model = await loadCalendarModel(plugin);
     const dates = calendarWeekDates(todayDateOnly());
-    const weekStart = dates[0]!;
+    const weekStart = dates[0];
     const plan = await loadWeeklyPlan(plugin.app, weekStart);
     return { model, weekStart, plan };
   })();
@@ -663,7 +663,7 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
   const previousSection = body.dataset.inspectorSection ?? "";
   const preserveInnerScroll = previousSection === section && inspector.dataset.renderedDate === date;
   const previousInnerScrollTop = body.scrollTop;
-  const staging = document.createElement("div");
+  const staging = createDiv();
   staging.className = "sws-calendar-day-panel";
   body.setAttribute("aria-busy", "true");
   body.setAttribute("inert", "");
@@ -691,7 +691,7 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
   } catch {
     staging.replaceChildren();
     staging.createDiv({ text: "暂时无法加载，请重试。", cls: "smart-homepage-muted" });
-    staging.createEl("button", { text: "重试" }).addEventListener("click", () => { inspector!.dataset.contentKey = ""; void patchDayInspector(plugin, workspace, state); });
+    staging.createEl("button", { text: "重试" }).addEventListener("click", () => { inspector.dataset.contentKey = ""; void patchDayInspector(plugin, workspace, state); });
   }
   if (!plugin.calendarDayInspectorOpen || plugin.calendarSelectionSequence !== sequence || inspector.dataset.contentKey !== key || !content.contains(inspector)) return;
   body.replaceChildren(staging);
@@ -785,7 +785,7 @@ function showCalendarDisplayMenu(plugin: SmartHomepagePlugin, event: MouseEvent)
     };
     ([ ["brief", "精简"], ["standard", "标准"], ["complete", "完整"] ] as const).forEach(([preset, label]) =>
       menu.addItem((item) => item.setTitle(label).setChecked(current === preset).onClick(() => {
-        plugin.settings.calendarReviewDisplayLayers = [...calendarReviewPresetLayers(preset as CalendarReviewPreset)];
+        plugin.settings.calendarReviewDisplayLayers = [...calendarReviewPresetLayers(preset)];
         void plugin.saveSettings();
         refresh();
       })));
@@ -1091,7 +1091,7 @@ function patchOverviewDay(plugin: SmartHomepagePlugin, day: HTMLElement, state: 
   });
   if (hidden.length > 0) {
     if (!state.more) {
-      state.more = document.createElement("button");
+      state.more = createEl("button");
       state.more.setAttribute("type", "button");
       state.more.classList.add("sws-calendar-overview-more");
       state.more.setAttribute("aria-label", "显示被折叠的日程");
@@ -1618,13 +1618,13 @@ function renderCalendarUnifiedQueue(
   if (important.length) {
     const section = parent.createDiv("sws-calendar-task-group is-important");
     section.createEl("h3", { text: `今日要事 ${important.length}${important.length > 5 ? " · 略多" : ""}` });
-    important.forEach((todo) => renderCalendarTaskRow(plugin, section, todo, Boolean(options.draggable), sourceLocked, ordinalByTodo.get(todo)!, options.reorderable ? canonicalTodos : undefined));
+    important.forEach((todo) => renderCalendarTaskRow(plugin, section, todo, Boolean(options.draggable), sourceLocked, ordinalByTodo.get(todo), options.reorderable ? canonicalTodos : undefined));
     attachCalendarLiveReorder(plugin, section, important, sourceLocked, Boolean(options.reorderable));
   }
   if (ordinary.length) {
     const section = parent.createDiv("sws-calendar-task-group is-ordinary");
     section.createEl("h3", { text: "待办库存" });
-    ordinary.forEach((todo) => renderCalendarTaskRow(plugin, section, todo, Boolean(options.draggable), sourceLocked, ordinalByTodo.get(todo)!, options.reorderable ? canonicalTodos : undefined));
+    ordinary.forEach((todo) => renderCalendarTaskRow(plugin, section, todo, Boolean(options.draggable), sourceLocked, ordinalByTodo.get(todo), options.reorderable ? canonicalTodos : undefined));
     attachCalendarLiveReorder(plugin, section, ordinary, sourceLocked, Boolean(options.reorderable));
   }
   const completed = visible.filter((todo) => todo.completed);
@@ -2117,7 +2117,7 @@ function renderDayTaskMarker(parent: HTMLElement, marker: { text: string; title:
   if (marker.text === "✦") {
     markerEl.addClass("is-past-complete");
     const svg = createStatusSvg("0 0 14 14", "sws-calendar-status-svg");
-    const star = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    const star = createSvg("polygon");
     star.setAttribute("points", "7,0.8 8.75,5.25 13.2,7 8.75,8.75 7,13.2 5.25,8.75 0.8,7 5.25,5.25");
     svg.appendChild(star);
     markerEl.appendChild(svg);
@@ -2126,9 +2126,9 @@ function renderDayTaskMarker(parent: HTMLElement, marker: { text: string; title:
   if (marker.text === "◐") {
     markerEl.addClass("is-past-incomplete");
     const svg = createStatusSvg("0 0 14 14", "sws-calendar-status-svg");
-    const half = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const half = createSvg("path");
     half.setAttribute("d", "M7 1a6 6 0 0 0 0 12Z");
-    const outline = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    const outline = createSvg("circle");
     outline.setAttribute("cx", "7");
     outline.setAttribute("cy", "7");
     outline.setAttribute("r", "6");
@@ -2142,11 +2142,11 @@ function renderDayTaskMarker(parent: HTMLElement, marker: { text: string; title:
   markerEl.addClass(important ? "is-future-important" : "is-future-normal");
   const svg = createStatusSvg("0 0 14 14", "sws-calendar-status-svg");
   if (important) {
-    const star = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    const star = createSvg("polygon");
     star.setAttribute("points", "7,0.8 8.75,5.25 13.2,7 8.75,8.75 7,13.2 5.25,8.75 0.8,7 5.25,5.25");
     svg.appendChild(star);
   } else {
-    const pin = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const pin = createSvg("path");
     pin.setAttribute("d", "M4 1h6l1 3-2 2v3l-2 2-2-2V6L3 4Z");
     svg.appendChild(pin);
   }
@@ -2154,7 +2154,7 @@ function renderDayTaskMarker(parent: HTMLElement, marker: { text: string; title:
 }
 
 function createStatusSvg(viewBox: string, className: string): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const svg = createSvg("svg");
   svg.setAttribute("viewBox", viewBox);
   svg.setAttribute("class", className);
   svg.setAttribute("aria-hidden", "true");

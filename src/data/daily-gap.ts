@@ -56,7 +56,7 @@ export async function loadRecentDailyGapHistory(
     .sort().slice(-Math.max(1, limit)).reverse();
   const sidecars = await Promise.all(dates.map((date) => readDailySidecar(app, date)));
   const entries = await Promise.all(sidecars.map(async (sidecar, index): Promise<DailyGapHistoryEntry | null> => {
-    const date = dates[index]!;
+    const date = dates[index];
     if (!sidecar?.gapSnapshot && date !== previous) return null;
     // A synthetic yesterday-only entry is a read-only projection, never a
     // persisted or fabricated historical closeout snapshot.

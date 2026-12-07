@@ -90,7 +90,7 @@ export function renderR1TaskInspector(
   const active = parent.ownerDocument.activeElement;
   const keepChildFocus = active instanceof HTMLInputElement && parent.contains(active)
     && active.getAttribute("aria-label") === "新建子任务";
-  const childDraft = keepChildFocus ? (active as HTMLInputElement).value : "";
+  const childDraft = keepChildFocus ? (active).value : "";
   parent.empty();
   parent.addClass("sws-r1-inspector");
   const head = parent.createDiv("sws-r1-inspector-heading");
@@ -312,7 +312,7 @@ export function renderR1ProjectTaskInspector(
   const active = parent.ownerDocument.activeElement;
   const keepChildFocus = active instanceof HTMLInputElement && parent.contains(active)
     && active.getAttribute("aria-label") === "添加项目子任务";
-  const childDraft = keepChildFocus ? (active as HTMLInputElement).value : "";
+  const childDraft = keepChildFocus ? (active).value : "";
   parent.empty();
   parent.addClass("sws-r1-inspector", "sws-r1-today-inspector", "sws-project-task-inspector-v2");
   const head = parent.createDiv("sws-r1-today-detail-summary");

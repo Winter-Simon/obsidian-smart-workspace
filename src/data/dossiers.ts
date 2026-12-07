@@ -107,7 +107,7 @@ function findParent(nodes: ProjectWorkspaceNode[], path: string, parent: Project
 }
 
 function frontmatterOf(app: App, file: TFile): Record<string, unknown> {
-  return (app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined) ?? {};
+  return (app.metadataCache.getFileCache(file)?.frontmatter) ?? {};
 }
 
 function reviewTarget(app: App, file: TFile): string | null {

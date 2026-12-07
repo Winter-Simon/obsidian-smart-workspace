@@ -93,7 +93,7 @@ export function renderPhaseOneProjectMetricTrend(
 ): void {
   const width = 560, height = 184;
   const left = 46, right = 540, top = 16, bottom = 154;
-  const dates = periods.length ? [periods[0]!.periodKey, periods.at(-1)!.periodKey] : [];
+  const dates = periods.length ? [periods[0].periodKey, periods.at(-1)!.periodKey] : [];
   const numeric = periods.flatMap(period => typeof period.value === "number" ? [period.value] : []);
   if (!numeric.length) { parent.createSpan({ text: "暂无数据", cls: "smart-homepage-muted" }); return; }
   const scaleValues = numeric;
@@ -122,7 +122,7 @@ export function renderPhaseOneProjectMetricTrend(
   const tickIndices = selectMetricXTicks(xPositions, 52);
   for (const index of tickIndices) {
     const label = svg.createSvg("text", { attr: { x: String(xPositions[index]), y: String(bottom + 12), "text-anchor": "middle", class: "sws-project-metric-chart-date" } }) as SVGTextElement;
-    label.textContent = shortDate(periods[index]!.periodKey);
+    label.textContent = shortDate(periods[index].periodKey);
   }
 
   const targetVisible = options.target !== null && options.target >= scale.min && options.target <= scale.max;
@@ -137,7 +137,7 @@ export function renderPhaseOneProjectMetricTrend(
     parent.createDiv({ cls: "sws-project-chart-target-cue", text: `目标 ${formatMetricTick(options.target, 2)} ${options.unit} · 位于图示范围${options.target < scale.min ? "下方" : "上方"}` });
   }
   const points = periods.map((period, index) => typeof period.value === "number" ? {
-    x: xPositions[index]!, y: y(period.value),
+    x: xPositions[index], y: y(period.value),
     recorded: options.observedDays?.has(period.periodKey) ?? period.observationCount > 0,
     label: period.periodKey + " · " + formatMetricTick(period.value, 2) + " " + options.unit,
   } : null);

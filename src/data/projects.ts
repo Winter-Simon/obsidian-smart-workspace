@@ -299,7 +299,7 @@ export async function ensureProjectStableId(app: App, project: Pick<ProjectItem,
 }
 
 /** 新建项目的完整表单值。 */
-export interface ProjectCreateValue extends ProjectCreateDraft {}
+export type ProjectCreateValue = ProjectCreateDraft;
 
 /** 项目创建 Modal 的预选选项。 */
 export interface ProjectCreateOptions {

@@ -113,8 +113,8 @@ export function queueSiblingTranslations(rowCount: number, sourceIndex: number, 
 export function queueDropPlan<T>(items: readonly T[], sourceIndex: number, targetIndex: number): QueueDropPlan<T> | null {
   if (sourceIndex === targetIndex || sourceIndex < 0 || sourceIndex >= items.length || targetIndex < 0 || targetIndex >= items.length) return null;
   const remaining = items.filter((_, index) => index !== sourceIndex);
-  if (targetIndex >= remaining.length) return { target: remaining[remaining.length - 1]!, placement: "after" };
-  return { target: remaining[targetIndex]!, placement: "before" };
+  if (targetIndex >= remaining.length) return { target: remaining[remaining.length - 1], placement: "after" };
+  return { target: remaining[targetIndex], placement: "before" };
 }
 
 export function queueAutoScrollVelocity(pointerY: number, viewportTop: number, viewportBottom: number, edgeSize = 56, maxVelocity = 18): number {
@@ -252,8 +252,8 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
     const draggedHeight = () => rows[sourceIndex]?.height ?? row.getBoundingClientRect().height;
     const draggedTargetTransform = (index: number) => {
       if (index === sourceIndex) return 0;
-      if (index < sourceIndex) return rows[index]!.top - rows[sourceIndex]!.top;
-      return rows[index]!.top + rows[index]!.height - draggedHeight() - rows[sourceIndex]!.top;
+      if (index < sourceIndex) return rows[index].top - rows[sourceIndex].top;
+      return rows[index].top + rows[index].height - draggedHeight() - rows[sourceIndex].top;
     };
 
     const applyInsertion = (nextIndex: number) => {
@@ -270,7 +270,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         options.onLiveOrderChange?.();
         // Dragged row remains attached to the cursor even while its DOM slot moves.
         const newTop = row.getBoundingClientRect().top;
-        row.style.transform = `translate3d(0, ${rows[sourceIndex]!.top - newTop + pointerY - startY + currentScrollDelta()}px, 0)`;
+        row.style.transform = `translate3d(0, ${rows[sourceIndex].top - newTop + pointerY - startY + currentScrollDelta()}px, 0)`;
         if (!reduced) for (const item of rows) {
           if (item.element === row || !item.element.isConnected || typeof item.element.animate !== "function") continue;
           const offset = (positions.get(item.element) ?? 0) - item.element.getBoundingClientRect().top;
@@ -308,7 +308,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         // Use a layout coordinate, not the currently transformed visual top.
         row.setCssStyles({ transform: "none" });
         const layoutTop = row.getBoundingClientRect().top;
-        row.style.transform = `translate3d(0, ${rows[sourceIndex]!.top - layoutTop + pointerY - startY + currentScrollDelta()}px, 0)`;
+        row.style.transform = `translate3d(0, ${rows[sourceIndex].top - layoutTop + pointerY - startY + currentScrollDelta()}px, 0)`;
       } else {
         row.style.transform = `translate3d(0, ${pointerY - startY + currentScrollDelta()}px, 0)`;
       }

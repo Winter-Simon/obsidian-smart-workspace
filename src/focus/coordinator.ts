@@ -97,7 +97,7 @@ export class FocusCoordinator {
   private persistenceWarningVisible = false;
   private readonly preferenceWrites = new Set<Promise<void>>();
   private preferenceRevision = 0;
-  private preferenceFailure: unknown;
+  private preferenceFailure?: Error;
 
   private savePreferences(): Promise<void> {
     const revision = ++this.preferenceRevision;
@@ -108,7 +108,7 @@ export class FocusCoordinator {
       if (revision === this.preferenceRevision) this.preferenceFailure = undefined;
     }, error => {
       this.preferenceWrites.delete(operation);
-      if (revision === this.preferenceRevision) this.preferenceFailure = error;
+      if (revision === this.preferenceRevision) this.preferenceFailure = error instanceof Error ? error : new Error(String(error));
       console.error('[Smart WorkSpace] Focus preferences could not be saved', error);
     });
     return operation;
@@ -602,7 +602,7 @@ export class FocusCoordinator {
         return;
       }
     };
-    if (await this.checkpointWindow.open(view as NativeCheckpointView, async (_action, _note, settlement) => {
+    if (await this.checkpointWindow.open(view, async (_action, _note, settlement) => {
       if (settlement) await settle(settlement);
     })) {
       const surface = this.checkpointWindow;
@@ -834,7 +834,7 @@ export class FocusCoordinator {
       };
       if (await this.checkpointWindow.open(view, action)) {
         opened = true;
-        this.checkpointWindow.update({ ...view, ...this.todoSettlementView(active.session.source) });
+        await this.checkpointWindow.update({ ...view, ...this.todoSettlementView(active.session.source) });
         this.globalCheckpointAvailable = true;
         void this.desktopFloat?.refreshPresentation();
         const [history, mainline] = await Promise.all([this.store.history(), this.host.mainline?.().catch(() => null) ?? null]);

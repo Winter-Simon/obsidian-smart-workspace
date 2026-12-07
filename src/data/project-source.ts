@@ -41,7 +41,7 @@ export function conservativeProjectBasenameAlias(oldPath: string, currentPath: s
   if (!oldName || !currentName) return false;
   if (oldName === currentName) return true;
   if (!currentName.startsWith(oldName)) return false;
-  return /^[（(【\[〈《·—\-]/.test(currentName.slice(oldName.length));
+  return /^[（(【[〈《·—-]/.test(currentName.slice(oldName.length));
 }
 
 

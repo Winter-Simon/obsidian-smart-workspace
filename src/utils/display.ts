@@ -4,7 +4,7 @@ export function hasMeaningfulText(value: string | string[]): boolean {
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/gi, "")
-    .replace(/[\s\u00a0\u200b#>*_`~+|\-]/g, "")
+    .replace(/[\s\u00a0\u200b#>*_`~+|-]/g, "")
     .length > 0;
 }
 

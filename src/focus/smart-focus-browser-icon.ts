@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import * as timers from "node:timers";
 import { normalizeWebsiteHost, validBrowserKey } from "./smart-focus-rules";
 import { normalizeFocusResourceIcon } from "./smart-focus-catalog";
@@ -5,8 +6,12 @@ import { normalizeFocusResourceIcon } from "./smart-focus-catalog";
 export const SMART_FOCUS_ICON_PORT=47832;
 /** Use module require in the desktop plugin; browser-only settings fixtures
  * must not load native modules before a user initiates a request. */
-function desktopRequire():((id:string)=>any)|undefined{
-  return typeof require==="function"?require:typeof window!=="undefined"?(window as unknown as {require?:(id:string)=>any}).require:undefined;
+interface IconModuleLoader {
+  (id: "node:http"): typeof import("node:http");
+  (id: "node:crypto"): typeof import("node:crypto");
+}
+function desktopRequire():IconModuleLoader|undefined{
+  return typeof require==="function"?require:typeof window!=="undefined"?(window as unknown as {require?:IconModuleLoader}).require:undefined;
 }
 
 
@@ -41,7 +46,9 @@ export function requestBrowserFavicon(key:unknown,raw:unknown,port=SMART_FOCUS_I
       req.on("end",()=>{
         if(done||res.destroyed||size>20000)return;
         try{
-          const d=JSON.parse(Buffer.concat(chunks).toString("utf8")),app=d.app;
+          const d: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          if (!isRendererRecord(d)) { finish(400); return; }
+          const app=d.app;
           if(app!=="chrome"&&app!=="msedge"){finish(403);return}
           if(req.url==="/icon-probe"){
             if(typeof d.nonce!=="string"||!/^[a-f0-9]{32}$/.test(d.nonce)||!verified(key,`icon-probe:${app}:${d.nonce}`,d.proof)){finish(403);return}
@@ -91,8 +98,9 @@ export function checkBrowserPairing(key:unknown,port=SMART_FOCUS_ICON_PORT,timeo
       req.on("end",()=>{
         if(done||res.destroyed||size>2048)return;
         try{
-          const d=JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          if(!["chrome","msedge"].includes(d.app)||typeof d.nonce!=="string"||!/^[a-f0-9]{32}$/.test(d.nonce)||typeof d.proof!=="string"||!/^[a-f0-9]{64}$/.test(d.proof)){finish(403);return}
+          const d: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          if (!isRendererRecord(d)) { finish(400); return; }
+          if((d.app !== "chrome" && d.app !== "msedge")||typeof d.nonce!=="string"||!/^[a-f0-9]{32}$/.test(d.nonce)||typeof d.proof!=="string"||!/^[a-f0-9]{64}$/.test(d.proof)){finish(403);return}
           if(!nativeCrypto.timingSafeEqual(Buffer.from(d.proof,"hex"),Buffer.from(sign(`icon-probe:${d.app}:${d.nonce}`),"hex"))){wrongKey=true;finish(403);return}
           const proof=sign(`pair-grant:${d.app}:${d.nonce}`);
           res.once("finish",()=>finishCheck("connected"));finish(200,{kind:"pairing",proof});

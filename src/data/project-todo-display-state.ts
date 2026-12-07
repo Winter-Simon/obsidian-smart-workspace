@@ -57,7 +57,7 @@ export function identifyProjectTodoDisplayItems(items: ProjectTodoItem[], state:
 }
 
 export function retireProjectTodoDisplayItem(item: ProjectTodoItem, state: ProjectTodoDisplayState): void {
-  if (item.displayId && state.identities[item.displayId]) state.identities[item.displayId]!.deleted = true;
+  if (item.displayId && state.identities[item.displayId]) state.identities[item.displayId].deleted = true;
   item.children.forEach((child) => retireProjectTodoDisplayItem(child, state));
 }
 

@@ -808,7 +808,7 @@ export async function loadWeekStats(app: App, settings: SmartHomepageSettings): 
     }
 
     const reviewCount = reviewFiles.filter((file) => {
-      const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+      const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
       if (!frontmatter || String(frontmatter["类型"] ?? "") !== "审议") return false;
       const raw = String(frontmatter["日期"] ?? "");
       return raw.startsWith(dateText);
@@ -921,7 +921,7 @@ async function loadDiaryOverviewDates(app: App, settings: SmartHomepageSettings,
     const rawFrontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1];
     let parsedFrontmatter: Record<string, unknown> = {};
     try { parsedFrontmatter = rawFrontmatter ? (parseYaml(rawFrontmatter) as Record<string, unknown>) ?? {} : {}; } catch { parsedFrontmatter = {}; }
-    const frontmatter = { ...(app.metadataCache.getFileCache(diary)?.frontmatter as Record<string, unknown> | undefined), ...parsedFrontmatter };
+    const frontmatter = { ...(app.metadataCache.getFileCache(diary)?.frontmatter), ...parsedFrontmatter };
     const dayState = String(frontmatter["日状态"] ?? "正常").trim() === "请假" ? "leave" : "normal";
     const leaveNote = String(frontmatter["请假说明"] ?? "").trim();
     const lockedOutcome = recomputeClosedFacts ? null : (lockedSnapshot?.outcome ?? parseLockedOutcome(frontmatter, dateText));

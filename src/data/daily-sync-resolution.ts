@@ -54,7 +54,7 @@ async function resolveDailySyncConflictsUnlocked(
     throw new DailySyncConflictError(chosen.date, "复核过程中同步文件已改变，请重新打开复核");
   assertLegacyDailyTodoResolutionAllowed(app.vault.adapter, current.conflicts.map(item => item.path));
   const unresolved = current.conflicts.filter(item => choices[item.key] !== "current" && choices[item.key] !== "incoming");
-  if (unresolved.length) throw new DailySyncConflictError(unresolved[0]!.path, "请为每个分歧选择保留内容");
+  if (unresolved.length) throw new DailySyncConflictError(unresolved[0].path, "请为每个分歧选择保留内容");
   const projection = await readDailyJournal(app.vault.adapter, chosen.date, base, { preview: true, choices });
   if (!projection || JSON.stringify(projection.heads) !== JSON.stringify(chosen.heads))
     throw new DailySyncConflictError(chosen.date, "分歧来源在复核期间已变化");

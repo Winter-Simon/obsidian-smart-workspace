@@ -196,7 +196,7 @@ function dateFormatter(timeZone: string): Intl.DateTimeFormat {
       fail("invalid-time-zone", `Unknown IANA time zone: ${timeZone}`);
     }
     formatters.set(timeZone, formatter);
-    if (formatters.size > 64) formatters.delete(formatters.keys().next().value!);
+    if (formatters.size > 64) formatters.delete(formatters.keys().next().value);
   }
   return formatter;
 }
@@ -213,7 +213,7 @@ export function localDateAt(timestamp: string, timeZone: string): string {
 export function localDateNoon(date: string, timeZone: string): string {
   validDate(date, "date");
   const [year, month, day] = date.split("-").map(Number);
-  const target = Date.UTC(year!, month! - 1, day!, 12);
+  const target = Date.UTC(year, month - 1, day, 12);
   const localFormatter = new Intl.DateTimeFormat("en-CA", {
     timeZone, year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
@@ -221,8 +221,8 @@ export function localDateNoon(date: string, timeZone: string): string {
   let instant = target;
   for (let attempt = 0; attempt < 3; attempt++) {
     const values = new Map(localFormatter.formatToParts(new Date(instant)).map(part => [part.type, Number(part.value)]));
-    const represented = Date.UTC(values.get("year")!, values.get("month")! - 1, values.get("day")!,
-      values.get("hour")!, values.get("minute")!, values.get("second")!);
+    const represented = Date.UTC(values.get("year")!, values.get("month")! - 1, values.get("day"),
+      values.get("hour"), values.get("minute"), values.get("second"));
     instant += target - represented;
   }
   const result = new Date(instant).toISOString();
@@ -716,13 +716,13 @@ function aggregateWindow(periods: readonly CalculatedPeriod[], metric: MetricDef
     for (const period of selected) {
       const key = weekStart(period.periodKey, metric.projectPolicy ? 1 : metric.window.kind === "calendar-weeks" ? metric.window.weekStartsOn : 1);
       if (!weeks.has(key)) weeks.set(key, []);
-      weeks.get(key)!.push(period.value!);
+      weeks.get(key)!.push(period.value);
     }
     values = [...weeks.entries()].sort(([left], [right]) => left.localeCompare(right))
       .map(([, weekValues]) => aggregate(weekValues, metric.weekBucketAggregate))
       .filter((value): value is CalculationValue => value !== null);
   } else {
-    values = selected.map(period => period.value!);
+    values = selected.map(period => period.value);
   }
   if (!values.length && metric.valueSemantics === "event-delta" && metric.sampling.kind === "ad-hoc" && metric.emptyAdHocDeltaAsZero)
     return exactNumber(0);

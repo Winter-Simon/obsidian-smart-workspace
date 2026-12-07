@@ -24,8 +24,8 @@ export function keepDesktopOwnerAwake(contents?: DesktopWebContents | null): () 
   return () => {
     if (released) return;
     released = true;
-    if (--lease!.count > 0) return;
+    if (--lease.count > 0) return;
     leases.delete(key);
-    if (!lease!.contents.isDestroyed?.()) lease!.contents.setBackgroundThrottling(lease!.original);
+    if (!lease.contents.isDestroyed?.()) lease.contents.setBackgroundThrottling(lease.original);
   };
 }

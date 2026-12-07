@@ -9,7 +9,7 @@ export interface NotificationResult {
   reason?: string;
 }
 
-export interface NotificationContext extends NotificationWindowContext {}
+export type NotificationContext = NotificationWindowContext;
 
 const notificationContextBridge = new NotificationContextBridge();
 const windowsToastHelpers = new Set<{ kill: () => void }>();
@@ -370,7 +370,7 @@ async function sendWindowsToast(
           onFallbackClick?.(context ?? captureWindowContext());
         }
         finishContext();
-        if (!ready) reject(error);
+        if (!ready) reject(error instanceof Error ? error : new Error(String(error)));
       });
       helper.on?.("exit", () => {
         windowsToastHelpers.delete(managedHelper);

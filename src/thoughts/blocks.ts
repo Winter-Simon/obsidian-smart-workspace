@@ -6,7 +6,7 @@ export function thoughtBlocks(source: string): ThoughtBlock[] {
   let start = -1, end = 0, fence = "", fenceSize = 0, math = false, kind = "";
   const finish = () => { if (start >= 0 && end > start) blocks.push({from:start,to:end,source:source.slice(start,end)}); start=-1; kind=""; };
   for (const match of lines) {
-    const line = match[0].replace(/\r?\n$/, ""), from = match.index!;
+    const line = match[0].replace(/\r?\n$/, ""), from = match.index;
     const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
     if (fence) {
       end=from+line.length;

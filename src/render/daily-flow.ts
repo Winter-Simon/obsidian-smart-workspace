@@ -58,7 +58,7 @@ export function dailyFlowBoostEnvelope(ageMs: number): number {
 
 export function renderDailyFlow(track: HTMLElement, fill: HTMLElement, progress: number, settings: DailyFlowSettings): void {
   const doc = track.ownerDocument;
-  const win = doc.defaultView as (Window & typeof globalThis) | null;
+  const win = doc.defaultView;
   if (!win) return;
   const canvas = track.createEl("canvas", { cls: "sws-daily-flow-canvas", attr: { "aria-hidden": "true" } });
   const ctx = canvas.getContext("2d", { alpha: true });

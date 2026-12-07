@@ -270,7 +270,7 @@ export class HabitDashboardPage {
     const schedule=createModalSection(body,{title:'执行计划',className:'sws-hb-section sws-hb-schedule'});
     const recurrence=this.recurrence=new RecurrenceEditor(schedule,prior?.rule??normalizeHabitRule({kind:'daily'},today),today,false,true);
     if(habit){
-      const stats=habitStatistics(habit,this.snapshot!.records,addDateOnlyDays(today,-29)!,today);
+      const stats=habitStatistics(habit,this.snapshot.records,addDateOnlyDays(today,-29)!,today);
       const meta=body.createDiv('sws-hb-edit-meta');
       meta.createDiv({cls:'sws-hb-meta',text:'最近30天 '+stats.completed+'/'+stats.due+' · '+(stats.rate===null?'暂无统计':Math.round(stats.rate*100)+'%')});
       const hint=meta.createSpan({cls:'sws-hb-setting-glyph',attr:{title:'修改周期和目标不重算历史记录；今天已有记录时明日起生效','aria-label':'目标修订规则'}});setIcon(hint,'info');

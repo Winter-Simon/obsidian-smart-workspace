@@ -39,7 +39,7 @@ export class FocusStore {
   async prepare(): Promise<void> {
     await this.ensureDirectory(FOCUS_ROOT);
   }
-  private async read(path: string): Promise<unknown | null> {
+  private async read(path: string): Promise<unknown> {
     if (!await this.adapter.exists(path)) return null;
     return JSON.parse(await this.adapter.read(path));
   }
@@ -95,8 +95,8 @@ export class FocusStore {
     const adapter = this.adapter as unknown as DataAdapter;
     const existing = await this.readProjectedSession(path);
     if (existing && sharedMachineJournalEnabled(adapter)) {
-      await writeSyncedMachineStore(adapter, path,
-        inheritSharedMachineOrigin(existing, { schemaVersion: 1 as const, session } as SessionRecord),
+      await writeSyncedMachineStore<SessionRecord>(adapter, path,
+        inheritSharedMachineOrigin(existing, { schemaVersion: 1 as const, session }),
         () => this.read(path) as Promise<SessionRecord>);
     } else await this.writeRaw(path, JSON.stringify({ schemaVersion: 1, session }, null, 2));
   }
@@ -144,8 +144,8 @@ export class FocusStore {
     const adapter = this.adapter as unknown as DataAdapter;
     const existing = await this.readProjectedSession(path);
     if (existing && sharedMachineJournalEnabled(adapter)) {
-      await writeSyncedMachineStore(adapter, path,
-        inheritSharedMachineOrigin(existing, { schemaVersion: 1 as const, deleted: true as const, id: session.id } as SessionRecord),
+      await writeSyncedMachineStore<SessionRecord>(adapter, path,
+        inheritSharedMachineOrigin(existing, { schemaVersion: 1 as const, deleted: true as const, id: session.id }),
         () => this.read(path) as Promise<SessionRecord>);
     } else await this.writeRaw(path, JSON.stringify({ schemaVersion: 1, deleted: true, id: session.id }, null, 2));
   }

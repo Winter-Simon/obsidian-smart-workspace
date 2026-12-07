@@ -23,7 +23,7 @@ export function calculateDailyOutcome(facts: DailyFeedbackFacts, locked = false,
     : ["keyTasks", "projects", "todos", "habits"];
   const dimensions: Partial<Record<FeedbackDimensionKey, OutcomeDimension>> = {};
   for (const key of keys) {
-    const fact = facts[key] as CompletionFact | undefined;
+    const fact = facts[key];
     if (!fact || fact.total <= 0) continue;
     const completed = Math.max(0, Math.min(fact.completed, fact.total));
     dimensions[key] = {

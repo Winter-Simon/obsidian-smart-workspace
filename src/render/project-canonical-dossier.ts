@@ -996,7 +996,7 @@ export async function renderCanonicalProjectDossier(
       const trendName = '每日统计';
       chart.createEl('h4', { text: trendName });
       if (points.some(point => point.value !== null)) {
-        chart.createDiv({ cls: 'sws-metric-caption', text: [points.length === 1 ? points[0]!.periodKey : points[0]!.periodKey + ' — ' + points.at(-1)!.periodKey,
+        chart.createDiv({ cls: 'sws-metric-caption', text: [points.length === 1 ? points[0].periodKey : points[0].periodKey + ' — ' + points.at(-1)!.periodKey,
           unit, effective.target === null ? '' : '虚线 · 目标 ' + target + ' ' + unit].filter(Boolean).join('　') });
         renderDailyProjectMetricTrend(chart, points, null, trendName);
       } else chart.createDiv({ text: '暂无趋势记录', cls: 'smart-homepage-muted' });

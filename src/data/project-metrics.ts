@@ -330,7 +330,7 @@ export function buildMetricTimeSeries(
     target,
     latestRawValue,
     currentJudgedValue,
-    change: raw.length >= 2 ? raw.at(-1)!.value - raw[0]!.value : null,
+    change: raw.length >= 2 ? raw.at(-1)!.value - raw[0].value : null,
     sampleCount: raw.length,
     fromDate,
     toDate: asOf

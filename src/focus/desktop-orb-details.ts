@@ -23,7 +23,7 @@ export const FOCUS_ORB_BUDGET_DETAIL_SIZE = { width: 148, height: 110 } as const
 /** Size only changes on content/feedback boundaries, not each timer tick. */
 export function focusOrbDetailSize(subject:string,budget:boolean,status:boolean):{width:number;height:number}{
   const base=budget?FOCUS_ORB_BUDGET_DETAIL_SIZE:FOCUS_ORB_DETAIL_SIZE;
-  const units=Array.from(subject||"自由专注").reduce((sum,char)=>sum+(/[\u0000-\u007f]/.test(char)?.55:1),0);
+  const units=Array.from(subject||"自由专注").reduce((sum,char)=>sum+(char.charCodeAt(0) <= 127?.55:1),0);
   return {width:base.width,height:base.height+(units>(budget?8.5:7.5)?16:0)+(status?15:0)};
 }
 export const FOCUS_ORB_DETAIL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>

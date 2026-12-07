@@ -1,4 +1,5 @@
 // @ts-check
+/// <reference types="chrome" />
 const base = "http://127.0.0.1:47831";
 const iconBase = "http://127.0.0.1:47832";
 /** @param {string} value */

@@ -613,7 +613,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
       advanced.hidden = false;
       credential.placeholder = connection.state === 'needs-credential'
         ? '请输入邮箱授权码' : '更换授权码时填写；留空保留已保存的授权码';
-      connectionMeta.textContent = `发件 ${connection.sender || '未设置'}　·　默认收件 ${connection.recipient || '使用发件邮箱'}`;
+      connectionMeta.textContent = `发件 ${connection.sender || '未设置'} · 默认收件 ${connection.recipient || '使用发件邮箱'}`;
       connectionMeta.dataset.state = smtpDirty ? 'dirty' : connection.state;
     }
     history.replaceChildren();

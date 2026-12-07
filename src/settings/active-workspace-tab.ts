@@ -474,7 +474,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
           if (!preset) return;
           family = preset.family;
           if (customInput) customInput.value = family;
-          void save({ [key]: family } as ActiveWorkspaceSettingsPatch).then(saved => { if (saved) preview(); });
+          void save({ [key]: family }).then(saved => { if (saved) preview(); });
         });
       });
       setting.addText(field => {
@@ -487,7 +487,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
           field.setValue(family);
           const select = setting.controlEl.querySelector('select');
           if (select) select.value = 'custom';
-          void save({ [key]: family } as ActiveWorkspaceSettingsPatch).then(saved => { if (saved) preview(); });
+          void save({ [key]: family }).then(saved => { if (saved) preview(); });
         });
       });
     };
@@ -515,7 +515,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const previewSection = focusPane.createDiv({ cls: 'sws-focus-orb-preview-section' });
     const previewHeader = previewSection.createDiv({ cls: 'sws-focus-orb-preview-heading' });
     previewHeader.createEl('strong', { text: '实时圆环预览' });
-    previewHeader.createEl('span', { text: '24:17 · 剩余 47% · 不影响真实计时' });
+    previewHeader.createSpan({ text: '24:17 · 剩余 47% · 不影响真实计时' });
     const previewStages = previewSection.createDiv({ cls: 'sws-focus-orb-preview-stages' });
     const makeStage = (dark: boolean): HTMLElement => {
       const shell = previewStages.createDiv({
@@ -558,7 +558,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       preview();
     };
     const saveAppearance = <K extends keyof FocusOrbAppearance>(key: K) => {
-      void save({ focusOrbAppearance: { [key]: orbAppearance[key] } as Partial<FocusOrbAppearance> });
+      void save({ focusOrbAppearance: { [key]: orbAppearance[key] } });
     };
     new Setting(advanced).setName('显示外轨').setDesc('默认关闭；关闭后彻底不绘制外轨线条。')
       .addToggle(field => field.setValue(orbAppearance.outerVisible).onChange(value => {
@@ -982,7 +982,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       });
       let clickedAnchor: { element: HTMLElement; top: number } | undefined;
       const entries = groups.map((heading, index) => {
-        const name = heading.textContent!.trim();
+        const name = heading.textContent.trim();
         const jump = menu.createEl('button', {text:name, attr:{type:'button','aria-label':'跳到' + name}});
         // The resource editor rebuilds its headings after a catalog edit.
         const target = () => heading.isConnected ? heading : Array.from(fields.querySelectorAll<HTMLElement>('.sws-sf-section h4')).find(h => h.textContent === name);

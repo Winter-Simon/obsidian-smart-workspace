@@ -42,22 +42,22 @@ export function replayMachineChanges<T extends object>(
     if (index < 0) index = waiting.findIndex(ready);
     if (index < 0) throw new DailySyncConflictError(path, "等待尚未到达的前置同步记录");
     const [ev] = waiting.splice(index, 1);
-    if (seen.has(ev!.id)) throw new DailySyncConflictError(path, "同步记录编号重复");
-    if (ev!.resolution) {
-      if (ev!.parents.length !== seen.size || !ev!.parents.every(id => seen.has(id)))
+    if (seen.has(ev.id)) throw new DailySyncConflictError(path, "同步记录编号重复");
+    if (ev.resolution) {
+      if (ev.parents.length !== seen.size || !ev.parents.every(id => seen.has(id)))
         throw new DailySyncConflictError(path, "裁决记录缺少某些变更来源");
-      state = ev!.after;
+      state = ev.after;
       conflicts.length = 0;
     } else {
-      state = mergeDailyValue(ev!.before, state, ev!.after, path, (field, current, incoming) => {
-        const key = `${ev!.id}::${field}`;
+      state = mergeDailyValue(ev.before, state, ev.after, path, (field, current, incoming) => {
+        const key = `${ev.id}::${field}`;
         conflicts.push({ key, field, current, incoming });
         return options.choices?.[key] === "incoming" ? incoming : current;
       }) as T;
     }
-    seen.add(ev!.id);
+    seen.add(ev.id);
   }
   if (conflicts.length && !options.preview)
-    throw new DailySyncConflictError(conflicts[0]!.field);
+    throw new DailySyncConflictError(conflicts[0].field);
   return { state, heads: [...seen], conflicts };
 }

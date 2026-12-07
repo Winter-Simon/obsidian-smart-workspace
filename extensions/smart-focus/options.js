@@ -1,4 +1,5 @@
 // @ts-check
+/// <reference types="chrome" />
 const app = document.getElementById("app");
 const key = document.getElementById("key");
 const enabled = document.getElementById("enabled");

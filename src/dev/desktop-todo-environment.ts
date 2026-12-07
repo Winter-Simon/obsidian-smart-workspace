@@ -90,7 +90,7 @@ async function writeSynced(path: string, raw: string): Promise<void> {
 export function localEvidenceReader(root: string, writer: TodoFileAdapter): TodoFileAdapter {
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   async function evidencePath(path: string): Promise<string> {
-    if (!path.startsWith(TODO_DATA_ROOT + '/') || /[\\:\u0000]/.test(path) ||
+    if (!path.startsWith(TODO_DATA_ROOT + '/') || (/[\\:]/.test(path) || path.includes("\0")) ||
         path.split('/').some(segment => segment === '' || segment === '.' || segment === '..'))
       throw Error('Vault evidence path escaped the isolated Todo namespace');
     const target = resolve(root, path);
@@ -261,7 +261,7 @@ export async function openDesktopTodoEnvironment(options: {
   if (config.evidenceLayout) evidence.journal = openEvidenceJournal(journalDirectory);
   else if (await pathStat(journalDirectory)) throw Error('Unexpected evidence journal in loose environment');
   const localFile = async (path: string) => {
-    if (!path.startsWith(TODO_DATA_ROOT + '/') || /[\\:\u0000]/.test(path) ||
+    if (!path.startsWith(TODO_DATA_ROOT + '/') || (/[\\:]/.test(path) || path.includes("\0")) ||
         path.split('/').some(segment => !segment || segment === '.' || segment === '..')) {
       throw Error('Todo write escaped its namespace');
     }

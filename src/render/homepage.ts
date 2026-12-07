@@ -165,7 +165,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   // Build the complete target page off-DOM.  In particular, Calendar has an
   // asynchronous index/render path; clearing the live root first would let
   // the browser clamp the source scroll position before the target exists.
-  const staging = document.createElement("div");
+  const staging = createDiv();
   staging.dataset.smartWorkspaceLevel = level;
   const content = staging.createDiv("smart-workspace-content");
   staged = content;
@@ -290,7 +290,7 @@ export async function refreshReviewWorkspace(plugin: SmartHomepagePlugin, root: 
   ]);
   if (plugin.workspaceLevel !== "review") return;
   plugin.lastProjectWorkspaceData = projects;
-  const staging = document.createElement("div");
+  const staging = createDiv();
   renderReviewWorkspace(plugin, staging, projects, reviewData.decisions, reviewData.opinions, reviewData.materials, reviewData.proposals);
   current.replaceWith(staging.firstElementChild!);
   if (scroller) scroller.scrollTop = scrollTop;
@@ -333,7 +333,7 @@ export function patchDispatchWorkspaceProjection(plugin: SmartHomepagePlugin, ro
   const focus = old ? captureFocus(old) : null;
   const motionAxis = todoRefreshMotionAxis(options, "y");
   const before = motionAxis && old ? captureTodoRects(old) : null;
-  const staging = document.createElement("div");
+  const staging = createDiv();
   const fresh = renderDispatchModule(plugin, staging, "today-todos", dispatch);
   const dispatchJustCompleted = previousDispatch.pendingCount > 0 && dispatch.projectDispatchPendingIds.length === 0;
   if (old && fresh && old.dataset.smartModuleState !== fresh.dataset.smartModuleState) {
@@ -436,7 +436,7 @@ export async function refreshStatisticsWorkspace(plugin: SmartHomepagePlugin, ro
   const scroller = root.closest<HTMLElement>(".view-content") ?? root.parentElement;
   const scrollTop = scroller?.scrollTop ?? 0;
   const status = plugin.statisticsCacheStatus();
-  const staging = document.createElement("div");
+  const staging = createDiv();
   renderStatistics(plugin, staging, plugin.statisticsDataSnapshot() ?? {});
   current.replaceWith(staging.firstElementChild!);
   const next = root.querySelector<HTMLElement>(".sws-statistics-workspace")!;
@@ -445,7 +445,7 @@ export async function refreshStatisticsWorkspace(plugin: SmartHomepagePlugin, ro
     plugin.renderInstrumentation.increment("statistics-load");
     const data = await plugin.ensureStatisticsData();
     if (plugin.workspaceLevel !== "statistics" || requestSequence !== plugin.statisticsRequestSequence) return;
-    const fresh = document.createElement("div");
+    const fresh = createDiv();
     renderStatistics(plugin, fresh, data);
     next.replaceWith(fresh.firstElementChild!);
   }

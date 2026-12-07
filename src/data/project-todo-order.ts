@@ -49,7 +49,7 @@ export function moveProjectTodoDisplayItem(
   const target = index + (direction === "up" ? -1 : 1);
   if (index < 0 || target < 0 || target >= displayed.length) return false;
   const next = [...displayed];
-  [next[index], next[target]] = [next[target]!, next[index]!];
+  [next[index], next[target]] = [next[target], next[index]];
   orders.set(orderScopeKey, next.map((candidate) => projectTodoDisplayKey(candidate, parentKey)));
   return true;
 }

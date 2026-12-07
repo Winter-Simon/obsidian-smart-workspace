@@ -638,8 +638,8 @@ export function buildEffect(state: TodoState, request: TodoRequest, protocolVers
     const beforeMetric = state.metrics.get(definition.metricId) ?? null;
     if (beforeMetric) throw new TodoConflictError('Initial quantity metric identity already exists');
     const observations = copy(request.initialQuantityObservations ?? []);
-    if (observations.length !== 1 || observations[0]!.quantityOperation?.kind !== 'set-total' ||
-        observations[0]!.quantityOperation?.value !== 0 || observations[0]!.metricId !== definition.metricId)
+    if (observations.length !== 1 || observations[0].quantityOperation?.kind !== 'set-total' ||
+        observations[0].quantityOperation?.value !== 0 || observations[0].metricId !== definition.metricId)
       throw new TodoConflictError('Quantity metric requires an explicit zero opening balance');
     const value = { definition, observations };
     validateMetricState(value);
@@ -816,7 +816,7 @@ export function mergeEffect(state: TodoState, effect: TodoEffect): TodoState {
       const surviving = new Set(nextParent.children.map(child => child.todoId));
       const missing = previous.children.filter(child => !surviving.has(child.todoId));
       if (missing.length !== 1) continue;
-      const removed = missing[0]!;
+      const removed = missing[0];
       const index = previous.children.indexOf(removed);
       const survivors = previous.children.filter(child => child.todoId !== removed.todoId).map(child => child.todoId);
       if (!equal(survivors, nextParent.children.map(child => child.todoId))) continue;

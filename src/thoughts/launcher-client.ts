@@ -6,10 +6,6 @@
 import { thoughtLauncherGroups, thoughtDateLabel } from "./launcher";
 import { THOUGHT_THEME_KEYS, type ThoughtTheme } from "./theme";
 
-declare global {
-  interface Window { thoughtUI: any; }
-}
-
 const fontCache = new Set<string>();
 window.thoughtUI = {
   ...(window.thoughtUI || {}),

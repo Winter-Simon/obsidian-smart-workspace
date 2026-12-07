@@ -174,7 +174,7 @@ export class StatisticsSliceCache {
     let item = this.slices.get(key) as Slice<T> | undefined;
     if (!item) {
       item = slice<T>();
-      this.slices.set(key, item as Slice<unknown>);
+      this.slices.set(key, item);
     }
     if (item.value && !item.dirty) return item.value;
     if (!item.promise) {
@@ -183,11 +183,11 @@ export class StatisticsSliceCache {
         // A Vault mutation during the read must not silently make the result
         // clean. Keep the last value as stale and let the next ensure refresh.
         if (revision === this.revision) {
-          item!.value = value;
-          item!.dirty = false;
+          item.value = value;
+          item.dirty = false;
         }
         return value;
-      }).finally(() => { item!.promise = null; });
+      }).finally(() => { item.promise = null; });
     }
     return item.promise;
   }

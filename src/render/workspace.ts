@@ -40,7 +40,7 @@ export function renderDispatchConsole(plugin: SmartHomepagePlugin, parent: HTMLE
 export function patchTodayMainlineProjection(plugin: SmartHomepagePlugin, root: HTMLElement, data: ProjectDispatchData): boolean {
   const current = root.querySelector<HTMLElement>(".sws-mainline-rail");
   if (!current) return false;
-  const staging = document.createElement("div");
+  const staging = createDiv();
   const oldCosmos = current.querySelector<HTMLButtonElement>(".sws-daily-cosmos-button") ?? undefined;
   renderMainlineRail(plugin, staging, data, oldCosmos);
   const fresh = staging.querySelector<HTMLElement>(".sws-mainline-rail");

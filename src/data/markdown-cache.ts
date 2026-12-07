@@ -19,7 +19,7 @@ export class MarkdownFileCache {
 }
 
 export function markdownCacheFor(app: App): MarkdownFileCache {
-  let cache = caches.get(app as object);
-  if (!cache) { cache = new MarkdownFileCache(app); caches.set(app as object, cache); }
+  let cache = caches.get(app);
+  if (!cache) { cache = new MarkdownFileCache(app); caches.set(app, cache); }
   return cache;
 }

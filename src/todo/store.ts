@@ -109,7 +109,7 @@ function serialize<T>(log: TodoCommandLog, keys: string[], operation: () => Prom
   const locks = queues.get(log) ?? new Map<string, Promise<void>>();
   queues.set(log, locks);
   const unique = [...new Set(keys)].sort();
-  const work = Promise.all(unique.map(key => locks.get(key))).then(operation);
+  const work = Promise.all(unique.map(key => locks.get(key)).filter((lock): lock is Promise<void> => lock !== undefined)).then(operation);
   const settled = work.then(() => {}, () => {});
   unique.forEach(key => locks.set(key, settled));
   void settled.then(() => unique.forEach(key => { if (locks.get(key) === settled) locks.delete(key); }));
@@ -353,7 +353,7 @@ export class TodoStore {
       const remember = (id: string, version: TodoState): void => {
         versions.delete(id); versions.set(id, version);
         // Bounded in-memory acceleration only; evicted historical states are reconstructible.
-        while (versions.size > 16) versions.delete(versions.keys().next().value!);
+        while (versions.size > 16) versions.delete(versions.keys().next().value);
       };
       while (waiting.length) {
         const ready = waiting.findIndex(event => event.parents.every(parent => seen.has(parent)));

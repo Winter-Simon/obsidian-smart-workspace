@@ -222,7 +222,7 @@ export class TodoEditModal extends Modal {
     const children = this.value.children ?? [];
     const target = index + delta;
     if (target < 0 || target >= children.length) return;
-    [children[index], children[target]] = [children[target]!, children[index]!];
+    [children[index], children[target]] = [children[target], children[index]];
     this.renderChildrenDraft();
   }
 

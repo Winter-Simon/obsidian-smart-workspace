@@ -43,7 +43,7 @@ export function replayDailyChanges<T extends { date: string }>(
   // (no legacy projection), the first lexicographic file may be a late edit.
   // Seed replay from the earliest causal root, never a random descendant.
   const roots = changes.filter(change => change.parents.length === 0);
-  let current: T = legacy ?? roots[0]?.before ?? changes[0]!.before;
+  let current: T = legacy ?? roots[0]?.before ?? changes[0].before;
   while (waiting.length) {
     const ready = (change: DailyChange<T>) => change.parents.every(id => seen.has(id));
     // A resolution's causal ancestors must run first. Unrelated new changes
@@ -54,20 +54,20 @@ export function replayDailyChanges<T extends { date: string }>(
     if (index < 0) index = waiting.findIndex(ready);
     if (index < 0) throw new DailySyncConflictError(date, "缺失前置变更，请等待设备同步完成");
     const [change] = waiting.splice(index, 1);
-    if (seen.has(change!.id)) throw new DailySyncConflictError(date, "变更编号重复");
-    if (change!.resolution) {
-      if (change!.parents.length !== seen.size || !change!.parents.every(id => seen.has(id)))
+    if (seen.has(change.id)) throw new DailySyncConflictError(date, "变更编号重复");
+    if (change.resolution) {
+      if (change.parents.length !== seen.size || !change.parents.every(id => seen.has(id)))
         throw new DailySyncConflictError(date, "复核版本不包含全部已知修改");
-      current = change!.after;
+      current = change.after;
       conflicts.length = 0;
     } else {
-      current = mergeDailyValue(change!.before, current, change!.after, date, (path, left, right) => {
-        const key = `${change!.id}::${path}`;
-        conflicts.push({ key, path, eventId: change!.id, current: left, incoming: right });
+      current = mergeDailyValue(change.before, current, change.after, date, (path, left, right) => {
+        const key = `${change.id}::${path}`;
+        conflicts.push({ key, path, eventId: change.id, current: left, incoming: right });
         return options.choices?.[key] === "incoming" ? right : left;
       }) as T;
     }
-    seen.add(change!.id);
+    seen.add(change.id);
   }
   if (conflicts.length && legacy) {
     // The immutable journal may already contain the legacy JSON's final
@@ -85,6 +85,6 @@ export function replayDailyChanges<T extends { date: string }>(
     }
   }
   if (conflicts.length && !options.preview)
-    throw new DailySyncConflictError(conflicts[0]!.path, "未处理的多设备相互矛盾修改");
+    throw new DailySyncConflictError(conflicts[0].path, "未处理的多设备相互矛盾修改");
   return { state: current, heads: [...seen], ...(options.preview ? { conflicts } : {}) };
 }

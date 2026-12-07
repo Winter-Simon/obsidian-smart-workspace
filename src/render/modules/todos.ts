@@ -566,7 +566,7 @@ function renderQuantityInput(plugin: SmartHomepagePlugin, parent: HTMLElement, o
     display(value);
     input.disabled = true;
     controls.setAttr("aria-busy", "true");
-    const activeControl = document.activeElement instanceof HTMLElement && controls.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const activeControl = document.activeElement instanceof HTMLElement && controls.contains(document.activeElement) ? document.activeElement : null;
     try {
       if (!await options.onCommit(value, previous)) {
         displayedCurrent = previous;

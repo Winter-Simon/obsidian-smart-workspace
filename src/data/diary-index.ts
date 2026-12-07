@@ -53,7 +53,7 @@ export class DiaryIndex {
 }
 
 export function diaryIndexFor(app: App): DiaryIndex {
-  let index = indexes.get(app as object);
-  if (!index) { index = new DiaryIndex(app); indexes.set(app as object, index); }
+  let index = indexes.get(app);
+  if (!index) { index = new DiaryIndex(app); indexes.set(app, index); }
   return index;
 }

@@ -94,9 +94,9 @@ export function mountProjectWorkspace(
       const value = Reflect.get(target, property, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
-  }) as SmartHomepagePlugin;
+  });
 
-  const bindings = () => new Map(bindProjectMetadata(data!.projects).map(binding => [binding.metadata.file, binding]));
+  const bindings = () => new Map(bindProjectMetadata(data.projects).map(binding => [binding.metadata.file, binding]));
   let bindingByFile = bindings();
   function readEvaluation(project: ProjectItem, asOf?: string, closingAt?: string) {
     const at = closingAt ?? new Date().toISOString();

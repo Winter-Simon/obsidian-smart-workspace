@@ -122,9 +122,9 @@ export function selectMetricXTicks(xPositions: number[], minimumGap: number): nu
   if (xPositions.length === 1) return [0];
   const gap = Math.max(0, minimumGap);
   const lastIndex = xPositions.length - 1;
-  const selected = Math.abs(xPositions[lastIndex]! - xPositions[0]!) >= gap ? [0, lastIndex] : [lastIndex];
+  const selected = Math.abs(xPositions[lastIndex] - xPositions[0]) >= gap ? [0, lastIndex] : [lastIndex];
   for (let index = 1; index < lastIndex; index++) {
-    if (selected.every((selectedIndex) => Math.abs(xPositions[index]! - xPositions[selectedIndex]!) >= gap)) selected.push(index);
+    if (selected.every((selectedIndex) => Math.abs(xPositions[index] - xPositions[selectedIndex]) >= gap)) selected.push(index);
   }
   return [...new Set(selected)].sort((left, right) => left - right);
 }

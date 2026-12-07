@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { normalizeForegroundApp } from "./smart-focus-rules";
 import { normalizeFocusResourceIcon } from "./smart-focus-catalog";
 
@@ -45,7 +46,7 @@ export function parseDiscoveredFocusApps(raw:string):DiscoveredFocusApp[]{
   if(!Array.isArray(data))throw Error("invalid discovery result");
   const seen=new Map<string,DiscoveredFocusApp>();
   for(const item of data.slice(0,512)){
-    if(!item||typeof item!=="object")continue;
+    if (!isRendererRecord(item)) continue;
     const identity=normalizeForegroundApp(item.identity);
     if(!identity||seen.has(identity))continue;
     const name=typeof item.name==="string"?item.name.replace(/[\x00-\x1f]/g," ").trim().slice(0,100):"";
@@ -53,10 +54,15 @@ export function parseDiscoveredFocusApps(raw:string):DiscoveredFocusApp[]{
   }
   return [...seen.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
+interface DiscoveryModuleLoader {
+  (id: "node:child_process"): typeof import("node:child_process");
+  (id: "node:buffer"): typeof import("node:buffer");
+  (id: "electron"): Pick<typeof import("electron"), "webUtils">;
+}
 function nativeRuntime():DiscoveryRuntime|null{
   if(typeof window==="undefined"||typeof process==="undefined"||process.platform!=="win32")return null;
   try{
-    const req=(window as unknown as {require?:(id:string)=>any}).require;
+    const req=(window as unknown as {require?:DiscoveryModuleLoader}).require;
     if(!req)return null;
     const cp=req("node:child_process"),Buffer=req("node:buffer").Buffer;
     return script=>new Promise((resolve,reject)=>{
@@ -130,7 +136,7 @@ export async function readWindowsFocusAppIcon(identity:string,source:AppDiscover
 export async function readWindowsFocusExeIcon(file:File,runtime:DiscoveryRuntime|null=nativeRuntime()):Promise<string|undefined>{
   if(!runtime||!focusAppFromExeFilename(file.name))return;
   try{
-    const req=(window as unknown as {require?:(id:string)=>any}).require;
+    const req=(window as unknown as {require?:DiscoveryModuleLoader}).require;
     const path=String(req?.("electron")?.webUtils?.getPathForFile?.(file)??(file as File&{path?:string}).path??"");
     if(!/^[A-Za-z]:\\[^\r\n]+\.exe$/i.test(path))return;
     if(normalizeForegroundApp(path.split(/[\\/]/).pop())!==normalizeForegroundApp(file.name))return;

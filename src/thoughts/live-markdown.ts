@@ -157,8 +157,8 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
   for(let number=1;number<=state.doc.lines;number++){
     const line=state.doc.line(number),source=line.text;
     for(const match of source.matchAll(/\[\[([^\]\n]+)\]\]/g)){
-      if(match.index!>0 && source[match.index!-1]==="!")continue;
-      const from=line.from+match.index!,to=from+match[0].length;
+      if(match.index>0 && source[match.index-1]==="!")continue;
+      const from=line.from+match.index,to=from+match[0].length;
       if(isCode(from))continue;
       const [target,alias]=match[1].split("|",2);
       if(!target.trim())continue;
@@ -173,7 +173,7 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
       }
     }
     for(const match of source.matchAll(/==([^=\n]+)==/g)){
-      const from=line.from+match.index!,to=from+match[0].length;
+      const from=line.from+match.index,to=from+match[0].length;
       if(isCode(from))continue;
       spans.push(Decoration.mark({class:"cm-thought-highlight"}).range(from+2,to-2));
       if(!active(from,to)){
@@ -194,11 +194,11 @@ export function thoughtLinkAt(state: EditorState, position: number): string | nu
   const line=state.doc.lineAt(position), source=line.text, local=position-line.from;
   const links=[
     {pattern:/\[\[([^\]\n]+)\]\]/g, group:1},
-    {pattern:/\[[^\]\n]+\]\((?:<([^>\n]+)>|([^\)\n]+))\)/g, group:2}
+    {pattern:/\[[^\]\n]+\]\((?:<([^>\n]+)>|([^)\n]+))\)/g, group:2}
   ];
   for(const {pattern,group} of links){
     for(const match of source.matchAll(pattern)){
-      const start=match.index!,end=start+match[0].length;
+      const start=match.index,end=start+match[0].length;
       if(local>=start && local<=end){
         const target=(match[group]??match[1]??"").split("|")[0].trim();
         if(target && !/^(?:javascript|data|file|vbscript|obsidian):/i.test(target))return target;

@@ -292,7 +292,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       ];
       foldAnimations = [rail, viewport].map(element =>
         element.animate(frames, { duration: 180, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }));
-      foldAnimations[1]!.onfinish = settleFold;
+      foldAnimations[1].onfinish = settleFold;
     }
     collapse.setAttribute('aria-expanded', String(!collapsed));
     const label = collapsed ? '展开任务队列' : '收起任务队列';
@@ -446,8 +446,8 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     // Inserting only new columns preserves focus and DOM identity in the
     // overlapping part of the window during a drag or an optimistic update.
     for (let i = dates.length - 1; i >= 0; i--) {
-      const current = columns.get(dates[i]!)!.host;
-      const next = i + 1 < dates.length ? columns.get(dates[i + 1]!)!.host : null;
+      const current = columns.get(dates[i])!.host;
+      const next = i + 1 < dates.length ? columns.get(dates[i + 1])!.host : null;
       if (current.nextElementSibling !== next) dateColumns.insertBefore(current, next);
     }
     dateColumns.style.setProperty('--sws-planner-day-count', String(columns.size));
@@ -1176,7 +1176,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
           const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
             (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
           event.preventDefault(); event.stopPropagation();
-          items[next]!.focus({ preventScroll: true });
+          items[next].focus({ preventScroll: true });
         }
       } else if (event.key === 'Escape' && context && !context.hidden) {
         event.preventDefault(); closeMenu(); row.focus();
@@ -1269,7 +1269,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       const reconcile = (container: HTMLElement, entries: Todo[]) => {
         let next: HTMLElement | null = null;
         for (let i = entries.length - 1; i >= 0; i--) {
-          const todo = entries[i]!;
+          const todo = entries[i];
           const key = rowKeys.get(todo.todoId)!;
           let record = day.rows.get(todo.todoId);
           if (!record || record.signature !== key) {
@@ -1326,7 +1326,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       }
       let next: HTMLElement | null = null;
       for (let i = entries.length - 1; i >= 0; i--) {
-        const todo = entries[i]!;
+        const todo = entries[i];
         const signature = JSON.stringify([todo.title, todo.projectId, todo.scheduledDate,
           todo.estimatedMinutes, todo.important, todo.children.map(child => child.completed)]);
         let row = group.rows.get(todo.todoId);

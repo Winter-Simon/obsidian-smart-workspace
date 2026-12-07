@@ -93,5 +93,5 @@ export function focusMetricObservations(
       unitCode: "s",
       source: "focus" as const
     };
-  }).sort((a, b) => a.periodKey!.localeCompare(b.periodKey!));
+  }).sort((a, b) => a.periodKey.localeCompare(b.periodKey));
 }

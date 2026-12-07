@@ -84,10 +84,10 @@ export class CalendarIndex {
 }
 
 export function calendarIndexFor(app: App): CalendarIndex {
-  let index = indexes.get(app as object);
+  let index = indexes.get(app);
   if (!index) {
     index = new CalendarIndex(app);
-    indexes.set(app as object, index);
+    indexes.set(app, index);
   }
   return index;
 }

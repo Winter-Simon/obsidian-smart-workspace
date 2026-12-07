@@ -198,7 +198,7 @@ export class ThoughtDesktopWindows {
     // round one DIP outward. Correct against the native result, not a fixed offset.
     for (let attempt = 0; attempt < 3; attempt++) {
       slot.win.setBounds(requested);
-      const actual = slot.win.getNormalBounds() as ThoughtBounds;
+      const actual = slot.win.getNormalBounds();
       if (["x", "y", "width", "height"].every((key) => actual[key as keyof ThoughtBounds] === bounds[key as keyof ThoughtBounds])) return;
       requested = { x: requested.x + bounds.x - actual.x, y: requested.y + bounds.y - actual.y,
         width: requested.width + bounds.width - actual.width, height: requested.height + bounds.height - actual.height };

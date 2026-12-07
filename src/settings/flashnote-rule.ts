@@ -7,7 +7,7 @@ export const DAILY_FILENAME = '{date}.md';
 export function validFlashnoteFilename(pattern: string): boolean {
   if (pattern.length > 120 || !pattern.endsWith('.md') || pattern.split('{date}').length !== 2) return false;
   const example = pattern.replace('{date}', '2020-01-01');
-  if (/[{}\/\\]/.test(example)) return false;
+  if (/[{}/\\]/.test(example)) return false;
   try { validateNotePath(example); return true; } catch { return false; }
 }
 

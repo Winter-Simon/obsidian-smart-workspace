@@ -21,11 +21,11 @@ export function preserveLegacyTodoSections(adapter: object, before: string, afte
   };
   const original = sections(before), updated = sections(after);
   if (original.length !== updated.length || original.some((section, index) =>
-    section.text.replace(/\r\n/g, '\n') !== updated[index]!.text.replace(/\r\n/g, '\n')))
+    section.text.replace(/\r\n/g, '\n') !== updated[index].text.replace(/\r\n/g, '\n')))
     assertLegacyTodoWriteAllowed(adapter);
   for (let index = updated.length - 1; index >= 0; index--) {
-    const section = updated[index]!;
-    after = after.slice(0, section.start) + original[index]!.text + after.slice(section.end);
+    const section = updated[index];
+    after = after.slice(0, section.start) + original[index].text + after.slice(section.end);
   }
   return after;
 }

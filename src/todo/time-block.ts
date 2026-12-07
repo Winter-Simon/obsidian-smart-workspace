@@ -36,7 +36,7 @@ function formatter(timeZone: string): Intl.DateTimeFormat {
       });
     } catch { throw new Error('Invalid IANA time zone'); }
     formatterCache.set(timeZone, value);
-    if (formatterCache.size > 64) formatterCache.delete(formatterCache.keys().next().value!);
+    if (formatterCache.size > 64) formatterCache.delete(formatterCache.keys().next().value);
   }
   return value;
 }

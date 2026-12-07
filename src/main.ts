@@ -1163,9 +1163,9 @@ export default class SmartHomepagePlugin extends Plugin {
     const defaults = cloneDefaultSettings();
     const recognized: Partial<SmartHomepageSettings> = {};
     for (const key of Object.keys(defaults) as (keyof SmartHomepageSettings)[]) {
-      if (key in candidate) (recognized[key] as SmartHomepageSettings[typeof key]) = (candidate as SmartHomepageSettings)[key];
+      if (Object.prototype.hasOwnProperty.call(candidate, key)) Object.defineProperty(recognized, key, { value: Reflect.get(candidate, key), enumerable: true });
     }
-    this.settings = this.normalizeSettings(Object.assign(defaults, recognized));
+    this.settings = this.normalizeSettings({ ...defaults, ...recognized });
     await this.saveSettings();
     await this.refreshHomepage();
   }
@@ -3469,9 +3469,9 @@ export default class SmartHomepagePlugin extends Plugin {
       return "闪念已关闭";
     }
     if (this.hasFlashnoteDiary()) return;
-    const message = document.createDocumentFragment();
+    const message = createFragment();
     message.append("闪念需要绑定日记，才能保存记录。 ");
-    const button = document.createElement("button");
+    const button = createEl("button");
     button.textContent = "设置日记目录";
     message.append(button);
     const notice = new Notice(message, 10000);
@@ -3768,7 +3768,7 @@ export default class SmartHomepagePlugin extends Plugin {
   async openTodayDiaryModal(): Promise<void> {
     const file = await ensureTodayDiary(this.app, this.settings);
     const content = await this.app.vault.read(file);
-    const cached = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const cached = this.app.metadataCache.getFileCache(file)?.frontmatter;
     const parsed = extractFrontmatterValues(content);
     const original = { ...(cached ?? {}), ...parsed };
     const suggestions = await this.diaryRelaySuggestions(file.path);
@@ -6230,7 +6230,7 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private async readFrontmatter(file: TFile): Promise<Record<string, unknown>> {
-    const cached = this.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const cached = this.app.metadataCache.getFileCache(file)?.frontmatter;
     if (cached) return cached;
 
     const content = await this.app.vault.cachedRead(file);
@@ -6277,7 +6277,7 @@ export default class SmartHomepagePlugin extends Plugin {
       : DEFAULT_SETTINGS.sealImagePath;
     const rawBrandingMode = String(settings.brandingMode ?? "");
     if (rawBrandingMode === "default" || rawBrandingMode === "custom" || rawBrandingMode === "hidden") {
-      settings.brandingMode = rawBrandingMode as SmartBrandingMode;
+      settings.brandingMode = rawBrandingMode;
     } else {
       settings.brandingMode = settings.sealImagePath !== DEFAULT_SETTINGS.sealImagePath ? "custom" : "default";
     }
@@ -6335,7 +6335,7 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.globalFlashnoteShortcut = normalizeGlobalShortcut(String(settings.globalFlashnoteShortcut ?? "")) ?? DEFAULT_SETTINGS.globalFlashnoteShortcut;
     settings.globalThoughtShortcutEnabled = settings.globalThoughtShortcutEnabled !== false;
     settings.globalThoughtShortcut = normalizeGlobalShortcut(String(settings.globalThoughtShortcut ?? "")) ?? DEFAULT_SETTINGS.globalThoughtShortcut;
-    settings.focusDefaultMode = (["classic", "pomodoro", "stopwatch", "last"].includes(String(settings.focusDefaultMode)) ? settings.focusDefaultMode : DEFAULT_SETTINGS.focusDefaultMode) as SmartHomepageSettings["focusDefaultMode"];
+    settings.focusDefaultMode = (["classic", "pomodoro", "stopwatch", "last"].includes(String(settings.focusDefaultMode)) ? settings.focusDefaultMode : DEFAULT_SETTINGS.focusDefaultMode);
     const focusMinutes = (value: unknown, fallback: number) => Number.isFinite(Number(value)) ? Math.max(1, Math.min(360, Math.round(Number(value)))) : fallback;
     settings.focusClassicMinutes = focusMinutes(settings.focusClassicMinutes, DEFAULT_SETTINGS.focusClassicMinutes);
     settings.focusPomodoroMinutes = focusMinutes(settings.focusPomodoroMinutes, DEFAULT_SETTINGS.focusPomodoroMinutes);
@@ -6438,7 +6438,7 @@ export default class SmartHomepagePlugin extends Plugin {
       : DEFAULT_SETTINGS.progressRingFontSize;
     settings.progressDisplay = (["ring", "bar", "number"].includes(settings.progressDisplay)
       ? settings.progressDisplay
-      : DEFAULT_SETTINGS.progressDisplay) as SmartHomepageSettings["progressDisplay"];
+      : DEFAULT_SETTINGS.progressDisplay);
     settings.progressRingSize = this.clampSetting(settings.progressRingSize, 32, 72, DEFAULT_SETTINGS.progressRingSize);
     settings.progressRingStroke = this.clampSetting(settings.progressRingStroke, 2, 8, DEFAULT_SETTINGS.progressRingStroke);
     settings.progressAnimationEnabled = settings.progressAnimationEnabled !== false;
@@ -6520,7 +6520,7 @@ export default class SmartHomepagePlugin extends Plugin {
     };
     settings.feedbackAnimation = (["off", "subtle", "moderate"].includes(settings.feedbackAnimation)
       ? settings.feedbackAnimation
-      : DEFAULT_SETTINGS.feedbackAnimation) as SmartHomepageSettings["feedbackAnimation"];
+      : DEFAULT_SETTINGS.feedbackAnimation);
     return settings;
   }
 

@@ -141,7 +141,7 @@ function summarizeDeepWork(
   let currentLabel = "";
   let currentSeconds = 0;
   todaySessions.forEach((item, index) => {
-    if (index > 0 && item.theme.key !== todaySessions[index - 1]!.theme.key) themeSwitchCount += 1;
+    if (index > 0 && item.theme.key !== todaySessions[index - 1].theme.key) themeSwitchCount += 1;
     if (item.theme.key === currentKey) currentSeconds += item.seconds;
     else {
       currentKey = item.theme.key;

@@ -133,7 +133,7 @@ export async function patchDossierWorkspace(plugin: SmartHomepagePlugin, root: H
   if (plugin.workspaceLevel !== "dossiers" || !content || !plugin.dossierTarget) return false;
   const scroller = root.closest<HTMLElement>(".view-content") ?? root.parentElement;
   const scrollTop = scroller?.scrollTop ?? 0;
-  const staging = document.createElement("div");
+  const staging = createDiv();
   const target = plugin.dossierTarget;
   const request = plugin.homepageRequestSequence;
   try {
@@ -159,7 +159,7 @@ export function patchProjectMetricsFromData(plugin: SmartHomepagePlugin, root: H
   const content = root.querySelector<HTMLElement>('.smart-workspace-content[data-smart-workspace-level="dossiers"]');
   const current = content?.querySelector<HTMLElement>(".smart-dossier-main > .sws-project-data-tab");
   if (!current) return false;
-  const stage = document.createElement("div");
+  const stage = createDiv();
   renderProjectData(plugin, stage, { ...dossier, project });
   const next = stage.querySelector<HTMLElement>(".sws-project-data-tab");
   if (!next) return false;
@@ -212,8 +212,8 @@ export function renderProjectData(plugin: SmartHomepagePlugin, parent: HTMLEleme
     if (!options.readOnly) createButton(empty, { text: "+ 新建指标", className: "mod-cta", onClick: () => plugin.openProjectMetricEditor(data.project, null) });
     return;
   }
-  const selectedId = plugin.getDossierMetricSelection(data.project.file, evaluations[0]!.metric.id);
-  const evaluation = evaluations.find((item) => item.metric.id === selectedId) ?? evaluations[0]!;
+  const selectedId = plugin.getDossierMetricSelection(data.project.file, evaluations[0].metric.id);
+  const evaluation = evaluations.find((item) => item.metric.id === selectedId) ?? evaluations[0];
   const range = plugin.getDossierMetricRange(data.project.file);
   const series = buildMetricTimeSeries(evaluation.metric, evaluation.records, range);
   const layout = section.createDiv("sws-project-data-layout sws-project-v6-analysis");
@@ -361,7 +361,7 @@ export function patchProjectDataPanel(plugin: SmartHomepagePlugin, root: HTMLEle
   if (!current || !project || plugin.workspaceLevel !== "dossiers") return false;
   const scroller = root.closest<HTMLElement>(".view-content") ?? root.parentElement;
   const scrollTop = scroller?.scrollTop ?? 0;
-  const staging = document.createElement("div");
+  const staging = createDiv();
   const fallbackMetricId = project.metricEvaluations[0]?.metric.id ?? "";
   const selectedMetricId = plugin.getDossierMetricSelection(file, fallbackMetricId);
   const effectiveMetricId = project.metricEvaluations.find((item) => item.metric.id === selectedMetricId)?.metric.id ?? fallbackMetricId;
@@ -639,7 +639,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
   svg.addEventListener("pointerleave", hideTooltip);
   svg.addEventListener("click", (event) => { if (event.target === svg) { lockedDate = null; tooltip.hidden = true; } });
   if (density.density === "single") {
-    const point = series.raw[0]!;
+    const point = series.raw[0];
     const valueLabel = element("text", { x: String(x(point.date) + 11), y: String(y(point.value) - 11), class: "sws-metric-single-label" });
     valueLabel.textContent = formatMetricValue(point.value, evaluation.metric.unit);
   }
@@ -650,7 +650,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
     const minimumGap = Math.max(68, settings.projectChartTextSize * 4.4) * width / Math.max(1, renderedWidth);
     const tickIndices = selectMetricXTicks(series.raw.map((point) => x(point.date)), minimumGap);
     tickIndices.forEach((index) => {
-      const point = series.raw[index]!;
+      const point = series.raw[index];
       const label = shell.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "text");
       label.setAttribute("x", String(x(point.date)));
       label.setAttribute("y", String(height - 18));
@@ -710,7 +710,7 @@ function renderMetricRecords(plugin: SmartHomepagePlugin, parent: HTMLElement, d
     const value = aggregate === "sum" ? values.reduce((sum, v) => sum + v, 0)
       : aggregate === "average" ? values.reduce((sum, v) => sum + v, 0) / values.length
         : aggregate === "max" ? Math.max(...values)
-          : aggregate === "min" ? Math.min(...values) : values[0]!;
+          : aggregate === "min" ? Math.min(...values) : values[0];
     const notes = day.map((record) => readableMetricRecordNote(record.note?.trim() ?? ""));
     const hasDetails = day.length > 1 || notes.some(Boolean);
     const wrapper = hasDetails
@@ -1540,7 +1540,7 @@ async function mutateProjectTodo(
   if (identityChange && data.project.sidecar.todoDisplay) {
     if (identityChange.removed) retireProjectTodoDisplayItem(identityChange.item, data.project.sidecar.todoDisplay);
     else if (identityChange.text && identityChange.item.displayId && data.project.sidecar.todoDisplay.identities[identityChange.item.displayId])
-      data.project.sidecar.todoDisplay.identities[identityChange.item.displayId]!.text = identityChange.text.trim();
+      data.project.sidecar.todoDisplay.identities[identityChange.item.displayId].text = identityChange.text.trim();
   }
   applyProjectTodoContent(data, updatedContent);
   onUpdated();
@@ -1667,7 +1667,7 @@ function renderDossierSidebar(plugin: SmartHomepagePlugin, parent: HTMLElement, 
   if (data.type === "project") {
     renderProjectSidebar(parent, data.project);
   } else {
-    const source = plugin.app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
+    const source = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
     const properties = normalizeProjectPropertyLabels(source ?? {});
     const list = parent.createDiv("smart-dossier-sidebar-properties");
     Object.entries(properties ?? {}).filter(([key]) => key !== "position").slice(0, 18).forEach(([key, value]) => {

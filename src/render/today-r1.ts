@@ -375,7 +375,7 @@ function renderTodayTaskList(plugin: SmartHomepagePlugin, root: HTMLElement, she
             const [entry] = shell.todos.splice(oldIndex, 1);
             const destination = shell.todos.findIndex(todo => todo.stableId === target.stableId && todo.file.path === target.file.path);
             if (destination < 0) return false;
-            shell.todos.splice(destination + (placement === "after" ? 1 : 0), 0, entry!);
+            shell.todos.splice(destination + (placement === "after" ? 1 : 0), 0, entry);
           }
           return true;
         } finally {
@@ -411,7 +411,7 @@ function renderTodayTaskList(plugin: SmartHomepagePlugin, root: HTMLElement, she
       renderTodayTaskInspector(plugin, shell.inspector, current, {
         close: () => closeTodayInspector(plugin, shell, root),
         changed: () => refreshR1TodayWorkspace(plugin, root),
-        subtasksChanged: () => refreshR1TodaySidecarTask(plugin, root, current!)
+        subtasksChanged: () => refreshR1TodaySidecarTask(plugin, root, current)
       });
     }
     // Same selected identity retains its Inspector DOM, draft, focus and scroll.

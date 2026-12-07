@@ -6,7 +6,7 @@ import { emptyHabitSnapshot, validateHabitSnapshot, requireHabitDate, habitName,
 /** The host must atomically compare and persist the expected snapshot revision.
  * No legacy diary or Todo writer is permitted behind this port. */
 export interface HabitPersistence {
-  read(): Promise<unknown | null>;
+  read(): Promise<unknown>;
   compareAndWrite(expectedRevision: number, next: HabitSnapshot): Promise<void>;
 }
 export interface HabitDraft {

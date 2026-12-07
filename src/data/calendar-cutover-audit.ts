@@ -44,7 +44,7 @@ function inspectSource(source: LegacyCalendarSource, stableId: string): Probe {
     const header = parsed as { schemaVersion?: unknown; date?: unknown };
     if ((header.schemaVersion !== 1 && header.schemaVersion !== 2)
       || typeof header.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(header.date)) return { count: 0, corrupt: true };
-    const todos = (parsed as { dailyTodos: unknown }).dailyTodos;
+    const todos = (parsed).dailyTodos;
     if (!Array.isArray(todos) || todos.some(item => !item || typeof item !== "object"
       || typeof item.id !== "string" || typeof item.title !== "string" || !item.id.trim() || !item.title.trim()))
       return { count: 0, corrupt: true };

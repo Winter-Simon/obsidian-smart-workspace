@@ -10,7 +10,7 @@ function addTablePieces(source: string, occupied: ThoughtBlock[], pieces: Though
   const lines: {from:number;to:number;text:string}[] = [];
   for (const match of source.matchAll(/[^\n]*(?:\n|$)/g)) {
     if (!match[0]) continue;
-    const from = match.index!, text = match[0].replace(/\r?\n$/, "");
+    const from = match.index, text = match[0].replace(/\r?\n$/, "");
     lines.push({from,to:from+text.length,text});
   }
   const overlaps = (from:number,to:number) => occupied.some(b => from < b.to && to > b.from);
@@ -41,7 +41,7 @@ export function thoughtPreviewPieces(source: string): ThoughtPreviewPiece[] {
   // paragraph. Ignore escaped dollars and backtick code spans.
   for (const match of source.matchAll(/[^\n]*(?:\n|$)/g)) {
     if (!match[0]) continue;
-    const line=match[0].replace(/\r?\n$/,""),base=match.index!;
+    const line=match[0].replace(/\r?\n$/,""),base=match.index;
     if (covered(base)) continue;
     let ticks=0;
     for(let i=0;i<line.length;i++){

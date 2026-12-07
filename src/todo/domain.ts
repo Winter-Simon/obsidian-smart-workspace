@@ -64,7 +64,7 @@ export function setNodeCompleted(before: Todo, targetId: string, completed: bool
     nodes.forEach((node, i) => {
       node.completed = values[i].completed; node.completedAt = values[i].completedAt ?? null;
       if (node.quantityHidden !== true) node.quantity = values[i].quantity;
-      if (undo.before[i].undo) node.completionUndo = copy(undo.before[i].undo!); else delete node.completionUndo;
+      if (undo.before[i].undo) node.completionUndo = copy(undo.before[i].undo); else delete node.completionUndo;
     });
   } else {
     if (allNodes(target).some(node => node.quantity && node.quantityHidden !== true))

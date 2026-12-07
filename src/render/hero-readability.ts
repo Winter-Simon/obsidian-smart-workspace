@@ -57,7 +57,7 @@ async function sampleMainlineTextTone(plugin: SmartHomepagePlugin, path: string,
       image.src = objectUrl;
     });
     const canvasWidth = 96;
-    const canvas = document.createElement("canvas");
+    const canvas = createEl("canvas");
     canvas.width = canvasWidth;
     canvas.height = canvasHeight;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -79,11 +79,11 @@ async function sampleMainlineTextTone(plugin: SmartHomepagePlugin, path: string,
     let luminanceTotal = 0;
     let weightTotal = 0;
     for (let i = 0; i < pixels.length; i += 4) {
-      const alpha = pixels[i + 3]! / 255;
+      const alpha = pixels[i + 3] / 255;
       if (alpha < 0.08) continue;
-      const r = pixels[i]! / 255;
-      const g = pixels[i + 1]! / 255;
-      const b = pixels[i + 2]! / 255;
+      const r = pixels[i] / 255;
+      const g = pixels[i + 1] / 255;
+      const b = pixels[i + 2] / 255;
       const linear = (value: number): number => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
       const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
       luminanceTotal += luminance * alpha;

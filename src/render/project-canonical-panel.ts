@@ -270,8 +270,8 @@ export function mountCanonicalProjectPanel(
     const cryptoApi = doc.defaultView?.crypto ?? globalThis.crypto;
     if (typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID();
     const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6]! & 0x0f) | 0x40;
-    bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
     const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   };
@@ -290,7 +290,7 @@ export function mountCanonicalProjectPanel(
           const ids = parent.children.map(item => item.todoId);
           const to = index + direction;
           if (to < 0 || to >= ids.length) return;
-          ids.splice(to, 0, ids.splice(index, 1)[0]!);
+          ids.splice(to, 0, ids.splice(index, 1)[0]);
           submit(() => ui.send({ kind: 'reorder-children', todoId: root.todoId, parentId: parent.todoId, ids }));
         },
       });
@@ -303,13 +303,13 @@ export function mountCanonicalProjectPanel(
       parts.moveUp.addEventListener('click', () => {
         if (index < 1) return;
         const ids = parent.children.map(item => item.todoId);
-        ids.splice(index - 1, 0, ids.splice(index, 1)[0]!);
+        ids.splice(index - 1, 0, ids.splice(index, 1)[0]);
         submit(() => ui.send({ kind: 'reorder-children', todoId: root.todoId, parentId: parent.todoId, ids }));
       });
       parts.moveDown.addEventListener('click', () => {
         if (index >= parent.children.length - 1) return;
         const ids = parent.children.map(item => item.todoId);
-        ids.splice(index + 1, 0, ids.splice(index, 1)[0]!);
+        ids.splice(index + 1, 0, ids.splice(index, 1)[0]);
         submit(() => ui.send({ kind: 'reorder-children', todoId: root.todoId, parentId: parent.todoId, ids }));
       });
       parts.remove.addEventListener('click', () => submit(async () => {
@@ -566,7 +566,7 @@ export function mountCanonicalProjectPanel(
           } else if (moving !== task.todoId && order?.verified) {
             const ids = [...order.ids], from = ids.indexOf(moving), to = ids.indexOf(task.todoId);
             if (from < 0 || to < 0) return;
-            ids.splice(to, 0, ids.splice(from, 1)[0]!);
+            ids.splice(to, 0, ids.splice(from, 1)[0]);
             submit(() => actions.reorder(newId(), id, order, ids));
           }
         });

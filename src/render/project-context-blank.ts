@@ -18,7 +18,7 @@ export function contextBlankHit(peers:Peer[],box:(b:SourceBlock)=>HTMLElement,ra
       if(!/\S/.test(gap)){
         // Each newline terminates a physical line. Do not offer the preceding
         // block's line end as a blank line. CRLF offsets remain raw offsets.
-        const offsets=Array.from(gap.matchAll(/\r?\n/g),m=>from+m.index!);
+        const offsets=Array.from(gap.matchAll(/\r?\n/g),m=>from+m.index);
         if(previous)offsets.shift();
         if(offsets.length){
           const ratio=Number.isFinite(bottom)?(y-bottom)/(rect.top-bottom):0;

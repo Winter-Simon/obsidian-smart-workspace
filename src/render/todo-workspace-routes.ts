@@ -61,7 +61,7 @@ export function mountTodoRoutePanels(
     node.addEventListener('click', perform); return node;
   };
   const nav = options.externalNavigation ? null : element('nav', root, 'sws-p3-routes');
-  if (nav) { nav.setAttribute('aria-label', '任务视图'); root.insertBefore(nav, main.parentElement!); }
+  if (nav) { nav.setAttribute('aria-label', '任务视图'); root.insertBefore(nav, main.parentElement); }
   const panel = element('section', main, 'sws-p3-secondary'); panel.setAttribute('aria-label', '当前任务视图');
   const routes: { kind: Route; label: string; title: string }[] = [
     { kind: 'today', label: '今日视图', title: '今日' },
@@ -279,7 +279,7 @@ export function mountTodoRoutePanels(
           const details = element('details', card.content, 'sws-p3-project-completed');
           details.open = card.completedOpen;
           element('summary', details, '', '已完成 (' + completed.length + ')');
-          details.addEventListener('toggle', () => { card!.completedOpen = details.open; });
+          details.addEventListener('toggle', () => { card.completedOpen = details.open; });
           for (const todo of completed) appendTask(details, todo);
         }
         if (!matching.length) element('p', card.content, 'sws-p3-project-empty', '暂无任务。');

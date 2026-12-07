@@ -243,7 +243,7 @@ async function transferWithDailySidecar(
     try {
       if (destination.kind === "date") await removeDailyTodoInstance(app, settings, destination.date, inserted.id);
       else if (targetFile) await processLegacyTodoFile(app,targetFile, (content) => {
-        const found = parseTodayTodos(content, "# 待办箱", targetFile!).find((item) => item.stableId === inserted.id);
+        const found = parseTodayTodos(content, "# 待办箱", targetFile).find((item) => item.stableId === inserted.id);
         return found ? deleteTodoBlock(content, found.line, found.endLine) : content;
       });
     } catch (rollbackError) {

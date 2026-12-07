@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import type { MetricDefinition, MetricPeriodValue } from '../todo/metric-evaluator';
 
 /** A rule refers to its source's observations; it owns no observations itself. */
@@ -31,15 +32,15 @@ export function validProjectStatistics(value: unknown): value is ProjectStatisti
   if (!Array.isArray(value)) return false;
   const ids = new Set<string>();
   return value.every(item => {
-    if (!item || typeof item.id !== 'string' || !item.id.trim() || ids.has(item.id) ||
+    if (!isRendererRecord(item) || typeof item.id !== 'string' || !item.id.trim() || ids.has(item.id) ||
       typeof item.name !== 'string' || !item.name.trim() || item.name.length > 80 ||
-      !['sum','daily-average','weekly-average','latest','max','min'].includes(item.method) ||
-      !['higher','lower'].includes(item.direction) ||
-      (item.windowDays !== undefined && (!Number.isSafeInteger(item.windowDays) || item.windowDays < 1)) ||
+      typeof item.method !== 'string' || !['sum','daily-average','weekly-average','latest','max','min'].includes(item.method) ||
+      typeof item.direction !== 'string' || !['higher','lower'].includes(item.direction) ||
+      (item.windowDays !== undefined && (typeof item.windowDays !== 'number' || !Number.isSafeInteger(item.windowDays) || item.windowDays < 1)) ||
       (item.allowAbsence !== undefined && typeof item.allowAbsence !== 'boolean') ||
-      (item.comparator !== undefined && !['>','>=','=','<=','<'].includes(item.comparator)) ||
-      (item.target !== null && !Number.isFinite(item.target)) ||
-      (item.baseline !== null && (!Number.isFinite(item.baseline) || item.target === null ||
+      (item.comparator !== undefined && (typeof item.comparator !== 'string' || !['>','>=','=','<=','<'].includes(item.comparator))) ||
+      (item.target !== null && (typeof item.target !== 'number' || !Number.isFinite(item.target))) ||
+      (item.baseline !== null && (typeof item.baseline !== 'number' || !Number.isFinite(item.baseline) || item.target === null ||
         (item.direction === 'higher' ? item.baseline > item.target : item.baseline < item.target)))) return false;
     ids.add(item.id); return true;
   });

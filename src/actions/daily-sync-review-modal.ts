@@ -42,7 +42,7 @@ export class DailySyncReviewModal extends Modal {
     const selected: Record<string, "current" | "incoming"> = {};
     for (const conflict of item.conflicts) {
       const row = group.createDiv({ cls: "sws-sync-review-row" });
-      row.createEl("div", { text: conflict.path, cls: "sws-sync-review-path" });
+      row.createDiv({ text: conflict.path, cls: "sws-sync-review-path" });
       const compare = row.createDiv({ cls: "sws-sync-review-compare" });
       compare.createEl("pre", { text: `原合并内容\n${shortValue(conflict.current)}` });
       compare.createEl("pre", { text: `另一端修改\n${shortValue(conflict.incoming)}` });
@@ -84,7 +84,7 @@ export class DailySyncReviewModal extends Modal {
     const chosen: Record<string, "current" | "incoming"> = {};
     for (const conflict of item.conflicts) {
       const row = group.createDiv({ cls: "sws-sync-review-row" });
-      row.createEl("div", { cls: "sws-sync-review-path", text: conflict.field });
+      row.createDiv({ cls: "sws-sync-review-path", text: conflict.field });
       const compare = row.createDiv({ cls: "sws-sync-review-compare" });
       compare.createEl("pre", { text: `当前合并内容\n${shortValue(conflict.current)}` });
       compare.createEl("pre", { text: `另一设备的修改\n${shortValue(conflict.incoming)}` });

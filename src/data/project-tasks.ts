@@ -314,7 +314,7 @@ export async function migrateTodayTodoToProjectTask(
   const parsed = parseTodayTodosCore(diaryContent, todoHeading, diaryFile);
   const current = locateTodoTask(parsed, { id: todo.stableId, filePath: diaryFile.path, taskText: todo.text, depth: 0, lineHint: todo.line });
   if (!current || !("endLine" in current)) return { migrated: false, projectTaskId: "", reason: "一般待办已变化，未执行迁移。" };
-  const freshTodo = current as TodayTodo;
+  const freshTodo = current;
   const taskId = projectTaskIdFromTodo(freshTodo);
   const rawLines = diaryContent.split(/\r?\n/).slice(freshTodo.line, freshTodo.endLine);
   const model = parseTodoLine(rawLines[0]);

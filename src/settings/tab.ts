@@ -220,7 +220,7 @@ async function chooseQuickCaptureImage(): Promise<PickedQuickCaptureImage | null
 
 function chooseQuickCaptureImageWithFileInput(): Promise<PickedQuickCaptureImage | null> {
   return new Promise((resolve) => {
-    const input = document.createElement("input");
+    const input = createEl("input");
     input.type = "file";
     input.accept = ".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp,image/x-icon";
     input.hidden = true;
@@ -777,7 +777,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       addSettingIconButton(imageSetting, { icon: "trash-2", label: "清除自定义图片", onClick: async () => {
         const previous = normalizePath(this.plugin.settings.quickCaptureIdentityImagePath || "");
         this.plugin.settings.quickCaptureIdentityImagePath = "";
-        updateIdentityRow();
+        await updateIdentityRow();
         await this.persistSettings();
         if (previous.startsWith(`${QUICK_CAPTURE_MANAGED_IDENTITY_FOLDER}/`)) {
           try { await this.app.vault.adapter.remove(previous); }
@@ -1355,7 +1355,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     this.createSetting(parent, name, desc, key).addText((input) => input
       .setValue(String(this.plugin.settings[key] ?? ""))
       .onChange((value) => {
-        (this.plugin.settings[key] as SmartHomepageSettings[K]) = value as SmartHomepageSettings[K];
+        (this.plugin.settings[key]) = value as SmartHomepageSettings[K];
         this.scheduleSave();
       }));
   }
@@ -1375,7 +1375,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     setting.addToggle((toggle) => toggle
       .setValue(Boolean(this.plugin.settings[key]))
       .onChange(async (value) => {
-        (this.plugin.settings[key] as SmartHomepageSettings[K]) = value as SmartHomepageSettings[K];
+        (this.plugin.settings[key]) = value as SmartHomepageSettings[K];
         setting.settingEl.dispatchEvent(new CustomEvent<boolean>("sws-setting-change", { detail: value }));
         await this.persistSettings();
         if (refresh) await this.plugin.refreshHomepage();
@@ -1394,11 +1394,11 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       let current = String(this.plugin.settings[key] ?? "");
       if (!Object.prototype.hasOwnProperty.call(options, current)) {
         current = entries[0][0];
-        (this.plugin.settings[key] as SmartHomepageSettings[K]) = current as SmartHomepageSettings[K];
+        (this.plugin.settings[key]) = current as SmartHomepageSettings[K];
         this.scheduleSave(refresh);
       }
       dropdown.setValue(current).onChange(async (value) => {
-        (this.plugin.settings[key] as SmartHomepageSettings[K]) = value as SmartHomepageSettings[K];
+        (this.plugin.settings[key]) = value as SmartHomepageSettings[K];
         await this.persistSettings();
         if (refresh) await this.plugin.refreshHomepage();
       });
@@ -1467,7 +1467,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         const valid = inRange && Number.isFinite(value) && value >= min && value <= max;
         input.inputEl.toggleClass("is-invalid", !valid);
         if (!valid) return;
-        (this.plugin.settings[key] as SmartHomepageSettings[K]) = value as SmartHomepageSettings[K];
+        (this.plugin.settings[key]) = value as SmartHomepageSettings[K];
         input.setValue(String(value));
         this.scheduleSave(refresh);
       });
@@ -1990,7 +1990,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
             new Notice("词库至少保留一条。", 2500);
             return;
           }
-          this.plugin.settings[key] = items as SmartHomepageSettings[K];
+          this.plugin.settings[key] = items;
           await this.persistSettings();
           this.display();
         }).open();
@@ -2083,13 +2083,13 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         return;
       }
 
-      const nav = document.createElement("div");
+      const nav = createDiv();
       nav.className = "sws-settings-subnav";
       nav.setAttribute("role", "tablist");
       nav.setAttribute("aria-label", `${settingsCategory(category).label}设置分组`);
       const buttons = new Map<string, HTMLButtonElement>();
       available.forEach((item) => {
-        const button = document.createElement("button");
+        const button = createEl("button");
         button.type = "button";
         button.textContent = item.label;
         button.setAttribute("role", "tab");
@@ -2312,7 +2312,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
   private exportSettings(): void {
     const blob = new Blob([JSON.stringify({ version: this.plugin.manifest.version, settings: this.plugin.settings }, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    const link = createEl("a");
     link.href = url;
     link.download = `smart-homepage-settings-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
@@ -2320,7 +2320,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
   }
 
   private importSettings(): void {
-    const input = document.createElement("input");
+    const input = createEl("input");
     input.type = "file";
     input.accept = ".json,application/json";
     input.addEventListener("change", async () => {

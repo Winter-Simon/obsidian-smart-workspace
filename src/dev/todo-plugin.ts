@@ -482,7 +482,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
 
   private projectReadSettings(): SmartHomepageSettings {
-    const legacySettings = this.legacyProjectHost?.settings as SmartHomepageSettings | undefined;
+    const legacySettings = this.legacyProjectHost?.settings;
     const { diaryFolder, projectFolder } = this.workspaceSettings();
     return { ...structuredClone(DEFAULT_SETTINGS), ...(legacySettings ?? {}), ...this.visualProfile.appearance,
       diaryFolder, projectFolder };

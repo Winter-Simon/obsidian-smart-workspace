@@ -49,7 +49,7 @@ export function resolveLegacyFocusPlugin(pluginManager: unknown): LegacyFocusPlu
   const registry = (pluginManager as { plugins?: Record<string, unknown> } | null)?.plugins;
   const owner = registry?.["smart-workspace"];
   return owner && (typeof owner === "object" || typeof owner === "function")
-    ? owner as LegacyFocusPluginOwner
+    ? owner
     : null;
 }
 

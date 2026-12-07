@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import * as timers from "node:timers";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -148,8 +149,8 @@ function readSmallJson(req: IncomingMessage, res: ServerResponse, consume: (valu
   req.on("end", () => {
     if (size > 2048 || res.destroyed) return;
     try {
-      const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid payload");
+      const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (!isRendererRecord(value)) throw new Error("Invalid payload");
       consume(value);
     } catch { res.writeHead(400); res.end(); }
   });

@@ -129,10 +129,10 @@ export class TodoReminderIndex {
 }
 
 export function todoReminderIndexFor(app: App): TodoReminderIndex {
-  let index = indexes.get(app as object);
+  let index = indexes.get(app);
   if (!index) {
     index = new TodoReminderIndex(app);
-    indexes.set(app as object, index);
+    indexes.set(app, index);
   }
   return index;
 }

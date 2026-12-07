@@ -313,7 +313,7 @@ export class FocusController {
     });
   }
   async stopSmartFocus(sessionId:string,phaseStartedAt?:number):Promise<void>{
-    return this.serial(async()=>{if(this.current?.session.id!==sessionId||!this.current.phase?.smart||this.current.recoveryRequired||(phaseStartedAt!==undefined&&this.current.phase.startedAt!==phaseStartedAt))return;const state=await this.checked();if(!state?.phase?.smart||state.session.id!==sessionId||(phaseStartedAt!==undefined&&state.phase.startedAt!==phaseStartedAt))return;const now=this.runtimeNow();const smart=state.phase.smart;applySmartTransition(state,smartTick(smart.state,now,smart.graceMs),smart.graceMs);applySmartTransition(state,disableSmartFocus(state.phase.smart!.state,now),smart.graceMs);delete state.phase.smart;state.lastHeartbeatAt=now;await this.commit(state)});
+    return this.serial(async()=>{if(this.current?.session.id!==sessionId||!this.current.phase?.smart||this.current.recoveryRequired||(phaseStartedAt!==undefined&&this.current.phase.startedAt!==phaseStartedAt))return;const state=await this.checked();if(!state?.phase?.smart||state.session.id!==sessionId||(phaseStartedAt!==undefined&&state.phase.startedAt!==phaseStartedAt))return;const now=this.runtimeNow();const smart=state.phase.smart;applySmartTransition(state,smartTick(smart.state,now,smart.graceMs),smart.graceMs);applySmartTransition(state,disableSmartFocus(state.phase.smart.state,now),smart.graceMs);delete state.phase.smart;state.lastHeartbeatAt=now;await this.commit(state)});
   }
   async pauseResume(): Promise<void> {
     return this.serial(async () => {
