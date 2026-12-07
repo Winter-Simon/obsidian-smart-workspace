@@ -84,9 +84,7 @@ export function renderFocusOrbPreview(
     'data-face-radius': faceRadius.toFixed(2),
     'data-outer-visible': String(a.outerVisible),
   });
-  svg.style.display = 'block';
-  svg.style.overflow = 'visible';
-  svg.style.flex = 'none';
+  svg.classList.add('sws-focus-orb-preview');
   svg.append(svgElement('circle', { cx: 30, cy: 30, r: faceRadius, fill: face }));
   if (a.outerVisible) svg.append(svgElement('circle', {
     cx: 30, cy: 30, r: a.outerRadius, fill: 'none', stroke: outerColor, 'stroke-width': a.outerStroke,

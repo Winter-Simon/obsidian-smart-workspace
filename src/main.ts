@@ -7,7 +7,7 @@ import { OptimisticSave } from "./utils/optimistic-save";
 import { syncCompletedTodoVisibility } from "./render/modules/todos";
 import { normalizeCalendarReviewLayers } from "./data/calendar-review";
 import { patchTodayFocus, patchTodayMainlineProjection, refreshTodayFocusHistory } from "./render/workspace";
-import { FileSystemAdapter, ItemView, MarkdownPostProcessorContext, Modal, Notice, Plugin, TFile, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
+import { FileSystemAdapter, ItemView, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
 import {
   cloneDefaultSettings,
   DEFAULT_SETTINGS,
@@ -595,7 +595,7 @@ export default class SmartHomepagePlugin extends Plugin {
     if (typeof __SWS_FOCUS_REHEARSAL_VAULT_ROOT__ !== "undefined") return;
     this.initializeFocusHostFlashnoteCapture();
     this.registerFocusHostCommands();
-    const shortcutRuntime = navigator.platform.toLocaleLowerCase().includes("win")
+    const shortcutRuntime = Platform.isWin
       ? resolveElectronGlobalShortcut()
       : null;
     this.globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(shortcutRuntime);
@@ -776,7 +776,8 @@ export default class SmartHomepagePlugin extends Plugin {
         };
         const unsubscribe = this.focusController.subscribe(() => publish());
         this.register(() => unsubscribe());
-        this.registerInterval(window.setInterval(() => publish(true), 60_000));
+        const heartbeat = window.setInterval(() => publish(true), 60_000);
+        this.registerInterval(heartbeat);
         publish(true);
       }
     } catch (error) { console.error("[Smart WorkSpace] Cyberboss bridge initialization unavailable", error); }
@@ -839,10 +840,10 @@ export default class SmartHomepagePlugin extends Plugin {
       }).open()
     });
     this.globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(
-      navigator.platform.toLocaleLowerCase().includes("win") ? resolveElectronGlobalShortcut() : null
+      Platform.isWin ? resolveElectronGlobalShortcut() : null
     );
     this.globalFocusShortcut = new GlobalFlashnoteShortcutController(
-      navigator.platform.toLocaleLowerCase().includes("win") ? resolveElectronGlobalShortcut() : null
+      Platform.isWin ? resolveElectronGlobalShortcut() : null
     );
     this.globalThoughtShortcut = new GlobalFlashnoteShortcutController(this.thoughtDesktop ? resolveElectronGlobalShortcut() : null);
     this.registerGlobalFlashnoteShortcut();
@@ -1027,8 +1028,6 @@ export default class SmartHomepagePlugin extends Plugin {
     this.renderedRoots.forEach((root) => disposeCalendarWorkspace(root));
     this.renderedRoots.clear();
     this.disposeProjectBodyEditor();
-    this.app.workspace.detachLeavesOfType(SMART_WORKSPACE_VIEW);
-    this.app.workspace.detachLeavesOfType(LEGACY_SMART_HOMEPAGE_VIEW);
   }
 
   private installLongTaskObserver(): void {
@@ -3657,7 +3656,7 @@ export default class SmartHomepagePlugin extends Plugin {
   private registerGlobalFlashnoteShortcut(): void {
     if (!this.settings.flashnoteEnabled || !this.settings.globalFlashnoteShortcutEnabled) return;
     const result = this.globalFlashnoteShortcut.enable(this.settings.globalFlashnoteShortcut, () => void this.openFocusedFlashnoteCapture());
-    if (!result.ok && navigator.platform.toLocaleLowerCase().includes("win")) this.noticeGlobalShortcutFailure(result.reason);
+    if (!result.ok && Platform.isWin) this.noticeGlobalShortcutFailure(result.reason);
   }
 
   globalFocusShortcutStatus(): { supported: boolean; registered: boolean; accelerator: string } {
@@ -3684,7 +3683,7 @@ export default class SmartHomepagePlugin extends Plugin {
   private registerGlobalFocusShortcut(): void {
     if (!this.settings.globalFocusShortcutEnabled) return;
     const result = this.globalFocusShortcut.enable(this.settings.globalFocusShortcut, () => this.openGlobalFocusShortcut());
-    if (!result.ok && navigator.platform.toLocaleLowerCase().includes("win")) this.noticeFocusShortcutFailure(result.reason);
+    if (!result.ok && Platform.isWin) this.noticeFocusShortcutFailure(result.reason);
   }
 
   private openGlobalFocusShortcut(): void {

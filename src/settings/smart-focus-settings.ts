@@ -53,11 +53,6 @@ export function mountSmartFocusSettings(
   }));
   const catalogRow=rows.smartFocusCatalog;
   catalogRow.settingEl.classList.add("sws-focus-catalog-setting");
-  catalogRow.settingEl.style.flexWrap="wrap";
-  catalogRow.controlEl.style.width="100%";
-  catalogRow.controlEl.style.flex="1 0 100%";
-  catalogRow.controlEl.style.display="block";
-  catalogRow.controlEl.style.textAlign="left";
   mountSmartFocusCatalogEditor(catalogRow.controlEl,read,host);
   rows.smartFocusGraceMs.addText(input => {
     input.setValue(String(normalizeSmartGraceMs(read().smartFocusGraceMs) / 1000));
@@ -73,7 +68,7 @@ export function mountSmartFocusSettings(
     });
   });
   const pairing = rows.smartFocusBrowserKey;
-  pairing.controlEl.style.flexWrap = "wrap";
+  pairing.controlEl.classList.add("sws-focus-pairing-control");
   const state = pairing.controlEl.createSpan();
   state.setAttribute("role", "status");
   const refresh = () => {

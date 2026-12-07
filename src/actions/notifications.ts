@@ -1,4 +1,4 @@
-import { Notice } from "obsidian";
+import { Notice, Platform } from "obsidian";
 import { buildWindowsToastXml, FLASHNOTE_TOAST_INPUT_ID, parseWindowsToastActivation, SmartNotificationAction, withNotificationContextToken } from "../data/notification-toast";
 import { cacheNotificationImage } from "../data/notification-cache";
 import { WINDOWS_TOAST_SHORTCUT_CODE } from "./windows-toast-shortcut";
@@ -232,7 +232,7 @@ async function sendWindowsToast(
   onInlineCapture?: InlineCaptureHandler,
   onFallbackClick?: (context: NotificationContext) => void
 ): Promise<NotificationResult> {
-  if (!identity || !navigator.platform.toLocaleLowerCase().includes("win")) {
+  if (!identity || !Platform.isWin) {
     return { system: false, reason: "不是 Windows 自定义通知" };
   }
   const requestedAt = Date.now();

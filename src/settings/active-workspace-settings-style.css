@@ -118,3 +118,13 @@
   .sws-focus-orb-preview-stages { grid-template-columns:1fr; }
   .sws-focus-orb-preview-stage { min-height:140px; }
 }
+
+.sws-focus-catalog-setting,
+.sws-focus-pairing-control { flex-wrap: wrap; }
+.sws-focus-catalog-setting > .setting-item-control {
+  width: 100%;
+  flex: 1 0 100%;
+  display: block;
+  text-align: left;
+}
+.sws-focus-orb-preview { display: block; overflow: visible; flex: none; }

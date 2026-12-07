@@ -223,7 +223,7 @@ function chooseQuickCaptureImageWithFileInput(): Promise<PickedQuickCaptureImage
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp,image/x-icon";
-    input.style.display = "none";
+    input.hidden = true;
     document.body.appendChild(input);
     let settled = false;
     const finish = (value: PickedQuickCaptureImage | null): void => {
