@@ -1,0 +1,51 @@
+import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
+import { formatDate, formatTime } from '../utils/date';
+
+/** Shared date/time controls. The caller owns the draft and its single commit. */
+export function mountReminderScheduleFields(parent: HTMLElement, options: {
+  date(): string | null; onDate(value: string | null): void; time: string; now(): Date;
+}) {
+  const doc = parent.ownerDocument;
+  const row = (title: string) => {
+    const label = doc.createElement('label'); label.className = 'sws-p3-reminder-row';
+    const text = doc.createElement('span'); text.textContent = title; label.append(text); parent.append(label); return label;
+  };
+  const dateRow = row('提醒日期'), date = doc.createElement('button');
+  date.type = 'button'; date.setAttribute('aria-label', '选择提醒日期');
+  date.textContent = options.date() ?? '选择日期'; dateRow.append(date);
+  const timeRow = row('提醒时间'), time = doc.createElement('input');
+  time.type = 'time'; time.step = '60'; time.value = options.time; time.setAttribute('aria-label', '提醒时间'); timeRow.append(time);
+  const updateMinimum = () => {
+    const now = options.now();
+    const earliest = new Date(now.getTime());
+    earliest.setSeconds(0, 0);
+    earliest.setMinutes(earliest.getMinutes() + 1);
+    const selectedDate = options.date();
+    if (selectedDate !== formatDate(now)) {
+      time.disabled = false;
+      time.removeAttribute('min');
+      time.removeAttribute('title');
+      return;
+    }
+    if (formatDate(earliest) !== selectedDate) {
+      time.disabled = true;
+      time.removeAttribute('min');
+      time.title = '今天已没有可用的未来时间，请选择明天或更晚日期。';
+      return;
+    }
+    time.disabled = false;
+    time.removeAttribute('title');
+    time.min = formatTime(earliest);
+  };
+  let picker: SharedDatePickerHandle | null = null;
+  date.addEventListener('click', () => {
+    picker?.dispose();
+    picker = openSharedDatePicker({ anchor: date, currentDate: options.date(), minDate: formatDate(options.now()), onConfirm(value) {
+      options.onDate(value); date.textContent = value ?? '选择日期'; updateMinimum();
+    } });
+  });
+  time.addEventListener('focus', updateMinimum);
+  time.addEventListener('change', updateMinimum);
+  updateMinimum();
+  return { dateRow, date, timeRow, time, dispose() { picker?.dispose(); picker = null; } };
+}

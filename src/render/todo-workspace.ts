@@ -1,0 +1,2056 @@
+import { Menu, Notice, setIcon } from 'obsidian';
+import { copy, type Todo, type TodoChild } from '../todo/model';
+import { pathToNode } from '../todo/domain';
+import type { TodoRequest } from '../todo/transactions';
+import { localDateAt, type MetricDefinition, type MetricObservation } from '../todo/metric-evaluator';
+import type { NewTodo } from '../todo/model';
+import { TodoWorkspacePresenter, type TodoWorkspacePort } from './todo-workspace-presenter';
+import { attachQueueLiveDrag } from './queue-live-drag';
+import { mountTodoRoutePanels, type PlannerSources } from './todo-workspace-routes';
+import { flushProjectDescriptionDrafts } from './project-canonical-panel';
+import { createTodayTaskCardElements, bindTodayTaskCardBehavior } from './today-card-elements';
+import { mountTaskDeleteConfirmation } from './today-delete-confirmation';
+import { mountTaskEstimatePicker } from './today-estimate-picker';
+import { createInspectorDescriptionDraftSession } from './today-inspector-drafts';
+import { mountTodayProjectPicker } from './today-project-picker';
+import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
+import { mountTodoReminderPanel, retryTodoReminderUpdate } from './todo-reminder-panel';
+import { projectTodoDateLabel, projectTodoRows, type ProjectTodoRow } from './project-todo-timeline';
+import { mountTodoRecurrenceInspector } from './todo-recurrence-inspector';
+import { createTodayInspectorChildRow, bindTodayInspectorChildRowBehavior, createTodayInspectorSection as section, fillInspectorHeading } from './today-inspector-elements';
+import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from './today-workbench-elements';
+import { parseDateOnly } from '../utils/date';
+import type { ConfirmedTodoFocusState, FocusWorkspacePort } from '../focus/workspace-bridge';
+import type { FocusSession } from '../focus/types';
+import type { JourneyReadSources } from '../data/journey-read-sources';
+import { newQuantityMetric, quantityMetricOperation } from '../todo/quantity-metric';
+import { actualTimeProjection, createTodoCompletionResolver, quantityCompletionDecision, toggleCompletionDecision } from './todo-actual-time';
+import { mountActualTimeDialog } from './today-actual-time-dialog';
+import { mountInspectorFocusTime } from './focus-time-component';
+import { mountInspectorSmartFocus, type SmartFocusDefaults } from './smart-focus-rule-editor';
+import { formatFocusDuration } from '../focus/time-projection';
+import { mountTodoInlineQuantity, type TodoInlineQuantityState } from './todo-inline-quantity';
+import type { SmartHomepageSettings } from '../settings/model';
+
+function isReminderPatch(request: TodoRequest): request is Extract<TodoRequest, { kind: 'patch' }> & { patch: { reminderAt: string } } {
+  return request.kind === 'patch' && typeof request.patch.reminderAt === 'string' && Object.keys(request.patch).length === 1;
+}
+
+/** UI transport contract only. SW-003 owns restore-child validation and persistence. */
+export interface RestoreChildUiIntent {
+  rootId: string;
+  childId: string;
+  parentId: string;
+  index: number;
+  subtree: TodoChild;
+  deletionEventId: string;
+}
+/** SW-013: a Project execution page mounts this same workbench, scoped by the
+ * Project identity. The Project surface supplies no renderer, card form, data
+ * source or writer of its own - only the Project commands the scope needs. */
+export interface TodoWorkspaceProjectScope {
+  /** Only Todos carrying this canonical Project identity are projected. */
+  projectId: string;
+  /** Display name used by the scoped capture and empty copy. */
+  name?: string;
+  /**
+   * Persist a complete canonical Project order (`projectPort` project-reorder),
+   * spanning scheduled + unscheduled + completed roots. `base` is the order the
+   * list showed; `next` is the order after the gesture. The scoped list never
+   * falls back to a per-date reorder: a mixed-date list has no date scope.
+   */
+  reorder?: (base: readonly string[], next: readonly string[]) => Promise<void>;
+  /**
+   * Create a root through the atomic Project command, which also advances the
+   * Project-order causal head. A plain `create` would append to the derived
+   * project order without that head, so a cold reopen could replay the order
+   * out of causal order.
+   */
+  create?: (title: string, todoId: string, commandId: string) => Promise<unknown>;
+  createQuantity?: (input: NewTodo, definition: MetricDefinition, openingObservation: MetricObservation) => Promise<unknown>;
+  /** Move a Todo to another Project (or clear it) through the Project port so
+   * the atomic transfer token can be undone. */
+  assignProject?: (todoId: string, targetProjectId: string | null) => Promise<void>;
+  /** Explicit feedback for a rejected scoped gesture. Never a silent bounce. */
+  report?: (message: string) => void;
+}
+export interface TodoWorkspaceViewOptions {
+  appearance?: Partial<SmartHomepageSettings>;
+  onUnavailable?: (message: string) => void;
+  now?: () => Date; retryDelays?: number[]; preferenceKey: string;
+  projects?: readonly { id: string; name: string; icon?: string; tone?: string }[]; onFocus?: (todoId: string) => void;
+  onOpenProject?: (projectId: string) => void;
+  /** Inject only after SW-003 publishes a receipt-backed identity-preserving restore-child command. */
+  onRestoreChild?: (intent: RestoreChildUiIntent) => Promise<{ eventId: string }>;
+  /** Read-only projection of confirmed Focus facts, keyed by stable Todo ID. */
+  confirmedFocusMinutes?: (todoId: string) => number | null;
+  /** Tri-state Focus history avoids treating loading/error as a confirmed zero. */
+  confirmedTodoFocus?: (todoId: string) => ConfirmedTodoFocusState;
+  confirmedFocusSessions?: (todoId: string) => readonly FocusSession[] | null;
+  smartFocusSettings?: () => SmartFocusDefaults;
+  retryFocusHistory?: () => Promise<void>;
+  journeySources?: JourneyReadSources;
+  confirmedFocusHistory?: FocusWorkspacePort['confirmedHistory'];
+  /** Project-level Focus uses the same engine and confirmed history cache. */
+  onFocusProject?: (projectId: string) => void;
+  confirmedProjectFocusMinutes?: (projectId: string) => number | null;
+  /** History-only notification; must not be wired to the one-second tick stream. */
+  subscribeFocusHistory?: (listener: () => void) => () => void;
+  planner?: PlannerSources;
+  initialDrafts?: ReadonlyArray<readonly [string, { value: string; dirty: boolean; error: boolean; baseHeads: readonly string[] }]>;
+  initialSelectedId?: string | null;
+  /** The isolated session can keep unconfirmed intents across ItemView remounts. */
+  presenter?: TodoWorkspacePresenter;
+  /** The actual V1 Shell owns branding, navigation and page context. */
+  inheritedShell?: boolean;
+  statisticsHeader?: HTMLElement;
+  onProjection?: (todos: readonly Todo[]) => void;
+  /** Present the same Today workbench as one Project's execution surface. The
+   * Filter is the only Project-specific input; capture, cards, Inspector,
+   * selection, undo and every command stay identical to Today. */
+  projectScope?: TodoWorkspaceProjectScope;
+}
+/** Canonical Todo IDs are generated by the owner. The scoped capture uses the
+ * same ID space as every other Today adapter; it never reuses a Project order key. */
+function newTodoId(win: Window): string {
+  const cryptoApi = win.crypto ?? globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+const minInspectorWidth = 300;
+const maxInspectorWidth = 530;
+const inspectorRailWidth = 24;
+// Keep the list above its 355 px compact-card breakpoint after 48 px of padding.
+const minTodoListWidth = 404;
+const minSplitWidth = minTodoListWidth + inspectorRailWidth + minInspectorWidth;
+const calendarInspectorBreakpoint = 820;
+let nextSidebarId = 0;
+/** P3 isolated product surface. Reuses the accepted compact UI vocabulary and
+ * live-drag implementation; all entity writes go through the injected runtime. */
+export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePort, options: TodoWorkspaceViewOptions) {
+  const doc = parent.ownerDocument, win = doc.defaultView!;
+  const projectScopeId = options.projectScope?.projectId ?? null;
+  const projectScope = options.projectScope;
+  const projectScoped = projectScopeId !== null;
+  const projectLabel = options.projectScope?.name ?? '项目';
+  const ui = options.presenter ?? new TodoWorkspacePresenter(runtime, { ...(options.now ? { now: options.now } : {}), ...(options.retryDelays ? { retryDelays: options.retryDelays } : {}) });
+  // Only a runtime with the SW-003 canonical Project port can enable the
+  // identity-preserving restore command by default. Never start a second writer.
+  const restoreChild = options.onRestoreChild ?? (typeof runtime.projectPort === 'function'
+    ? (intent: RestoreChildUiIntent) => ui.send({ kind: 'restore-child', todoId: intent.rootId,
+        targetId: intent.childId, removedBy: intent.deletionEventId,
+        at: (options.now ?? (() => new Date()))().toISOString() }, runtime.revision(intent.rootId))
+    : undefined);
+  const element = <K extends keyof HTMLElementTagNameMap>(tag: K, host: HTMLElement, cls = '', text = ''): HTMLElementTagNameMap[K] => {
+    const node = doc.createElement(tag); node.className = cls; node.textContent = text; host.append(node); return node;
+  };
+  const button = (host: HTMLElement, label: string, action: () => void, icon?: string, text = '') => {
+    const node = element('button', host, '', text); node.type = 'button'; node.setAttribute('aria-label', label); node.title = label;
+    if (icon) setIcon(node, icon); node.addEventListener('click', () => { if (!closing) action(); }); return node;
+  };
+  const root = element('div', parent, 'sws-r1-today sws-p3-isolated sws-p3-product-layout');
+  if (projectScoped) { root.dataset.route = 'project'; root.dataset.projectScope = projectScopeId; }
+  const deletionConfirmation = mountTaskDeleteConfirmation(root);
+  const actualTimeDialog = mountActualTimeDialog(root);
+  const descendantCount = (node: TodoChild): number => node.children.reduce((sum, child) => sum + 1 + descendantCount(child), 0);
+  if (!options.inheritedShell && !projectScoped) {
+    element('div', root, 'sws-p3-brand', 'Smart WorkSpace');
+    element('div', root, 'sws-p3-notice', runtime.isolationNotice);
+  } else { root.dataset.v1Shell = 'true'; root.setAttribute('aria-label', runtime.isolationNotice ?? ''); }
+  const { layout, main, header, pageTitle } = createTodayLayout(root);
+  // The Project page owns its own dossier heading and the collapsible overview
+  // bar, so the embedded workbench must not repeat a second page title.
+  if (projectScoped) header.hidden = true;
+  if (!options.inheritedShell && !projectScoped) button(header, '重新读取已确认任务', () => { void runtime.refresh().catch(() => {}); }, 'refresh-cw');
+  const { form, input, errorFeedback: errors } = createTodayCapture(main);
+  type QuantityIcon = SmartHomepageSettings['quantityTodoIcon'];
+  const quantityIconNames: Record<QuantityIcon, string> = {
+    growth: 'chart-no-axes-column-increasing', ruler: 'ruler', gauge: 'gauge',
+  };
+  let quantityIcon: QuantityIcon = options.appearance?.quantityTodoIcon ?? 'growth';
+  const activeQuantityIcon = () => quantityIconNames[quantityIcon];
+  const paintQuantityIcon = (host: HTMLElement, icon = activeQuantityIcon()) => {
+    if (host.dataset.quantityIcon === icon) return;
+    host.replaceChildren();
+    setIcon(host, icon);
+    host.dataset.quantityIcon = icon;
+  };
+  // Fast creation always starts as an ordinary Todo. Type, target and unit are
+  // configured in the Inspector after creation, not in a second capture form.
+  root.append(errors); // Shared Inspector failures stay reachable when a route hides capture.
+  errors.removeAttribute('role'); errors.removeAttribute('aria-live');
+  const failureGroup = doc.createElement('details'); failureGroup.className = 'sws-p3-failure-group';
+  const failureSummary = element('summary', failureGroup);
+  failureSummary.setAttribute('aria-live', 'polite');
+  const failureList = element('ol', failureGroup, 'sws-p3-failure-list');
+  let failureSignature = '', failureCount = 0;
+  const undoHost = element('div', main, 'sws-p3-undo');
+  let undoAction: (() => Promise<unknown>) | null = null;
+  let undoValidity: (() => boolean) | null = null;
+  let undoBusy = false, undoTimer: number | undefined;
+  let groupHeading: HTMLElement | null = null, groupHasActiveTasks = false;
+  const refreshUndoHost = () => {
+    undoHost.hidden = undoAction === null;
+    if (groupHeading) groupHeading.hidden = !groupHasActiveTasks && undoAction === null;
+  };
+  const dismissUndo = () => {
+    if (undoTimer !== undefined) win.clearTimeout(undoTimer);
+    undoTimer = undefined; undoAction = null; undoValidity = null; undoBusy = false;
+    undoButton.disabled = false; undoButton.hidden = true; refreshUndoHost();
+  };
+  const undoButton = button(undoHost, '撤销最近删除', () => {
+    if (!undoAction || undoBusy) return;
+    undoBusy = true; undoButton.disabled = true; undoButton.title = '正在撤销…';
+    void undoAction().then(dismissUndo).catch(() => {
+      undoBusy = false; undoButton.disabled = false; undoButton.title = '撤销失败，点击重试';
+    });
+  }, 'undo-2');
+  undoButton.classList.add('sws-p3-undo-button');
+  undoButton.hidden = true; undoHost.hidden = true;
+  const showUndo = (action: () => Promise<unknown>, isValid?: () => boolean) => {
+    if (undoTimer !== undefined) win.clearTimeout(undoTimer);
+    undoAction = action; undoValidity = isValid ?? null; undoBusy = false; undoButton.disabled = false;
+    undoButton.hidden = false; undoButton.title = '撤销删除'; refreshUndoHost();
+    undoTimer = win.setTimeout(() => { if (!undoBusy) dismissUndo(); }, 8000);
+  };
+  const list = element('div', main, 'sws-r1-today-list sws-p3-today-list');
+  const empty = element('div', list, 'sws-r1-today-empty', projectScoped
+    ? `${projectLabel}还没有任务。从上方新建一项。`
+    : '还没有今日任务。从上方新建一项，开始今天的工作。');
+  const groupHeadingElement = element('div', list, 'sws-r1-today-group-heading');
+  groupHeading = groupHeadingElement;
+  element('span', groupHeadingElement, '', '待办');
+  const groupCount = element('span', groupHeadingElement, 'sws-r1-today-group-count');
+  groupHeadingElement.append(undoHost);
+  const activeList = element('div', list, 'sws-r1-today-group sws-p3-active');
+  const projectGroups = new Map<string, { section: HTMLElement; heading: HTMLElement; list: HTMLElement }>();
+  const projectRows = new Map<string, ProjectTodoRow>();
+  let projectDate = '';
+  const projectTimeline = projectScoped ? element('div', list, 'sws-p3-project-timeline') : null;
+  if (projectScoped) {
+    activeList.hidden = true;
+    groupCount.hidden = true;
+    groupHeadingElement.firstElementChild?.remove();
+  }
+  const complete = element('details', list, 'sws-r1-today-finished sws-p3-completed');
+  if (projectScoped) complete.dataset.timeGroup = 'completed';
+  const completeSummary = element('summary', complete);
+  const completeChevron = element('span', completeSummary, 'sws-p3-completed-chevron');
+  completeChevron.setAttribute('aria-hidden', 'true'); setIcon(completeChevron, 'chevron-right');
+  const completeCaption = element('span', completeSummary, '', '已完成');
+  const completeLabel = element('span', completeSummary, 'sws-p3-completed-count', '0');
+  const completeList = element('div', complete, 'sws-r1-today-group');
+  const { split: splitter, inspector: aside } = createTodayInspectorPane(layout);
+  aside.classList.add('sws-r1-today-inspector');
+  aside.id = `sws-p3-sidebar-${++nextSidebarId}`;
+  const rail = element('div', layout, 'sws-p3-sidebar-rail'); layout.insertBefore(rail, splitter); rail.append(splitter);
+  const inspector = element('div', aside, 'sws-p3-task-inspector');
+  const inspectorEmpty = element('p', aside, 'sws-p3-inspector-empty', '选择待办以查看详情'); inspectorEmpty.hidden = true;
+  const calendarSidebar = element('div', aside, 'sws-p3-calendar-sidebar'); calendarSidebar.hidden = true;
+  const cards = new Map<string, ReturnType<typeof makeCard>>();
+  const drags = new Map<HTMLElement, { signature: string; dispose(): void }>();
+  const expanded = new Set<string>();
+  const draftSession = createInspectorDescriptionDraftSession({
+    confirmed: id => runtime.query.get(id)?.description ?? null,
+    revision: id => runtime.revision(id),
+    write: (id, value, heads) => ui.send({ kind: 'patch', todoId: id, patch: { description: value } }, [...heads]),
+    failed: id => {
+      const entry = ui.failures.find(({ command }) =>
+        command.request.kind === 'patch' && command.request.todoId === id &&
+        typeof command.request.patch.description === 'string');
+      if (!entry || entry.command.request.kind !== 'patch') return null;
+      return { commandId: entry.command.commandId, value: entry.command.request.patch.description! };
+    },
+    retry: commandId => ui.retry(commandId),
+  }, options.initialDrafts);
+  const place = (host: HTMLElement, nodes: HTMLElement[]) => {
+    // A confirmation must not restore the pre-gesture DOM order under the pointer.
+    if (host.classList.contains('is-queue-live-dragging')) return;
+    const focused = doc.activeElement;
+    let next = host.firstElementChild;
+    for (const node of nodes) { if (node === next) next = next.nextElementSibling; else host.insertBefore(node, next); }
+    if (focused instanceof win.HTMLElement && focused.matches('.sws-r1-today-detail-child[tabindex]')
+      && doc.activeElement !== focused && host.contains(focused)) focused.focus({ preventScroll: true });
+  };
+  let inspectorId: string | null = null, disposed = false, closing = false, composing = false;
+  let disposeInspectorLayout = () => {};
+  let scopeDate: string | null = null;
+  let calendarPaneMotion: Animation | undefined;
+  let calendarPaneDate: string | null = null;
+  let calendarPaneTask: string | null = null;
+  let skipCalendarPaneMotion = false;
+  let collapsed = ui.selectedId === null, calendarMode = false, calendarDay = false, openCalendarDay: (() => void) | undefined;
+  let closeCalendarDay: (() => void) | undefined;
+  let todaySelection: string | null = null, todayCollapsed = false;
+  let lastSelectedId: string | null = ui.selectedId;
+  let outsideTodayDetail: string | null = null;
+  let sidebarOpen = false, sidebarExitTimer: number | undefined;
+  const inspectorHistoryKey = '__swsTodoInspector';
+  const inspectorHistoryBaseKey = '__swsTodoInspectorBase';
+  const inspectorHistoryOwner = newTodoId(win);
+  type InspectorHistoryMarker = { owner: string; todoId: string; route: string };
+  let inspectorHistoryEntry = false, inspectorForwardAvailable = false, applyingInspectorHistory = false;
+  let inspectorHistoryRoute = '';
+  const currentRoute = () => root.dataset.route ?? 'today';
+  const readInspectorHistoryMarker = (state: unknown): InspectorHistoryMarker | null => {
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return null;
+    const marker = (state as Record<string, unknown>)[inspectorHistoryKey];
+    if (!marker || typeof marker !== 'object' || Array.isArray(marker)) return null;
+    const value = marker as Record<string, unknown>;
+    return value.owner === inspectorHistoryOwner && typeof value.todoId === 'string' && typeof value.route === 'string'
+      ? { owner: inspectorHistoryOwner, todoId: value.todoId, route: value.route } : null;
+  };
+  const readInspectorHistoryBaseMarker = (state: unknown): { owner: string; route: string } | null => {
+    if (!state || typeof state !== 'object' || Array.isArray(state)) return null;
+    const marker = (state as Record<string, unknown>)[inspectorHistoryBaseKey];
+    if (!marker || typeof marker !== 'object' || Array.isArray(marker)) return null;
+    const value = marker as Record<string, unknown>;
+    return value.owner === inspectorHistoryOwner && typeof value.route === 'string'
+      ? { owner: inspectorHistoryOwner, route: value.route } : null;
+  };
+  const writeInspectorHistory = (todoId: string, replace: boolean) => {
+    const state = win.history.state;
+    const base = state && typeof state === 'object' && !Array.isArray(state) ? state as Record<string, unknown> : {};
+    const route = currentRoute();
+    const marker = { owner: inspectorHistoryOwner, todoId, route };
+    try {
+      if (replace) win.history.replaceState({ ...base, [inspectorHistoryKey]: marker }, '', win.location.href);
+      else {
+        const baseState: Record<string, unknown> = {
+          ...base, [inspectorHistoryBaseKey]: { owner: inspectorHistoryOwner, route },
+        };
+        delete baseState[inspectorHistoryKey];
+        win.history.replaceState(baseState, '', win.location.href);
+        win.history.pushState({ ...baseState, [inspectorHistoryKey]: marker }, '', win.location.href);
+      }
+      inspectorHistoryEntry = true; inspectorForwardAvailable = false; inspectorHistoryRoute = route;
+    } catch { inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = ''; }
+  };
+  let inspectorHistoryPaused = false;
+  const syncInspectorHistorySelection = (previousId: string | null, nextId: string | null) => {
+    if (applyingInspectorHistory || inspectorHistoryPaused) return;
+    const route = currentRoute();
+    if (nextId !== null) {
+      if (!root.classList.contains('is-narrow') || calendarMode || !['today', 'inbox', 'project'].includes(route)) return;
+      const marker = readInspectorHistoryMarker(win.history.state);
+      const replace = inspectorHistoryEntry && inspectorHistoryRoute === route && marker?.route === route;
+      writeInspectorHistory(nextId, replace);
+    } else if (previousId !== null && inspectorHistoryEntry) {
+      const marker = readInspectorHistoryMarker(win.history.state);
+      if (marker?.route === route && inspectorHistoryRoute === route) win.history.back();
+      else { inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = ''; }
+    }
+  };
+  const markInspectorPopState = (event: PopStateEvent) => {
+    (event as PopStateEvent & { __swsTodoInspectorHandled?: boolean }).__swsTodoInspectorHandled = true;
+  };
+  const onInspectorPopState = (event: PopStateEvent): boolean => {
+    const marker = readInspectorHistoryMarker(event.state), baseMarker = readInspectorHistoryBaseMarker(event.state), route = currentRoute();
+    if (marker) {
+      // Another SW route owns this history entry. Let the inherited shell restore
+      // that route first; it will then ask this workbench to restore the detail.
+      if (marker.route !== route) return false;
+      inspectorHistoryEntry = true; inspectorForwardAvailable = false; inspectorHistoryRoute = route;
+      markInspectorPopState(event);
+      if (!runtime.query.get(marker.todoId)) {
+        inspectorHistoryEntry = false; inspectorHistoryRoute = '';
+        win.history.back();
+        return true;
+      }
+      applyingInspectorHistory = true; collapsed = false;
+      if (ui.selectedId !== marker.todoId) ui.select(marker.todoId); else render();
+      applyingInspectorHistory = false;
+      return true;
+    }
+    if (baseMarker?.route === route) {
+      inspectorHistoryEntry = false; inspectorForwardAvailable = true; inspectorHistoryRoute = route;
+      markInspectorPopState(event);
+      applyingInspectorHistory = true; collapsed = true;
+      if (ui.selectedId !== null) ui.select(null); else render();
+      applyingInspectorHistory = false;
+      return true;
+    }
+    if (inspectorHistoryEntry && inspectorHistoryRoute !== route) {
+      inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = '';
+    } else if (inspectorForwardAvailable && inspectorHistoryRoute !== route) {
+      inspectorForwardAvailable = false; inspectorHistoryRoute = '';
+    }
+    return false;
+  };
+  const onInspectorAuxClick = (event: MouseEvent) => {
+    if (inspectorHistoryPaused) return;
+    const route = currentRoute(), marker = readInspectorHistoryMarker(win.history.state);
+    if (event.button === 3 && inspectorHistoryEntry && inspectorHistoryRoute === route && marker?.route === route) {
+      event.preventDefault(); event.stopImmediatePropagation(); win.history.back();
+    } else if (event.button === 4 && inspectorForwardAvailable && inspectorHistoryRoute === route) {
+      event.preventDefault(); event.stopImmediatePropagation(); win.history.forward();
+    }
+  };
+  const restoreInspectorHistoryFromCurrentState = () => {
+    const marker = readInspectorHistoryMarker(win.history.state);
+    if (!marker || marker.route !== currentRoute() || !runtime.query.get(marker.todoId)) return false;
+    inspectorHistoryEntry = true; inspectorForwardAvailable = false; inspectorHistoryRoute = marker.route;
+    applyingInspectorHistory = true; collapsed = false;
+    if (ui.selectedId !== marker.todoId) ui.select(marker.todoId); else render();
+    applyingInspectorHistory = false;
+    return true;
+  };
+  const restoreInspectorSelectionWithoutHistory = (todoId: string) => {
+    if (!runtime.query.get(todoId)) return false;
+    const baseMarker = readInspectorHistoryBaseMarker(win.history.state);
+    inspectorHistoryEntry = false; inspectorForwardAvailable = baseMarker !== null;
+    inspectorHistoryRoute = baseMarker?.route ?? currentRoute();
+    applyingInspectorHistory = true; collapsed = false;
+    if (ui.selectedId !== todoId) ui.select(todoId); else render();
+    applyingInspectorHistory = false;
+    return true;
+  };
+  if (!options.inheritedShell) win.addEventListener('popstate', onInspectorPopState, true);
+  // Window capture runs before the inherited shell's document-level handler,
+  // so a side-button Back closes the Inspector before it can leave Inbox.
+  win.addEventListener('auxclick', onInspectorAuxClick, true);
+  const stopSidebarExit = () => {
+    if (sidebarExitTimer !== undefined) win.clearTimeout(sidebarExitTimer);
+    sidebarExitTimer = undefined;
+    root.classList.remove('is-inspector-exiting', 'is-narrow-detail-exiting');
+  };
+  // Closing clears the task selection. The next click (even on the same card)
+  // must reopen, without exposing an empty Inspector toggle.
+  const collapseSidebar = () => {
+    collapsed = true;
+    if (calendarMode && closeCalendarDay) closeCalendarDay();
+    else if (ui.selectedId !== null) {
+      const card = cards.get(ui.selectedId)?.host.querySelector<HTMLElement>('.sws-r1-card-body');
+      ui.select(null);
+      card?.focus({ preventScroll: true });
+    }
+    else render();
+  };
+  const toggleSidebar = button(rail, '收起侧栏', collapseSidebar, 'chevron-right');
+  toggleSidebar.className = 'sws-p3-sidebar-toggle';
+  toggleSidebar.setAttribute('aria-controls', aside.id);
+  let updateInspector: ((todo: Todo) => void) | null = null;
+  let preferredInspectorWidth = 400;
+  let surfaceWidth = 0;
+  const preference = `sws-isolated-todo-width:${options.preferenceKey}`;
+  const disclosureKey = (name: string) => `sws-isolated-todo-${name}:${options.preferenceKey}`;
+  const readDisclosure = (name: string) => {
+    try { return win.localStorage.getItem(disclosureKey(name)) === 'open'; } catch { return false; }
+  };
+  const rememberDisclosure = (details: HTMLDetailsElement, name: string) => {
+    details.open = readDisclosure(name);
+    details.querySelector('summary')!.addEventListener('click', event => {
+      event.preventDefault();
+      details.open = !details.open;
+      try { win.localStorage.setItem(disclosureKey(name), details.open ? 'open' : 'closed'); } catch { /* optional UI preference */ }
+    });
+  };
+  rememberDisclosure(complete, 'completed');
+  try {
+    const saved = Number(win.localStorage.getItem(preference));
+    if (saved >= minInspectorWidth && saved <= maxInspectorWidth) preferredInspectorWidth = Math.round(saved);
+  } catch { /* optional presentation preference */ }
+  const availableInspectorWidth = () => !calendarMode && surfaceWidth >= minSplitWidth
+    ? Math.min(maxInspectorWidth, Math.floor(surfaceWidth - minTodoListWidth - inspectorRailWidth))
+    : maxInspectorWidth;
+  const currentInspectorWidth = () => Math.min(preferredInspectorWidth, availableInspectorWidth());
+  const applyInspectorWidth = () => {
+    const width = currentInspectorWidth();
+    layout.style.setProperty('--sws-p3-inspector-width', `${width}px`);
+    layout.style.setProperty('--sws-r1-today-inspector-width', `${width}px`);
+    splitter.setAttribute('aria-valuemax', String(availableInspectorWidth()));
+    splitter.setAttribute('aria-valuenow', String(width));
+  };
+  const saveInspectorWidth = () => {
+    try { win.localStorage.setItem(preference, String(preferredInspectorWidth)); } catch { /* optional presentation preference */ }
+  };
+  const resizeInspector = (next: number) => {
+    const width = Math.max(minInspectorWidth, Math.min(availableInspectorWidth(), Math.round(next)));
+    if (width === currentInspectorWidth()) return false;
+    preferredInspectorWidth = width;
+    applyInspectorWidth();
+    return true;
+  };
+  applyInspectorWidth();
+  splitter.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    if (resizeInspector(currentInspectorWidth() + (event.key === 'ArrowLeft' ? 20 : -20))) saveInspectorWidth();
+  });
+  splitter.addEventListener('pointerdown', event => { if (event.button !== 0) return; event.preventDefault(); splitter.setPointerCapture(event.pointerId); splitter.classList.add('is-dragging'); });
+  splitter.addEventListener('pointermove', event => { if (splitter.hasPointerCapture(event.pointerId)) resizeInspector(layout.getBoundingClientRect().right - event.clientX); });
+  splitter.addEventListener('lostpointercapture', () => splitter.classList.remove('is-dragging'));
+  splitter.addEventListener('pointerup', event => { if (splitter.hasPointerCapture(event.pointerId)) { splitter.releasePointerCapture(event.pointerId); saveInspectorWidth(); } });
+  function updateNarrowDetail() {
+    const narrow = root.classList.contains('is-narrow') && !calendarMode;
+    const detailOpen = narrow && sidebarOpen && ui.selectedId !== null;
+    const detailExiting = narrow && !sidebarOpen && root.classList.contains('is-inspector-exiting');
+    const detailSurface = detailOpen || detailExiting;
+    root.classList.toggle('is-narrow-task-detail', detailSurface);
+    root.classList.toggle('is-narrow-detail-exiting', detailExiting);
+    main.inert = detailSurface;
+    if (detailSurface) main.setAttribute('aria-hidden', 'true'); else main.removeAttribute('aria-hidden');
+    toggleSidebar.setAttribute('aria-label', detailOpen ? '返回待办列表' : '收起侧栏');
+    toggleSidebar.title = detailOpen ? '返回待办列表' : '收起侧栏';
+    splitter.inert = detailSurface;
+  }
+  const updateResponsiveLayout = () => {
+    const width = root.getBoundingClientRect().width;
+    if (width === 0) return;
+    surfaceWidth = width;
+    applyInspectorWidth();
+    const wasNarrow = root.classList.contains('is-narrow');
+    const narrow = width < (calendarMode ? calendarInspectorBreakpoint : minSplitWidth);
+    root.classList.toggle('is-narrow', narrow);
+    updateNarrowDetail();
+    if (narrow && !wasNarrow && sidebarOpen && ui.selectedId !== null)
+      syncInspectorHistorySelection(null, ui.selectedId);
+  };
+  const observer = new ResizeObserver(updateResponsiveLayout);
+  observer.observe(root);
+  const localToday = () => { const date = (options.now ?? (() => new Date()))(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+  const today = () => scopeDate ?? localToday();
+  const focusState = (todoId: string): ConfirmedTodoFocusState => {
+    if (options.confirmedTodoFocus) return options.confirmedTodoFocus(todoId);
+    const minutes = options.confirmedFocusMinutes?.(todoId);
+    return { status: 'ready', seconds: typeof minutes === 'number' && Number.isFinite(minutes) ? Math.max(0, minutes * 60) : 0,
+      sessionCount: typeof minutes === 'number' && minutes > 0 ? 1 : 0 };
+  };
+  const resolveActualTime = createTodoCompletionResolver({
+    dialog: actualTimeDialog,
+    read: id => !closing && !disposed ? ui.tasks().find(item => item.todoId === id) : undefined,
+    focusState,
+    retryFocusHistory: options.retryFocusHistory,
+    onUnavailable: options.onUnavailable,
+  });
+  const awaitingOccurrence = (id: string): boolean => {
+    if (!projectScoped) return false;
+    const row = projectRows.get(id);
+    if (row) return row.waiting;
+    const occurrence = runtime.query.get(id)?.occurrence;
+    return Boolean(occurrence && occurrence.originScheduledDate > projectDate);
+  };
+  const toggleTodo = async (rootId: string, targetId: string) => {
+    const todo = ui.tasks().find(item => item.todoId === rootId);
+    if (!todo || awaitingOccurrence(rootId)) return;
+    await resolveActualTime(todo, state => toggleCompletionDecision(todo, targetId, state),
+      minutes => ui.toggle(rootId, targetId, minutes), true);
+  };
+  /** Explicit detail intent. Plain Presenter selection must not force a Planner pane open. */
+  const openTodoDetail = (todoId: string, { outsideToday = false } = {}) => {
+    if (disposed || closing || root.dataset.route === 'planner' || !runtime.query.get(todoId)) return;
+    outsideTodayDetail = outsideToday ? todoId : null;
+    collapsed = false;
+    ui.select(todoId);
+    render();
+  };
+  const routePanels = projectScoped ? null : mountTodoRoutePanels(root, main, pageTitle, ui, {
+    today, preferenceKey: options.preferenceKey, projects: options.projects, externalNavigation: options.inheritedShell, planner: options.planner,
+    onOpenProject: options.onOpenProject, onOpenTodoDetail: openTodoDetail,
+    onFocusProject: options.onFocusProject,
+    confirmedProjectFocusMinutes: options.confirmedProjectFocusMinutes, onRouteChange: () => render(),
+    confirmedTodoFocus: focusState, confirmedFocusSessions: options.confirmedFocusSessions,
+    journeySources: options.journeySources, retryFocusHistory: options.retryFocusHistory, now: options.now,
+    confirmedFocusHistory: options.confirmedFocusHistory, statisticsHeader: options.statisticsHeader,
+    onToggle: toggleTodo,
+  });
+  const submit = (action: Promise<unknown>) => { void action.catch(() => {}); };
+  input.addEventListener('compositionstart', () => { composing = true; }); input.addEventListener('compositionend', () => { composing = false; });
+  input.addEventListener('keydown', event => { if (event.key === 'Enter' && (composing || event.isComposing)) event.preventDefault(); });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (closing || composing || !input.value.trim()) return;
+    const title = input.value.trim();
+    input.value = ''; input.focus({ preventScroll: true });
+    // The scoped Project capture uses the same shared form; the command is the
+    // atomic Project create when the scope supplies it (Today keeps its own).
+    const createProject = options.projectScope?.create;
+    if (projectScopeId && createProject) {
+      const todoId = newTodoId(win);
+      const commandId = newTodoId(win);
+      ui.captureProject(projectScopeId, todoId, title, () => createProject(title, todoId, commandId));
+      return;
+    }
+    submit(projectScoped
+      ? ui.send({ kind: 'create', input: { todoId: newTodoId(win), title, scheduledDate: null, projectId: projectScopeId } })
+      : root.dataset.route === 'inbox' && !calendarMode
+        ? ui.createUnscheduled(title)
+        : scopeDate ? ui.createForDate(title, scopeDate) : ui.createToday(title));
+  });
+  let composingWithin = false;
+  root.addEventListener('compositionstart', () => { composingWithin = true; });
+  root.addEventListener('compositionend', () => { composingWithin = false; });
+  // Escape dismisses the IME candidate first. Intercept before field handlers
+  // can discard a draft, while leaving the native IME default action intact.
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && (composingWithin || event.isComposing || event.keyCode === 229)) event.stopPropagation();
+  }, true);
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !root.classList.contains('is-inspector-open')) return;
+    if (Array.from(root.querySelectorAll<HTMLElement>('dialog[open], [role="menu"], .sws-picker-popover'))
+      .some(layer => layer.getClientRects().length > 0)) return;
+    event.preventDefault();
+    const selectedId = ui.selectedId;
+    const selectedDay = calendarMode ? root.querySelector<HTMLElement>('.sws-calendar-overview-day.is-selected .sws-calendar-overview-day-head') : null;
+    collapseSidebar();
+    // A removed collapse toggle cannot retain keyboard focus. Return focus to
+    // the task that opened the Inspector, then allow the same task to reopen.
+    const taskCard = selectedId ? cards.get(selectedId)?.host.querySelector<HTMLElement>('.sws-r1-card-body') : null;
+    const monthTask = selectedId ? Array.from(root.querySelectorAll<HTMLElement>('.sws-calendar-overview-event'))
+      .find(item => item.dataset.todoId === selectedId) : null;
+    const focusTarget = calendarMode ? monthTask ?? selectedDay : taskCard?.isConnected ? taskCard : !main.hidden ? input : null;
+    focusTarget?.focus({ preventScroll: true });
+  });
+  function remove(id: string) {
+    void ui.remove(id).then(() => showUndo(() => ui.undo())).catch(() => {});
+  }
+  function toggleImportance(id: string) {
+    const task = ui.tasks().find(todo => todo.todoId === id);
+    if (task) submit(ui.send({ kind: 'patch', todoId: id, patch: { important: !task.important } }));
+  }
+  function confirmChildDelete(id: string, node: TodoChild) {
+    void deletionConfirmation.confirm({ kind: 'child', title: node.title,
+      childrenCount: descendantCount(node), undoAvailable: Boolean(restoreChild) })
+      .then(accepted => {
+        if (!accepted || closing || disposed) return;
+        const current = ui.tasks().find(todo => todo.todoId === id);
+        const path = current ? pathToNode(current, node.todoId) : [];
+        const parent = path.at(-2), target = path.at(-1);
+        if (!parent || !target || !restoreChild) {
+          if (target) submit(ui.send({ kind: 'remove-child', todoId: id,
+            targetId: target.todoId, at: (options.now ?? (() => new Date()))().toISOString() }));
+          return;
+        }
+        const snapshot = copy(target), parentId = parent.todoId;
+        const index = parent.children.findIndex(child => child.todoId === target.todoId);
+        if (index < 0) return;
+        if (ui.selectedChildId && pathToNode(current!, ui.selectedChildId).some(item => item.todoId === target.todoId))
+          ui.select(id);
+        const action = ui.send({ kind: 'remove-child', todoId: id, targetId: target.todoId,
+          at: (options.now ?? (() => new Date()))().toISOString() });
+        submit(action.then(receipt => {
+          if (closing || disposed || !restoreChild) return;
+          const deletionEventId = receipt.eventId;
+          if (!deletionEventId) return;
+          const currentRoot = ui.tasks().find(todo => todo.todoId === id);
+          const currentParent = currentRoot ? pathToNode(currentRoot, parentId).at(-1) : undefined;
+          const siblingsAfterDelete = currentParent?.children.map(item => item.todoId) ?? [];
+          showUndo(() => restoreChild({
+            rootId: id, childId: snapshot.todoId, parentId, index,
+            subtree: copy(snapshot), deletionEventId,
+          }), () => {
+            const liveRoot = ui.tasks().find(todo => todo.todoId === id);
+            const liveParent = liveRoot ? pathToNode(liveRoot, parentId).at(-1) : undefined;
+            return Boolean(liveParent && JSON.stringify(liveParent.children.map(item => item.todoId)) ===
+              JSON.stringify(siblingsAfterDelete));
+          });
+        }));
+      });
+  }
+  function bindTaskMenu(host: HTMLElement, id: string, child?: () => TodoChild,
+    onRenameChild?: () => void, onConvertChild?: () => void) {
+    const show = (event: MouseEvent | KeyboardEvent) => {
+      if (closing) return;
+      // The Inspector also owns a root context menu. A child edit or focus
+      // change must never let that root menu take over the same right-click.
+      if (!child && event.target instanceof win.Element && event.target.closest('.sws-p3-child')) return;
+      if (child) event.stopPropagation();
+      const editing = event.target instanceof win.Element && event.target.closest('input, textarea, [contenteditable="true"]');
+      if (editing && event instanceof win.MouseEvent &&
+          !(event.target instanceof win.HTMLInputElement && event.target.matches('.sws-r1-today-child-inline-title[readonly]'))) return;
+      event.preventDefault(); event.stopPropagation();
+      const popup = new Menu();
+      if (child) {
+        const node = child();
+        if (onRenameChild) popup.addItem(item => item.setTitle('重命名').setIcon('pencil').onClick(onRenameChild));
+        if (onConvertChild && !node.children.length && !runtime.metricWritesDisabled) {
+          const existing = Boolean(node.quantity || quantityMetric(node.todoId));
+          const label = existing && node.quantityHidden !== true ? '改为普通型'
+            : existing ? '恢复数量型' : '改为数量型';
+          popup.addItem(item => item.setTitle(label).setIcon(activeQuantityIcon()).onClick(onConvertChild));
+        }
+        popup.addItem(item => item.setTitle('删除子任务').setIcon('trash-2').onClick(() => confirmChildDelete(id, node)));
+      } else {
+        const current = ui.tasks().find(todo => todo.todoId === id);
+        if ((calendarMode || projectScoped) && current && !current.completed) {
+          popup.addItem(item => item.setTitle(current.important ? '取消重要' : '设为重要').setIcon('flag').onClick(() => toggleImportance(id)));
+          if (options.onFocus && !awaitingOccurrence(id)) popup.addItem(item => item.setTitle('开始专注').setIcon('play').onClick(() => options.onFocus?.(id)));
+        }
+        popup.addItem(item => item.setTitle('删除待办').setIcon('trash-2').onClick(() => {
+          const task = ui.tasks().find(todo => todo.todoId === id);
+          if (!task) return;
+          void deletionConfirmation.confirm({ kind: 'task', title: task.title, childrenCount: descendantCount(task) })
+            .then(accepted => {
+              if (accepted && !closing && !disposed && ui.tasks().some(todo => todo.todoId === id)) remove(id);
+            });
+        }));
+      }
+      if (event instanceof win.MouseEvent) popup.showAtMouseEvent(event);
+      else {
+        const bounds = (event.target instanceof win.Element ? event.target : host).getBoundingClientRect();
+        popup.showAtPosition({ x: bounds.left, y: bounds.bottom }, doc);
+      }
+    };
+    host.addEventListener('contextmenu', show);
+    host.addEventListener('keydown', event => {
+      if (!event.isComposing && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) show(event);
+    });
+  }
+  function paintOrdinals(host: HTMLElement) {
+    Array.from(host.children).forEach((row, index) => {
+      const grip = row.firstElementChild?.querySelector(':scope > .sws-p3-order-number');
+      const number = String(index + 1);
+      if (grip && grip.textContent !== number) {
+        grip.textContent = number;
+        if (grip.tagName === 'BUTTON') grip.setAttribute('aria-description', `第 ${number} 项`);
+      }
+    });
+  }
+  /** Canonical Project order projected through the runtime's own Project route,
+   * so the visible sequence is the persisted sequence. Roots the order does not
+   * know yet (e.g. an unconfirmed create) append without being dropped. */
+  function projectOrderProjection(): Todo[] {
+    const members = ui.tasks().filter(todo => todo.projectId === projectScopeId);
+    const ordered = runtime.read?.({ kind: 'project', projectId: projectScopeId });
+    if (!ordered?.length) return members;
+    const rank = new Map(ordered.map((todo, index) => [todo.todoId, index]));
+    return [...members].sort((a, b) => (rank.get(a.todoId) ?? Number.MAX_SAFE_INTEGER)
+      - (rank.get(b.todoId) ?? Number.MAX_SAFE_INTEGER));
+  }
+  /** Active groups with equal dates use canonical Project order as the tie-breaker. */
+  async function commitProjectOrder(movingId: string, targetId: string, placement: 'before' | 'after'): Promise<boolean> {
+    const scope = options.projectScope;
+    if (!scope?.reorder) return false;
+    const base = projectOrderProjection().map(todo => todo.todoId);
+    if (!base.includes(movingId) || !base.includes(targetId)) {
+      scope.report?.('该项目任务尚未全部确认保存，本次排序未提交；请稍后重试。');
+      return false;
+    }
+    const ids = base.filter(id => id !== movingId);
+    const index = ids.indexOf(targetId);
+    if (index < 0) { scope.report?.('未找到排序目标，本次排序未提交。'); return false; }
+    ids.splice(index + (placement === 'after' ? 1 : 0), 0, movingId);
+    try { await scope.reorder(base, ids); return true; }
+    catch (error) {
+      scope.report?.(`项目顺序未保存：${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }
+  function attachDrag(list: HTMLElement, entries: Array<{ id: string; rootId: string; parentId: string | null }>) {
+    const signature = JSON.stringify(entries.map(entry => entry.id).sort()); if (drags.get(list)?.signature === signature) return;
+    drags.get(list)?.dispose();
+    const isChildList = Boolean(entries[0]?.parentId);
+    const dispose = attachQueueLiveDrag(list, { entries: entries.map(item => ({ key: item.id, item })), rowSelector: isChildList ? '.sws-p3-child' : '.sws-p3-task', keyAttribute: 'data-drag-id',
+      handleSelector: null,
+      dragActivationSelector: isChildList ? '.sws-r1-today-child-inline-title:not(:focus)' : '.sws-r1-card-body',
+      wholeRow: true, optimisticDrop: true, liveDomReorder: true,
+      requireDropInsideList: projectScoped && !isChildList,
+      onDragStart: () => { if (!isChildList) root.classList.add('is-root-dragging'); },
+      onDragEnd: () => { if (!isChildList) root.classList.remove('is-root-dragging'); },
+      groupKey: item => item.parentId ?? 'roots', onError: () => render(), onLiveOrderChange: () => paintOrdinals(list),
+      onCommit: async (moving, target, placement) => {
+        // A Project-scoped list mixes scheduled and unscheduled roots, so it has
+        // no single date scope: any two visible cards commit the Project order.
+        if (projectScoped && !moving.parentId) {
+          const result = await commitProjectOrder(moving.id, target.id, placement);
+          if (result) render();
+          return result;
+        }
+        const source = ui.tasks().find(todo => todo.todoId === moving.rootId);
+        if (!source) return false;
+        const scope = moving.parentId ? [] : ui.tasks().filter(todo => todo.scheduledDate === source.scheduledDate && (source.scheduledDate !== null || todo.projectId === source.projectId));
+        const siblings = moving.parentId ? pathToNode(source, moving.parentId).at(-1)?.children.map(child => child.todoId)
+          : scope.filter(todo => todo.completed === source.completed).map(todo => todo.todoId);
+        if (!siblings?.includes(moving.id)) return false;
+        const ids = siblings.filter(id => id !== moving.id), index = ids.indexOf(target.id); if (index < 0) return false; ids.splice(index + (placement === 'after' ? 1 : 0), 0, moving.id);
+        let indexInGroup = 0;
+        const fullOrder = scope.map(todo => todo.completed === source.completed ? ids[indexInGroup++] : todo.todoId);
+        await ui.send(moving.parentId ? { kind: 'reorder-children', todoId: source.todoId, parentId: moving.parentId, ids }
+          : source.scheduledDate ? { kind: 'reorder', date: source.scheduledDate, ids: fullOrder } : { kind: 'reorder-unscheduled', projectId: source.projectId, ids: fullOrder }); return true;
+      } });
+    drags.set(list, { signature, dispose });
+  }
+  /** One canonical quantity projection for both root and descendant rows.
+   * New metrics are independent of the completion checkbox; legacy quantities
+   * continue to use their historical completion semantics. */
+  function inlineQuantity(node: TodoChild, rootId: string): TodoInlineQuantityState | null {
+    if (node.quantityHidden === true) return null;
+    const metric = runtime.query.metricsForOwner?.({ kind: 'todo', todoId: node.todoId })
+      ?.find(item => item.definition.valueSemantics === 'quantity-ledger');
+    if (metric && typeof metric.definition.target === 'number') {
+      const id = metric.definition.metricId, now = (options.now ?? (() => new Date()))().toISOString();
+      const evaluated = runtime.metricEvaluation?.(id, { asOf: localDateAt(now, metric.definition.workspaceTimeZone) });
+      return {
+        current: typeof evaluated?.value === 'number' ? evaluated.value : 0,
+        target: metric.definition.target, unit: metric.definition.unitCode ?? '',
+        readonly: Boolean(runtime.metricWritesDisabled || awaitingOccurrence(rootId)),
+        revision: runtime.query.store.metricRevision(id),
+        save: (value, expectedHeads) => {
+          const live = runtime.query.metric(id);
+          if (!live) return Promise.reject(Error('数量指标已不存在'));
+          const at = (options.now ?? (() => new Date()))().toISOString();
+          const observation = quantityMetricOperation({ metric: live.definition,
+            operation: { kind: 'set-total', value }, commandId: newTodoId(win),
+            at, revision: live.definition.ruleRevision });
+          return ui.send({ kind: 'metric-observe', metricId: id, observation }, expectedHeads);
+        },
+      };
+    }
+    if (!node.quantity) return null;
+    return {
+      current: node.quantity.current, target: node.quantity.total, unit: node.quantity.unit,
+      revision: runtime.revision(rootId),
+      readonly: awaitingOccurrence(rootId),
+      save: value => {
+        if (value > node.quantity!.total) return Promise.reject(Error('旧数量待办不得超出原目标'));
+        const root = ui.tasks().find(item => item.todoId === rootId);
+        if (!root) return Promise.reject(Error('任务已不存在'));
+        return resolveActualTime(root, state => quantityCompletionDecision(root, node.todoId, value, state),
+          minutes => ui.send({ kind: 'quantity', todoId: rootId, targetId: node.todoId, current: value,
+            at: (options.now ?? (() => new Date()))().toISOString(),
+            ...(minutes === undefined ? {} : { manualActualMinutes: minutes }) }));
+      },
+    };
+  }
+  const quantityMetric = (id: string) => runtime.query.metricsForOwner?.({ kind: 'todo', todoId: id })
+    ?.find(metric => metric.definition.valueSemantics === 'quantity-ledger');
+  function mountQuantityEditor(typeControl: HTMLElement, noticeHost: HTMLElement, rootId: string, initial: TodoChild,
+    onCancel?: () => void) {
+    const id = initial.todoId;
+    const isChild = id !== rootId;
+    const quantityCreate = element('form', typeControl, 'sws-p3-type-inline');
+    quantityCreate.hidden = true;
+    const currentHost = element('span', quantityCreate, 'sws-p3-type-current');
+    const currentQuantity = mountTodoInlineQuantity(currentHost);
+    const draftCurrent = element('span', currentHost, 'sws-p3-type-initial-current', '0');
+    element('span', quantityCreate, 'sws-p3-type-slash', '/');
+    const quantityCreateTarget = element('input', quantityCreate, 'sws-p3-quantity-target') as HTMLInputElement;
+    quantityCreateTarget.type = 'number'; quantityCreateTarget.min = '0'; quantityCreateTarget.step = 'any';
+    quantityCreateTarget.placeholder = '0'; quantityCreateTarget.setAttribute('aria-label', '计划数量');
+    const quantityCreateUnit = element('input', quantityCreate, 'sws-p3-quantity-unit') as HTMLInputElement;
+    const leaveDefinitionField = (event: PointerEvent) => {
+      const active = doc.activeElement;
+      if (event.button === 0 && (active === quantityCreateTarget || active === quantityCreateUnit) && !event.composedPath().includes(active)) (active as HTMLInputElement).blur();
+    };
+    for (const field of [quantityCreateTarget, quantityCreateUnit]) {
+      field.addEventListener('focus', () => doc.addEventListener('pointerdown', leaveDefinitionField, true));
+      field.addEventListener('blur', () => doc.removeEventListener('pointerdown', leaveDefinitionField, true));
+    }
+    quantityCreateUnit.type = 'text'; quantityCreateUnit.maxLength = 24;
+    quantityCreateUnit.setAttribute('aria-label', '单位');
+    if (!isChild) quantityCreateUnit.placeholder = ' ';
+    quantityCreateUnit.autocomplete = 'off';
+    const typeNotice = element('div', noticeHost, 'sws-p3-type-notice');
+    typeNotice.hidden = true;
+    typeNotice.setAttribute('role', 'status');
+    let node = initial;
+    let creating = false, composingQuantity = false;
+    const draft = { target: '', unit: '', generation: 0, dirty: false, saving: false, error: '',
+      timer: undefined as number | undefined };
+    const saveQuantity = async (): Promise<void> => {
+      if (!draft.dirty || draft.saving || closing || disposed || runtime.metricWritesDisabled ||
+          composingQuantity) return;
+      const target = Number(draft.target), unitCode = draft.unit.trim();
+      if (!draft.target.trim() || !Number.isFinite(target) || target <= 0 || !unitCode) return;
+      const owner = ui.tasks().find(task => task.todoId === rootId);
+      const node = owner && (id === owner.todoId ? owner : pathToNode(owner, id).at(-1));
+      if (!node || node.children.length || node.quantity) return;
+      const metric = quantityMetric(id);
+      if (metric && metric.definition.target === target && metric.definition.unitCode === unitCode) {
+        draft.dirty = false;
+        return;
+      }
+      const generation = draft.generation;
+      draft.saving = true;
+      const at = (options.now ?? (() => new Date()))().toISOString();
+      try {
+        if (metric) await ui.send({
+          kind: 'metric-revise', metricId: metric.definition.metricId,
+          expectedRevision: metric.definition.ruleRevision,
+          definition: { ...copy(metric.definition), target, unitCode, ruleRevision: metric.definition.ruleRevision + 1 }
+        }, runtime.query.store.metricRevision(metric.definition.metricId));
+        else {
+          const created = newQuantityMetric({ todoId: id, name: node.title, target, unitCode,
+            workspaceTimeZone: runtime.query.workspaceTimeZone() ??
+              Intl.DateTimeFormat().resolvedOptions().timeZone, at });
+          await ui.send({ kind: 'metric-create', definition: created.definition,
+            initialObservations: [created.openingObservation] });
+        }
+        draft.error = '';
+        if (draft.generation === generation) draft.dirty = false;
+        creating = false;
+      } catch {
+        draft.error = '自动保存失败。修改后将重试。';
+      } finally {
+        draft.saving = false;
+        if (draft.dirty && draft.generation !== generation) scheduleQuantity(250);
+        if (typeNotice.isConnected) {
+          typeNotice.textContent = draft.error;
+          typeNotice.hidden = !draft.error;
+        }
+      }
+    };
+    const scheduleQuantity = (delay = 400): void => {
+      if (draft.timer !== undefined) win.clearTimeout(draft.timer);
+      draft.timer = win.setTimeout(() => { draft.timer = undefined; void saveQuantity(); }, delay);
+    };
+    const update = (current: TodoChild) => {
+      node = current;
+      const metric = quantityMetric(id);
+      const existing = Boolean(metric || node.quantity);
+      const numeric = existing ? node.quantityHidden !== true : creating;
+      quantityCreate.hidden = !numeric;
+      quantityCreate.inert = !numeric;
+      // Keep the last painted values during the root editor's exit animation.
+      if (!numeric && !isChild) return false;
+      const progress = numeric && existing ? inlineQuantity(node, rootId) : null;
+      currentQuantity.update(progress);
+      draftCurrent.hidden = Boolean(progress);
+      if (!draft.dirty && !quantityCreate.contains(doc.activeElement)) {
+        quantityCreateTarget.value = String(metric?.definition.target ?? node.quantity?.total ?? '');
+        quantityCreateUnit.value = metric?.definition.unitCode ?? node.quantity?.unit ?? '';
+      }
+      quantityCreateTarget.readOnly = quantityCreateUnit.readOnly =
+        Boolean(runtime.metricWritesDisabled || node.quantity && !metric);
+      if (!isChild) quantityCreateUnit.title = metric ? '修改单位只修正标签，不换算历史数值' :
+        node.quantity ? '旧版数量记录暂不支持修改单位' : '';
+      return numeric;
+    };
+    const cancelDraft = () => {
+      if (draft.saving) return;
+      if (draft.timer !== undefined) win.clearTimeout(draft.timer);
+      draft.timer = undefined;
+      draft.dirty = false;
+      draft.error = '';
+      typeNotice.hidden = true;
+      creating = false;
+      const metric = quantityMetric(id);
+      quantityCreateTarget.value = String(metric?.definition.target ?? node.quantity?.total ?? '');
+      quantityCreateUnit.value = metric?.definition.unitCode ?? node.quantity?.unit ?? '';
+      update(node);
+      onCancel?.();
+    };
+    const toggle = (current: TodoChild, onDraftOpened?: () => void) => {
+      if (runtime.metricWritesDisabled) return;
+      if (current.quantity || quantityMetric(id)) {
+        const nextHidden = current.quantityHidden !== true;
+        if (!nextHidden && current.children.length) return;
+        const result = ui.send(id === rootId
+          ? { kind: 'patch', todoId: rootId, patch: { quantityHidden: nextHidden } }
+          : { kind: 'edit-child', todoId: rootId, targetId: id, patch: { quantityHidden: nextHidden } });
+        submit(result);
+        return result;
+      } else if (!current.children.length) {
+        if (creating) cancelDraft();
+        else {
+          creating = true;
+          if (onDraftOpened) onDraftOpened();
+          else update(current);
+          quantityCreateTarget.focus({ preventScroll: true });
+        }
+      }
+    };
+    const noteInput = () => {
+      draft.target = quantityCreateTarget.value;
+      draft.unit = quantityCreateUnit.value;
+      draft.generation++;
+      draft.dirty = true;
+      typeNotice.hidden = true;
+      if (!composingQuantity) scheduleQuantity();
+    };
+    quantityCreateTarget.addEventListener('input', noteInput);
+    quantityCreateUnit.addEventListener('input', noteInput);
+    quantityCreate.addEventListener('compositionstart', () => { composingQuantity = true; });
+    quantityCreate.addEventListener('compositionend', () => { composingQuantity = false; noteInput(); });
+    quantityCreate.addEventListener('focusout', event => {
+      if (!quantityCreate.contains(event.relatedTarget as Node)) scheduleQuantity(0);
+    });
+    quantityCreate.addEventListener('submit', event => { event.preventDefault(); scheduleQuantity(0); });
+    quantityCreate.addEventListener('keydown', event => {
+      if (event.isComposing || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelDraft();
+    });
+    return {
+      update, toggle,
+      dispose() {
+        currentQuantity.dispose();
+        doc.removeEventListener('pointerdown', leaveDefinitionField, true);
+        if (draft.timer !== undefined) win.clearTimeout(draft.timer);
+        if (draft.dirty) void saveQuantity();
+      },
+    };
+  }
+  function childRows(host: HTMLElement, rootId: string, depth = 0, inList = false) {
+    const legacyNested = depth > 0;
+    const rows = new Map<string, { host: HTMLElement; update(child: TodoChild, parent: TodoChild): void; dispose(): void }>();
+    const patch = (parentNode: TodoChild) => {
+      for (const child of parentNode.children) {
+        let row = rows.get(child.todoId);
+        if (!row) {
+          const box = element('div', host, 'sws-p3-child'); box.dataset.dragId = child.todoId; box.dataset.nodeId = child.todoId;
+          const controls = createTodayInspectorChildRow(box, {
+            title: child.title, completed: child.completed, canComplete: !legacyNested,
+            canEdit: true
+          });
+          controls.moveUp.remove();
+          controls.moveDown.remove();
+          const ordinal = element('span', controls.element, 'sws-p3-order-number sws-p3-child-number');
+          ordinal.setAttribute('data-sws-no-drag', '');
+          controls.element.prepend(ordinal);
+          controls.element.tabIndex = 0;
+          controls.element.setAttribute('role', 'group');
+          const name = controls.titleInput!; name.dataset.todoChildId = child.todoId; name.readOnly = true;
+          let currentParent = parentNode, currentChild = child, renaming = false, composingName = false, isRenaming = false;
+          const beginRename = () => {
+            if (renaming || name.disabled) return;
+            isRenaming = true; name.readOnly = false;
+            name.focus({ preventScroll: true }); name.select();
+          };
+          let quantityEditor: ReturnType<typeof mountQuantityEditor> | undefined;
+          let compactQuantity: ReturnType<typeof mountTodoInlineQuantity> | undefined;
+          const paintCompactQuantity = (current: TodoChild) => {
+            const progress = legacyNested ? null : inlineQuantity(current, rootId);
+            if (!progress) { compactQuantity?.dispose(); compactQuantity = undefined; return; }
+            if (!compactQuantity) {
+              compactQuantity = mountTodoInlineQuantity(controls.element, true);
+              compactQuantity.element.classList.add('sws-p3-child-progress-rail');
+              controls.remove.before(compactQuantity.element);
+            }
+            compactQuantity.update(progress);
+            const digits = (value: number) => String(value).length;
+            const unitWidth = Array.from(progress.unit).reduce((width, character) => width + (character.charCodeAt(0) > 255 ? 2 : 1), 0);
+            compactQuantity.element.dataset.progressCurrent = String(digits(progress.current));
+            compactQuantity.element.dataset.progressTargetDigits = String(digits(progress.target));
+            compactQuantity.element.dataset.progressTarget = String(digits(progress.target) + 1 + unitWidth);
+          };
+          const editQuantity = () => {
+            if (!quantityEditor) {
+              const field = element('div', controls.element, 'sws-p3-child-quantity');
+              field.setAttribute('data-sws-no-drag', '');
+              controls.remove.before(field);
+              quantityEditor = mountQuantityEditor(field, box, rootId, currentChild);
+            }
+            return quantityEditor;
+          };
+          if (!inList && !legacyNested) box.addEventListener('sws-edit-child-quantity', event => {
+            event.stopPropagation(); editQuantity().toggle(currentChild);
+          });
+          if (!legacyNested) {
+            bindTaskMenu(box, rootId, () => currentChild, beginRename, () => {
+              if (!inList) editQuantity().toggle(currentChild);
+              else {
+                const targetId = currentChild.todoId;
+                collapsed = false;
+                ui.select(rootId, targetId);
+                const target = Array.from(inspector.querySelectorAll<HTMLElement>('.sws-p3-child')).find(row => row.dataset.nodeId === targetId);
+                // Conversion/definition editing belongs to the Inspector, never
+                // a second definition form in the execution list.
+                if (target) target.dispatchEvent(new win.CustomEvent('sws-edit-child-quantity'));
+              }
+            });
+            controls.remove.addEventListener('click', event => {
+              event.stopPropagation();
+              confirmChildDelete(rootId, currentChild);
+            });
+          }
+          const saveName = () => {
+            const next = name.value.trim();
+            if (legacyNested || renaming || composingName || name.readOnly) return;
+            if (!next) { name.setAttribute('aria-invalid', 'true'); return; }
+            if (next === currentChild.title) { delete name.dataset.dirty; name.removeAttribute('aria-invalid'); return; }
+            renaming = true; name.disabled = true; name.dataset.dirty = 'true';
+            const action = ui.send({ kind: 'edit-child', todoId: rootId, targetId: currentChild.todoId, patch: { title: next } });
+            submit(action);
+            void action.then(() => {
+              if (name.isConnected) { name.value = next; delete name.dataset.dirty; name.removeAttribute('aria-invalid'); }
+            }).catch(() => {
+              if (name.isConnected) { name.dataset.dirty = 'true'; name.setAttribute('aria-invalid', 'true'); name.readOnly = true; }
+            }).finally(() => {
+              renaming = false;
+              if (name.isConnected) name.disabled = false;
+            });
+          };
+          if (!legacyNested) name.addEventListener('focus', () => { if (inspector.contains(name)) ui.select(rootId, currentChild.todoId); });
+          name.addEventListener('pointerdown', event => {
+            // A right mouse down must not focus the readonly title. Focus
+            // selects and repaints the child Inspector, which can shift the
+            // pointer under a sticky section header before contextmenu fires.
+            if (event.button === 2 && name.readOnly) { event.preventDefault(); return; }
+            if (event.button === 0 && event.pointerType !== 'touch' && doc.activeElement !== name) event.preventDefault();
+          });
+          if (!legacyNested) {
+            name.addEventListener('click', () => {
+              if (!isRenaming && !closing) ui.select(rootId, currentChild.todoId);
+            });
+            name.addEventListener('dblclick', event => { event.stopPropagation(); beginRename(); });
+          } else name.readOnly = true;
+          name.addEventListener('input', () => { name.dataset.dirty = 'true'; name.removeAttribute('aria-invalid'); });
+          name.addEventListener('compositionstart', () => { composingName = true; });
+          name.addEventListener('compositionend', () => { composingName = false; });
+          name.addEventListener('keydown', event => {
+            if (event.isComposing || event.key === 'Process') return;
+            if (event.key === 'Enter' && isRenaming) { event.preventDefault(); name.blur(); }
+            if (event.key === 'Escape') {
+              event.preventDefault(); event.stopPropagation();
+              name.value = currentChild.title; delete name.dataset.dirty; name.removeAttribute('aria-invalid'); name.blur();
+            }
+          });
+          name.addEventListener('blur', () => {
+            saveName(); isRenaming = false; name.readOnly = true;
+          });
+          const move = (direction: -1 | 1) => {
+            if (legacyNested) return;
+            const ids = currentParent.children.map(item => item.todoId);
+            const from = ids.indexOf(currentChild.todoId), to = from + direction;
+            if (from < 0 || to < 0 || to >= ids.length) return;
+            [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+            submit(ui.send({ kind: 'reorder-children', todoId: rootId, parentId: currentParent.todoId, ids }));
+          };
+          const childBehavior = bindTodayInspectorChildRowBehavior(controls, {
+            onToggle: () => { if (!legacyNested) void toggleTodo(rootId, currentChild.todoId).catch(() => {}); },
+            onMove: move,
+          });
+          const nested = element('div', box, 'sws-p3-child-list'), nestedRows = childRows(nested, rootId, depth + 1, inList);
+          nested.setAttribute('data-sws-no-drag', '');
+          row = { host: box, dispose: () => { childBehavior.dispose(); compactQuantity?.dispose(); quantityEditor?.dispose(); nestedRows.dispose(); }, update(current, parent) {
+            currentChild = current; currentParent = parent;
+            const failedEdit = ui.failures.some(failure => failure.command.request.kind === 'edit-child'
+              && failure.command.request.todoId === rootId && failure.command.request.targetId === current.todoId);
+            const draftChanged = name.dataset.dirty === 'true' && name.value.trim() !== current.title;
+            if (name.dataset.dirty === 'true' && !draftChanged && !ui.isPending(rootId) && !failedEdit) {
+              delete name.dataset.dirty; name.removeAttribute('aria-invalid');
+            }
+            name.readOnly = legacyNested || !isRenaming || failedEdit || (draftChanged && ui.isPending(rootId));
+            controls.update({
+              title: current.title, completed: current.completed, canComplete: !legacyNested,
+              canEdit: true,
+              canDelete: !legacyNested
+            });
+            box.classList.toggle('is-target-child', ui.selectedChildId === current.todoId);
+            box.classList.toggle('is-legacy-nested', legacyNested);
+            controls.element.setAttribute('aria-label', `子任务：${current.title}`);
+            controls.element.setAttribute('aria-keyshortcuts', parent.children.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown Shift+F10' : 'Shift+F10');
+            box.classList.toggle('is-sortable', parent.children.length > 1);
+            if (inList) paintCompactQuantity(current);
+            else if (!legacyNested && current.quantityHidden !== true && (current.quantity || quantityMetric(current.todoId)))
+              editQuantity().update(current);
+            else quantityEditor?.update(current);
+            nestedRows(current);
+          } };
+          rows.set(child.todoId, row);
+        }
+        row.update(child, parentNode);
+      }
+      for (const [id, row] of rows) if (!parentNode.children.some(child => child.todoId === id)) { row.dispose(); row.host.remove(); rows.delete(id); }
+      if (!legacyNested) attachDrag(host, parentNode.children.map(child => ({ id: child.todoId, rootId, parentId: parentNode.todoId })));
+      place(host, parentNode.children.map(child => rows.get(child.todoId)!.host));
+      paintOrdinals(host);
+    };
+    patch.dispose = () => { rows.forEach(row => row.dispose()); rows.clear(); };
+    return patch;
+  }
+  function makeCard(todo: Todo) {
+    const host = element('div', activeList, 'sws-p3-task'); host.dataset.rootId = todo.todoId; host.dataset.dragId = todo.todoId;
+    const { row, check, body, title, meta, actions } = createTodayTaskCardElements(host);
+    const toggleChildren = () => {
+      if (expanded.has(todo.todoId)) expanded.delete(todo.todoId);
+      else expanded.add(todo.todoId);
+      render();
+    };
+    const number = element('span', row, 'sws-p3-order-number sws-p3-root-number');
+    number.dataset.productDelta = 'ordinal';
+    row.prepend(number);
+    row.dataset.taskId = todo.todoId; bindTaskMenu(row, todo.todoId);
+    body.setAttribute('aria-keyshortcuts', 'Shift+F10');
+    const selectCard = (id: string) => {
+      if (!closing) {
+        collapsed = false;
+        ui.select(id, null, 'card-selection');
+      }
+    };
+    // The card button owns keyboard/title activation. The row fills in the
+    // background and spacing between its independent interactive controls.
+    row.addEventListener('click', event => {
+      if (event.defaultPrevented || !(event.target instanceof win.Element) ||
+          event.target.closest('button,input,textarea,select,a,[contenteditable="true"]')) return;
+      selectCard(todo.todoId);
+    });
+    const sharedBehavior = bindTodayTaskCardBehavior({ row, check, body, title }, todo.todoId, {
+      onSelect: selectCard,
+      onToggle(id) { if (!closing) void toggleTodo(id, id).catch(() => {}); },
+      completionMark: projectScoped ? 'today' : undefined,
+      completionFeedbackEnabled: () => !calendarMode &&
+        (projectScoped || !root.dataset.route || root.dataset.route === 'today' || root.dataset.route === 'inbox'),
+      onCompletionSettled: () => settleCompletedCard(todo.todoId),
+    });
+    const quantity = mountTodoInlineQuantity(row);
+    row.insertBefore(quantity.element, actions);
+    let quantityGlyph: HTMLSpanElement | undefined;
+    const updateQuantityIcon = () => {
+      if (quantity.element.hidden) return;
+      if (!quantityGlyph) {
+        quantityGlyph = element('span', quantity.element, 'sws-p3-inline-quantity-icon');
+        quantityGlyph.setAttribute('aria-hidden', 'true');
+        quantity.element.prepend(quantityGlyph);
+      }
+      paintQuantityIcon(quantityGlyph);
+    };
+    let badge: HTMLButtonElement | null = null, count: HTMLButtonElement | null = null;
+    let editing = false;
+    title.addEventListener('dblclick', event => {
+      event.stopPropagation(); if (editing) return; editing = true;
+      const current = ui.tasks().find(item => item.todoId === todo.todoId)!;
+      const editor = element('input', row, 'sws-p3-inline-name'); editor.type = 'text'; editor.maxLength = 500; body.after(editor); editor.value = current.title; editor.setAttribute('aria-label', '行内任务名称'); body.hidden = true;
+      // The editor sits outside the title's typography container. Copy its
+      // resolved type rules so rename never changes the task's apparent font.
+      const titleStyle = win.getComputedStyle(title);
+      editor.style.fontFamily = titleStyle.fontFamily;
+      editor.style.fontSize = titleStyle.fontSize;
+      editor.style.fontWeight = titleStyle.fontWeight;
+      let cancelled = false, finished = false, composingTitle = false;
+      const finish = () => { if (finished) return; finished = true; const value = editor.value.trim(); editor.remove(); editing = false; body.hidden = false; if (!cancelled && value && value !== current.title) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } })); };
+      editor.addEventListener('click', event => event.stopPropagation());
+      editor.addEventListener('compositionstart', () => { composingTitle = true; });
+      editor.addEventListener('compositionend', () => { composingTitle = false; });
+      editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.select();
+    });
+    const focus = button(actions, '开始专注', () => options.onFocus?.(todo.todoId), 'play'); focus.classList.add('sws-r1-task-focus'); focus.disabled = !options.onFocus;
+    const projectSchedule = projectScoped ? element('div', host, 'sws-p3-project-row-schedule') : null;
+    projectSchedule?.setAttribute('data-sws-no-drag', '');
+    const children = element('div', host, 'sws-p3-child-list'), patchChildren = childRows(children, todo.todoId, 0, true);
+    children.setAttribute('data-sws-no-drag', '');
+    let projected = todo;
+    return { host, updateQuantityIcon, get todo() { return projected; },
+      get holdingCompletion() { return sharedBehavior.holdingCompletion; },
+      cancelCompletionFeedback: sharedBehavior.cancelCompletionFeedback,
+      setSelected(selected: boolean) { row.classList.toggle('is-selected', selected); },
+      dispose: () => { sharedBehavior.dispose(); quantity.dispose(); patchChildren.dispose(); }, update(current: Todo) {
+      projected = current;
+      const timetable = projectRows.get(current.todoId);
+      sharedBehavior.update({
+        title: current.title, completed: current.completed && !timetable?.preview, important: current.important,
+        selected: ui.selectedId === current.todoId, pending: ui.isPending(current.todoId),
+      });
+      const waiting = awaitingOccurrence(current.todoId);
+      check.disabled = waiting;
+      if (projectSchedule) {
+        const detail = timetable?.detail ?? '';
+        projectSchedule.hidden = !detail;
+        if (projectSchedule.textContent !== detail) projectSchedule.textContent = detail;
+      }
+      const measured = inlineQuantity(current, current.todoId);
+      const measure = timetable?.preview && measured ? { ...measured, current: 0 } : measured;
+      quantity.update(measure);
+      // Shared rail uses confirmed lengths; drafts do not shift sibling cards.
+      const digits = (value: number) => String(value).length;
+      const currentChars = measure ? digits(measure.current) : digits(current.children.filter(child => child.completed).length);
+      const targetChars = measure ? digits(measure.target) + 1 + Array.from(measure.unit).reduce((n,ch)=>n+(ch.charCodeAt(0)>255?2:1),0) : digits(current.children.length);
+      row.dataset.progressCurrent = String(currentChars); row.dataset.progressTarget = String(targetChars);
+      row.dataset.progressTargetDigits = String(measure ? digits(measure.target) : digits(current.children.length));
+      updateQuantityIcon();
+      // A project-scoped page is already inside that Project; a second project
+      // badge would be a redundant, misleading navigation affordance.
+      if (current.projectId && !projectScoped) {
+        const info = options.projects?.find(project => project.id === current.projectId);
+        if (!badge) {
+          badge = element('button', row, 'sws-r1-card-project sws-p3-card-project-link');
+          badge.type = 'button';
+          badge.addEventListener('click', event => {
+            event.stopPropagation();
+            const id = badge?.dataset.projectId;
+            if (id && !closing) routePanels?.openProject(id);
+          });
+          row.insertBefore(badge, actions);
+        }
+        badge.dataset.projectId = current.projectId;
+        badge.dataset.tone = info?.tone ?? 'violet';
+        badge.setAttribute('aria-label', `打开项目：${info?.name ?? current.projectId}`);
+        badge.title = info?.name ?? current.projectId;
+        badge.replaceChildren();
+        const glyph = element('span', badge, 'sws-r1-card-project-icon'); setIcon(glyph, info?.icon ?? 'folder-kanban');
+        element('span', badge, 'sws-r1-card-project-name', info?.name ?? current.projectId);
+      } else { badge?.remove(); badge = null; }
+      if (current.children.length) {
+        if (!count) {
+          count = button(row, '展开子任务', toggleChildren);
+          count.className = 'sws-r1-card-subcount'; row.insertBefore(count, actions);
+          const glyph = element('span', count, 'sws-r1-card-subcount-icon'); glyph.setAttribute('aria-hidden','true'); setIcon(glyph,'list-checks');
+          const value = element('span', count, 'sws-r1-card-subcount-value');
+          element('span', value, 'sws-r1-card-subcount-current');
+          element('span', value, 'sws-r1-card-subcount-slash', '/');
+          element('span', value, 'sws-r1-card-subcount-target');
+        }
+        const completed = current.children.filter(child => child.completed).length;
+        count.querySelector('.sws-r1-card-subcount-current')!.textContent = String(completed);
+        count.querySelector('.sws-r1-card-subcount-target')!.textContent = String(current.children.length);
+        count.title = `子待办：已完成 ${completed}/${current.children.length}`;
+      } else { count?.remove(); count = null; }
+      const displayCompleted = current.completed && !timetable?.preview && !sharedBehavior.holdingCompletion;
+      meta.hidden = !meta.children.length; focus.hidden = displayCompleted || waiting;
+      const expandable = !displayCompleted && !timetable?.preview && current.children.length > 0;
+      const expandedHere = expandable && expanded.has(current.todoId);
+      if (count) {
+        count.disabled = !expandable;
+        count.setAttribute('aria-label', expandable ? `${expandedHere ? '收起' : '展开'}子任务：${current.title}` : count.title);
+        if (expandable) count.setAttribute('aria-expanded', String(expandedHere));
+        else count.removeAttribute('aria-expanded');
+      }
+      children.hidden = !expandedHere; children.inert = !expandedHere; patchChildren(current);
+    } };
+  }
+  function descriptionEditor(host: HTMLElement, id: string, initial: string) {
+    const label = element('span', host, 'sws-p3-description-label', '描述');
+    label.setAttribute('aria-hidden', 'true');
+    const control = element('textarea', host, options.inheritedShell ? 'sws-r1-today-note-input' : 'sws-r1-today-description-direct');
+    control.setAttribute('aria-label', '任务描述');
+    control.placeholder = '＋ 添加描述';
+    control.rows = 1;
+    control.value = initial;
+    const fit = win.CSS.supports('field-sizing', 'content') ? undefined : () => {
+      if (!control.isConnected || !control.clientWidth) return;
+      control.style.height = 'auto';
+      control.style.height = `${control.scrollHeight + control.offsetHeight - control.clientHeight}px`;
+    };
+    let observer: ResizeObserver | undefined;
+    if (fit) {
+      let measuredWidth = 0;
+      observer = new ResizeObserver(() => {
+        const width = control.clientWidth;
+        if (width !== measuredWidth) { measuredWidth = width; fit(); }
+      });
+      observer.observe(control);
+      void doc.fonts?.ready.then(fit);
+    }
+    const status = element('div', host, 'sws-r1-today-note-status'); status.setAttribute('aria-live', 'polite');
+    const retry = element('button', host, 'sws-r1-today-draft-retry', '重试未保存草稿');
+    retry.type = 'button'; retry.setAttribute('aria-label', '重试任务描述草稿');
+    const binding = draftSession.bind(id, control, status, retry, fit);
+    fit?.(); // The fallback measures after the binding restores any unconfirmed draft.
+    disposeInspectorLayout = () => { observer?.disconnect(); binding.dispose(); };
+    return (value: string) => binding.update(value);
+  }
+  function estimatedTime(host: HTMLElement, todo: Todo, boundary: HTMLElement) {
+    const wrap = element('div', host, 'sws-p3-estimate');
+    return mountTaskEstimatePicker(wrap, {
+      value: todo.estimatedMinutes,
+      compactWithin: boundary,
+      formatTriggerLabel: minutes => minutes === null ? '＋ 估时' : `预计 ${formatFocusDuration(minutes * 60).replace(/ 0m$/, "").replace(/h/g," h").replace(/m/g," min")}`,
+      onCommit: estimatedMinutes => submit(ui.send({
+        kind: 'patch', todoId: todo.todoId, patch: { estimatedMinutes }
+      })),
+    });
+  }
+  function makeInspector(todo: Todo) {
+    inspector.replaceChildren();
+    const body = element('div', inspector, 'sws-p3-task-details');
+    bindTaskMenu(body, todo.todoId);
+    const navigation = element('div', body, 'sws-p3-calendar-task-navigation');
+    const back = button(navigation, '返回日期详情', () => { ui.select(null); calendarSidebar.querySelector<HTMLElement>('button')?.focus(); }, 'arrow-left');
+    back.classList.add('sws-p3-calendar-task-back');
+    const titleSummary = element('span', navigation, 'sws-p3-calendar-task-name');
+    const titleRow = element('div', body, 'sws-p3-inspector-title-row');
+    const taskTitle = element('textarea', titleRow, 'sws-p3-inspector-title');
+    taskTitle.rows = 1; taskTitle.maxLength = 500;
+    taskTitle.setAttribute('aria-label', '任务名称');
+    const completionStatus = element('span', titleRow, 'sws-p3-inspector-completion-status');
+    const completionIcon = element('span', completionStatus, 'sws-p3-inspector-completion-icon');
+    completionIcon.setAttribute('aria-hidden', 'true');
+    setIcon(completionIcon, 'check');
+    element('span', completionStatus, '', '已完成');
+    completionStatus.hidden = true;
+    const importance = !calendarMode && !projectScoped
+      ? button(titleRow, '设为重要', () => toggleImportance(todo.todoId), 'star') : null;
+    if (importance) importance.classList.add('sws-p3-inspector-importance');
+    const typeSection = element('section', body, 'sws-p3-todo-type-section');
+    const typeHeading = element('div', typeSection, 'sws-p3-type-heading');
+    fillInspectorHeading(element('span', typeHeading), '待办类型', 'list-todo');
+    const typeToggle = button(typeHeading, '切换为数量型待办', changeQuantityType);
+    typeToggle.classList.add('sws-p3-type-toggle');
+    const typeIconHost = element('span', typeToggle, 'sws-p3-type-icon-host');
+    typeIconHost.setAttribute('aria-hidden', 'true');
+    const typeLabel = element('span', typeToggle);
+    const progressRow = element('div', typeSection, 'sws-p3-quantity-progress');
+    element('span', progressRow, 'sws-p3-quantity-progress-label', '进度');
+    const quantityEditor = mountQuantityEditor(progressRow, typeSection, todo.todoId, todo, () => {
+      const current = ui.tasks().find(task => task.todoId === todo.todoId);
+      if (current) paintQuantityMetric(current);
+      typeToggle.focus({ preventScroll: true });
+    });
+    let currentTitle = todo.title, titleAtFocus = todo.title, composingTitle = false;
+    const saveTitle = () => {
+      const value = taskTitle.value.replace(/\s*\n\s*/g, ' ').trim();
+      if (closing || composingTitle || taskTitle.readOnly) return;
+      if (!value || taskTitle.value === titleAtFocus) { taskTitle.value = currentTitle; return; }
+      if (value !== currentTitle) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } }));
+      else taskTitle.value = currentTitle;
+    };
+    taskTitle.addEventListener('focus', () => { titleAtFocus = taskTitle.value; });
+    taskTitle.addEventListener('compositionstart', () => { composingTitle = true; });
+    taskTitle.addEventListener('compositionend', () => { composingTitle = false; });
+    taskTitle.addEventListener('blur', saveTitle);
+    taskTitle.addEventListener('keydown', event => {
+      if (composingTitle || event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape' || event.key === 'Enter') {
+        event.preventDefault(); event.stopPropagation();
+        if (event.key === 'Escape' && !taskTitle.readOnly) taskTitle.value = currentTitle;
+        taskTitle.blur();
+      }
+    });
+    const description = element('div', body, 'sws-p3-description-card');
+    body.insertBefore(description, typeSection);
+    const patchDescription = descriptionEditor(description, todo.todoId, todo.description);
+    const children = section(body, '子待办', 'list-todo');
+    children.classList.add('sws-p3-inspector-children');
+    const summary = children.querySelector('summary')!; summary.setAttribute('aria-label', '子待办分区'); let childrenManuallyChanged = false;
+    const childChevron = summary.querySelector<HTMLElement>('.sws-r1-today-section-chevron')!;
+    const childCount = element('span', summary, 'sws-p3-child-progress');
+    summary.insertBefore(childCount, childChevron);
+    const emptyChildIcon = element('span', summary, 'sws-p3-child-empty-icon');
+    emptyChildIcon.setAttribute('aria-hidden', 'true'); setIcon(emptyChildIcon, 'plus');
+    let emptyChildren = false;
+    summary.addEventListener('click', event => {
+      if (!emptyChildren) { childrenManuallyChanged = true; return; }
+      event.preventDefault();
+      if (!closing) openChildComposer();
+    });
+    const childHost = element('div', children, 'sws-r1-today-detail-children'), patchChildren = childRows(childHost, todo.todoId);
+    let lastNumeric: boolean | undefined;
+    function paintQuantityMetric(node: Todo): void {
+      const existing = Boolean(quantityMetric(node.todoId) || node.quantity);
+      const numeric = quantityEditor.update(node);
+      if (lastNumeric !== undefined && lastNumeric !== numeric) progressRow.dataset.animate = '';
+      lastNumeric = numeric;
+      paintQuantityIcon(typeIconHost, numeric ? activeQuantityIcon() : 'check-square');
+      typeToggle.classList.toggle('is-quantity', numeric);
+      typeLabel.textContent = numeric ? '数量型' : '普通';
+      typeToggle.disabled = Boolean(runtime.metricWritesDisabled || !numeric && node.children.length);
+      const label = numeric ? '数量型，切换为普通待办' : existing ? '普通，恢复数量型待办' : '普通，切换为数量型待办';
+      typeToggle.setAttribute('aria-label', label);
+      typeToggle.title = node.children.length ? '含子任务的待办不能转换为数量型' : label;
+    }
+    function changeQuantityType(): void {
+      const current = ui.tasks().find(task => task.todoId === todo.todoId);
+      if (!current || runtime.metricWritesDisabled) return;
+      // Persisted switches repaint through the presenter's optimistic update.
+      // Only the local draft needs a synchronous Inspector repaint.
+      quantityEditor.toggle(current, () => paintQuantityMetric(current));
+    }
+    const disposeDescription = disposeInspectorLayout;
+    disposeInspectorLayout = () => {
+      quantityEditor.dispose();
+      patchChildren.dispose();
+      disposeDescription();
+    };
+    const metadata = element('div', body, 'sws-p3-inspector-properties');
+    const dateRow = element('div', metadata, 'sws-p3-property');
+    fillInspectorHeading(element('span', dateRow), '计划日期', 'calendar-days');
+    const dateControl = element('span', dateRow, 'sws-p3-date-property');
+    const dateIcon = element('span', dateControl, 'sws-p3-date-icon');
+    const dateLabel = element('span', dateControl, 'sws-p3-date-label');
+    dateLabel.setAttribute('aria-hidden', 'true');
+    const date = element('button', dateControl, 'sws-r1-today-date-direct sws-p3-date-input');
+    date.type = 'button'; date.setAttribute('aria-label', '计划日期');
+    let datePicker: SharedDatePickerHandle | null = null;
+    date.addEventListener('click', () => {
+      datePicker?.dispose();
+      datePicker = openSharedDatePicker({ anchor: date, currentDate: runtime.query.get(todo.todoId)?.scheduledDate ?? null,
+        onConfirm: value => submit(ui.send({ kind: 'schedule', todoId: todo.todoId, date: value })) });
+    });
+    const readRecurrence = runtime.recurrenceInfo?.bind(runtime), saveRecurrence = runtime.saveRecurrence?.bind(runtime);
+    const recurrence = readRecurrence && saveRecurrence ? mountTodoRecurrenceInspector(metadata, {
+      read: () => readRecurrence(todo.todoId),
+      save: (rule, revision) => saveRecurrence(todo.todoId, rule, revision),
+      scheduledDate: () => runtime.query.get(todo.todoId)?.scheduledDate ?? null,
+      now: options.now,
+    }) : null;
+    const projectRow = element('div', metadata, 'sws-p3-property');
+    fillInspectorHeading(element('span', projectRow), '所属项目', 'folder-kanban');
+    const projectPicker = mountTodayProjectPicker(projectRow, {
+      projects: options.projects ?? [], value: todo.projectId,
+      // Scoped Project pages transfer through the atomic Project port so the
+      // move keeps its undo token; every other surface keeps Today's patch.
+      onChange: projectId => {
+        const assign = options.projectScope?.assignProject;
+        submit(assign ? assign(todo.todoId, projectId) : ui.send({ kind: 'patch', todoId: todo.todoId, patch: { projectId } }));
+      },
+    });
+    const reminderPanel = mountTodoReminderPanel(metadata, {
+      todoId: todo.todoId,
+      now: options.now,
+      readTodo: () => runtime.query.get(todo.todoId),
+      updateReminderAt: async reminderAt => {
+        const previous = runtime.query.get(todo.todoId)?.reminderAt ?? '';
+        const failed = ui.failures.find(({ command: { request } }) =>
+          isReminderPatch(request) && request.todoId === todo.todoId);
+        let retryId: string | undefined;
+        if (failed?.command.request.kind === 'patch') {
+          const id = failed.command.commandId;
+          if (failed.command.request.patch.reminderAt === reminderAt) retryId = id;
+          else {
+            if (!await runtime.verifyCommandAbsent?.(id)) throw Error('上一项提醒更改的结果仍待确认，请先重试原操作。');
+            ui.discard(id);
+          }
+        }
+        const receipt = await (retryId ? ui.retry(retryId)
+          : ui.send({ kind: 'patch', todoId: todo.todoId, patch: { reminderAt } }));
+        // The Presenter advances guards for queued local edits. Compensation must use the exact original receipt.
+        return () => runtime.submit({ commandId: globalThis.crypto.randomUUID(), expectedHeads: [receipt.eventId],
+          request: { kind: 'patch', todoId: todo.todoId, patch: { reminderAt: previous } } });
+      },
+    });
+    const timeRow = element('div', metadata, 'sws-p3-time-row');
+    const focusTime = mountInspectorFocusTime(timeRow);
+    const picker = estimatedTime(focusTime.estimate, todo, aside);
+    const smartFocus = options.smartFocusSettings ? mountInspectorSmartFocus(focusTime.details, {
+      readDefaults: options.smartFocusSettings,
+      save: async value => { await ui.send({ kind: 'patch', todoId: todo.todoId, patch: { smartFocus: value } }); },
+    }) : null;
+    const previousDispose = disposeInspectorLayout;
+    disposeInspectorLayout = () => {
+      previousDispose();
+      datePicker?.dispose();
+      recurrence?.dispose();
+      projectPicker.dispose();
+      reminderPanel.dispose();
+      picker.dispose();
+      smartFocus?.dispose();
+    };
+    const composer = element('div', children, 'sws-r1-today-detail-child-composer');
+    const childForm = element('form', composer, 'sws-r1-today-child-entry');
+    const childInput = element('input', childForm); childInput.setAttribute('aria-label', '添加子待办'); childInput.placeholder = '子待办名称'; childInput.maxLength = 500;
+    const addChild = button(composer, '添加子待办', openChildComposer, 'plus');
+    addChild.classList.add('sws-r1-today-subtask-add'); composer.prepend(addChild);
+    childForm.hidden = true;
+    function openChildComposer() {
+      children.open = true; childForm.hidden = false; addChild.hidden = true; childInput.focus({ preventScroll: true });
+    }
+    const cancelChild = () => {
+      childInput.value = ''; childForm.hidden = true; addChild.hidden = emptyChildren;
+      if (emptyChildren) children.open = false;
+      (emptyChildren ? summary : addChild).focus({ preventScroll: true });
+    };
+    button(childForm, '取消添加子待办', cancelChild, 'x');
+    let childComposing = false; childInput.addEventListener('compositionstart', () => { childComposing = true; }); childInput.addEventListener('compositionend', () => { childComposing = false; });
+    childInput.addEventListener('keydown', event => {
+      if (event.isComposing || childComposing || event.keyCode === 229) {
+        if (event.key === 'Enter') event.preventDefault();
+        return;
+      }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelChild(); }
+    });
+    // A submit control keeps Enter available alongside the explicit cancel button.
+    const submitChild = element('button', childForm); submitChild.type = 'submit'; submitChild.setAttribute('aria-label', '创建子待办'); setIcon(submitChild, 'arrow-up');
+    childForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (closing || childComposing || !childInput.value.trim()) return;
+      const title = childInput.value.trim();
+      childInput.value = ''; childInput.focus({ preventScroll: true });
+      // Every new child is a direct child of this root. The Store v9 protocol
+      // independently rejects nested parent IDs and child quantity payloads.
+      submit(ui.addChild(todo.todoId, todo.todoId, title));
+    });
+    return (current: Todo) => {
+      navigation.hidden = !calendarMode;
+      titleSummary.textContent = current.title; titleSummary.title = current.title;
+      titleSummary.hidden = calendarMode;
+      // Keep the title and task type together beside Calendar's return button.
+      if (calendarMode && titleRow.parentElement !== navigation) navigation.append(titleRow);
+      else if (!calendarMode && titleRow.parentElement !== body) body.insertBefore(titleRow, description);
+      currentTitle = current.title; taskTitle.title = current.title;
+      const failedTitle = ui.failures.find(({ command }) => command.request.kind === 'patch'
+        && command.request.todoId === todo.todoId && command.request.patch.title !== undefined)?.command.request;
+      taskTitle.readOnly = Boolean(failedTitle);
+      if (doc.activeElement !== taskTitle) taskTitle.value = failedTitle?.kind === 'patch' ? failedTitle.patch.title! : current.title;
+      taskTitle.hidden = false;
+      taskTitle.classList.toggle('sws-p3-calendar-task-editable-title', calendarMode);
+      completionStatus.hidden = !current.completed;
+      if (importance) {
+        importance.hidden = current.completed;
+        titleRow.classList.toggle('sws-p3-title-with-importance', !current.completed);
+        importance.setAttribute('aria-pressed', String(current.important));
+        const label = current.important ? '取消重要' : '设为重要';
+        importance.setAttribute('aria-label', label);
+        importance.title = label;
+      }
+      patchDescription(current.description);
+      const repeat = recurrence?.refresh();
+      const projected = projectRows.get(current.todoId);
+      const nextDate = projected?.preview ? projected.date : !current.scheduledDate ? repeat?.nextDate : null;
+      const displayedDate = nextDate ?? current.scheduledDate;
+      dateRow.hidden = Boolean(projectScoped && nextDate);
+      date.hidden = Boolean(nextDate);
+      dateLabel.setAttribute('aria-hidden', String(!nextDate));
+      date.setAttribute('aria-label', current.scheduledDate ? `修改计划日期：${current.scheduledDate}` : '设置计划日期');
+      projectPicker.update(current.projectId);
+      const isToday = displayedDate === localToday();
+      dateControl.dataset.isToday = String(isToday);
+      dateControl.dataset.hasDate = String(Boolean(displayedDate));
+      setIcon(dateIcon, isToday ? 'sun' : displayedDate ? 'calendar-days' : 'calendar-plus');
+      const dateParts = current.scheduledDate?.split('-');
+      dateLabel.textContent = nextDate ? `下次 · ${nextDate}`
+        : isToday ? '今天' : dateParts ? `${Number(dateParts[1])}月${Number(dateParts[2])}日` : '未安排';
+      dateControl.title = nextDate ? `由重复规则安排：${nextDate}`
+        : current.scheduledDate ? `计划日期：${current.scheduledDate}` : '设置计划日期';
+      const wasEmpty = emptyChildren;
+      emptyChildren = current.children.length === 0;
+      childCount.textContent = emptyChildren ? '' : `${current.children.filter(child => child.completed).length}/${current.children.length}`;
+      summary.setAttribute('aria-label', emptyChildren ? '添加子待办' : '子待办分区');
+      childChevron.hidden = emptyChildren; emptyChildIcon.hidden = !emptyChildren;
+      addChild.hidden = emptyChildren || !childForm.hidden;
+      if (emptyChildren) children.open = !childForm.hidden;
+      else if (wasEmpty || !childrenManuallyChanged) children.open = true;
+      patchChildren(current);
+      paintQuantityMetric(current);
+      picker.update(current.estimatedMinutes);
+      reminderPanel.refresh?.();
+      const projection = actualTimeProjection(current, focusState(current.todoId));
+      focusTime.update(projection, options.confirmedFocusSessions?.(current.todoId) ?? null, options.now?.() ?? new Date());
+      smartFocus?.update(current.smartFocus);
+    };
+  }
+  function renderFailures() {
+    const failures = ui.failures.filter(({ command }) => root.dataset.route !== 'planner' || command.request.kind !== 'arrange');
+    const signature = JSON.stringify([failures.map(({ command, error }) => [command.commandId, error]), runtime.status]);
+    if (signature === failureSignature) return;
+    failureSignature = signature;
+    if (!failures.length) {
+      errors.textContent = runtime.status === 'error' ? '读取或确认失败，保留最后可信视图；请检查后重新读取。' : '';
+      failureCount = 0;
+      return;
+    }
+    if (failureGroup.parentElement !== errors) errors.replaceChildren(failureGroup);
+    if (failureCount === 0 || failureCount === 1 && failures.length > 1) failureGroup.open = failures.length === 1;
+    failureCount = failures.length;
+    failureSummary.textContent = `有 ${failureCount} 项操作未保存`;
+    failureList.replaceChildren();
+    for (const failure of failures) {
+      const request = failure.command.request;
+      if (request.kind === 'arrange') {
+        const warning = element('li', failureList);
+        element('strong', warning, '', '规划表排期');
+        element('div', warning, '', '请返回规划表核对这项排期。');
+        continue;
+      }
+      if (isReminderPatch(request)) {
+        const warning = element('li', failureList);
+        element('strong', warning, '', '更新提醒');
+        element('div', warning, '', failure.error.replace(/^Error: /, ''));
+        button(warning, '重试提醒', () => retryTodoReminderUpdate(request.todoId), undefined, '重试提醒');
+        continue;
+      }
+      const ordering = request.kind === 'reorder' || request.kind === 'reorder-unscheduled' || request.kind === 'reorder-children';
+      const draftEdit = request.kind === 'edit-child' || request.kind === 'patch' && ('title' in request.patch || 'description' in request.patch);
+      const label = request.kind === 'reorder' ? `${request.date} 待办排序` : request.kind === 'reorder-children' ? '子任务排序'
+        : ordering ? '未排期任务排序' : request.kind === 'create' ? `新建任务「${request.input.title}」`
+        : request.kind === 'add-child' ? `新建子任务「${request.child.title}」` : draftEdit ? '编辑草稿' : '更新任务';
+      const warning = element('li', failureList);
+      element('strong', warning, '', label);
+      element('div', warning, '', failure.error.replace(/^Error: /, ''));
+      button(warning, '重试未保存操作', () => submit(ui.retry(failure.command.commandId)), undefined, '重试');
+      button(warning, ordering ? '放弃此次排序' : '放弃此未保存操作', () => {
+        if (request.kind === 'patch' && 'description' in request.patch)
+          draftSession.discard(request.todoId);
+        if (request.kind === 'edit-child') {
+          const current = runtime.query.get(request.todoId), child = current ? pathToNode(current, request.targetId).at(-1) : undefined;
+          const editors = Array.from(root.querySelectorAll<HTMLInputElement>('.sws-r1-today-child-inline-title')).filter(input => input.dataset.todoChildId === request.targetId);
+          if (child) for (const editor of editors) { editor.value = child.title; delete editor.dataset.dirty; editor.removeAttribute('aria-invalid'); editor.readOnly = false; }
+        }
+        ui.discard(failure.command.commandId);
+      }, undefined, ordering ? '放弃排序' : draftEdit ? '放弃输入' : '放弃操作');
+    }
+  }
+  let batchingRoute = false;
+  let lastRenderedRoute = root.dataset.route ?? 'today';
+  function renderInspector(selected: Todo | null) {
+    if (inspectorId !== (selected?.todoId ?? null)) {
+      disposeInspectorLayout();
+      inspectorId = selected?.todoId ?? null;
+      updateInspector = selected ? makeInspector(selected) : null;
+      if (!selected) inspector.replaceChildren();
+    }
+    if (selected) updateInspector?.(selected);
+  }
+  // A finished animation changes list membership, not the entire projection.
+  let renderedTasks: Todo[] = [];
+  function reconcileTaskGroups(tasks: Todo[]) {
+      if (projectScoped) {
+        const datedGroups = new Map<string, ProjectTodoRow[]>();
+        const done: Todo[] = [];
+        for (const todo of tasks) {
+          const row = projectRows.get(todo.todoId)!;
+          if (row.group === 'completed') { done.push(todo); continue; }
+          const key = row.date ?? 'unscheduled';
+          const rows = datedGroups.get(key);
+          if (rows) rows.push(row); else datedGroups.set(key, [row]);
+        }
+        for (const [key, target] of projectGroups) if (!datedGroups.has(key)) {
+          drags.get(target.list)?.dispose();
+          drags.delete(target.list);
+          target.section.remove();
+          projectGroups.delete(key);
+        }
+        const dateSections: HTMLElement[] = [];
+        // The projection already orders overdue, dated and unscheduled rows.
+        for (const [key, rows] of datedGroups) {
+          let target = projectGroups.get(key);
+          if (!target) {
+            const section = element('section', projectTimeline!, 'sws-p3-project-time-group');
+            const heading = element('h4', section, 'sws-r1-today-group-heading');
+            const list = element('div', section, 'sws-r1-today-group sws-p3-active');
+            target = { section, heading, list };
+            projectGroups.set(key, target);
+          }
+          const { group, date } = rows[0];
+          target.section.dataset.timeGroup = group;
+          if (date) target.section.dataset.date = date;
+          const label = projectTodoDateLabel(group, date, projectDate);
+          if (target.heading.textContent !== label) target.heading.textContent = label;
+          if (group === 'today' || group === 'unscheduled') attachDrag(target.list, rows
+            .filter(row => !row.waiting)
+            .map(({ todo }) => ({ id: todo.todoId, rootId: todo.todoId, parentId: null })));
+          else if (drags.has(target.list)) { drags.get(target.list)?.dispose(); drags.delete(target.list); }
+          place(target.list, rows.map(({ todo }) => cards.get(todo.todoId)!.host));
+          paintOrdinals(target.list);
+          dateSections.push(target.section);
+        }
+        place(projectTimeline!, dateSections);
+        projectTimeline!.hidden = !datedGroups.size;
+        completeCaption.textContent = done.some(todo => !todo.completed) ? '已完成 / 已结束' : '已完成';
+        place(completeList, done.map(todo => cards.get(todo.todoId)!.host));
+        paintOrdinals(completeList);
+        complete.hidden = done.length === 0;
+        completeLabel.textContent = String(done.length);
+        groupHasActiveTasks = false;
+        groupHeadingElement.hidden = undoAction === null;
+        return;
+      }
+      const activeTasks = tasks.filter(todo => !todo.completed || cards.get(todo.todoId)!.holdingCompletion);
+      const completedTasks = tasks.filter(todo => todo.completed && !cards.get(todo.todoId)!.holdingCompletion);
+      // Canonical ordering commands must not include a confirmed completed card
+      // temporarily retained in the active group for its exit presentation.
+      attachDrag(activeList, activeTasks.filter(todo => !todo.completed).map(todo => ({ id: todo.todoId, rootId: todo.todoId, parentId: null })));
+      attachDrag(completeList, completedTasks.map(todo => ({ id: todo.todoId, rootId: todo.todoId, parentId: null })));
+      place(activeList, activeTasks.map(todo => cards.get(todo.todoId)!.host));
+      place(completeList, completedTasks.map(todo => cards.get(todo.todoId)!.host));
+      paintOrdinals(activeList); paintOrdinals(completeList);
+      groupHasActiveTasks = activeTasks.length > 0;
+      groupHeadingElement.hidden = !groupHasActiveTasks && undoAction === null;
+      groupCount.textContent = String(activeTasks.length);
+      const completedCount = completedTasks.length;
+      complete.hidden = completedCount === 0;
+      if (completeLabel.textContent !== String(completedCount)) completeLabel.textContent = String(completedCount);
+  }
+  function settleCompletedCard(id: string) {
+    if (disposed || batchingRoute || !root.isConnected) return;
+    const card = cards.get(id);
+    if (!card || !card.todo.completed || card.holdingCompletion || !renderedTasks.some(todo => todo.todoId === id)) return;
+    if (projectScoped) { render(); return; }
+    // Direct transfer of the collapsed node: no Inspector or peer card rebuild.
+    const next = renderedTasks.slice(renderedTasks.findIndex(todo => todo.todoId === id) + 1)
+      .map(todo => cards.get(todo.todoId)?.host).find(node => node?.parentElement === completeList);
+    completeList.insertBefore(card.host, next ?? null);
+    card.update(card.todo);
+    reconcileTaskGroups(renderedTasks);
+  }
+  function render(change?: 'card-selection') {
+    if (disposed || batchingRoute) return;
+    const route = root.dataset.route ?? 'today';
+    if (route !== lastRenderedRoute) {
+      if (inspectorHistoryRoute && inspectorHistoryRoute !== route) {
+        inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = '';
+      }
+      const historyMarker = readInspectorHistoryMarker(win.history.state);
+      const historyBaseMarker = readInspectorHistoryBaseMarker(win.history.state);
+      if (!inspectorHistoryPaused && ((historyMarker && historyMarker.route !== route) || (historyBaseMarker && historyBaseMarker.route !== route))) {
+        const state = win.history.state as Record<string, unknown>, next = { ...state };
+        delete next[inspectorHistoryKey]; delete next[inspectorHistoryBaseKey];
+        try { win.history.replaceState(next, '', win.location.href); } catch { /* history is an optional navigation aid */ }
+      }
+      lastRenderedRoute = route;
+    }
+    const nextCard = ui.selectedId ? cards.get(ui.selectedId) : undefined;
+    // When Today already shows an Inspector, switching between two rendered
+    // cards only changes their selection and the Inspector's content.
+    if (change === 'card-selection' && !calendarMode && nextCard && sidebarOpen && !collapsed &&
+        (projectScoped ? projectRows.has(nextCard.todo.todoId) :
+          (!root.dataset.route || root.dataset.route === 'today') && nextCard.todo.scheduledDate === today()) &&
+        !outsideTodayDetail && !ui.pendingCount && inspectorId &&
+        inspectorId !== ui.selectedId) {
+      cards.get(inspectorId)?.setSelected(false);
+      nextCard.setSelected(true);
+      syncInspectorHistorySelection(inspectorId, ui.selectedId);
+      lastSelectedId = ui.selectedId;
+      renderInspector(nextCard.todo);
+      return;
+    }
+    if (ui.selectedId !== outsideTodayDetail) outsideTodayDetail = null;
+    if (ui.selectedId !== lastSelectedId) {
+      const previousSelectedId = lastSelectedId;
+      if (ui.selectedId !== null && root.dataset.route !== 'planner') collapsed = false;
+      lastSelectedId = ui.selectedId;
+      syncInspectorHistorySelection(previousSelectedId, ui.selectedId);
+    }
+    const all = ui.tasks();
+    // A child restore token is only valid while its exact sibling topology is
+    // unchanged. Remove the affordance as soon as a later add/reorder/delete
+    // makes that inverse unsafe, rather than showing a retry for a stale undo.
+    if (undoAction && undoValidity && !undoValidity()) dismissUndo();
+    root.dataset.pendingCount = String(ui.pendingCount); renderFailures();
+    // The Today projection is hidden on other routes. Do not reconcile hundreds of
+    // hidden cards for a Planner/Project command; the same Query is patched when Today returns.
+    const inboxMode = !projectScoped && !calendarMode && root.dataset.route === 'inbox';
+    // The Project execution surface is a projection of the same list, so it is
+    // always reconciled; only its Todo filter differs.
+    const renderTodayProjection = projectScoped ? true
+      : calendarMode ? calendarDay : !root.dataset.route || root.dataset.route === 'today' || inboxMode;
+    if (!calendarMode && !projectScoped) {
+      pageTitle.textContent = inboxMode ? '待办箱' : '今日';
+      input.setAttribute('aria-label', inboxMode ? '新建未排期待办' : '新建今日待办');
+      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', inboxMode ? '添加未排期待办' : '添加今日待办');
+      empty.textContent = inboxMode ? '没有未排期任务。' : '还没有今日任务。从上方新建一项，开始今天的工作。';
+    }
+    if (projectScoped) {
+      input.setAttribute('aria-label', '新建项目待办');
+      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', '添加项目待办');
+      empty.textContent = `${projectLabel}还没有任务。从上方新建一项。`;
+    }
+    if (renderTodayProjection) {
+      const confirmed = projectScoped ? projectOrderProjection() : [];
+      const previews = projectScoped ? [...ui.projectCaptures.values()].reverse().filter(entry =>
+        entry.todo.projectId === projectScopeId && !runtime.query.get(entry.todo.todoId)) : [];
+      projectRows.clear();
+      if (projectScoped) {
+        projectDate = localToday();
+        const rows = projectTodoRows([...previews.map(entry => entry.todo), ...confirmed], projectDate,
+          id => runtime.recurrenceInfo?.(id) ?? null);
+        for (const row of rows) projectRows.set(row.todo.todoId, row);
+      }
+      const tasks = projectScoped ? [...projectRows.values()].map(row => row.todo)
+        : all.filter(todo => inboxMode ? todo.scheduledDate === null : todo.scheduledDate === today());
+      for (const todo of tasks) { let card = cards.get(todo.todoId); if (!card) { card = makeCard(todo); cards.set(todo.todoId, card); } card.update(todo); }
+      const pendingById = new Map(previews.map(entry => [entry.todo.todoId, entry]));
+      for (const todo of projectScoped ? tasks : []) {
+        const host = cards.get(todo.todoId)!.host;
+        const entry = pendingById.get(todo.todoId);
+        host.inert = Boolean(entry && !entry.failed);
+        let retry = host.querySelector<HTMLButtonElement>('.sws-project-create-retry');
+        if (entry?.failed && !retry) {
+          retry = button(host.querySelector<HTMLElement>('.sws-r1-today-card') ?? host, '未保存 · 重试', entry.retry, undefined, '未保存 · 重试');
+          retry.classList.add('sws-project-create-retry');
+        } else if (!entry?.failed) retry?.remove();
+      }
+      const taskIds = new Set(tasks.map(todo => todo.todoId));
+      for (const [id, card] of cards) if (!taskIds.has(id)) { card.dispose(); card.host.remove(); cards.delete(id); }
+      renderedTasks = tasks;
+      reconcileTaskGroups(tasks);
+      let currentChars=1, targetChars=4;
+      for (const todo of tasks) {
+        const row=cards.get(todo.todoId)?.host.querySelector<HTMLElement>('.sws-r1-today-card');
+        currentChars=Math.max(currentChars, Number(row?.dataset.progressCurrent)||0);
+        targetChars=Math.max(targetChars, Number(row?.dataset.progressTarget)||0);
+      }
+      // Bound pathological labels; complete value remains available in the tooltip/editor.
+      let targetDigits = 1;
+      for (const todo of tasks) {
+        const row = cards.get(todo.todoId)?.host.querySelector<HTMLElement>('.sws-r1-today-card');
+        targetDigits = Math.max(targetDigits, Number(row?.dataset.progressTargetDigits) || 0);
+        cards.get(todo.todoId)?.host.querySelectorAll<HTMLElement>('.sws-p3-child-progress-rail').forEach(rail => {
+          currentChars = Math.max(currentChars, Number(rail.dataset.progressCurrent) || 0);
+          targetChars = Math.max(targetChars, Number(rail.dataset.progressTarget) || 0);
+          targetDigits = Math.max(targetDigits, Number(rail.dataset.progressTargetDigits) || 0);
+        });
+      }
+      list.style.setProperty('--sws-progress-current', `max(12px, calc(${Math.min(9,currentChars)}ch + 4px))`);
+      list.style.setProperty('--sws-progress-target-width', `${Math.min(9,targetDigits)}ch`);
+      list.style.setProperty('--sws-progress-tail', `${Math.min(14,targetChars)+2}ch`);
+      empty.hidden = tasks.length > 0;
+    } else {
+      renderedTasks = [];
+      cards.forEach(card => card.cancelCompletionFeedback());
+    }
+    // Planner selects tasks across its visible date board and queue.
+    const plannerMode = root.dataset.route === 'planner';
+    const routeHidesInspector = plannerMode || ['project', 'statistics', 'journey'].includes(root.dataset.route ?? '') && !projectScoped;
+    const selected = !routeHidesInspector && (!calendarMode || calendarDay)
+      ? all.find(todo => todo.todoId === ui.selectedId
+        && (projectScoped ? todo.projectId === projectScopeId
+          : calendarMode ? calendarDay && todo.scheduledDate === scopeDate
+          : inboxMode ? todo.scheduledDate === null
+          : todo.scheduledDate === today() || todo.todoId === outsideTodayDetail)) ?? null
+      : null;
+    // Calendar date selection has its own populated Diary/Todo panel; it is not an empty task Inspector.
+    const open = !routeHidesInspector && !collapsed &&
+      (selected !== null || calendarMode && calendarDay || !calendarMode && !projectScoped);
+    // Planner never reserves an Inspector track, including route entry.
+    if (open || routeHidesInspector) stopSidebarExit();
+    else if (sidebarOpen && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      stopSidebarExit();
+      root.classList.add('is-inspector-exiting');
+      sidebarExitTimer = win.setTimeout(() => {
+        sidebarExitTimer = undefined;
+        if (disposed || root.classList.contains('is-inspector-open')) return;
+        root.classList.remove('is-inspector-exiting');
+        aside.hidden = true; rail.hidden = true; toggleSidebar.hidden = true;
+        updateNarrowDetail();
+      }, 210);
+    }
+    sidebarOpen = open;
+    root.classList.toggle('is-inspector-open', open); root.classList.toggle('is-inspector-collapsed', !open);
+    const keepUntilExit = !open && root.classList.contains('is-inspector-exiting');
+    aside.hidden = !open && !keepUntilExit;
+    rail.hidden = !open && !keepUntilExit;
+    toggleSidebar.hidden = !open && !keepUntilExit;
+    aside.inert = !open;
+    if (!open) aside.setAttribute('aria-hidden', 'true');
+    else aside.removeAttribute('aria-hidden');
+    inspector.hidden = selected === null;
+    inspectorEmpty.hidden = !open || selected !== null || calendarMode;
+    calendarSidebar.hidden = !calendarMode || !calendarDay || selected !== null;
+    toggleSidebar.setAttribute('aria-expanded', String(open));
+    updateNarrowDetail();
+    renderInspector(selected);
+    const calendarDate = calendarMode && calendarDay && open ? scopeDate : null;
+    const calendarTask = calendarDate ? selected?.todoId ?? null : null;
+    if (calendarDate !== calendarPaneDate || calendarTask !== calendarPaneTask) {
+      calendarPaneMotion?.cancel();
+      calendarPaneMotion = undefined;
+      const changingPane = calendarDate && calendarDate === calendarPaneDate &&
+        (calendarTask === null) !== (calendarPaneTask === null);
+      if (changingPane && !skipCalendarPaneMotion && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const surface = calendarTask ? inspector : calendarSidebar;
+        calendarPaneMotion = surface.animate([
+          { opacity: .72, transform: `translateX(${calendarTask ? 8 : -8}px)` },
+          { opacity: 1, transform: 'translateX(0)' },
+        ], { duration: 160, easing: 'ease-out' });
+      }
+      calendarPaneDate = calendarDate;
+      calendarPaneTask = calendarTask;
+    }
+    options.onProjection?.(all);
+    routePanels?.update(all);
+    for (const [list, binding] of drags) if (!root.contains(list)) { binding.dispose(); drags.delete(list); }
+  }
+  const unsubscribe = ui.subscribe(render);
+  const unsubscribeFocusHistory = options.subscribeFocusHistory?.(() => {
+    if (disposed || closing) return;
+    const selected = inspectorId ? ui.tasks().find(todo => todo.todoId === inspectorId) ?? null : null;
+    if (selected) updateInspector?.(selected);
+    routePanels?.refreshFocusProjection();
+  }) ?? (() => {});
+  if (options.initialSelectedId && runtime.query.get(options.initialSelectedId)) ui.select(options.initialSelectedId); render();
+  return { presenter: ui, root, layout, calendarSidebar, taskListSurface: main,
+    toggleTodo,
+    openTodoDetail,
+    restoreInspectorHistoryFromCurrentState,
+    hasInspectorHistoryMarkerForCurrentInstance() {
+      return readInspectorHistoryMarker(win.history.state) !== null;
+    },
+    inspectorHistoryRouteForCurrentInstance() {
+      return readInspectorHistoryMarker(win.history.state)?.route ?? null;
+    },
+    restoreInspectorSelectionWithoutHistory,
+    setInspectorHistoryPaused(paused: boolean) { inspectorHistoryPaused = paused; },
+    reconcileInspectorHistorySelection() {
+      const route = currentRoute(), selected = ui.selectedId;
+      const marker = readInspectorHistoryMarker(win.history.state);
+      const base = readInspectorHistoryBaseMarker(win.history.state);
+      inspectorHistoryEntry = marker?.route === route;
+      inspectorForwardAvailable = !inspectorHistoryEntry && base?.route === route;
+      inspectorHistoryRoute = inspectorHistoryEntry || inspectorForwardAvailable ? route : '';
+      if (selected !== null && (!inspectorHistoryEntry || marker?.todoId !== selected)) {
+        syncInspectorHistorySelection(null, selected);
+      } else if (selected === null && inspectorHistoryEntry) {
+        // An Inspector closed while history was paused must not return when the
+        // delayed traversal settles. Do not traverse again on its behalf.
+        const next = { ...(win.history.state as Record<string, unknown>) };
+        delete next[inspectorHistoryKey]; delete next[inspectorHistoryBaseKey];
+        try { win.history.replaceState(next, '', win.location.href); } catch { /* optional navigation aid */ }
+        inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = '';
+      }
+    },
+    handleInspectorHistoryPopState: onInspectorPopState,
+    collapseInspector() {
+      const wasApplyingHistory = applyingInspectorHistory;
+      applyingInspectorHistory = true;
+      try { collapseSidebar(); }
+      finally { applyingInspectorHistory = wasApplyingHistory; }
+    },
+    selectCalendarTask(id: string, animate: boolean) {
+      const previous = skipCalendarPaneMotion;
+      skipCalendarPaneMotion = !animate;
+      try { ui.select(id); }
+      finally { skipCalendarPaneMotion = previous; }
+    },
+    setRoute(route: 'today' | 'inbox' | 'calendar' | 'planner' | 'project' | 'statistics' | 'journey') {
+      outsideTodayDetail = null;
+      routePanels?.navigate(route);
+      render();
+    },
+    batchRouteUpdates(update: () => void) {
+      const alreadyBatching = batchingRoute;
+      batchingRoute = true;
+      try { update(); }
+      finally { batchingRoute = alreadyBatching; if (!alreadyBatching) render(); }
+    },
+    setPlannerColumnWidth(width: NonNullable<PlannerSources['columnWidth']>) { routePanels?.setPlannerColumnWidth(width); },
+    setQuantityTodoIcon(next: SmartHomepageSettings['quantityTodoIcon']) {
+      quantityIcon = next;
+      const glyph = inspector.querySelector<HTMLElement>('.sws-p3-type-toggle.is-quantity .sws-p3-type-icon-host');
+      if (glyph) paintQuantityIcon(glyph);
+      cards.forEach(card => card.updateQuantityIcon());
+    },
+    focusProject(id: string) { routePanels?.focusProject(id); },
+    setCalendarMode(active: boolean, openDay?: () => void, closeDay?: () => void) {
+      if (active === calendarMode) return;
+      calendarMode = active; calendarDay = false; openCalendarDay = openDay; closeCalendarDay = closeDay;
+      root.classList.toggle('sws-p3-calendar-mode', active);
+      if (active) { todaySelection = ui.selectedId; todayCollapsed = collapsed; collapsed = false; main.hidden = true; root.append(errors, undoHost); ui.select(null); }
+      else {
+        collapsed = todayCollapsed;
+        layout.prepend(main); main.hidden = false;
+        groupHeadingElement.append(undoHost);
+        lastSelectedId = todaySelection;
+        ui.select(todaySelection);
+        render();
+      }
+      updateResponsiveLayout();
+    },
+    setCalendarDay(open: boolean) { calendarDay = open; if (open) collapsed = false; render(); },
+    setDateScope(date: string | null) {
+    if (date !== null && !parseDateOnly(date)) throw Error('Invalid task surface date');
+    const dateChanged = scopeDate !== date;
+    scopeDate = date;
+    if (dateChanged && calendarMode && ui.selectedId !== null) ui.select(null);
+    if (date) root.dataset.scopeDate = date; else delete root.dataset.scopeDate;
+    form.querySelector('button[type="submit"]')?.setAttribute('aria-label', date ? '添加当天待办' : '添加今日待办');
+    empty.textContent = date ? '当天暂无安排。从上方新建一项待办。' : '还没有今日任务。从上方新建一项，开始今天的工作。';
+    input.setAttribute('aria-label', date ? '新建当天待办' : '新建今日待办');
+    render();
+  }, snapshotDrafts() { return draftSession.snapshot(); }, async flush() {
+    closing = true; root.setAttribute('aria-busy', 'true');
+    try {
+      await flushProjectDescriptionDrafts(ui);
+      await draftSession.flush();
+      await ui.drain();
+    } finally { closing = false; root.removeAttribute('aria-busy'); }
+  }, dispose() {
+    disposed = true; routePanels?.dispose(); unsubscribeFocusHistory(); unsubscribe(); draftSession.dispose(); disposeInspectorLayout(); if (!options.presenter) ui.dispose();
+    deletionConfirmation.dispose(); actualTimeDialog.dispose(); dismissUndo(); observer.disconnect(); drags.forEach(binding => binding.dispose()); drags.clear(); cards.forEach(card => card.dispose()); cards.clear();
+    stopSidebarExit(); calendarPaneMotion?.cancel();
+    win.removeEventListener('popstate', onInspectorPopState, true);
+    win.removeEventListener('auxclick', onInspectorAuxClick, true);
+    const marker = readInspectorHistoryMarker(win.history.state), baseMarker = readInspectorHistoryBaseMarker(win.history.state);
+    if (marker || baseMarker) {
+      const state = win.history.state as Record<string, unknown>, next = { ...state };
+      delete next[inspectorHistoryKey]; delete next[inspectorHistoryBaseKey];
+      try { win.history.replaceState(next, '', win.location.href); } catch { /* stale history is harmless after this view is disposed */ }
+    }
+    if (undoTimer !== undefined) win.clearTimeout(undoTimer); root.remove();
+  } };
+}

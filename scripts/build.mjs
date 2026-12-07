@@ -1,0 +1,37 @@
+import * as esbuild from 'esbuild';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { obsidianExternals } from './obsidian-externals.mjs';
+
+import { bundledLicenses } from './bundled-licenses.mjs';
+
+const manifest = JSON.parse(await readFile('manifest.json', 'utf8'));
+const output = join('build', manifest.id);
+const assets = join(output, 'assets');
+await mkdir(assets, { recursive: true });
+const guide = await readFile('README.md', 'utf8');
+const main = await esbuild.build({
+  metafile: true, entryPoints: ['src/dev/todo-standalone-plugin.ts'],
+  outfile: join(output, 'main.js'),
+  bundle: true, minify: true, charset: 'utf8', format: 'cjs', platform: 'node', target: 'es2022',
+  external: obsidianExternals,
+  define: { __SWS_FOCUS_BRIDGE_ONLY__: 'true', __SWS_FOCUS_START_PROBE__: 'false' },
+  plugins: [{ name: 'user-guide', setup(build) {
+    build.onLoad({ filter: /[/\\]generated[/\\]user-guide\.ts$/ }, () => ({
+      contents: 'export const USER_GUIDE_MARKDOWN = ' + JSON.stringify(guide),
+    }));
+  } }],
+});
+const bundles = [main];
+for (const [entry, file] of [['editor', 'thought-editor.js'], ['launcher-client', 'thought-launcher.js']]) {
+  bundles.push(await esbuild.build({ metafile: true, entryPoints: ['src/thoughts/' + entry + '.ts'], outfile: join(assets, file),
+    bundle: true, minify: true, format: 'iife', platform: 'browser', target: 'es2022' }));
+}
+for (const file of ['smart-workspace-icon.png', 'obsidian.png', 'smart-workspace-icon.ico', 'thought-preload.cjs']) {
+  await copyFile(join('assets', file), join(assets, file));
+}
+const css = ['src/base.css', ...['todo-workspace', 'planner-workspace', 'sw022-calendar-project', 'statistics-review'].map(name => 'src/dev/' + name + '.css')];
+await writeFile(join(output, 'styles.css'), (await Promise.all(css.map(file => readFile(file, 'utf8')))).join('\n'));
+await copyFile('manifest.json', join(output, 'manifest.json'));
+
+await writeFile(join(output, 'THIRD-PARTY-NOTICES.txt'), await bundledLicenses(bundles));

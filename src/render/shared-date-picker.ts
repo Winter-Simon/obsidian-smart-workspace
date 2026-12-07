@@ -1,0 +1,226 @@
+/** Shared month picker: presentation only. The caller owns all Todo commands. */
+export interface SharedDatePickerOptions {
+  anchor: HTMLElement;
+  currentDate: string | null;
+  minDate?: string;
+  maxDate?: string;
+  granularity?: 'day' | 'month';
+  onClose?(): void;
+  /** Omit to keep the usual clear action; false for required dates. */
+  clearLabel?: string | false;
+  surface?: 'flat';
+  dateInputLabel?: string;
+  onConfirm(date: string | null): void;
+}
+export interface SharedDatePickerHandle {
+  close(): void;
+  dispose(): void;
+}
+
+const isDate = (value: string | null): value is string =>
+  !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(Date.parse(value + 'T00:00:00Z')) &&
+  new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+
+/** The task's calendar day follows the browser's local time, never UTC. */
+const localToday = (): string => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+export function openSharedDatePicker({ anchor, currentDate, minDate, maxDate, granularity, onClose, clearLabel = '清除日期', surface, dateInputLabel, onConfirm }: SharedDatePickerOptions): SharedDatePickerHandle {
+  const doc = anchor.ownerDocument;
+  const win = doc.defaultView;
+  if (!win) throw new Error('日期选择器必须挂载于活动文档');
+  let disposed = false;
+  let opened = true;
+  const today = localToday();
+  const defaultDate = minDate && today < minDate ? minDate : today;
+  const initial = isDate(currentDate) && (!minDate || currentDate >= minDate) ? currentDate : defaultDate;
+  let month = initial.slice(0, 7);
+  const popup = doc.createElement('div');
+  popup.className = 'sws-shared-date-picker';
+  if (surface === 'flat') popup.classList.add('sws-shared-date-picker-flat');
+  popup.setAttribute('role', 'dialog');
+  popup.setAttribute('aria-label', granularity === 'month' ? '选择月份' : '选择日期');
+  popup.style.fontFamily = win.getComputedStyle(anchor).fontFamily;
+  const swAccent = win.getComputedStyle(anchor).getPropertyValue("--smart-accent").trim();
+  if (swAccent) popup.style.setProperty("--interactive-accent", swAccent);
+  popup.tabIndex = -1;
+  (anchor.closest('dialog[open]') ?? doc.body).append(popup);
+  const makeButton = (parent: HTMLElement, text: string, label: string, onClick: () => void) => {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', onClick);
+    parent.append(button);
+    return button;
+  };
+  const finish = (date: string | null) => {
+    if (disposed || !opened) return;
+    close(true);
+    onConfirm(date);
+  };
+  const position = () => {
+    if (!opened || disposed) return;
+    const r = anchor.getBoundingClientRect();
+    const width = Math.max(0, Math.min(292, win.innerWidth - 16));
+    popup.style.width = width + 'px';
+    popup.style.maxHeight = Math.max(100, win.innerHeight - 16) + 'px';
+    const height = Math.min(popup.scrollHeight, win.innerHeight - 16);
+    popup.style.left = Math.max(8, Math.min(win.innerWidth - width - 8, r.left)) + 'px';
+    popup.style.top = Math.max(8, Math.min(win.innerHeight - height - 8,
+      win.innerHeight - r.bottom >= height + 8 ? r.bottom + 8 : r.top - height - 8)) + 'px';
+  };
+  const paint = () => {
+    popup.replaceChildren();
+    const head = doc.createElement('div');
+    head.className = 'sws-shared-date-head';
+    popup.append(head);
+    if (granularity === 'month') {
+      let year = Number(month.slice(0, 4));
+      const field = doc.createElement('input');
+      field.type = 'number'; field.min = '100'; field.max = '9999';
+      field.setAttribute('aria-label', '年份');
+      const previous = makeButton(head, '‹', '上一年', () => setYear(year - 1));
+      head.append(field);
+      const next = makeButton(head, '›', '下一年', () => setYear(year + 1));
+      const grid = doc.createElement('div');
+      grid.className = 'sws-shared-date-grid sws-month-grid'; popup.append(grid);
+      const monthDate = (m: number) => `${String(year).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
+      const buttons = Array.from({ length: 12 }, (_, i) =>
+        makeButton(grid, `${i + 1}月`, '', () => finish(monthDate(i + 1))));
+      function setYear(value: number, syncField = true) {
+        if (!Number.isInteger(value) || value < 100 || value > 9999) return;
+        year = value;
+        if (syncField) field.value = String(year);
+        previous.disabled = year === 100; next.disabled = year === 9999;
+        buttons.forEach((button, i) => {
+          const period = monthDate(i + 1).slice(0, 7);
+          const selected = period === currentDate?.slice(0, 7);
+          button.setAttribute('aria-label', `${year}年${i + 1}月`);
+          button.classList.toggle('is-selected', selected);
+          button.setAttribute('aria-pressed', String(selected));
+        });
+      }
+      // Keep buttons mounted when the year input loses focus to a month click.
+      field.oninput = () => setYear(field.valueAsNumber, false);
+      field.onblur = () => { field.value = String(year); };
+      field.onkeydown = e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault(); e.stopPropagation();
+        if (field.validity.valid && field.value) buttons[0].focus();
+      };
+      setYear(year);
+      const footer = doc.createElement('div'); footer.className = 'sws-shared-date-footer'; popup.append(footer);
+      makeButton(footer, '回到本月', '回到本月', () => finish(today));
+      position(); return;
+    }
+    if (dateInputLabel) {
+      const form = doc.createElement('form');
+      form.className = 'sws-shared-date-direct';
+      const input = doc.createElement('input');
+      input.type = 'text'; input.maxLength = 10; input.placeholder = 'YYYY-MM-DD';
+      input.autocomplete = 'off'; input.spellcheck = false;
+      input.value = isDate(currentDate) ? currentDate : '';
+      input.setAttribute('aria-label', dateInputLabel);
+      const error = doc.createElement('span');
+      error.className = 'sws-shared-date-error'; error.setAttribute('role', 'status');
+      function confirm() {
+        const date = input.value.trim();
+        if (!isDate(date) || (minDate && date < minDate) || (maxDate && date > maxDate)) {
+          input.setAttribute('aria-invalid', 'true');
+          error.textContent = '请输入范围内的有效日期（YYYY-MM-DD）';
+          input.focus({ preventScroll: true }); position();
+          return;
+        }
+        finish(date);
+      }
+      input.addEventListener('input', () => {
+        if (!input.hasAttribute('aria-invalid')) return;
+        input.removeAttribute('aria-invalid'); error.textContent = ''; position();
+      });
+      form.append(input);
+      const submit = doc.createElement('button');
+      submit.type = 'submit'; submit.textContent = '确定'; form.append(submit, error);
+      form.addEventListener('submit', event => { event.preventDefault(); confirm(); });
+      popup.append(form);
+    }
+    const shift = (delta: number) => {
+      const date = new Date(month + '-01T00:00:00Z');
+      date.setUTCMonth(date.getUTCMonth() + delta);
+      month = date.toISOString().slice(0, 7);
+      paint();
+      const control = popup.querySelector<HTMLButtonElement>(delta < 0 ? '[aria-label="上一月"]' : '[aria-label="下一月"]');
+      (control?.disabled ? popup.querySelector<HTMLButtonElement>('button:not(:disabled)') : control)
+        ?.focus({ preventScroll: true });
+    };
+    const previous = makeButton(head, '‹', '上一月', () => shift(-1));
+    previous.disabled = !!minDate && month <= minDate.slice(0, 7);
+    const caption = doc.createElement('strong');
+    caption.textContent = month.replace('-', ' / ');
+    head.append(caption);
+    makeButton(head, '›', '下一月', () => shift(1)).disabled = !!maxDate && month >= maxDate.slice(0, 7);
+    const grid = doc.createElement('div');
+    grid.className = 'sws-shared-date-grid';
+    popup.append(grid);
+    for (const day of ['一', '二', '三', '四', '五', '六', '日']) {
+      const label = doc.createElement('span');
+      label.textContent = day;
+      grid.append(label);
+    }
+    const first = new Date(month + '-01T00:00:00Z');
+    const offset = (first.getUTCDay() + 6) % 7;
+    const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    for (let i = 0; i < offset; i++) grid.append(doc.createElement('span'));
+    for (let day = 1; day <= days; day++) {
+      const date = month + '-' + String(day).padStart(2, '0');
+      const button = makeButton(grid, String(day), '选择 ' + date, () => finish(date));
+      button.classList.toggle('is-selected', date === currentDate);
+      button.classList.toggle('is-today', date === today);
+      button.disabled = (!!minDate && date < minDate) || (!!maxDate && date > maxDate);
+      if (date === today) button.setAttribute('aria-current', 'date');
+      if (date === currentDate) button.setAttribute('aria-pressed', 'true');
+    }
+    if (clearLabel) {
+      const footer = doc.createElement('div');
+      footer.className = 'sws-shared-date-footer';
+      popup.append(footer);
+      makeButton(footer, clearLabel, clearLabel, () => finish(null));
+    }
+    position();
+  };
+  const outside = (event: PointerEvent) => {
+    if (event.target instanceof win.Node && (popup.contains(event.target) || anchor.contains(event.target))) return;
+    close();
+  };
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    event.stopPropagation();
+    event.preventDefault();
+    close(true);
+  };
+  function close(restoreFocus = false) {
+    if (!opened) return;
+    opened = false;
+    doc.removeEventListener('pointerdown', outside, true);
+    doc.removeEventListener('keydown', keydown, true);
+    doc.defaultView?.removeEventListener('resize', position);
+    doc.defaultView?.removeEventListener('scroll', position, true);
+    popup.remove(); onClose?.();
+    if (restoreFocus && anchor.isConnected) anchor.focus({ preventScroll: true });
+  }
+  function dispose() {
+    if (disposed) return;
+    close();
+    disposed = true;
+  }
+  paint();
+  doc.addEventListener('pointerdown', outside, true);
+  doc.addEventListener('keydown', keydown, true);
+  win.addEventListener('resize', position);
+  win.addEventListener('scroll', position, true);
+  popup.focus({ preventScroll: true });
+  return { close, dispose };
+}

@@ -1,0 +1,102 @@
+import { PRIMARY_NAV_ITEMS, renderPrimaryNavIcon, type PrimaryNavItem } from './header';
+
+export type PrimaryWorkspaceLevel = PrimaryNavItem['id'];
+export type WorkspaceDestination = PrimaryWorkspaceLevel | 'inbox' | 'habits';
+type NavEntry<T extends string> = { id: T; label: string; icon: string };
+export const WORKSPACE_PAGES: readonly NavEntry<WorkspaceDestination>[] = [
+  { id: 'dispatch', label: '今日', icon: 'home' },
+  { id: 'inbox', label: '待办', icon: 'inbox' },
+  { id: 'week', label: '规划', icon: 'calendar-range' },
+  { id: 'calendar', label: '日历', icon: 'calendar-days' },
+  { id: 'projects', label: '项目', icon: 'folder-kanban' },
+  { id: 'habits', label: '习惯', icon: 'sprout' },
+  { id: 'statistics', label: '统计', icon: 'chart-no-axes-combined' },
+];
+export function orderedWorkspacePages(order: unknown) {
+  const saved = Array.isArray(order) ? order : [];
+  const byId = new Map(WORKSPACE_PAGES.map(page => [page.id, page]));
+  return [...new Set([...saved, ...byId.keys()])].flatMap(id => {
+    const page = byId.get(id);
+    return page ? [page] : [];
+  });
+}
+
+interface PrimaryRibbonHost<T extends string> {
+  leftRibbon: unknown;
+  addRibbonIcon(icon: string, title: string, action: () => void): HTMLElement;
+  navigate(level: T): void | Promise<void>;
+  prefetch(level: T): void | Promise<void>;
+}
+
+/** Original Obsidian Ribbon projection. The Plugin owns addRibbonIcon cleanup;
+ * the host owns routing and prefetch, never a second task/navigation Store. */
+export function createPrimaryRibbonNavigation(host: PrimaryRibbonHost<PrimaryWorkspaceLevel>): Map<PrimaryWorkspaceLevel, HTMLElement> {
+  return createRibbonEntries(host, PRIMARY_NAV_ITEMS);
+}
+export function createRibbonEntries<T extends WorkspaceDestination>(host: PrimaryRibbonHost<T>, itemsToRegister: readonly NavEntry<T>[]): Map<T, HTMLElement> {
+  const navigation = new Map<T, HTMLElement>();
+  itemsToRegister.forEach((item) => {
+    const installedName = ({ journey: '成就', week: '规划表', inbox: '待办箱' } as Record<string, string>)[item.id] ?? item.label;
+    const label = item.id === 'inbox' ? '待办' : item.id === 'week' ? '规划' : installedName;
+    // Plugin.addRibbonIcon derives the persisted ID from its title. Register
+    // with the original name, then label only the native item owning this DOM.
+    const action = host.addRibbonIcon(item.icon, `Smart WorkSpace · ${installedName}`, () => void host.navigate(item.id));
+    const items = (host.leftRibbon as {items?: unknown} | undefined)?.items;
+    if (Array.isArray(items)) {
+      const owned = items.find(entry => entry?.buttonEl === action);
+      if (owned && typeof owned.title === 'string') owned.title = label;
+    }
+    action.addClass("sws-ribbon-nav");
+    action.setAttribute('aria-label', label);
+    action.dataset.smartWorkspaceNav = item.id;
+    action.empty();
+    const icon = action.createSpan({ cls: "sws-primary-nav-icon", attr: { "aria-hidden": "true" } });
+    renderPrimaryNavIcon(icon, item);
+    icon.firstElementChild?.classList.add("svg-icon");
+    action.addEventListener("pointerenter", () => void host.prefetch(item.id));
+    action.addEventListener("focus", () => void host.prefetch(item.id));
+    navigation.set(item.id, action);
+  });
+  return navigation;
+}
+
+export function syncPrimaryRibbonNavigation<T extends string>(navigation: ReadonlyMap<T, HTMLElement>, level: T | null, railFillColor: string): void {
+  for (const [id, action] of navigation) {
+    const active = level === id;
+    action.toggleClass("is-active", active);
+    action.removeClass("is-pending");
+    delete action.dataset.swsNavPending;
+    action.setAttribute("aria-current", active ? "page" : "false");
+    if (railFillColor) action.style.setProperty("--sws-rail-fill", railFillColor);
+    else action.style.removeProperty("--sws-rail-fill");
+  }
+}
+
+// Resolve only our registered buttons, at key time: native drag order and CSS
+// order can both differ from registration order. Never dispatch a Ribbon click.
+export function cyclePrimaryRibbon<T extends string>(event: KeyboardEvent, root: HTMLElement | null, current: string,
+  navigation: ReadonlyMap<T, HTMLElement>, navigate: (level: T) => void): void {
+  if (!root?.isConnected || event.defaultPrevented || event.key !== 'Tab' ||
+      event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+  const doc = root.ownerDocument, win = doc.defaultView;
+  const target = event.composedPath()[0];
+  if (!win || !(target instanceof win.Element) || (target !== doc.body && !root.contains(target))) return;
+  if (target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox],.cm-editor,.markdown-source-view,.modal-container,dialog,[role=dialog],.menu,[role=menu]')) return;
+  if (Array.from(doc.querySelectorAll('.modal-container,dialog[open],[role=dialog],.menu,[role=menu],:popover-open')).some(el =>
+      el.getClientRects().length && el.checkVisibility({checkVisibilityCSS: true}))) return;
+  const visible = [...navigation].flatMap(([level, el]) => {
+    if (el.ownerDocument !== doc || !el.isConnected || !el.closest('.workspace-ribbon') ||
+        el.closest('[hidden],[inert],[aria-hidden=true]') || !el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return [];
+    const box = el.getBoundingClientRect();
+    return box.width && box.height && box.right > 0 && box.left < win.innerWidth && box.bottom > 0 && box.top < win.innerHeight
+      ? [{ level, el, box }] : [];
+  }).sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left ||
+    (a.el.compareDocumentPosition(b.el) & win.Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  const index = visible.findIndex(item => item.level === (current === 'dossiers' ? 'projects' : current));
+  const next = index < 0 ? visible[event.shiftKey ? visible.length - 1 : 0]
+    : visible[(index + (event.shiftKey ? -1 : 1) + visible.length) % visible.length];
+  if (!next || next.level === current) return;
+  event.preventDefault();
+  event.stopPropagation();
+  navigate(next.level);
+}

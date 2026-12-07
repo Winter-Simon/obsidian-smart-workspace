@@ -1,0 +1,92 @@
+import type { App, FileSystemAdapter, TFile } from 'obsidian';
+
+export const CONTEXT_KEY = 'sw-project-context';
+
+function safeSegment(part: string): boolean {
+  return !!part && part === part.trim() && !part.startsWith('.') && !part.endsWith('.') &&
+    part.toLowerCase() !== '_tasks' && !/[<>:"/\\|?*\x00-\x1f]/.test(part) &&
+    !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part);
+}
+export function validateNotePath(path: string): void {
+  if (!path.split('/').every(safeSegment)) throw Error('名称或路径不安全：' + path);
+}
+// Only the desktop file boundary needs Node. Metadata-only surfaces (including
+// browser readers) must be loadable without resolving native modules.
+async function nativeFs(): Promise<typeof import('node:fs/promises')> {
+  const specifier = 'node:fs/promises';
+  return typeof require === 'function' ? require(specifier) : import(specifier);
+}
+async function inspect(path: string) {
+  const { lstat } = await nativeFs();
+  try { return await lstat(path); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; return null; }
+}
+function base(app: App) { return (app.vault.adapter as FileSystemAdapter).getBasePath(); }
+
+/** Validate every component, not just the lexical prefix. Never follow a junction. */
+export async function checkFolders(app: App, path: string, create = false): Promise<void> {
+  if (!path) return;
+  validateNotePath(path);
+  let folder = '';
+  for (const segment of path.split('/')) {
+    folder = folder ? folder + '/' + segment : segment;
+    const stat = await inspect(base(app) + '/' + folder);
+    if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw Error('目录不可穿过链接或文件：' + folder);
+    if (!stat) {
+      if (!create) throw Error('目录不存在：' + folder);
+      await app.vault.createFolder(folder);
+    }
+  }
+}
+export async function checkTarget(app: App, path: string, existing = false): Promise<string> {
+  validateNotePath(path);
+  await checkFolders(app, path.split('/').slice(0,-1).join('/'));
+  const absolute = base(app) + '/' + path;
+  const stat = await inspect(absolute);
+  if (existing ? (!stat || !stat.isFile() || stat.isSymbolicLink()) : (stat || app.vault.getAbstractFileByPath(path)))
+    throw Error(existing ? '笔记不存在或不安全：' + path : '同名路径已存在，未覆盖：' + path);
+  return absolute;
+}
+export async function createVerifiedNote(app: App, path: string, raw: string): Promise<TFile> {
+  await checkTarget(app,path);
+  const file = await app.vault.create(path,raw);
+  if (await app.vault.read(file) !== raw) throw Error('文件已创建，但回读不一致：' + path);
+  return file;
+}
+export function contextFilename(projectName: string): string { return projectName === '上下文' ? '上下文-续接.md' : '上下文.md'; }
+export function contextMarkdown(id: string): string {
+  if (!/^[\w.-]{1,200}$/.test(id)) throw Error('无效项目 ID');
+  return '---\n' + CONTEXT_KEY + ': "' + id + '"\n---\n\n';
+}
+/** Card previews and cold classification never fetch a multi-MB note for a short excerpt. */
+export async function notePrefix(app: App, file: TFile): Promise<string> {
+  const { open } = await nativeFs();
+  const handle = await open(await checkTarget(app,file.path,true), 'r');
+  try {
+    const buffer = Buffer.alloc(4096);
+    const { bytesRead } = await handle.read(buffer,0,buffer.length,0);
+    return buffer.toString('utf8',0,bytesRead);
+  } finally { await handle.close(); }
+}
+export function contextExcerpt(prefix: string): string {
+  if (/^---\r?\n/.test(prefix)) {
+    const header = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(prefix);
+    if (!header) return '';
+    prefix = prefix.slice(header[0].length);
+  }
+  return prefix.split(/\r?\n/).map(line=>line.trim().replace(/^#{1,6}\s+/, '')).filter(Boolean).slice(0,2).join('\n').slice(0,160);
+}
+export function contextHeader(raw: string): boolean {
+  if (!/^---\r?\n/.test(raw)) return false;
+  const end = raw.indexOf('\n---',4);
+  return /^["']?sw-project-context["']?\s*:/m.test(raw.slice(4,end < 0 ? undefined : end));
+}
+export async function knownContextNote(app: App, file: TFile): Promise<boolean> {
+  const cache = app.metadataCache?.getFileCache?.(file);
+  if (cache) return cache.frontmatter?.[CONTEXT_KEY] !== undefined;
+  if (typeof (app.vault.adapter as FileSystemAdapter)?.getBasePath !== 'function') return false;
+  // Obsidian's metadata index may not yet be ready on cold startup.
+  // A disappearing file or an unsafe linked directory must not abort all
+  // other projects or fall through to a compatibility writer.
+  try { return contextHeader(await notePrefix(app,file)); } catch { return true; }
+}

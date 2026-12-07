@@ -1,0 +1,990 @@
+import { InteractionTraceService, readRecentInteractionTrace, type InteractionTraceInput } from '../data/interaction-trace';
+import { Component, FileSystemAdapter, ItemView, MarkdownRenderer, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
+import { migrateThoughtMetadata } from '../thoughts/library';
+import { join, resolve } from 'node:path';
+import { openDesktopTodoEnvironment } from './desktop-todo-environment';
+import { armFocusStartProbe, takeFocusStartProbe, type FocusStartProbe } from '../focus/start-latency-probe';
+import type { TodoWorkspaceRuntime } from '../todo/workspace-runtime';
+import { startTodoRecurrenceClock } from '../todo/recurrence-clock';
+import { registerNativeTooltipGuards } from '../ui/native-tooltip-guard';
+import { refreshOpenProjectPickers } from '../render/today-project-picker';
+import { mountInheritedTodoWorkspace } from '../render/inherited-todo-workspace';
+import type { TodoWorkspaceViewOptions } from '../render/todo-workspace';
+import { TodoWorkspacePresenter } from '../render/todo-workspace-presenter';
+import type { SmartHomepageSettings, SmartOpenMode } from '../settings/model';
+import { mountHeaderPagePicker } from '../render/header-page-picker';
+import { createRibbonEntries, WORKSPACE_PAGES, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
+import { diaryDatePath } from '../utils/date';
+import { todayDateOnly } from '../utils/date';
+import { HabitStore } from '../habits/store';
+import { HabitFilePersistence } from '../habits/file-persistence';
+import { HabitDashboardPage } from '../habits/dashboard-modal';
+import { recordBackgroundShutdown, waitForPreviousBackgroundShutdown } from '../utils/background-tasks';
+import { saveDiaryKeyEvent, loadDiaryHistoryForDate, loadDiaryKeyEventsForDate } from '../data/diary';
+import { loadCalendarProjectDeadlinesReadOnly } from '../data/calendar-project-deadlines';
+import { DEFAULT_SETTINGS } from '../settings/model';
+import { ActiveWorkspaceSettingsTab, mergeActiveWorkspaceSettings, normalizeActiveWorkspaceSettings, type ActiveWorkspaceSettingsPatch } from '../settings/active-workspace-tab';
+import { readObsidianDiaryFolder } from '../settings/obsidian-diary-folder';
+import { readFocusSettingsFallback } from '../settings/focus-settings-fallback';
+import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS } from '../settings/workspace-typography';
+import { isBrandingImagePath } from '../data/branding';
+import { createTodoWorkspaceFocusBindings, resolveFocusWorkspacePortFromOwner, resolveLegacyFocusPlugin, type TodoWorkspaceFocusBindings } from '../focus/todo-workspace-adapter';
+import type { FocusWorkspacePort } from '../focus/workspace-bridge';
+import { countSmartFocusResourceReferences, countSmartFocusTemplateReferences } from '../focus/smart-focus-references';
+import { enableLegacyDailyTodoFence } from '../data/daily-todo-fence';
+import { loadProjectWorkspaceData, type ProjectWorkspaceData } from '../data/workspace';
+import { bindProjectMetadata } from '../todo/project-metadata-adapter';
+import { phaseOneProjectMetrics } from '../todo/project-metric-phase1';
+import type { FocusSource } from '../focus/types';
+import type { FocusTargetChoice, FocusTargetGroups } from '../focus/launch-model';
+import { mountProjectWorkspace, type ProjectWorkspaceController } from './project-workspace';
+import type SmartHomepagePlugin from '../main';
+import { TodoReminderService, reminderMailSettings } from '../todo/reminder-service';
+import { pendingTodoReminderUpdates, setTodoReminderPanelContext } from '../render/todo-reminder-panel';
+import { sendSmartNotification } from '../actions/notifications';
+import { encryptMailSecret, decryptMailSecret, hasMatchingMailCredential,
+  mailCredentialFingerprint, mailCredentialStorageAvailable } from '../actions/email-reminder';
+
+declare const __SWS_FOCUS_START_PROBE__: boolean;
+const focusStartProbeEnabled = typeof __SWS_FOCUS_START_PROBE__ !== 'undefined' && __SWS_FOCUS_START_PROBE__;
+const viewType = 'smart-workspace-desktop-view';
+const commandId = 'open-workspace';
+const commandName = '打开 Smart WorkSpace';
+
+class IsolatedTodoView extends ItemView {
+  private host: IsolatedTodoPlugin;
+  private mounted: ReturnType<typeof mountInheritedTodoWorkspace> | null = null;
+  private pagePicker: ReturnType<typeof mountHeaderPagePicker> | null = null;
+  private projectSurface: ProjectWorkspaceController | null = null;
+  private projectChoices: IsolatedTodoPlugin['projects'] = [];
+  private removeFlush: (() => void) | null = null;
+  constructor(leaf: WorkspaceLeaf, host: IsolatedTodoPlugin) { super(leaf); this.host = host; }
+  getViewType(): string { return viewType; }
+  getDisplayText(): string { return this.host.manifest.name; }
+  getIcon(): string { return 'sun'; }
+  async onOpen(): Promise<void> {
+    this.contentEl.empty();
+    void this.host.wakeTodoRecurrence();
+    try { await this.host.ensureProjectWorkspaceData(); }
+    catch (error) { new Notice(`项目元数据暂不可读取：${error instanceof Error ? error.message : String(error)}。项目页将保持安全降级。`); }
+    const calendarSettings = () => this.host.workspaceSettings();
+    const diaryFile = (date: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+      const file = this.host.app.vault.getAbstractFileByPath(normalizePath(diaryDatePath(calendarSettings().diaryFolder, date)));
+      return file instanceof TFile ? file : null;
+    };
+    this.projectChoices = this.host.projects;
+    this.mounted = mountInheritedTodoWorkspace(this.contentEl, this.host.runtime, {
+      preferenceKey: this.host.environmentRoot,
+      planner: { saveQueueCollapsed: collapsed => this.host.savePlannerQueueCollapsed(collapsed) },
+      projects: this.projectChoices,
+      openProjectCreation: this.host.openProjectCreation,
+      onOpenProject: projectId => this.openProjectById(projectId),
+      patchProjectHeader: () => this.projectSurface?.patchHeader() ?? false,
+      initialDrafts: this.host.drafts,
+      presenter: this.host.presenter,
+      appearance: this.host.visualProfile.appearance,
+      // Resolve the latest binding at action time. A late Focus-host startup must
+      // not leave this already-mounted workspace permanently disconnected.
+      onFocus: todoId => this.host.runTodoFocusStart(todoId),
+      confirmedFocusMinutes: todoId => this.host.focusBindings?.confirmedFocusMinutes(todoId) ?? null,
+      confirmedTodoFocus: todoId => this.host.focusBindings?.confirmedTodoFocus(todoId) ?? { status: 'loading' },
+      confirmedFocusSessions: todoId => this.host.focusBindings?.confirmedFocusSessions(todoId) ?? null,
+      smartFocusSettings: () => this.host.workspaceSettings(),
+      confirmedFocusHistory: window => this.host.focusBindings?.confirmedHistory(window) ?? { status: 'loading' },
+      retryFocusHistory: () => this.host.retryFocusHistory(),
+      onFocusProject: projectId => this.host.runFocusAction(bindings => bindings.onFocusProject(projectId)),
+      confirmedProjectFocusMinutes: projectId => this.host.focusBindings?.confirmedProjectFocusMinutes(projectId) ?? null,
+      subscribeFocusHistory: listener => this.host.subscribeFocusHistory(listener),
+      openWorkspaceFlashnote: () => {
+        const owner = this.host.legacyProjectHost;
+        if (owner) void owner.openFocusedFlashnoteCapture('', undefined, 'command');
+        else new Notice('闪念暂不可用。');
+      },
+      openGlobalFocus: () => this.host.runFocusAction(bindings => bindings.openGlobalLauncher()),
+      mountHabitPage: (parent, back) => this.host.mountHabitPage(parent, back),
+      onHabitVisibility: (active, previous, inbox) => {
+        if (active) { this.projectSurface?.hide(); this.syncPage('habits'); }
+        else { if (previous === 'projects' && !inbox) this.projectSurface?.show(); this.syncPage(inbox ? 'inbox' : previous); }
+      },
+      brandingResource: this.host.brandingResourcePath(),
+      resolveBrandingResource: () => this.host.brandingResourcePath(),
+      fallbackBrandingResource: () => this.host.defaultBrandingResourcePath(),
+      reportBrandingFailure: () => this.host.reportBrandingFailure(),
+      onUnavailable: message => { new Notice(message); },
+      onNavigate: level => this.onWorkspaceNavigate(level),
+      externalProjectSurface: true,
+      readCalendarHistory: date => loadDiaryHistoryForDate(this.host.app, calendarSettings(), date),
+      getDiarySource: date => diaryFile(date)?.path ?? null,
+      openDiarySource: path => {
+        const file = this.host.app.vault.getAbstractFileByPath(path);
+        if (file instanceof TFile) void this.host.app.workspace.getLeaf('tab').openFile(file);
+      },
+      openDiaryLink: (link, path, newTab) => { void this.host.app.workspace.openLinkText(link, path, newTab); },
+      renderDiaryMarkdown: async (markdown, parent, date) => {
+        // Relative links must resolve against a real diary TFile, never an
+        // assumed path or the generic plugin Component shared by all renders.
+        const file = diaryFile(date);
+        if (!file) {
+          parent.createDiv({ text: '当天的日记文件不存在，无法渲染日记。', cls: 'smart-homepage-muted' });
+          return;
+        }
+        // addChild loads the child when the owning plugin is loaded. Each
+        // invocation gets an independent Component; removeChild unloads it,
+        // including every MarkdownRenderer-created child. No global handle.
+        const component = this.host.addChild(new Component());
+        let released = false;
+        const dispose = () => {
+          if (released) return;
+          released = true;
+          this.host.removeChild(component);
+        };
+        try {
+          await MarkdownRenderer.render(this.host.app, markdown, parent, file.path, component);
+          return { sourcePath: file.path, dispose };
+        } catch (error) {
+          dispose();
+          throw error;
+        }
+      },
+      saveKeyEvent: (date, title, edit) => saveDiaryKeyEvent(this.host.app, calendarSettings(), date, title, edit),
+      readCalendarKeyEvents: date => loadDiaryKeyEventsForDate(this.host.app, calendarSettings(), date),
+      readProjectDeadlines: () => loadCalendarProjectDeadlinesReadOnly(this.host.app, calendarSettings()),
+    });
+    const body = this.contentEl.querySelector<HTMLElement>('.sws-workspace-body')!;
+    body.dataset.mainRailHidden = 'true';
+    body.querySelector('.sws-workspace-rail')?.remove();
+    const header = body.querySelector<HTMLElement>('.smart-homepage-header')!;
+    this.pagePicker = mountHeaderPagePicker(header, this.activeDestination(), level => void this.navigate(level),
+      () => this.host.workspaceSettings().workspacePageOrder);
+    this.registerDomEvent(this.contentEl.ownerDocument, 'keydown', event => {
+      if (this.host.app.workspace.activeLeaf?.view !== this || !this.mounted) return;
+      this.host.cycleRibbon(event, this.contentEl, this.mounted.activeDestination(), level => void this.navigate(level));
+    }, true);
+    const mounted = this.mounted; this.host.flushers.add(mounted.flush); this.removeFlush = () => { this.host.flushers.delete(mounted.flush); };
+  }
+  activeDestination() { return this.mounted?.activeDestination() ?? 'dispatch'; }
+  private syncPage(page: WorkspaceDestination): void {
+    this.pagePicker?.select(page);
+    if (this.host.app.workspace.activeLeaf?.view === this) this.host.syncNavigation(page);
+  }
+  private onWorkspaceNavigate(level: PrimaryWorkspaceLevel): void {
+    this.syncPage(this.activeDestination());
+    const mounted = this.mounted;
+    if (!mounted) return;
+    if (level === 'projects') {
+      const parent = mounted.root.parentElement;
+      if (parent && !this.projectSurface) this.projectSurface = mountProjectWorkspace(
+        parent, this.host.app, this.host.projectWorkspaceData, this.host.presenter,
+        this.host.projectSettings, this.host.legacyProjectHost, {
+          onProjectRenamed: () => this.host.notifyProjectViews(),
+          projects: this.projectChoices,
+          onFocus: id => this.host.runTodoFocusStart(id),
+          onFocusProject: (id, metricId) => this.host.runFocusAction(bindings => bindings.onFocusProject(id, metricId)),
+          onOpenFocusLauncher: projectId => this.host.runFocusAction(bindings => bindings.openGlobalLauncher(projectId)),
+          confirmedFocusHistory: window => this.host.focusBindings?.confirmedHistory(window) ?? { status: 'loading' },
+          confirmedTodoFocus: id => this.host.focusBindings?.confirmedTodoFocus(id) ?? { status: 'loading' },
+          confirmedFocusSessions: id => this.host.focusBindings?.confirmedFocusSessions(id) ?? null,
+          smartFocusSettings: () => this.host.workspaceSettings(),
+          retryFocusHistory: () => this.host.retryFocusHistory(),
+          subscribeFocusHistory: listener => this.host.subscribeFocusHistory(listener),
+        }
+      );
+      mounted.root.hidden = true;
+      this.projectSurface?.show();
+    } else {
+      this.projectSurface?.hide();
+      mounted.root.hidden = false;
+    }
+  }
+  refreshProjects(choices: IsolatedTodoPlugin['projects']): void {
+    // Mounted Planner, Today and Project inspectors retain this array; do not remount drafts.
+    this.projectChoices.splice(0, this.projectChoices.length, ...choices);
+    refreshOpenProjectPickers(this.projectChoices);
+    this.projectSurface?.refreshProjects();
+  }
+  async navigate(level: WorkspaceDestination): Promise<void> {
+    if (level === 'inbox') this.mounted?.openInbox();
+    else if (level === 'habits') this.mounted?.openHabits();
+    else if (level !== 'journey') await this.mounted?.headerHost.setWorkspaceLevel(level);
+  }
+  openProjectById(projectId: string): void { this.projectSurface?.openProjectById(projectId); }
+  openFocusTodoDetail(todoId: string): void { this.mounted?.openTodoDetail(todoId, { outsideToday: true }); }
+  updateTypography(appearance: Partial<SmartHomepageSettings>): void {
+    this.mounted?.updateTypography(appearance);
+    if (this.projectSurface) applyWorkspaceTypography(this.projectSurface.root, this.host.workspaceSettings());
+  }
+  async refreshDiarySources(): Promise<void> {
+    await this.mounted?.flush();
+    await this.mounted?.refreshDiarySources();
+  }
+  async onClose(): Promise<void> {
+    const mounted = this.mounted; if (!mounted) return;
+    try { await mounted.flush(); } catch (error) { new Notice('未存修改仍保留在当前隔离会话；请重开后重试。没有确认保存成功。'); console.error('[Todo isolation] close unconfirmed', error); }
+    this.host.drafts = mounted.snapshotDrafts();
+    this.removeFlush?.();
+    this.projectSurface?.dispose(); this.projectSurface = null;
+    this.pagePicker?.dispose(); this.pagePicker = null;
+    mounted.dispose(); this.mounted = null;
+  }
+}
+
+/** Separate development entry only. No Settings, real Vault discovery, or
+ * production command enables this experimental UI. */
+export default class IsolatedTodoPlugin extends Plugin {
+  private traceService?: InteractionTraceService;
+
+  recordInteractionTrace(input: InteractionTraceInput): void {
+    this.traceService?.trace(input);
+  }
+
+  private syncTraceSurface(): void {
+    const view = this.app.workspace.activeLeaf?.view;
+    if (!document.hidden && view instanceof IsolatedTodoView)
+      this.traceService?.transitionSurface('workspace:' + view.activeDestination());
+    else this.traceService?.closeSurface();
+  }
+
+  private async configureTrace(): Promise<void> {
+    if (this.workspaceSettings().interactionTraceEnabled && !this.stopping) {
+      this.traceService ??= new InteractionTraceService(this.app.vault.adapter, () => true);
+      this.syncTraceSurface();
+    } else {
+      const previous = this.traceService;
+      this.traceService = undefined;
+      previous?.closeSurface();
+      await previous?.flush();
+    }
+  }
+
+  runtime!: TodoWorkspaceRuntime;
+  presenter!: TodoWorkspacePresenter;
+  private todoRecurrenceClock: ReturnType<typeof startTodoRecurrenceClock> | null = null;
+  private todoRecurrenceOpened = false;
+  wakeTodoRecurrence(): Promise<void> {
+    if (this.stopping) return Promise.resolve();
+    this.todoRecurrenceOpened = true;
+    return this.armTodoRecurrence().wake();
+  }
+  private armTodoRecurrence() {
+    if (this.todoRecurrenceClock) return this.todoRecurrenceClock;
+    const armedDay = todayDateOnly();
+    const clock = startTodoRecurrenceClock({
+      checkOnStart: false,
+      runToday: () => this.runtime.materializeTodayRecurrences(),
+      onError: error => {
+        console.error('[Todo V1] Could not check today’s recurring Todos', error);
+        new Notice('未能检查今天的重复待办。重新打开工作台或返回窗口后会重试。');
+      },
+    });
+    this.todoRecurrenceClock = clock;
+    const resume = () => { if (this.todoRecurrenceOpened || todayDateOnly() !== armedDay) void clock.wake(); };
+    this.registerDomEvent(window, 'focus', resume);
+    this.registerDomEvent(document, 'visibilitychange', () => { if (!document.hidden) resume(); });
+    return clock;
+  }
+  private reminderService: TodoReminderService | null = null;
+  private habits: HabitStore | null = null;
+  mountHabitPage(parent: HTMLElement, back: () => void): HabitDashboardPage {
+    if (this.stopping || !this.habits) throw Error('习惯系统未就绪');
+    return new HabitDashboardPage(this.app, this.habits, parent, back, () => this.workspaceSettings());
+  }
+  get pendingReminderCount(): number { return pendingTodoReminderUpdates(); }
+  private reminderPluginData: Record<string, unknown> = {};
+  private pluginDataQueue: Promise<void> = Promise.resolve();
+  private persistPluginData(patch: Record<string, unknown>): Promise<void> {
+    const operation = this.pluginDataQueue.then(async () => {
+      const next = { ...this.reminderPluginData, ...patch };
+      await this.saveData(next);
+      this.reminderPluginData = next;
+    });
+    this.pluginDataQueue = operation.catch(() => {});
+    return operation;
+  }
+  protected async readFocusSettingsFallback(): Promise<unknown> {
+    return readFocusSettingsFallback(this.reminderPluginData, this.app.vault.adapter, this.app.vault.configDir,
+      fallback => this.persistPluginData({ focusSettingsFallback: fallback }));
+  }
+  private saveWorkspaceAppearance(patch: ActiveWorkspaceSettingsPatch, refresh = true): Promise<void> {
+    const operation = this.pluginDataQueue.then(async () => {
+      const previousDiaryFolder = this.workspaceSettings().diaryFolder;
+      const currentAppearance = patch.focusOrbAppearance && !this.visualProfile.appearance.focusOrbAppearance
+        ? { ...this.visualProfile.appearance, focusOrbAppearance: this.workspaceSettings().focusOrbAppearance }
+        : this.visualProfile.appearance;
+      const appearance = mergeActiveWorkspaceSettings(currentAppearance, patch);
+      const next = { ...this.reminderPluginData, activeWorkspaceAppearance: appearance };
+      await this.saveData(next);
+      this.reminderPluginData = next;
+      this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance, ...appearance } };
+      Object.assign(this.projectSettings, appearance, { projectFolder: this.projectSettings.projectFolder });
+      if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
+      if (!refresh) return;
+      if (Object.keys(patch).every(key => key === 'workspaceRibbonEnabled' || key === 'workspacePageOrder')) {
+        this.syncNavigationVisibility();
+        return;
+      }
+      this.onWorkspaceSettingsChanged();
+      for (const leaf of this.app.workspace.getLeavesOfType(viewType)) {
+        if (leaf.view instanceof IsolatedTodoView) {
+          leaf.view.updateTypography(appearance);
+          if (this.workspaceSettings().diaryFolder !== previousDiaryFolder) await leaf.view.refreshDiarySources();
+        }
+      }
+    });
+    this.pluginDataQueue = operation.catch(() => {});
+    return operation;
+  }
+  savePlannerQueueCollapsed(collapsed: boolean): Promise<void> {
+    return this.saveWorkspaceAppearance({ plannerQueueCollapsed: collapsed }, false);
+  }
+  visualProfile = { appearance: {} as Partial<SmartHomepageSettings>, hasBranding: false, referenceShellOnly: false };
+  private obsidianDiaryFolder: string | undefined;
+  hasFlashnoteDiary(): boolean {
+    return this.visualProfile.appearance.diaryFolder !== undefined || this.obsidianDiaryFolder !== undefined;
+  }
+  private activeProjectFolder: string | undefined;
+  workspaceSettings(): SmartHomepageSettings {
+    return { ...DEFAULT_SETTINGS, ...this.legacyProjectHost?.settings,
+      diaryFolder: this.obsidianDiaryFolder ?? '',
+      ...this.visualProfile.appearance,
+      interactionTraceEnabled: this.visualProfile.appearance.interactionTraceEnabled === true,
+      ...(this.activeProjectFolder !== undefined ? { projectFolder: this.activeProjectFolder } : {}) };
+  }
+
+  private async loadObsidianDiaryFolder(): Promise<void> {
+    try {
+      this.obsidianDiaryFolder = await readObsidianDiaryFolder(this.app.vault.adapter, this.app.vault.configDir, true);
+    } catch (error) {
+      console.error('[Todo V1] Could not read Obsidian daily notes configuration', error);
+      if (this.visualProfile.appearance.diaryFolder === undefined) {
+        new Notice('无法读取 Obsidian 日记配置，请在工作台的「数据目录」中选择日记目录。');
+      }
+    }
+  }
+  brandingResourcePath(): string | null {
+    const settings = { ...DEFAULT_SETTINGS, ...this.visualProfile.appearance };
+    if (settings.brandingMode === 'hidden') return null;
+    if (settings.brandingMode === 'custom') {
+      const file = isBrandingImagePath(settings.brandingImagePath)
+        ? this.app.vault.getAbstractFileByPath(normalizePath(settings.brandingImagePath)) : null;
+      if (file instanceof TFile) return this.app.vault.adapter.getResourcePath(file.path);
+      this.reportBrandingFailure();
+    }
+    return this.defaultBrandingResourcePath();
+  }
+  private brandingWarningPath: string | null = null;
+  reportBrandingFailure(): void {
+    const path = this.visualProfile.appearance.brandingImagePath ?? '';
+    if (this.visualProfile.appearance.brandingMode !== 'custom' || this.brandingWarningPath === path) return;
+    this.brandingWarningPath = path;
+    new Notice('题头插图不可用，已回退内置插图。请在外观设置中重新选择库内图片。');
+  }
+  defaultBrandingResourcePath(): string | null {
+    return this.visualProfile.hasBranding
+      ? this.app.vault.adapter.getResourcePath(`${this.manifest.dir}/assets/branding.png`)
+      : null;
+  }
+  environmentRoot = '';
+  drafts: NonNullable<TodoWorkspaceViewOptions['initialDrafts']> = [];
+  flushers = new Set<() => Promise<void>>();
+  projectSettings: SmartHomepageSettings = structuredClone(DEFAULT_SETTINGS);
+  projectWorkspaceData: ProjectWorkspaceData | null = null;
+  private projectWorkspacePromise: Promise<ProjectWorkspaceData> | null = null;
+  testVaultMode = false;
+  focusPort: FocusWorkspacePort | null = null;
+  focusBindings: TodoWorkspaceFocusBindings | null = null;
+  private removeFocusContextHandler: (() => void) | null = null;
+  private removeFocusTargetsProvider: (() => void) | null = null;
+  private removeSmartFocusReferenceProvider: (() => void) | null = null;
+  private stopping = false;
+  // Obsidian does not await onunload; the deployment transport must await this
+  // barrier before replacing bundles or loading the next runtime generation.
+  backgroundShutdown: Promise<void> = Promise.resolve();
+  private focusConnectionTask: Promise<boolean> | null = null;
+  private startupTask: Promise<void> | null = null;
+  private navigation = new Map<WorkspaceDestination, HTMLElement>();
+
+  protected get ownsFocusRuntime(): boolean { return false; }
+  protected validateFocusRuntime(): void {}
+  protected async startFocusRuntime(): Promise<void> {}
+  protected stopFocusRuntime(): Promise<void> { return Promise.resolve(); }
+  protected onWorkspaceSettingsChanged(): void {}
+  private activeSettingsTab: ActiveWorkspaceSettingsTab | null = null;
+  openFocusSettingsTab(category: 'focus' | 'data' = 'focus'): void {
+    this.activeSettingsTab?.selectCategory(category);
+    const setting = (this.app as unknown as { setting?: { open?: () => void; openTabById?: (id: string) => void } }).setting;
+    setting?.open?.();
+    setting?.openTabById?.(this.manifest.id);
+    if (category === 'data') this.activeSettingsTab?.focusDiaryFolder();
+  }
+
+  get legacyProjectHost(): SmartHomepagePlugin | null {
+    const registry = (this.app as unknown as { plugins?: { plugins?: Record<string, unknown> } }).plugins?.plugins;
+    const candidate = registry?.['smart-workspace'];
+    return candidate && typeof candidate === 'object' ? candidate as SmartHomepagePlugin : null;
+  }
+
+  /** Public bridge: Focus can resolve live Todo/series references and cascade deletion if load order skipped registration. */
+  smartFocusResourceTodoReferences(id: string): number | null {
+    try {
+      const store = this.runtime?.query.store;
+      return store ? countSmartFocusResourceReferences(store.snapshot(), id, store.seriesSnapshot()) : null;
+    } catch { return null; }
+  }
+
+  smartFocusTemplateTodoReferences(id: string): number | null {
+    try {
+      const store = this.runtime?.query.store;
+      return store ? countSmartFocusTemplateReferences(store.snapshot(), id, store.seriesSnapshot()) : null;
+    } catch { return null; }
+  }
+
+  smartFocusDeleteResourceReferences(id: string, persistCatalog: () => Promise<void>): Promise<number> {
+    const runtime = this.runtime;
+    if (!runtime) return Promise.reject(new Error("Todo runtime unavailable; cannot safely delete Smart Focus resource."));
+    const assertAllowed = (): void => {
+      const host = this.legacyProjectHost;
+      if (!host) throw new Error("Focus runtime unavailable; cannot verify active session.");
+      try {
+        if (host.focusController.active) throw new Error("请先结束当前专注，再删除资源。");
+      } catch (error) {
+        if (error instanceof Error && error.message === "请先结束当前专注，再删除资源。") throw error;
+        throw new Error("无法确认专注状态，暂不能安全删除资源。");
+      }
+    };
+    return runtime.removeSmartFocusResourceReferences(id, assertAllowed, () => {
+      const host = this.legacyProjectHost;
+      if (!host) return Promise.reject(new Error("无法确认专注状态，暂不能安全删除资源。"));
+      // Only the final catalog write owns the Focus queue; the full Todo scans do not block a new start.
+      return host.focusController.whileIdle(persistCatalog);
+    });
+  }
+
+  get projects(): Array<{ id: string; name: string; icon?: string; tone?: string }> {
+    if (!this.projectWorkspaceData) return [];
+    return bindProjectMetadata(this.projectWorkspaceData.projects)
+      .filter(binding => binding.status === 'bound' && binding.projectId !== null &&
+        (!binding.metadata.retention || binding.metadata.retention === 'active'))
+      .map(binding => ({
+        id: binding.projectId!, name: binding.metadata.name,
+        icon: binding.metadata.cover.kind === 'preset' ? binding.metadata.cover.icon : 'folder-kanban',
+        tone: binding.metadata.cover.tone,
+      }));
+  }
+
+  readonly openProjectCreation?: () => void;
+
+  notifyProjectViews(): void {
+    const choices = this.projects;
+    for (const { view } of this.app.workspace.getLeavesOfType(viewType)) {
+      if (view instanceof IsolatedTodoView) view.refreshProjects(choices);
+    }
+  }
+
+  private projectReadSettings(): SmartHomepageSettings {
+    const legacySettings = this.legacyProjectHost?.settings as SmartHomepageSettings | undefined;
+    const { diaryFolder, projectFolder } = this.workspaceSettings();
+    return { ...structuredClone(DEFAULT_SETTINGS), ...(legacySettings ?? {}), ...this.visualProfile.appearance,
+      diaryFolder, projectFolder };
+  }
+
+
+  async ensureProjectWorkspaceData(): Promise<ProjectWorkspaceData> {
+    if (this.projectWorkspaceData) return this.projectWorkspaceData;
+    if (this.projectWorkspacePromise) return this.projectWorkspacePromise;
+    const settings = this.projectReadSettings();
+    this.projectSettings = settings;
+    const promise = loadProjectWorkspaceData(this.app, settings, { readOnlyHistory: true }).then(data => {
+      this.projectWorkspaceData = data;
+      return data;
+    });
+    this.projectWorkspacePromise = promise;
+    try { return await promise; }
+    finally { if (this.projectWorkspacePromise === promise) this.projectWorkspacePromise = null; }
+  }
+
+  onload(): Promise<void> {
+    this.startupTask = this.initializeWorkspace();
+    return this.startupTask;
+  }
+
+  private async initializeWorkspace(): Promise<void> {
+    const adapter = this.app.vault.adapter;
+    await waitForPreviousBackgroundShutdown(adapter);
+    if (this.stopping) return;
+    this.validateFocusRuntime();
+    if (!(adapter instanceof FileSystemAdapter) || process.platform !== 'win32') {
+      new Notice('Smart WorkSpace 需要 Windows 桌面版和本地库。');
+      throw Error('A local Windows vault is required');
+    }
+    this.environmentRoot = resolve(adapter.getBasePath());
+    try {
+      const environment = await openDesktopTodoEnvironment({
+        adapter, vaultRoot: this.environmentRoot, configDir: this.app.vault.configDir, pluginId: this.manifest.id,
+      });
+      this.runtime = environment.runtime;
+    } catch (error) {
+      new Notice('无法打开待办存储：' + (error instanceof Error ? error.message : String(error)), 12000);
+      throw error;
+    }
+    if (this.stopping) return;
+    // In-memory, adapter-scoped fence: Project metadata can now be read through
+    // the legacy compatibility projection without running migration or any old Todo writer.
+    enableLegacyDailyTodoFence(adapter);
+    const [saved] = await Promise.all([
+      this.loadData() as Promise<unknown>,
+      migrateThoughtMetadata(this.app).catch(error => {
+        console.warn('[Smart WorkSpace] 思论目录迁移尚未完成', error);
+      }),
+    ]);
+    this.habits = new HabitStore(new HabitFilePersistence(this.environmentRoot), todayDateOnly, undefined, () => this.workspaceSettings().habitAllowBackfill === true);
+    this.presenter = new TodoWorkspacePresenter(this.runtime);
+    this.removeSmartFocusReferenceProvider = this.legacyProjectHost?.registerWorkspaceSmartFocusReferenceProvider({
+      resourceTodoReferences: id => this.smartFocusResourceTodoReferences(id),
+      templateTodoReferences: id => this.smartFocusTemplateTodoReferences(id),
+      deleteResourceReferences: (id, persistCatalog) => this.smartFocusDeleteResourceReferences(id, persistCatalog),
+    }) ?? null;
+    // This isolated plugin's own saveData namespace; never read or migrate the
+    // legacy Smart WorkSpace plugin data.json or activate its reminderLoop.
+    this.reminderPluginData = saved && typeof saved === 'object' && !Array.isArray(saved)
+      ? saved as Record<string, unknown> : {};
+    this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance,
+      ...(this.visualProfile.referenceShellOnly ? {} : WORKSPACE_FONT_DEFAULTS),
+      ...normalizeActiveWorkspaceSettings(this.reminderPluginData.activeWorkspaceAppearance) } };
+    if (this.stopping) return;
+    try {
+      await this.loadObsidianDiaryFolder();
+      if (this.stopping) return;
+      await this.startFocusRuntime();
+      this.activeProjectFolder = this.workspaceSettings().projectFolder;
+    } catch (error) {
+      await this.runtime.close();
+      throw error;
+    }
+    if (this.stopping) return;
+    const service = new TodoReminderService({
+      readTodos: () => this.runtime.query.read(),
+      readTodo: id => this.runtime.query.get(id),
+      projectName: id => this.projects.find(project => project.id === id)?.name ?? '',
+      persist: state => this.persistPluginData({ sw020Reminders: state }),
+      credentialStatus: (settings, data) => {
+        if (!mailCredentialStorageAvailable()) return '当前环境无法使用系统安全存储；邮件提醒不可用';
+        if (!data.credential.encryptedSecret) return '未保存邮件授权码';
+        if (!hasMatchingMailCredential(data.credential, settings)) return '邮箱配置指纹不匹配；请重新加密保存授权码';
+        try { decryptMailSecret(data.credential, settings); return null; }
+        catch (error) { return error instanceof Error ? error.message : '已保存的邮箱授权码无法解密'; }
+      },
+      credential: (settings, data) => decryptMailSecret(data.credential, settings),
+      notifySystem: (title, body, todoId) => sendSmartNotification(title, body, true, undefined, () => {
+        void this.openWithFocus().then(() => this.presenter.select(todoId));
+      }),
+    }, this.reminderPluginData.sw020Reminders);
+    this.reminderService = service;
+    setTodoReminderPanelContext({ service, notifyScheduleFailure: (operation, todoId) => {
+      const title = this.runtime.query.get(todoId)?.title;
+      const action = operation === 'clear' ? '清除' : '保存';
+      new Notice(`${title ? '「' + title + '」的' : ''}提醒${action}失败。打开该任务的提醒可重试。`);
+    }, saveCredential: async secret => {
+      const settings = service.snapshot().settings;
+      const recipient = settings.personalRecipient || settings.defaultRecipients[0] || settings.smtp.from;
+      const mail = reminderMailSettings(settings, recipient);
+      const encryptedSecret = encryptMailSecret(secret);
+      await service.setCredential(encryptedSecret, mailCredentialFingerprint(mail));
+    } });
+    // Exactly one owner-level scheduler. Every shared Inspector only subscribes
+    // to it; no renderer, tab or Project page creates an additional timer.
+    try { await service.start(); }
+    catch { new Notice('提醒初始化未完成，未发送邮件；请检查隔离插件数据存储。'); }
+    // A disposable native fixture opens its first seeded Today task so the Inspector is visible to read-only evidence collectors.
+    const now = new Date(), today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    this.presenter.select(this.runtime.query.read({ date: today })[0]?.todoId ?? null);
+    if (!this.visualProfile.referenceShellOnly) {
+      this.armTodoRecurrence();
+      this.activeSettingsTab = new ActiveWorkspaceSettingsTab(
+      this.app,
+      this,
+      () => {
+        const settings = this.workspaceSettings();
+        return { ...settings, projectFolder: this.visualProfile.appearance.projectFolder ?? settings.projectFolder };
+      },
+      patch => this.saveWorkspaceAppearance(patch),
+      {
+        globalFlashnoteShortcutStatus: () => this.legacyProjectHost?.flashnoteShortcutPort?.getStatus()
+          ?? { enabled: false, supported: false, registered: false, accelerator: '' },
+        setGlobalFlashnoteShortcutEnabled: async enabled => {
+          const host = this.legacyProjectHost;
+          return host?.flashnoteShortcutPort ? host.flashnoteShortcutPort.update({ enabled }) : false;
+        },
+        updateGlobalFlashnoteShortcut: async accelerator => {
+          const host = this.legacyProjectHost;
+          return host?.flashnoteShortcutPort ? host.flashnoteShortcutPort.update({ accelerator }) : false;
+        },
+      },
+      {
+        save: async (patch, beforeSave) => {
+          const host = this.legacyProjectHost;
+          if (!host) throw Error("Focus runtime unavailable");
+          await host.updateFocusProductSettings(patch, beforeSave);
+        },
+        status: () => this.legacyProjectHost?.smartFocusBrowserStatus() ?? "off",
+        resourceTodoReferences: id => this.smartFocusResourceTodoReferences(id),
+        templateTodoReferences: id => this.smartFocusTemplateTodoReferences(id),
+        deleteResourceReferences: (id, persistCatalog) => this.smartFocusDeleteResourceReferences(id, persistCatalog),
+        resourceDeletionBlocked: () => {
+          const host = this.legacyProjectHost;
+          if (!host) return true;
+          try { return Boolean(host.focusController.active); } catch { return true; }
+        },
+      },
+      () => readRecentInteractionTrace(this.app.vault.adapter, 30),
+      () => this.hasFlashnoteDiary(),
+    );
+      this.addSettingTab(this.activeSettingsTab);
+    }
+    this.registerWorkspaceEntries();
+    this.navigation = createRibbonEntries<WorkspaceDestination>({
+      leftRibbon: this.app.workspace.leftRibbon,
+      addRibbonIcon: (icon, title, action) => this.addRibbonIcon(icon, title, action),
+      navigate: async level => { const view = await this.open(this.visualProfile.appearance.manualOpenMode); await view?.navigate(level); },
+      prefetch: async () => {},
+    }, WORKSPACE_PAGES);
+    this.syncNavigationVisibility();
+    this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
+      this.syncNavigation(leaf?.view instanceof IsolatedTodoView ? leaf.view.activeDestination() : null);
+    }));
+    for (const page of WORKSPACE_PAGES) this.addCommand({
+      id: 'open-page-' + page.id, name: '打开' + page.label,
+      callback: async () => { const view = await this.open(this.visualProfile.appearance.manualOpenMode); await view?.navigate(page.id); },
+    });
+    this.registerDomEvent(document, 'visibilitychange', () => this.syncTraceSurface());
+    await this.configureTrace();
+    this.runtime.onCommandCommitted = action => this.recordInteractionTrace({
+      event: 'todo-command', category: 'execution', surface: 'workspace:todos', action, result: 'success',
+    });
+    const initialView = this.app.workspace.activeLeaf?.view;
+    this.syncNavigation(initialView instanceof IsolatedTodoView ? initialView.activeDestination() : null);
+    if (focusStartProbeEnabled && this.testVaultMode && this.ownsFocusRuntime) this.addCommand({
+      id: 'arm-focus-start-latency-probe', name: '诊断：记录下一次待办专注启动耗时',
+      callback: () => { armFocusStartProbe(); new Notice('分段诊断已准备：请在 30 秒内点击待办的专注按钮。'); },
+    });
+    const workspace = this.app.workspace;
+    registerNativeTooltipGuards(this);
+    workspace.onLayoutReady(() => {
+      if (this.stopping) return;
+      this.registerEvent(workspace.on('layout-change', () => this.openWhenWorkspaceEmpty()));
+      if (this.visualProfile.appearance.openOnStartup !== false)
+        void this.openWithFocus(this.visualProfile.appearance.startupOpenMode ?? 'keep');
+      else this.openWhenWorkspaceEmpty();
+    });
+  }
+
+  private registerWorkspaceEntries(): void {
+    this.registerView(viewType, leaf => new IsolatedTodoView(leaf, this));
+    this.addCommand({ id: commandId, name: commandName, callback: () => { void this.openWithFocus(); } });
+    if (this.openProjectCreation) this.addCommand({ id: 'new-project', name: '新建项目', callback: this.openProjectCreation });
+  }
+
+  private async initializeFocus(): Promise<void> {
+    if (this.stopping) throw new Error('V1 工作台正在卸载，拒绝建立新的 Focus 连接。');
+    if (this.focusBindings) return;
+    const pluginManager = (this.app as unknown as { plugins?: unknown }).plugins;
+    const owner = this.ownsFocusRuntime ? this.legacyProjectHost : resolveLegacyFocusPlugin(pluginManager);
+    if (!owner) throw new Error('Obsidian PluginManager 未找到已启用的 smart-workspace Focus Host。');
+    const focus = resolveFocusWorkspacePortFromOwner(owner);
+    if (typeof owner.registerWorkspaceFocusContextHandler !== 'function')
+      throw new Error('旧版 Smart WorkSpace 未提供新版工作台的 Focus 上下文回跳接口。');
+
+    const bindings = createTodoWorkspaceFocusBindings(
+      focus,
+      todoId => {
+        const todo = this.runtime.query.get(todoId);
+        return todo ? {
+          todoId: todo.todoId,
+          title: todo.title,
+          projectId: todo.projectId,
+          estimatedMinutes: todo.estimatedMinutes,
+          smartFocus: todo.smartFocus,
+          completed: todo.completed
+        } : null;
+      },
+      undefined,
+      projectId => {
+        const project = this.projects.find(item => item.id === projectId);
+        return project ? { projectId: project.id, name: project.name } : null;
+      }
+    );
+    const removeContextHandler = owner.registerWorkspaceFocusContextHandler(() => this.openActiveFocusContext());
+    this.removeFocusContextHandler = removeContextHandler;
+    if (typeof owner.registerWorkspaceFocusTargetsProvider === 'function') {
+      this.removeFocusTargetsProvider = owner.registerWorkspaceFocusTargetsProvider(() => this.focusTargetGroups());
+    }
+    this.focusPort = focus;
+    this.focusBindings = bindings;
+    this.removeFocusContextHandler = removeContextHandler;
+    // History is a read-only projection. Its failure must not disable the
+    // independent Focus start/pause/end commands or call any Todo writer.
+    void bindings.initialize().catch(error => {
+      console.error('[Todo V1] Focus is connected, but confirmed history could not initialize', error);
+      new Notice('专注引擎已连接，但历史记录暂不可读取；启动、暂停和结束仍可使用。');
+    });
+  }
+
+  private async openActiveFocusContext(): Promise<void> {
+    const source = this.focusPort?.getSnapshot().active?.session.source;
+    if (!source) return;
+    const view = await this.open();
+    if (!view) return;
+    if (source.todoId) {
+      await view.navigate('dispatch');
+      view.openFocusTodoDetail(source.todoId);
+    } else if (source.projectId) {
+      await view.navigate('projects');
+      view.openProjectById(source.projectId);
+    }
+  }
+
+  cycleRibbon(event: KeyboardEvent, root: HTMLElement, current: WorkspaceDestination, navigate: (level: WorkspaceDestination) => void): void {
+    cyclePrimaryRibbon(event, root, current, this.navigation, navigate);
+  }
+  private syncNavigationVisibility(): void {
+    const enabled = this.workspaceSettings().workspaceRibbonEnabled;
+    for (const action of this.navigation.values()) action.classList.toggle('sws-navigation-disabled', !enabled);
+  }
+  syncNavigation(level: WorkspaceDestination | null): void {
+    const accent = this.visualProfile.appearance.accentColor ?? DEFAULT_SETTINGS.accentColor;
+    const fill = this.visualProfile.appearance.railFillColor || (accent === '#140bc0' ? 'var(--sws-default-blue,#140bc0)' : accent);
+    syncPrimaryRibbonNavigation(this.navigation, level, fill);
+    if (level && !document.hidden) this.traceService?.transitionSurface('workspace:' + level);
+    else this.traceService?.closeSurface();
+  }
+
+  private focusTargetGroups(): Promise<FocusTargetGroups> {
+    const projects = this.projects;
+    const eligibleFocus = (projectId: string) => phaseOneProjectMetrics(this.runtime.query, projectId)
+      .filter(state => state.definition.projectPolicy?.state === 'active'
+        && (state.definition.sourceMode === 'focus' || state.definition.sourceMode === 'mixed')
+        && state.definition.measurement === 'duration' && state.definition.unitCode === 's');
+
+    const projectChoices: FocusTargetChoice[] = [];
+    for (const project of projects) {
+      const states = eligibleFocus(project.id);
+      if (states.length > 1) {
+        for (const state of states) {
+          projectChoices.push({
+            id: `project:${project.id}:metric:${state.definition.metricId}`,
+            title: `${project.name} · ${state.definition.name}`,
+            meta: '累计专注',
+            source: { kind: 'project', projectId: project.id, metricId: state.definition.metricId, projectNameSnapshot: project.name, owner: 'workspace-v1' },
+            subject: project.name,
+          });
+        }
+      } else {
+        const sole = states[0];
+        projectChoices.push({
+          id: `project:${project.id}`,
+          title: project.name,
+          meta: sole ? '专注指标' : '进行中项目',
+          source: { kind: 'project', projectId: project.id, ...(sole ? { metricId: sole.definition.metricId } : {}), projectNameSnapshot: project.name, owner: 'workspace-v1' },
+          subject: project.name,
+        });
+      }
+    }
+
+    const todoChoices: FocusTargetChoice[] = [];
+    for (const todo of this.presenter.tasks().filter(task => !task.completed && !task.deleted)) {
+      const projectName = todo.projectId ? projects.find(item => item.id === todo.projectId)?.name : '';
+      const states = todo.projectId ? eligibleFocus(todo.projectId) : [];
+      const estimatedMinutes = typeof todo.estimatedMinutes === 'number' && todo.estimatedMinutes > 0 ? todo.estimatedMinutes : undefined;
+      if (states.length > 1) {
+        for (const state of states) {
+          todoChoices.push({
+            id: `todo:${todo.todoId}:metric:${state.definition.metricId}`,
+            title: `${todo.title} · ${state.definition.name}`,
+            meta: projectName ? `待办 · ${projectName}` : '待办',
+            source: { kind: 'todo', todoId: todo.todoId, projectId: todo.projectId ?? undefined, metricId: state.definition.metricId,
+              owner: 'workspace-v1', todoTitleSnapshot: todo.title, ...(todo.smartFocus ? { smartFocus: todo.smartFocus } : {}), ...(estimatedMinutes !== undefined ? { estimatedMinutes } : {}) },
+            subject: todo.title,
+          });
+        }
+      } else {
+        const sole = states[0];
+        todoChoices.push({
+          id: `todo:${todo.todoId}`,
+          title: todo.title,
+          meta: todo.important ? '今日要事' : projectName ? `待办 · ${projectName}` : '待办',
+          source: { kind: 'todo', todoId: todo.todoId, projectId: todo.projectId ?? undefined, ...(sole ? { metricId: sole.definition.metricId } : {}),
+            owner: 'workspace-v1', todoTitleSnapshot: todo.title, ...(todo.smartFocus ? { smartFocus: todo.smartFocus } : {}), ...(estimatedMinutes !== undefined ? { estimatedMinutes } : {}) },
+          subject: todo.title,
+        });
+      }
+    }
+    return Promise.resolve({ todos: todoChoices, projects: projectChoices, recentIds: [] });
+  }
+
+  runTodoFocusStart(todoId: string): void {
+    const probe = focusStartProbeEnabled && this.testVaultMode && this.ownsFocusRuntime ? takeFocusStartProbe() : undefined;
+    this.runFocusAction(bindings => bindings.onFocus(todoId, probe), probe);
+  }
+
+  runFocusAction(action: (bindings: TodoWorkspaceFocusBindings) => void, probe?: FocusStartProbe): void {
+    if (this.stopping) { probe?.finish('not-started'); return; }
+    const current = this.focusBindings;
+    if (current) { probe?.mark('binding-ready'); action(current); return; }
+    probe?.mark('binding-wait');
+    void this.ensureFocusConnected().then(connected => {
+      const bindings = this.focusBindings;
+      if (connected && bindings) { probe?.mark('binding-ready'); action(bindings); return; }
+      probe?.finish('not-started');
+      new Notice('专注引擎尚未连接；没有调用旧版 Todo Writer。请确认 Focus Host 已启用后重试。');
+    }).catch(error => {
+      probe?.finish('error');
+      console.error('[Todo V1] Focus action could not connect to the existing engine', error);
+      new Notice(`专注连接失败：${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
+  subscribeFocusHistory(listener: () => void): () => void {
+    if (this.stopping) return () => {};
+    let disposed = false;
+    let unsubscribe = () => {};
+    const attach = () => {
+      const bindings = this.focusBindings;
+      if (!disposed && bindings) {
+        unsubscribe = bindings.subscribeHistory(listener);
+        listener();
+      }
+    };
+    if (this.focusBindings) attach();
+    else void this.ensureFocusConnected().then(connected => { if (connected) attach(); }).catch(error => {
+      console.error('[Todo V1] Focus history subscription could not connect', error);
+    });
+    return () => { disposed = true; unsubscribe(); };
+  }
+
+  async retryFocusHistory(): Promise<void> {
+    if (!await this.ensureFocusConnected() || !this.focusBindings)
+      throw new Error('Focus Host 尚未连接。');
+    await this.focusBindings.initialize();
+  }
+
+  private async ensureFocusConnected(): Promise<boolean> {
+    if (this.stopping) return false;
+    if (this.focusBindings) return true;
+    if (this.focusConnectionTask) return this.focusConnectionTask;
+    const task = (async () => {
+      const pluginManager = (this.app as unknown as { plugins?: { enabledPlugins?: Set<string> } }).plugins;
+      const legacyEnabled = this.ownsFocusRuntime || pluginManager?.enabledPlugins?.has('smart-workspace');
+      let lastError: unknown = legacyEnabled === false ? new Error('旧版 Smart WorkSpace Focus Host 未启用。') : null;
+      if (legacyEnabled !== false) {
+        for (let attempt = 0; attempt < 30; attempt++) {
+          if (this.stopping) return false;
+          try {
+            await this.initializeFocus();
+            if (this.focusBindings) return true;
+          } catch (error) {
+            lastError = error;
+            if (attempt < 29) await new Promise(resolve => window.setTimeout(resolve, 100));
+          }
+        }
+      }
+      console.error('[Todo V1] Existing Focus owner is unavailable', lastError ?? 'legacy plugin is disabled');
+      return false;
+    })();
+    this.focusConnectionTask = task;
+    try { return await task; }
+    finally { if (this.focusConnectionTask === task) this.focusConnectionTask = null; }
+  }
+
+  private async openWithFocus(mode: SmartOpenMode = this.visualProfile.appearance.manualOpenMode ?? 'keep'): Promise<void> {
+    if (this.stopping) return;
+    // Mount the workspace immediately; the Focus bridge connects independently
+    // and its callbacks resolve the latest binding when the user acts.
+    await this.open(mode);
+    const connected = await this.ensureFocusConnected();
+    if (!connected) new Notice('V1 工作台已打开，但 Focus Host 尚未就绪；连接失败时不会调用旧版 Todo Writer。');
+  }
+
+  private openingWorkspace: Promise<IsolatedTodoView | null> | null = null;
+
+  private openWhenWorkspaceEmpty(): void {
+    if (this.stopping || this.openingWorkspace || this.visualProfile.appearance.openWhenEmpty === false) return;
+    const leaves: WorkspaceLeaf[] = [];
+    this.app.workspace.iterateRootLeaves(leaf => leaves.push(leaf));
+    if (leaves.length === 1 && leaves[0].getViewState().type === 'empty')
+      void this.openWithFocus('replace-current');
+  }
+
+  private open(mode: SmartOpenMode = 'keep'): Promise<IsolatedTodoView | null> {
+    if (this.stopping) return Promise.resolve(null);
+    if (this.openingWorkspace) return this.openingWorkspace;
+    const operation = Promise.resolve().then(async () => {
+      if (this.stopping) return null;
+      const workspace = this.app.workspace;
+      let leaf = workspace.getLeavesOfType(viewType)[0];
+      if (!leaf) {
+        if (mode === 'replace-all') {
+          const leaves: WorkspaceLeaf[] = [];
+          workspace.iterateRootLeaves(rootLeaf => leaves.push(rootLeaf));
+          leaf = leaves[0] ?? workspace.getLeaf(false);
+          await leaf.setViewState({ type: viewType, active: true });
+          if (this.stopping || !(leaf.view instanceof IsolatedTodoView)) return null;
+          for (const other of leaves.slice(1)) other.detach();
+        } else {
+          leaf = workspace.getLeaf(mode === 'keep' ? 'tab' : false);
+          await leaf.setViewState({ type: viewType, active: true });
+        }
+      }
+      if (this.stopping) return null;
+      await workspace.revealLeaf(leaf);
+      if (this.stopping || !(leaf.view instanceof IsolatedTodoView)) return null;
+      workspace.setActiveLeaf(leaf, { focus: true });
+      return leaf.view;
+    });
+    this.openingWorkspace = operation.finally(() => { this.openingWorkspace = null; });
+    return this.openingWorkspace;
+  }
+
+  onunload(): void {
+    if (this.stopping) return;
+    this.stopping = true;
+    this.todoRecurrenceClock?.dispose();
+    this.todoRecurrenceClock = null;
+    const habitDrain = this.habits?.sealAndDrain();
+    const reminderDrain = this.reminderService?.stop();
+    this.reminderService = null;
+    setTodoReminderPanelContext(null);
+    this.navigation.clear();
+    this.removeFocusContextHandler?.();
+    this.removeFocusContextHandler = null;
+    this.removeFocusTargetsProvider?.();
+    this.removeFocusTargetsProvider = null;
+    this.removeSmartFocusReferenceProvider?.();
+    this.removeSmartFocusReferenceProvider = null;
+    this.focusBindings = null;
+    this.focusPort = null;
+    const focusDrain = this.stopFocusRuntime();
+    const flushes = [...this.flushers].map(flush => Promise.resolve().then(flush));
+    if (this.startupTask) flushes.push(this.startupTask.catch(error => {
+      // A failed open has no pending writes. A failed startup after opening
+      // storage still participates in the shutdown barrier.
+      if (this.runtime) throw error;
+    }));
+    if (reminderDrain) flushes.push(reminderDrain);
+    if (habitDrain) flushes.push(habitDrain.then(() => undefined));
+    flushes.push(focusDrain);
+    this.backgroundShutdown = (async () => {
+      const outcomes = await Promise.allSettled(flushes);
+      outcomes.push(...await Promise.allSettled([this.stopFocusRuntime()]));
+      // Flushers and the reminder service may enqueue final writes. Drain them
+      // after the producers settle, then close even if a draft failed to save.
+      outcomes.push(...await Promise.allSettled([this.presenter?.drain(), this.pluginDataQueue]));
+      this.presenter?.dispose();
+      outcomes.push(...await Promise.allSettled([this.runtime?.close()]));
+      outcomes.push(...await Promise.allSettled([this.configureTrace()]));
+      const failures = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
+      if (failures.length) throw new AggregateError(failures.map(outcome => outcome.reason), 'V1 shutdown contains failed operations');
+    })();
+    recordBackgroundShutdown(this.app.vault.adapter, this.backgroundShutdown);
+    void this.backgroundShutdown.catch(error => console.error('[Todo isolation] unload retained unconfirmed UI drafts; not crash-durable', error));
+  }
+}

@@ -1,0 +1,225 @@
+import { serializeOwnerWrite } from '../utils/serialized-write';
+import { parseYaml, type App, type TFile } from 'obsidian';
+import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
+import { ProjectContextIndex } from './project-context-index';
+import { CONTEXT_KEY, checkTarget, contextExcerpt, contextFilename, contextMarkdown, createVerifiedNote, notePrefix, validateNotePath } from './project-context-files';
+
+export function attachContextMarker(raw:string,id:string):string {
+  const marker = contextMarkdown(id).split('\n')[1];
+  if (!/^---(?:\r?\n|$)/.test(raw)) return contextMarkdown(id)+raw;
+  const header=/^---(\r?\n)([\s\S]*?)(?:^---\s*$)/m.exec(raw);
+  if (!header) throw Error('属性区不完整，未修改笔记。');
+  // Prepending a block key to a flow-style YAML mapping would invalidate it.
+  if (/^\s*[{[]/.test(header[2])) throw Error('属性区不是块映射，未修改笔记。');
+  const fm = parseYaml(header[2]) ?? {};
+  if (typeof fm !== 'object' || Array.isArray(fm) || CONTEXT_KEY in fm || '项目类型' in fm || '项目ID' in fm)
+    throw Error('笔记已有关联或是项目源文件，未修改。');
+  const at=3+header[1].length;
+  return raw.slice(0,at)+marker+header[1]+raw.slice(at);
+}
+export interface ContextSnapshot { file:TFile; path:string; projectPath:string; raw:string; from:number; to:number }
+export interface ContextChange { from:number; to:number; insert:string }
+function patchBlock(old:string,changes:readonly ContextChange[],fallback:string){
+  // CM offsets count CRLF as one character. Copy every unchanged source span
+  // verbatim, including mixed line endings. New breaks follow the edited line.
+  const offsets=[0];
+  for(let i=0;i<old.length;){i+=old.startsWith('\r\n',i)?2:1;offsets.push(i);}
+  let pos=0,parts:string[]=[];
+  for(const c of changes){
+    if(!Number.isInteger(c.from)||!Number.isInteger(c.to)||c.from<pos||c.to<c.from||c.to>=offsets.length)
+      throw Error('段内修改范围无效。');
+    const from=offsets[c.from];
+    const nl=old.indexOf('\n',from);
+    const eol=nl<0?(old.match(/\r?\n/g)?.at(-1)??fallback):(old[nl-1]==='\r'?'\r\n':'\n');
+    parts.push(old.slice(offsets[pos],from),c.insert.replace(/\r?\n/g,eol));
+    pos=c.to;
+  }
+  return parts.join('')+old.slice(offsets[pos]);
+}
+type Listener=(id:string)=>void;
+export class ProjectContextStore {
+  readonly index=new ProjectContextIndex();
+  private listeners=new Set<Listener>();
+  private locks=new Set<string>();
+  private pending=new Set<TFile>();
+  private awaitingMetadata=new Set<TFile>();
+  private previews=new WeakMap<TFile,Promise<string>>();
+  private cleanups:(()=>void)[]=[];
+  constructor(private app:App) {
+    const {vault,metadataCache:cache}=app;
+    const accept=(f:TFile,fm:Record<string,unknown>|undefined)=>{
+      this.awaitingMetadata.delete(f);
+      const wasWaiting=this.pending.delete(f);
+      const changed=this.index.update(f,fm?.[CONTEXT_KEY]);
+      changed.forEach(id=>this.notify(id));
+      if(wasWaiting && !this.pending.size)this.notify('');
+    };
+    for(const f of vault.getMarkdownFiles?.() ?? []) {
+      const data=cache?.getFileCache?.(f);
+      if(data) accept(f,data.frontmatter); else this.pending.add(f);
+    }
+    if(cache?.on) {
+      const ref=cache.on('changed',(file,_raw,data)=>{
+        if(vault.getAbstractFileByPath(file.path)===file)accept(file,data.frontmatter);
+      });
+      this.cleanups.push(()=>cache.offref(ref));
+    }
+    if(vault.on) {
+      const invalidate=(f:TFile)=>{this.previews.delete(f); const id=this.index.owner(f); if(id)this.notify(id);};
+      const refs=[
+        vault.on('modify',f=>{
+          // Until metadata has caught up, an ordinary file could have gained a
+          // duplicate marker. Don't admit a body write against that stale index.
+          if((f as TFile).extension==='md')this.awaitingMetadata.add(f as TFile);
+          invalidate(f as TFile);
+        }),
+        vault.on('rename',f=>{
+          if (!('extension' in f)) {
+            // A folder rename can change every descendant's Markdown source path.
+            for(const note of this.index.markedFiles()) if(note.path.startsWith(f.path+'/'))invalidate(note);
+            return;
+          }
+          if((f as TFile).extension.toLowerCase() !== 'md') accept(f as TFile,undefined);
+          else invalidate(f as TFile);
+        }),
+        vault.on('create',f=>{
+          if((f as TFile).extension!=='md')return;
+          const data=cache.getFileCache(f as TFile);
+          if(data)accept(f as TFile,data.frontmatter);else this.pending.add(f as TFile);
+        }),
+        vault.on('delete',f=>accept(f as TFile,undefined))
+      ];
+      this.cleanups.push(()=>refs.forEach(ref=>vault.offref(ref)));
+    }
+  }
+  get ready(){return !this.pending.size;}
+  listen(fn:Listener){this.listeners.add(fn);return ()=>{this.listeners.delete(fn);};}
+  private notify(id:string){this.listeners.forEach(fn=>fn(id));}
+  dispose(){this.closing=true;if(this.operations)return;this.cleanups.forEach(fn=>fn());this.listeners.clear();}
+  preview(file:TFile){
+    let p=this.previews.get(file);
+    if(!p){p=notePrefix(this.app,file).then(contextExcerpt);this.previews.set(file,p);p.catch(()=>{if(this.previews.get(file)===p)this.previews.delete(file);});}
+    return p;
+  }
+  bodyWritable() { return this.ready && legacyDailyTodoFenceEnabled(this.app.vault.adapter) && typeof this.app.vault.process === 'function'; }
+
+  canRenameNote() {
+    return this.ready && legacyDailyTodoFenceEnabled(this.app.vault.adapter) &&
+      typeof this.app.fileManager?.renameFile === 'function';
+  }
+
+  async renameNote(project:TFile,id:string,file:TFile,source:string,title:string,allowed:()=>boolean) {
+    const {vault,fileManager}=this.app,projectPath=project.path;
+    const name=title.trim();
+    if(!name || /[/\\\r\n]/.test(title)) throw Error('请输入有效的笔记名称。');
+    validateNotePath(name);
+    const target=source.slice(0,source.lastIndexOf('/')+1)+name+'.'+file.extension;
+    const guard=()=>{
+      const files=this.index.files(id);
+      if(!allowed() || !this.canRenameNote() || this.awaitingMetadata.size>(this.awaitingMetadata.has(file)?1:0) ||
+         files.length!==1 || files[0]!==file || project===file || file.extension.toLowerCase()!=='md' ||
+         file.path!==source || project.path!==projectPath || vault.getAbstractFileByPath(source)!==file ||
+         vault.getAbstractFileByPath(projectPath)!==project) throw Error('笔记位置、关联或权限已变化。');
+    };
+    const release=this.hold();
+    try {
+      // Queue behind any body edit already saving at the old path. Never
+      // recreate the note: FileManager keeps the file identity and native links.
+      await serializeOwnerWrite(vault.adapter,'context-body:'+source,async()=>{
+        guard();
+        if(source===target)return;
+        await Promise.all([checkTarget(this.app,source,true),checkTarget(this.app,projectPath,true)]);
+        const fields=(raw:string)=>parseYaml(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)?.[1] ?? '') ?? {};
+        const [ctx,proj]=await Promise.all([vault.read(file).then(fields),vault.read(project).then(fields)]);
+        if(ctx[CONTEXT_KEY]!==id || '项目类型' in ctx || '项目ID' in ctx || !proj['项目类型'] ||
+           CONTEXT_KEY in proj || (proj['项目ID'] ?? proj.id)!==id || (proj['项目保留状态'] ?? 'active')!=='active')
+          throw Error('笔记或项目身份已变化，未改名。');
+        await checkTarget(this.app,target);
+        guard();
+        if(vault.getAbstractFileByPath(target))throw Error('同名路径已存在，未覆盖。');
+        await fileManager.renameFile(file,target);
+        if(file.path!==target || vault.getAbstractFileByPath(target)!==file)throw Error('未能确认笔记的新位置。');
+      });
+    } finally { release(); }
+  }
+
+  saveBody(project:TFile,id:string,s:ContextSnapshot,changes:readonly ContextChange[],allowed:()=>boolean) {
+    const {vault}=this.app;
+    // Keep the event-backed uniqueness index live until read-back, even if the
+    // workspace is closed while the native process call is queued.
+    const release=this.hold();
+    const guard=()=>{
+      const files=this.index.files(id);
+      if (!allowed() || this.awaitingMetadata.size > (this.awaitingMetadata.has(s.file)?1:0) || !this.bodyWritable() || files.length!==1 || files[0]!==s.file ||
+          project===s.file || s.path!==s.file.path || s.projectPath!==project.path ||
+          vault.getAbstractFileByPath(s.path)!==s.file || vault.getAbstractFileByPath(s.projectPath)!==project)
+        throw Error('笔记、关联或写入权限已变化。');
+    };
+    const header=(raw:string)=>/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
+    return serializeOwnerWrite(vault.adapter,'context-body:'+s.path,async()=>{
+      guard();
+      await Promise.all([checkTarget(this.app,s.path,true),checkTarget(this.app,s.projectPath,true)]);
+      const fm=parseYaml(header(await vault.read(project))?.[1] ?? '') ?? {};
+      if (!fm['项目类型'] || CONTEXT_KEY in fm || (fm['项目ID'] ?? fm.id)!==id ||
+          (fm['项目保留状态'] ?? 'active')!=='active') throw Error('项目身份或状态已变化。');
+      const saved=await vault.process(s.file,raw=>{
+        guard();
+        const h=header(raw);
+        if(raw!==s.raw || !h || !Number.isInteger(s.from) || !Number.isInteger(s.to) ||
+           s.from<h[0].length || s.to<s.from || s.to>raw.length) throw Error('原文已变化或编辑范围无效。');
+        const fields=parseYaml(h[1]);
+        if(fields?.[CONTEXT_KEY]!==id || '项目类型' in fields || '项目ID' in fields) throw Error('笔记关联已变化。');
+        const old=raw.slice(s.from,s.to);
+        return raw.slice(0,s.from)+patchBlock(old,changes,h[0].match(/\r?\n/)![0])+raw.slice(s.to);
+      });
+      if(await vault.read(s.file)!==saved) throw Error('保存后的原文未确认。');
+      return saved;
+    }).finally(release);
+  }
+  private operations=0;
+  private closing=false;
+  hold(){
+    this.operations++;
+    return ()=>{if(!--this.operations && this.closing)this.dispose();};
+  }
+  async associate(project:TFile,id:string,target?:TFile){
+    const {vault}=this.app;
+    if(!legacyDailyTodoFenceEnabled(vault.adapter) || !this.ready || this.locks.has(id) || this.index.files(id).length)
+      throw Error('关联索引未就绪、已有笔记或正在保存。');
+    this.locks.add(id);
+    try {
+      const projectPath=project.path;
+      await checkTarget(this.app,projectPath,true);
+      const proj=await vault.read(project);
+      const fm=parseYaml(/^---\r?\n([\s\S]*?)\r?\n---/.exec(proj)?.[1] ?? '') ?? {};
+      if ((fm['项目ID'] ?? fm.id) !== id || !fm['项目类型']) throw Error('项目身份已变化，未写入。');
+      if(this.index.files(id).length || project.path !== projectPath) throw Error('项目或关联已变化。');
+      let file:TFile;
+      if(target){
+        if(target===project || !/\.md$/i.test(target.path)) throw Error('请选择普通 Markdown 笔记。');
+        const path=target.path; await checkTarget(this.app,path,true);
+        if(target.path!==path || vault.getAbstractFileByPath(path)!==target)throw Error('所选笔记已变化。');
+        const expected=await vault.process(target,raw=>{
+          if(this.index.files(id).length || target.path!==path)throw Error('笔记或关联已变化。');
+          return attachContextMarker(raw,id);
+        });
+        if(await vault.read(target)!==expected)throw Error('笔记回读不一致，请核对关联属性。');
+        file=target;
+      }else{
+        const path=projectPath.slice(0,projectPath.lastIndexOf('/')+1)+contextFilename(project.basename);
+        file=await createVerifiedNote(this.app,path,contextMarkdown(id));
+      }
+      const waiting=this.pending.delete(file);
+      this.index.update(file,id).forEach(changed=>this.notify(changed));
+      if(waiting && !this.pending.size)this.notify('');
+      return file;
+    } finally {this.locks.delete(id);}
+  }
+}
+const stores=new WeakMap<App,{store:ProjectContextStore;refs:number}>();
+export function acquireContexts(app:App){
+  let entry=stores.get(app);
+  if(!entry){entry={store:new ProjectContextStore(app),refs:0};stores.set(app,entry);}
+  entry.refs++;
+  return {store:entry.store,release(){if(--entry.refs===0){entry.store.dispose();stores.delete(app);}}};
+}

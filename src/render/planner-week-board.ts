@@ -1,0 +1,1410 @@
+import { bindDeferredWidth } from './deferred-width';
+import { setIcon } from 'obsidian';
+import type { Todo } from '../todo/model';
+import type { TimeBlock } from '../todo/time-block';
+import type { TodoArrangementPlacement } from '../todo/transactions';
+import { planPlannerArrangement } from './planner-scheduling-guard';
+import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
+import { queueDropPlan, queueInsertionIndex } from './queue-live-drag';
+import { mountTodayProjectPicker } from './today-project-picker';
+import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
+import type { PlannerSources } from './todo-workspace-routes';
+import { openTodoCreateDialog, openTodoReminderDialog, type TodoDialogHandle } from './todo-create-dialog';
+import type { PlannerColumnWidth } from '../settings/model';
+
+interface BoardOptions {
+  onToggle?: (rootId: string, targetId: string) => Promise<void>;
+  today: () => string;
+  now?: () => Date;
+  preferenceKey: string;
+  planner?: PlannerSources;
+  projects?: readonly { id: string; name: string; icon?: string; tone?: string }[];
+  onOpenProject: (id: string) => void;
+  /** Optional request notification; the shared picker and canonical write remain Planner-owned. */
+  onChooseTodoDate?: (todoId: string, anchor: HTMLElement) => void;
+}
+interface DayColumn {
+  host: HTMLElement;
+  date: string;
+  header: HTMLElement;
+  heading: HTMLElement;
+  dateLabel: HTMLElement;
+  capacity: HTMLElement;
+  active: HTMLElement;
+  completed: HTMLDetailsElement;
+  completedLabel: HTMLElement;
+  completedList: HTMLElement;
+  error: HTMLElement;
+  signature: string;
+  members: Todo[];
+  rows: Map<string, { element: HTMLElement; signature: string; order: string }>;
+}
+interface RailGroup {
+  details: HTMLDetailsElement;
+  summary: HTMLElement;
+  count: HTMLElement;
+  list: HTMLElement;
+  rows: Map<string, { element: HTMLElement; signature: string }>;
+}
+type CardMode = 'day' | 'rail';
+interface DropTarget {
+  date: string | null;
+  list: HTMLElement | null;
+  anchor: HTMLElement | null;
+  before: boolean;
+}
+interface RailPlacement {
+  todoId: string;
+  anchorId?: string;
+  before: boolean;
+  commandId?: string;
+  active: boolean;
+}
+
+/** SW-014 Planner: a future-first continuous board (today → forward) with a
+ * left "unscheduled / reschedule" rail and real pointer dragging. Every Todo
+ * fact is still projected from the single Presenter; no second data source. */
+export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresenter, options: BoardOptions) {
+  const doc = host.ownerDocument;
+  const win = doc.defaultView!;
+  const node = <K extends keyof HTMLElementTagNameMap>(tag: K, into: HTMLElement, cls = '', content = ''): HTMLElementTagNameMap[K] => {
+    const item = doc.createElement(tag); item.className = cls; item.textContent = content; into.append(item); return item;
+  };
+  const button = (into: HTMLElement, label: string, fn: () => void, glyph?: string, content = '') => {
+    const item = node('button', into, '', content); item.type = 'button'; item.title = label;
+    item.setAttribute('aria-label', label);
+    if (glyph) {
+      if (content) item.textContent = '';
+      setIcon(item, glyph);
+      if (content) node('span', item, '', content);
+    }
+    item.addEventListener('click', fn); return item;
+  };
+  const minutes = (value: number) => value >= 60
+    ? Math.floor(value / 60) + 'h' + (value % 60 ? ' ' + value % 60 + 'm' : '')
+    : value + 'min';
+  const clock = (value: number) => value === 1440 ? '24:00'
+    : String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0');
+  const dateAdd = (date: string, days: number) => {
+    const value = new Date(date + 'T00:00:00.000Z'); value.setUTCDate(value.getUTCDate() + days);
+    return value.toISOString().slice(0, 10);
+  };
+  const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
+  const weekdayIndex = (date: string) => (new Date(date + 'T00:00:00.000Z').getUTCDay() + 6) % 7;
+  const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  const weekdayKeys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+  const today = () => options.today();
+  const notBeforeToday = (date: string) => date < today() ? today() : date;
+  const root = node('section', host, 'sws-p3-planner-week-board');
+  root.dataset.plannerSubview = 'week-board';
+  const toolbar = node('div', root, 'sws-p3-planner-toolbar');
+  const range = node('span', toolbar, 'sws-p3-planner-range');
+  button(toolbar, '回到今天', () => { closeCalendar(); goTo(today()); }, 'calendar-days').className = 'sws-p3-planner-current-week';
+  const jump = button(toolbar, '选择日期', () => {
+    calendar.hidden = !calendar.hidden;
+    jump.setAttribute('aria-expanded', String(!calendar.hidden));
+    if (!calendar.hidden) { calendarMonth = anchor.slice(0, 7); paintCalendar(); }
+  }, 'calendar-search');
+  jump.className = 'sws-p3-planner-calendar-trigger';
+  const calendar = node('div', toolbar, 'sws-p3-planner-calendar-popover');
+  calendar.hidden = true;
+  jump.setAttribute('aria-expanded', 'false');
+  function closeCalendar(): void {
+    calendar.hidden = true;
+    jump.setAttribute('aria-expanded', 'false');
+  }
+  toolbar.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || calendar.hidden) return;
+    event.stopPropagation();
+    closeCalendar();
+    jump.focus();
+  });
+  let calendarMonth = today().slice(0, 7);
+  function paintCalendar(): void {
+    calendar.replaceChildren();
+    const header = node('div', calendar, 'sws-p3-planner-calendar-head');
+    const changeMonth = (months: number) => {
+      const date = new Date(calendarMonth + '-01T00:00:00Z');
+      date.setUTCMonth(date.getUTCMonth() + months);
+      calendarMonth = date.toISOString().slice(0, 7);
+      paintCalendar();
+    };
+    button(header, '上个月', () => changeMonth(-1), 'chevron-left');
+    node('span', header, 'sws-p3-planner-calendar-month', calendarMonth.replace('-', ' / '));
+    button(header, '下个月', () => changeMonth(1), 'chevron-right');
+    const days = node('div', calendar, 'sws-p3-planner-calendar-grid');
+    for (const weekday of ['一','二','三','四','五','六','日']) node('span', days, 'is-weekday', weekday);
+    const first = new Date(calendarMonth + '-01T00:00:00Z');
+    const offset = (first.getUTCDay() + 6) % 7;
+    const size = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    for (let i = 0; i < offset; i++) node('span', days);
+    for (let day = 1; day <= size; day++) {
+      const date = calendarMonth + '-' + String(day).padStart(2, '0');
+      const target = button(days, '跳转到' + date, () => { closeCalendar(); goTo(date); jump.focus(); }, undefined, String(day));
+      target.className = date === today() ? 'is-today' : '';
+      if (date < today()) target.classList.add('is-past');
+    }
+  }
+  const arrangementStatus = node('div', root, 'sws-p3-planner-arrangement-status');
+  arrangementStatus.setAttribute('role', 'status');
+  arrangementStatus.hidden = true;
+  const arrangementList = node('ol', root, 'sws-p3-failure-list');
+  arrangementList.setAttribute('aria-label', '需要处理的排期');
+  arrangementList.hidden = true;
+  let arrangementSignature = '', arrangementNotice = '';
+  function paintArrangementFeedback(): void {
+    const arrangements = ui.arrangements;
+    const failures = arrangements.filter(item => item.state !== 'pending').map(item => ({
+      ...item,
+      todo: ui.runtime.query.get(item.request.todoId),
+      currentBlock: ui.runtime.query.timeBlock(item.request.todoId),
+    }));
+    const saving = arrangements.length - failures.length;
+    const unresolved = failures.length ? `有 ${failures.length} 项排期待处理` : '';
+    if (saving || unresolved) arrangementNotice = '';
+    const status = saving ? `正在确认 ${saving} 项排期…${unresolved}` : unresolved || arrangementNotice;
+    if (arrangementStatus.textContent !== status) arrangementStatus.textContent = status;
+    arrangementStatus.classList.toggle('is-saving', saving > 0 && !unresolved);
+    arrangementStatus.hidden = !status;
+    const signature = JSON.stringify(failures.map(({ commandId, state, error, todo, currentBlock }) =>
+      [commandId, state, error, todo?.title, todo?.scheduledDate, currentBlock?.startMinute, currentBlock?.endMinute]));
+    if (signature === arrangementSignature) return;
+    arrangementSignature = signature;
+    arrangementList.replaceChildren();
+    arrangementList.hidden = failures.length === 0;
+    const placement = (date: string | null, block: Pick<TimeBlock, 'startMinute' | 'endMinute'> | null) =>
+      date ? date + (block ? ` ${clock(block.startMinute)}–${clock(block.endMinute)}` : '（仅日期）') : '未排期';
+    for (const { commandId, state, request, error, todo, currentBlock } of failures) {
+      const row = node('li', arrangementList);
+      node('span', row, 'sws-p3-planner-recovery-title', todo?.title ?? '原任务已不存在');
+      node('div', row, '', `当前 ${todo ? placement(todo.scheduledDate, currentBlock) : '无任务'}，目标 ${placement(request.date, request.block)}`);
+      const guidance = state === 'blocked' ? '前序操作尚未确认。请先处理列表中的前序排期，或到今日查看其他未保存操作。'
+        : state === 'review' ? '原排期未写入。请核对当前排期和目标。'
+        : state === 'resume' ? '前序操作已确认，可以继续这项排期。'
+        : '写入结果尚未确认。请用原操作重试确认。';
+      node('div', row, '', guidance);
+      node('div', row, 'sws-p3-planner-error', error.replace(/^Error: /, ''));
+      const retryText = state === 'review' ? '确认重新安排' : state === 'resume' ? '继续排期' : '重试确认';
+      if (state !== 'blocked' && (state !== 'review' || todo)) {
+        button(row, retryText, () => {
+          arrangementNotice = '';
+          const resumingRail = [...railPlacements].find(placement => placement.commandId === commandId);
+          if (resumingRail) resumingRail.active = true;
+          const save = state === 'review' ? ui.confirmArrangement(commandId) : ui.retry(commandId);
+          if (resumingRail) {
+            resumingRail.commandId = pendingRailCommand(request.todoId) ?? commandId;
+          }
+          void save.then(() => {
+            if (resumingRail) finishRailPlacement(resumingRail, true);
+          }).catch(reason => {
+            if (resumingRail) finishRailPlacement(resumingRail, false);
+            if (!ui.arrangements.some(item => item.commandId === commandId && item.state !== 'pending'))
+              arrangementNotice = reason instanceof Error ? reason.message : String(reason);
+            paintArrangementFeedback();
+          });
+        }, undefined, retryText);
+      }
+      if (state !== 'retry') button(row, '放弃此次排期', () => {
+        arrangementNotice = '';
+        const placement = [...railPlacements].find(item => item.commandId === commandId);
+        if (placement) railPlacements.delete(placement);
+        ui.discard(commandId);
+      }, undefined, '放弃排期');
+    }
+  }
+
+  // A future-first layout: the rail on the left, the continuous date board on
+  // the right. The rail projects two business entities without merging them.
+  const layout = node('div', root, 'sws-p3-planner-layout');
+  const rail = node('aside', layout, 'sws-p3-planner-rail');
+  rail.setAttribute('aria-label', '待安排任务');
+  const railHead = node('div', rail, 'sws-p3-planner-rail-head');
+  const railWidthKey = 'sws-planner-rail-width:' + options.preferenceKey;
+  const railMinimum = 172;
+  const railMaximum = () => Math.max(railMinimum, Math.min(560, Math.floor(layout.clientWidth * .46)));
+  const railSplitter = node('div', rail, 'sws-p3-planner-rail-splitter');
+  railSplitter.tabIndex = 0;
+  railSplitter.setAttribute('role', 'separator');
+  railSplitter.setAttribute('aria-orientation', 'vertical');
+  railSplitter.setAttribute('aria-label', '调整待安排宽度');
+  railSplitter.setAttribute('aria-valuemin', String(railMinimum));
+  railSplitter.setAttribute('aria-valuemax', '560');
+  const setRailWidth = (value: number, persist = false) => {
+    const width = Math.max(railMinimum, Math.min(560, Math.round(value)));
+    layout.style.setProperty('--planner-rail-preferred-width', width + 'px');
+    railSplitter.setAttribute('aria-valuenow', String(width));
+    if (persist) try { (rail.ownerDocument.defaultView ?? win).localStorage.setItem(railWidthKey, String(width)); }
+    catch { /* Layout preference is optional. */ }
+  };
+  try {
+    const width = Number(win.localStorage.getItem(railWidthKey));
+    if (Number.isFinite(width) && width >= railMinimum) setRailWidth(width);
+  } catch { /* Layout preference is optional. */ }
+  const cancelResize = bindDeferredWidth(railSplitter, () => ({width:rail.getBoundingClientRect().width, min:railMinimum, max:railMaximum()}),
+    width => setRailWidth(width,true), setRailWidth, () => !drag && !foldAnimations.length);
+  const railCollapsedKey = `sws-planner-rail-collapsed:${options.preferenceKey}`;
+  const saveRailCollapsed = (collapsed: boolean) => {
+    if (options.planner?.saveQueueCollapsed) {
+      collapse.disabled = true;
+      railError.textContent = '';
+      void options.planner.saveQueueCollapsed(collapsed).then(() => {
+        options.planner!.queueCollapsed = collapsed;
+      }).catch(error => { applyRailCollapsed(!collapsed); railError.textContent = `布局未保存：${String(error)}`; })
+        .finally(() => { collapse.disabled = false; });
+      return;
+    }
+    try { win.localStorage.setItem(railCollapsedKey, collapsed ? 'true' : 'false'); } catch { /* Preferences are best-effort. */ }
+  };
+  const readRailCollapsed = () => {
+    if (typeof options.planner?.queueCollapsed === 'boolean') return options.planner.queueCollapsed;
+    try { return win.localStorage.getItem(railCollapsedKey) === 'true'; } catch { return false; }
+  };
+  const viewport = node('div', layout, 'sws-p3-planner-board-scroll');
+  let foldAnimations: Animation[] = [];
+  let railClosed = false;
+  function settleFold() {
+    foldAnimations.forEach(animation => animation.cancel());
+    foldAnimations = [];
+    layout.classList.remove('is-folding');
+    viewport.style.removeProperty('width');
+    viewport.style.removeProperty('height');
+    layout.classList.toggle('is-rail-collapsed', railClosed);
+    railSplitter.hidden = railClosed;
+  }
+  const applyRailCollapsed = (collapsed: boolean, animate = true) => {
+    cancelResize();
+    const stacked = root.clientWidth <= 780;
+    const moving = animate && !win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Desktop keeps both surfaces mounted. CSS translates the original columns
+    // without a synchronous measure of the task list on click.
+    const before = moving && stacked ? viewport.getBoundingClientRect() : null;
+    railClosed = collapsed;
+    settleFold();
+    if (before) {
+      layout.classList.remove('is-rail-collapsed');
+      const board = viewport.getBoundingClientRect();
+      const dy = layout.getBoundingClientRect().top + layout.clientTop - board.top;
+      layout.classList.add('is-folding');
+      viewport.style.height = (board.height - dy) + 'px';
+      const frames = [
+        { transform: `translateY(${before.top - board.top}px)` },
+        { transform: `translateY(${collapsed ? dy : 0}px)` },
+      ];
+      foldAnimations = [rail, viewport].map(element =>
+        element.animate(frames, { duration: 180, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }));
+      foldAnimations[1]!.onfinish = settleFold;
+    }
+    collapse.setAttribute('aria-expanded', String(!collapsed));
+    const label = collapsed ? '展开任务队列' : '收起任务队列';
+    collapse.title = label;
+    collapse.setAttribute('aria-label', label);
+    setIcon(collapse, collapsed ? 'chevron-right' : 'chevron-left');
+  };
+  const collapse = button(rail, '收起任务队列', () => {
+    detachDrag();
+    const collapsed = !railClosed;
+    applyRailCollapsed(collapsed);
+    saveRailCollapsed(collapsed);
+  }, 'chevron-left');
+  collapse.className = 'sws-p3-planner-rail-toggle';
+  collapse.setAttribute('aria-expanded', 'true');
+  node('span', railHead, 'sws-p3-planner-rail-title', '待安排');
+  const railTotal = node('span', railHead, 'sws-p3-planner-rail-total');
+  const railBody = node('div', rail, 'sws-p3-planner-rail-body');
+  applyRailCollapsed(readRailCollapsed(), false);
+  const railError = node('div', rail, 'sws-p3-planner-error');
+  railError.setAttribute('role', 'status'); railError.setAttribute('aria-live', 'polite');
+  const railEmpty = node('p', railBody, 'sws-p3-planner-rail-empty', '暂无未排期或逾期任务');
+  function createRailGroup(kind: 'unscheduled' | 'overdue', title: string): RailGroup {
+    const details = node('details', railBody, 'sws-p3-planner-rail-group' + (kind === 'overdue' ? ' sws-p3-planner-overdue-details' : ''));
+    details.dataset.plannerPendingKind = kind;
+    details.open = true;
+    const summary = node('summary', details, 'sws-p3-planner-rail-group-head');
+    node('span', summary, 'sws-p3-planner-rail-group-title', title);
+    const count = node('span', summary, 'sws-p3-planner-rail-group-count', '0');
+    const list = node('div', details, 'sws-p3-planner-rail-list');
+    return { details, summary, count, list, rows: new Map() };
+  }
+  const railGroups = {
+    overdue: createRailGroup('overdue', '逾期待重排'),
+    unscheduled: createRailGroup('unscheduled', '未排期'),
+  };
+  const railOrderKey = 'sws-planner-rail-order:' + options.preferenceKey;
+  let railOrder: string[] = [];
+  const railPlacements = new Set<RailPlacement>();
+  try {
+    const saved: unknown = JSON.parse(win.localStorage.getItem(railOrderKey) ?? '[]');
+    if (Array.isArray(saved)) railOrder = saved.filter((id): id is string => typeof id === 'string');
+  } catch { /* Optional Planner display order. */ }
+  function rememberRailOrder(): void {
+    try { win.localStorage.setItem(railOrderKey, JSON.stringify(railOrder)); }
+    catch { /* The in-view order remains usable. */ }
+  }
+  function pendingRailCommand(todoId: string): string | undefined {
+    return ui.arrangements.filter(item => item.state === 'pending' &&
+      item.request.todoId === todoId && item.request.date === null).at(-1)?.commandId;
+  }
+  function activeRailPlacement(todoId: string): RailPlacement | undefined {
+    return [...railPlacements].filter(placement => placement.active && placement.todoId === todoId).at(-1);
+  }
+  function placeRailId(ids: string[], todoId: string, placement: Pick<RailPlacement, 'anchorId' | 'before'>): string[] {
+    const ordered = ids.filter(id => id !== todoId);
+    const anchor = placement.anchorId ? ordered.indexOf(placement.anchorId) : -1;
+    ordered.splice(anchor < 0 ? ordered.length : anchor + (placement.before ? 0 : 1), 0, todoId);
+    return ordered;
+  }
+  function rememberRailPlacement(todoId: string, placement: Pick<RailPlacement, 'anchorId' | 'before'>): void {
+    const visible = taskRows(railGroups.unscheduled.list).map(row => row.dataset.todoId!)
+      .filter(id => !activeRailPlacement(id));
+    const keep = new Set(visible);
+    for (const pending of railPlacements) {
+      if (pending.active && ui.runtime.query.get(pending.todoId)?.scheduledDate === null) keep.add(pending.todoId);
+    }
+    const known = [...new Set([...railOrder.filter(id => keep.has(id)), ...visible])];
+    railOrder = placeRailId(known, todoId, placement);
+    rememberRailOrder();
+  }
+  function finishRailPlacement(placement: RailPlacement, confirmed: boolean): void {
+    if (!railPlacements.has(placement)) return;
+    if (confirmed) {
+      railPlacements.delete(placement);
+      rememberRailPlacement(placement.todoId, placement);
+    } else if (placement.commandId) placement.active = false;
+    else railPlacements.delete(placement);
+    paintRail(latest);
+    reconcileDragRows();
+  }
+  function reorderRail(todoId: string, placement: Pick<RailPlacement, 'anchorId' | 'before'>): void {
+    const ids = placeRailId(taskRows(railGroups.unscheduled.list).map(row => row.dataset.todoId!), todoId, placement);
+    const provisional = new Map(ids.map(id => [id, activeRailPlacement(id)]));
+    if (!provisional.get(todoId)) {
+      const nextConfirmed = ids.slice(ids.indexOf(todoId) + 1).find(id => !provisional.get(id));
+      rememberRailPlacement(todoId, { anchorId: nextConfirmed, before: true });
+    }
+    // Use the next confirmed neighbor for the temporary slots, so a move
+    // next to a pending arrival can update the visible order immediately.
+    let nextConfirmed: string | undefined;
+    for (const id of [...ids].reverse()) {
+      const pending = provisional.get(id);
+      if (pending) Object.assign(pending, { anchorId: nextConfirmed, before: true });
+      else nextConfirmed = id;
+    }
+    for (const pending of provisional.values()) if (pending) {
+      railPlacements.delete(pending);
+      railPlacements.add(pending);
+    }
+    paintRail(latest);
+  }
+  viewport.tabIndex = 0; viewport.setAttribute('aria-label', '从今天向未来的连续日期规划板，可横向滚动');
+  const dateColumns = node('div', viewport, 'sws-p3-planner-overview');
+  const columns = new Map<string, DayColumn>();
+  const dayErrors = new Map<string, string>();
+  // Editor drafts are UI-only. TimeBlock facts always come from canonical Query.
+  const horizonStep = 7;
+  let anchor = notBeforeToday(options.planner?.initialWeek?.() ?? today());
+  let horizonStart = today();
+  let horizonLength = 28;
+  let latest: Todo[] = [];
+  let initialized = false, scrollQueued = false, railSignature = '';
+
+  const horizonEnd = () => dateAdd(horizonStart, horizonLength - 1);
+  const horizonDates = () => Array.from({ length: horizonLength }, (_, i) => dateAdd(horizonStart, i));
+  const columnWidth = () => {
+    const first = dateColumns.firstElementChild as HTMLElement | null;
+    return first?.getBoundingClientRect().width || 300;
+  };
+  function ensureHorizon(date: string): void {
+    if (date <= horizonEnd()) return;
+    while (date > horizonEnd()) horizonLength += horizonStep;
+    syncColumns();
+    paintDays(latest);
+  }
+  function showAnchor(date: string): void {
+    anchor = date;
+    const finish = dateAdd(date, 6);
+    const label = date.slice(5).replace('-', '/') + ' — ' + finish.slice(5).replace('-', '/');
+    if (range.textContent !== label) range.textContent = label;
+    range.title = date + ' — ' + finish;
+    if (root.dataset.weekStart !== horizonStart) root.dataset.weekStart = horizonStart;
+    if (root.dataset.anchorDate !== date) root.dataset.anchorDate = date;
+    if (host.dataset.weekStart !== horizonStart) host.dataset.weekStart = horizonStart;
+    if (host.dataset.anchorDate !== date) host.dataset.anchorDate = date;
+    // The shared header is presentation only; do not repaint it inside a drag
+    // frame. detachDrag() re-syncs the label once the gesture is over.
+    if (!drag?.active) options.planner?.onRangeChange?.(label, date);
+  }
+  function scrollToDate(date: string): void {
+    const index = Math.max(0, Math.min(horizonLength - 1, dayDiff(horizonStart, date)));
+    viewport.scrollLeft = index * columnWidth();
+  }
+  function syncColumns(): void {
+    const dates = horizonDates();
+    for (const date of dates) if (!columns.has(date)) columns.set(date, createDay(date));
+    for (const [date, day] of columns) if (date < horizonStart || date > horizonEnd()) {
+      day.host.remove(); columns.delete(date);
+    }
+    // Inserting only new columns preserves focus and DOM identity in the
+    // overlapping part of the window during a drag or an optimistic update.
+    for (let i = dates.length - 1; i >= 0; i--) {
+      const current = columns.get(dates[i]!)!.host;
+      const next = i + 1 < dates.length ? columns.get(dates[i + 1]!)!.host : null;
+      if (current.nextElementSibling !== next) dateColumns.insertBefore(current, next);
+    }
+    dateColumns.style.setProperty('--sws-planner-day-count', String(columns.size));
+  }
+  function goTo(date: string): void {
+    const target = notBeforeToday(date);
+    ensureHorizon(target);
+    showAnchor(target);
+    scrollToDate(target);
+  }
+  interface ListGeometry { top: number; rows: HTMLElement[]; midpoints: number[]; gap: number }
+  interface DragSession {
+    document: Document;
+    window: Window;
+    todoId: string; source: HTMLElement; pointerId: number;
+    startX: number; startY: number; x: number; y: number;
+    offsetX: number; offsetY: number;
+    active: boolean; ghost: HTMLElement | null;
+    shifted: Map<HTMLElement, { original: string; delta: number }>;
+    sourceList: HTMLElement;
+    sourceDate: string | null;
+    sourceRows: HTMLElement[];
+    sourceMidpoints: number[];
+    geometry: Map<HTMLElement, ListGeometry>;
+    sourceCenterOffset: number;
+    sourceHeight: number; sourceStep: number; sourceOpacity: string; sourcePointerEvents: string;
+    target: DropTarget | null; markedTarget: DropTarget | null; frame: number;
+    moved: boolean; rehit: boolean;
+    boardRect: DOMRect; railRect: DOMRect; railToggleRect: DOMRect | null; startScrollLeft: number;
+    columnLeft: number; columnPitch: number; boardScrollTop: number;
+    scrollLeft: number; maxScrollLeft: number;
+    boardEdge: number; boardEdgeSince: number;
+    key: (event: KeyboardEvent) => void;
+    move: (event: PointerEvent) => void; up: (event: PointerEvent) => void; cancel: () => void;
+    pointerCanceled: (event: PointerEvent) => void; visibility: () => void;
+  }
+  let drag: DragSession | null = null;
+  let pendingSwallow: { document: Document; listener: (event: MouseEvent) => void } | null = null;
+  const releaseClickGuardOnPress = (event: PointerEvent) => {
+    if (!drag?.active && event.isPrimary !== false) clearDragClickGuard();
+  };
+  function clearDragClickGuard(): void {
+    if (!pendingSwallow) return;
+    pendingSwallow.document.removeEventListener('click', pendingSwallow.listener, true);
+    pendingSwallow.document.removeEventListener('pointerdown', releaseClickGuardOnPress, true);
+    pendingSwallow = null;
+  }
+  function refreshDragHit(): boolean {
+    const session = drag;
+    if (!session?.active) return false;
+    session.geometry.clear();
+    session.rehit = true;
+    if (!session.frame) session.frame = session.window.requestAnimationFrame(dragTick);
+    return true;
+  }
+  function observeScroll(): void {
+    if (!root.isConnected || !initialized || drag?.active) return;
+    const index = Math.max(0, Math.min(horizonLength - 1, Math.round(viewport.scrollLeft / columnWidth())));
+    const date = dateAdd(horizonStart, index);
+    if (date !== anchor) showAnchor(date);
+    if (!drag && index >= horizonLength - 2) {
+      horizonLength += horizonStep;
+      syncColumns(); paintDays(latest);
+    }
+  }
+  viewport.addEventListener('scroll', () => {
+    const session = drag;
+    if (session?.active) {
+      const top = viewport.scrollTop;
+      session.scrollLeft = viewport.scrollLeft;
+      if (top !== session.boardScrollTop) {
+        session.boardScrollTop = top;
+        refreshDragHit();
+      } else if (!session.frame) {
+        session.rehit = true;
+        session.frame = session.window.requestAnimationFrame(dragTick);
+      }
+      return;
+    }
+    if (scrollQueued) return;
+    scrollQueued = true;
+    (viewport.ownerDocument.defaultView ?? win).requestAnimationFrame(() => { scrollQueued = false; observeScroll(); });
+  }, { passive: true });
+  railBody.addEventListener('scroll', refreshDragHit, { passive: true });
+
+  /* ------------------------------------------------------------------ drag */
+  const taskRows = (list: HTMLElement) => Array.from(list.children).filter((item): item is HTMLElement =>
+    item.classList.contains('sws-p3-planner-task'));
+  function listGeometry(session: DragSession, list: HTMLElement): ListGeometry {
+    const cached = session.geometry.get(list);
+    if (cached) return cached;
+    const rows = list === session.sourceList ? session.sourceRows : taskRows(list);
+    const geometry = { top: list.getBoundingClientRect().top, rows,
+      midpoints: list === session.sourceList ? session.sourceMidpoints : rows.map(row => row.offsetTop + row.offsetHeight / 2),
+      gap: Number.parseFloat(session.window.getComputedStyle(list).rowGap) || 0 };
+    session.geometry.set(list, geometry);
+    return geometry;
+  }
+
+  function dropAt(session: DragSession, element: Element | null, y: number): DropTarget | null {
+    if (!element || !root.contains(element)) return null;
+    const complete = session.source.classList.contains('is-complete');
+    const date = element.closest<HTMLElement>('.sws-p3-planner-day-card')?.dataset.date ?? null;
+    const day = date ? columns.get(date) : undefined;
+    let list: HTMLElement | null;
+    if (day) {
+      list = complete && !day.completed.open ? null : complete ? day.completedList : day.active;
+    } else if (rail.contains(element)) {
+      const group = railGroups.unscheduled;
+      if (element.closest('.sws-p3-planner-overdue-details') && session.sourceList === railGroups.overdue.list) return null;
+      list = complete || railBody.inert || !group.details.open || group.details.hidden ? null : group.list;
+    } else return null;
+    if (!list) return { date, list, anchor: null, before: false };
+
+    const geometry = listGeometry(session, list);
+    const center = y + session.sourceCenterOffset - geometry.top;
+    if (list === session.sourceList) {
+      const from = session.sourceRows.indexOf(session.source);
+      const to = queueInsertionIndex(center, session.sourceMidpoints, from);
+      const plan = queueDropPlan(session.sourceRows, from, to);
+      return { date, list, anchor: plan?.target ?? null, before: plan?.placement === 'before' };
+    }
+    const { rows, midpoints } = geometry;
+    const next = rows[midpoints.findIndex(midpoint => center < midpoint)];
+    return { date, list, anchor: next ?? rows.at(-1) ?? null, before: Boolean(next) };
+  }
+
+  function overRailToggle(session: DragSession, x: number, y: number): boolean {
+    const box = session.railToggleRect;
+    return box !== null && x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+  }
+  function dragElement(session: DragSession, x: number, y: number): Element | null {
+    const { boardRect: board, railRect } = session;
+    if (overRailToggle(session, x, y)) return collapse;
+    if (x >= board.left && x < board.right && y >= board.top && y < board.bottom && session.columnPitch > 0) {
+      const index = Math.floor((x + session.scrollLeft - session.columnLeft) / session.columnPitch);
+      return dateColumns.children.item(index);
+    }
+    return x >= railRect.left && x < railRect.right && y >= railRect.top && y < railRect.bottom
+      ? session.document.elementFromPoint(x, y) : null;
+  }
+
+  // Shift only the rows around the insertion position.
+  function previewReflow(session: DragSession, target: DropTarget | null): void {
+    const list = target?.list;
+    const from = session.sourceRows.indexOf(session.source);
+    const desired = new Map<HTMLElement, number>();
+    const foreignList = list && list !== session.sourceList ? list : null;
+    if (target && list !== session.sourceList) {
+      for (const row of session.sourceRows.slice(from + 1)) desired.set(row, -session.sourceStep);
+    }
+    if (foreignList && target) {
+      const { rows, gap } = listGeometry(session, foreignList);
+      const step = session.sourceHeight + (rows.length ? gap : 0);
+      const at = target.anchor ? rows.indexOf(target.anchor) + (target.before ? 0 : 1) : rows.length;
+      for (const row of rows.slice(at)) desired.set(row, step);
+    } else if (target?.anchor && list === session.sourceList) {
+      const at = session.sourceRows.indexOf(target.anchor) + (target.before ? 0 : 1);
+      const first = at <= from ? at : from + 1;
+      const last = at <= from ? from : at;
+      for (const row of session.sourceRows.slice(first, last)) {
+        desired.set(row, at <= from ? session.sourceStep : -session.sourceStep);
+      }
+    }
+    for (const [row, state] of session.shifted) if (state.delta && !desired.has(row)) {
+      row.style.transform = state.original;
+      state.delta = 0;
+    }
+    for (const [row, delta] of desired) {
+      const state = session.shifted.get(row);
+      if (state?.delta === delta) continue;
+      if (state) state.delta = delta;
+      else {
+        session.shifted.set(row, { original: row.style.transform, delta });
+        row.classList.add('is-planner-reflow');
+      }
+      row.style.transform = 'translate3d(0,' + delta + 'px,0)';
+    }
+  }
+  function dragTick(): void {
+    const session = drag;
+    if (!session || !session.active) return;
+    if (!root.isConnected || root.ownerDocument !== session.document) { detachDrag(); return; }
+    const win = session.window;
+    session.frame = 0;
+    // The viewport and rail boxes are measured once per drag instead of on
+    // every frame: repeated geometry reads force layout on a large board.
+    const board = session.boardRect;
+    let boardScrolled = false;
+    let railScrolled = false;
+    let edgeDirection = 0;
+    if (session.x >= board.left && session.x <= board.right && session.y >= board.top && session.y <= board.bottom
+        && !overRailToggle(session, session.x, session.y)) {
+      const edge = Math.min(24, board.width / 5);
+      edgeDirection = session.x < board.left + edge ? -1 : session.x > board.right - edge ? 1 : 0;
+    }
+    const now = win.performance.now();
+    if (edgeDirection !== session.boardEdge) {
+      session.boardEdge = edgeDirection;
+      session.boardEdgeSince = now;
+    }
+    const waitingForEdge = edgeDirection !== 0 && now - session.boardEdgeSince < 110;
+    if (edgeDirection && !waitingForEdge) {
+      const next = Math.max(0, Math.min(session.maxScrollLeft, session.scrollLeft + edgeDirection * 22));
+      boardScrolled = next !== session.scrollLeft;
+      if (boardScrolled) {
+        session.scrollLeft = next;
+        viewport.scrollLeft = next;
+      }
+    }
+    const railBox = session.railRect;
+    if (session.x >= railBox.left && session.x <= railBox.right && session.y >= railBox.top && session.y <= railBox.bottom) {
+      const edge = 40;
+      const step = session.y < railBox.top + edge ? -16 : session.y > railBox.bottom - edge ? 16 : 0;
+      if (step) {
+        const before = railBody.scrollTop;
+        railBody.scrollTop = before + step;
+        railScrolled = railBody.scrollTop !== before;
+      }
+    }
+    if (waitingForEdge || boardScrolled || railScrolled) session.frame = win.requestAnimationFrame(dragTick);
+    const rehitRequested = session.rehit;
+    const rehit = rehitRequested || railScrolled || boardScrolled;
+    if (railScrolled) session.geometry.clear();
+    const moved = session.moved;
+    if (!moved && !rehit && session.markedTarget === session.target) return;
+    session.moved = false;
+    session.rehit = false;
+    const next = dropAt(session, dragElement(session, session.x, session.y), session.y);
+    if (moved && session.ghost) session.ghost.style.transform =
+      `translate3d(${session.x - session.offsetX}px,${session.y - session.offsetY}px,0)`;
+    const previous = session.target;
+    const changed = next?.date !== previous?.date || next?.list !== previous?.list ||
+      next?.anchor !== previous?.anchor || next?.before !== previous?.before;
+    if (changed) session.target = next;
+    // While dates are moving under the pointer, keep only the ghost visible.
+    // Repaint the insertion marker once the viewport stops auto-scrolling.
+    const marker = boardScrolled ? null : session.target;
+    if (marker !== session.markedTarget) {
+      markDrop(session.markedTarget, false);
+      markDrop(marker, true);
+      session.markedTarget = marker;
+    }
+    if (changed || rehitRequested || railScrolled) previewReflow(session, next);
+  }
+  function markDrop(target: DropTarget | null, active: boolean): void {
+    if (!target) return;
+    const column = target.date ? columns.get(target.date) : undefined;
+    column?.header.classList.toggle('is-planner-drop-column', active);
+    if (!target.list) column?.host.classList.toggle('is-planner-drop-date', active);
+    if (!target.date && !target.list) collapse.classList.toggle('is-planner-drop-rail', active);
+    if (target.anchor) target.anchor.classList.toggle(target.before ? 'is-drop-before' : 'is-drop-after', active);
+    else target.list?.classList.toggle('is-drop-at-start', active && !target.list.firstElementChild);
+  }
+  function detachDrag(): void {
+    const session = drag;
+    if (!session) return;
+    drag = null;
+    const { window: win, document: dragDocument } = session;
+    win.removeEventListener('pointermove', session.move, true);
+    win.removeEventListener('pointerup', session.up, true);
+    win.removeEventListener('pointercancel', session.pointerCanceled, true);
+    win.removeEventListener('blur', session.cancel);
+    win.removeEventListener('resize', session.cancel);
+    win.removeEventListener('pagehide', session.cancel);
+    win.removeEventListener('keydown', session.key, true);
+    dragDocument.removeEventListener('visibilitychange', session.visibility);
+    root.removeEventListener('lostpointercapture', session.pointerCanceled);
+    if (session.frame) win.cancelAnimationFrame(session.frame);
+    try {
+      if (root.hasPointerCapture(session.pointerId)) root.releasePointerCapture(session.pointerId);
+    } catch { /* The pointer or owner document may already have gone away. */ }
+    if (!session.active) return;
+    session.ghost?.remove();
+    root.classList.remove('is-planner-dragging');
+    markDrop(session.markedTarget, false);
+    for (const [row, state] of session.shifted) {
+      row.classList.remove('is-planner-reflow');
+      row.style.transform = state.original;
+    }
+    session.source.classList.remove('is-planner-drag-source');
+    session.source.style.cursor = '';
+    session.source.style.opacity = session.sourceOpacity;
+    session.source.style.pointerEvents = session.sourcePointerEvents;
+    delete root.dataset.dragging;
+    const ending = pendingSwallow;
+    if (ending) win.setTimeout(() => {
+      if (pendingSwallow === ending) clearDragClickGuard();
+    }, 260);
+    // A non-scrolling drag must not trigger an extra viewport geometry read
+    // or header/date projection during the confirmation critical path.
+    if (session.scrollLeft !== session.startScrollLeft && !scrollQueued) {
+      scrollQueued = true;
+      win.requestAnimationFrame(() => { scrollQueued = false; observeScroll(); });
+    }
+  }
+  function activateDrag(session: DragSession): void {
+    const { window: win, document: doc } = session;
+    closeEditor();
+    session.active = true;
+    const box = session.source.getBoundingClientRect();
+    const boardBox = viewport.getBoundingClientRect();
+    session.boardRect = new DOMRect(boardBox.left + viewport.clientLeft, boardBox.top + viewport.clientTop,
+      viewport.clientWidth, viewport.clientHeight);
+    session.railRect = rail.getBoundingClientRect();
+    session.railToggleRect = railBody.inert ? collapse.getBoundingClientRect() : null;
+    session.startScrollLeft = viewport.scrollLeft;
+    session.scrollLeft = session.startScrollLeft;
+    session.maxScrollLeft = viewport.scrollWidth - viewport.clientWidth;
+    session.boardScrollTop = viewport.scrollTop;
+    session.columnLeft = dateColumns.getBoundingClientRect().left + session.startScrollLeft;
+    session.columnPitch = columnWidth();
+    session.offsetX = Math.max(0, session.startX - box.left);
+    session.offsetY = Math.max(0, session.startY - box.top);
+    // Keep the card's markup and theme while escaping transformed ancestors.
+    const ghost = doc.createElement('div');
+    ghost.className = 'sws-p3-isolated sws-p3-planner-drag-ghost';
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.inert = true;
+    const card = session.source.cloneNode(true) as HTMLElement;
+    card.removeAttribute('data-todo-id');
+    card.querySelector('.sws-p3-planner-context-menu')?.remove();
+    card.querySelectorAll('details[open]').forEach(menu => menu.removeAttribute('open'));
+    const style = win.getComputedStyle(session.source);
+    const palette = win.getComputedStyle(root);
+    for (const token of ['surface', 'surface-alt', 'text', 'muted', 'faint', 'accent']) {
+      const property = '--sws-planner-' + token;
+      ghost.style.setProperty(property, palette.getPropertyValue(property));
+    }
+    const title = session.source.querySelector<HTMLElement>('.sws-p3-planner-task-title');
+    const metadata = session.source.querySelector<HTMLElement>('.sws-p3-planner-task-meta');
+    if (title) ghost.style.setProperty('--planner-task-size', win.getComputedStyle(title).fontSize);
+    if (metadata) ghost.style.setProperty('--planner-meta-size', win.getComputedStyle(metadata).fontSize);
+    Object.assign(ghost.style, { width: box.width + 'px', height: box.height + 'px', font: style.font });
+    Object.assign(card.style, {
+      gridTemplateColumns: style.gridTemplateColumns, gap: style.gap,
+      alignItems: style.alignItems, padding: style.padding, border: style.border,
+    });
+    ghost.append(card);
+    ghost.style.transform = `translate3d(${box.left}px,${box.top}px,0)`;
+    // Portal to body so transformed panel ancestors cannot offset viewport coordinates.
+    doc.body.append(ghost);
+    session.ghost = ghost;
+    session.sourceRows = taskRows(session.sourceList);
+    session.sourceMidpoints = session.sourceRows.map(row => row.offsetTop + row.offsetHeight / 2);
+    session.sourceCenterOffset = box.top + box.height / 2 - session.startY;
+    session.sourceHeight = session.source.offsetHeight;
+    const gap = Number.parseFloat(win.getComputedStyle(session.sourceList).rowGap) || 0;
+    session.sourceStep = session.sourceHeight + gap;
+    session.source.style.opacity = '0';
+    session.source.style.pointerEvents = 'none';
+    session.source.classList.add('is-planner-drag-source');
+    session.source.style.cursor = 'grabbing';
+    // Keep subsequent pointer events on the board while positioning rows from cached geometry.
+    try { root.setPointerCapture(session.pointerId); } catch { /* Window listeners also handle synthetic or interrupted input. */ }
+    root.classList.add('is-planner-dragging');
+    root.dataset.dragging = session.todoId;
+    // The pointerup that ends a drag must not also open the task Inspector.
+    const listener = (event: MouseEvent) => {
+      if (!event.detail) return;
+      event.preventDefault(); event.stopPropagation();
+      clearDragClickGuard();
+    };
+    pendingSwallow = { document: doc, listener };
+    doc.addEventListener('click', listener, true);
+    doc.addEventListener('pointerdown', releaseClickGuardOnPress, true);
+    if (!session.frame) session.frame = win.requestAnimationFrame(dragTick);
+  }
+  function attachCardDrag(row: HTMLElement, todoId: string): void {
+    row.addEventListener('pointerdown', event => {
+      const dragDocument = row.ownerDocument, win = dragDocument.defaultView;
+      if (!win) return;
+      if (drag && drag.document !== dragDocument) detachDrag();
+      if (event.button !== 0 || event.isPrimary === false || drag) return;
+      const sourceList = row.parentElement;
+      const task = latest.find(todo => todo.todoId === todoId);
+      if (!sourceList || !task) return;
+      const sourceDate = task.scheduledDate;
+      const origin = event.target as HTMLElement;
+      const control = origin.closest('button,input,textarea,select,form,summary,a,[contenteditable="true"]');
+      if (control && !control.matches('.sws-p3-planner-task-title')) return;
+      clearDragClickGuard();
+      const session: DragSession = {
+        document: dragDocument, window: win,
+        todoId, source: row, pointerId: event.pointerId,
+        startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
+        offsetX: 0, offsetY: 0, active: false, ghost: null,
+        shifted: new Map(), sourceList, sourceDate,
+        sourceRows: [], sourceMidpoints: [], geometry: new Map(), sourceCenterOffset: 0, sourceHeight: 0, sourceStep: 0,
+        sourceOpacity: row.style.opacity, sourcePointerEvents: row.style.pointerEvents,
+        target: null, markedTarget: null, frame: 0,
+        moved: false, rehit: false,
+        boardRect: new DOMRect(), railRect: new DOMRect(), railToggleRect: null, startScrollLeft: 0,
+        columnLeft: 0, columnPitch: 0, boardScrollTop: 0, scrollLeft: 0, maxScrollLeft: 0,
+        boardEdge: 0, boardEdgeSince: 0,
+        key: (keyEvent: KeyboardEvent) => {
+          if (keyEvent.key !== 'Escape') return;
+          keyEvent.preventDefault(); keyEvent.stopPropagation();
+          detachDrag();
+        },
+        move: (moveEvent: PointerEvent) => {
+          if (moveEvent.pointerId !== session.pointerId) return;
+          if (moveEvent.buttons === 0 || root.ownerDocument !== dragDocument) { detachDrag(); return; }
+          session.x = moveEvent.clientX; session.y = moveEvent.clientY;
+          session.moved = true;
+          if (!session.active) {
+            if (Math.abs(session.x - session.startX) + Math.abs(session.y - session.startY) < 5) return;
+            activateDrag(session);
+          }
+          // Coalesce pointer moves into at most one style/hit-test frame.
+          if (session.active && !session.frame) session.frame = win.requestAnimationFrame(dragTick);
+        },
+        up: (upEvent: PointerEvent) => {
+          if (upEvent.pointerId !== session.pointerId) return;
+          const dropped = session.active && root.ownerDocument === dragDocument
+            ? dropAt(session, dragElement(session, upEvent.clientX, upEvent.clientY), upEvent.clientY)
+            : null;
+          detachDrag();
+          if (dropped) void applyDrop(session, dropped).catch(() => {});
+        },
+        cancel: () => detachDrag(),
+        pointerCanceled: event => { if (event.pointerId === session.pointerId) detachDrag(); },
+        visibility: () => { if (dragDocument.hidden) detachDrag(); },
+      };
+      drag = session;
+      win.addEventListener('pointermove', session.move, true);
+      win.addEventListener('pointerup', session.up, true);
+      win.addEventListener('pointercancel', session.pointerCanceled, true);
+      // Only window-level blur cancels. Capturing blur also receives ordinary
+      // focus transitions inside task cards, prematurely aborting drags.
+      win.addEventListener('blur', session.cancel);
+      win.addEventListener('resize', session.cancel);
+      win.addEventListener('pagehide', session.cancel);
+      win.addEventListener('keydown', session.key, true);
+      dragDocument.addEventListener('visibilitychange', session.visibility);
+      root.addEventListener('lostpointercapture', session.pointerCanceled);
+    });
+  }
+  async function applyDrop(session: DragSession, target: DropTarget): Promise<void> {
+    const { todoId, sourceDate } = session;
+    const moving = latest.find(todo => todo.todoId === todoId);
+    if (!moving || moving.scheduledDate !== sourceDate) return;
+    const anchorId = target.anchor?.dataset.todoId;
+    if (target.date === null) {
+      const placement = { anchorId, before: target.before };
+      if (sourceDate === null) {
+        if (anchorId) reorderRail(todoId, placement);
+      } else {
+        const provisional: RailPlacement | null = moving.completed ? null : { todoId, ...placement, active: true };
+        if (provisional) railPlacements.add(provisional);
+        try {
+          const predecessor = provisional ? pendingRailCommand(todoId) : undefined;
+          const save = schedule(todoId, null, railError);
+          const queued = provisional ? pendingRailCommand(todoId) : undefined;
+          if (provisional && queued !== predecessor) provisional.commandId = queued;
+          await save;
+          if (provisional) finishRailPlacement(provisional, true);
+        } catch (error) {
+          if (provisional) finishRailPlacement(provisional, false);
+          throw error;
+        }
+      }
+      return;
+    }
+    const date = target.date;
+    const day = columns.get(date);
+    if (sourceDate === date) {
+      if (!day || !anchorId) return;
+      const ids = day.members.map(item => item.todoId).filter(id => id !== todoId);
+      const index = ids.indexOf(anchorId);
+      if (index < 0) return;
+      ids.splice(index + (target.before ? 0 : 1), 0, todoId);
+      try { await ui.send({ kind: 'reorder', date, ids }); }
+      catch (error) {
+        day.signature = '';
+        paintDays(ui.tasks());
+        saveError(error, day.error, '排序失败');
+      }
+      return;
+    }
+    const placement = anchorId ? { anchorId, side: target.before ? 'before' : 'after' } as const : undefined;
+    await schedule(todoId, date, day?.error ?? railError, placement);
+  }
+  /* --------------------------------------------------------------- editing */
+  function saveError(error: unknown, target: HTMLElement, prefix = '保存失败'): void {
+    const message = prefix + '：' + (error instanceof Error ? error.message : String(error));
+    target.textContent = message;
+    const date = target.closest<HTMLElement>('.sws-p3-planner-day-card')?.dataset.date;
+    if (date) {
+      dayErrors.set(date, message);
+      const live = columns.get(date);
+      if (live && live.error !== target) live.error.textContent = message;
+    }
+  }
+  let taskDatePicker: SharedDatePickerHandle | null = null;
+  function chooseTodoDate(todoId: string, anchor: HTMLElement, feedback: HTMLElement): void {
+    options.onChooseTodoDate?.(todoId, anchor);
+    taskDatePicker?.dispose();
+    const currentDate = latest.find(todo => todo.todoId === todoId)?.scheduledDate ?? null;
+    taskDatePicker = openSharedDatePicker({
+      anchor, currentDate,
+      onConfirm: date => {
+        taskDatePicker = null;
+        if (!root.isConnected) return;
+        void schedule(todoId, date, feedback).catch(() => {});
+      },
+    });
+  }
+  async function schedule(todoId: string, date: string | null, feedback: HTMLElement, placement?: TodoArrangementPlacement): Promise<void> {
+    feedback.textContent = '';
+    const feedbackDate = feedback.closest<HTMLElement>('.sws-p3-planner-day-card')?.dataset.date;
+    if (feedbackDate) dayErrors.delete(feedbackDate);
+    let submitted = false;
+    try {
+      if (ui.failures.some(item => 'todoId' in item.command.request && item.command.request.todoId === todoId))
+        throw Error('该任务有尚未确认的写入，请先等待或处理失败操作，未执行新的排期');
+      const task = latest.find(todo => todo.todoId === todoId);
+      if (!task || task.deleted) throw Error('原任务已不存在，不能重新安排');
+      const original = ui.timeBlockFor(todoId);
+      const intent = planPlannerArrangement(task, original, date, null, () => new Date().toISOString(), placement);
+      if (intent.kind === 'blocked') throw Error(intent.reason);
+      if (intent.kind === 'noop') return;
+      arrangementNotice = '';
+      const writing = ui.send(intent.request);
+      submitted = true;
+      await writing;
+      arrangementNotice = '';
+    } catch (error) {
+      if (!submitted) saveError(error, feedback, '安排失败');
+      throw error;
+    } finally {
+      paintArrangementFeedback();
+    }
+  }
+  /* ----------------------------------------------------------------- cards */
+  // Only the active card mounts a shared picker: hundreds of idle cards do
+  // not need document listeners, portals, or duplicate estimate styles.
+  let activeEditor: { host: HTMLElement; dispose(): void } | null = null;
+  let todoDialog: TodoDialogHandle | null = null;
+  function closeEditor(): void {
+    const previous = activeEditor; activeEditor = null; previous?.dispose();
+  }
+  function editTitle(todoId: string, title: HTMLElement, feedback: HTMLElement): void {
+    closeEditor();
+    const current = latest.find(todo => todo.todoId === todoId);
+    if (!current) return;
+    const input = doc.createElement('input');
+    input.className = 'sws-p3-planner-title-editor'; input.value = current.title;
+    input.setAttribute('aria-label', '编辑任务标题'); title.after(input); title.hidden = true;
+    let finished = false;
+    const finish = (commit: boolean) => {
+      if (finished) return; finished = true;
+      const value = input.value.trim();
+      closeEditor();
+      if (commit && value && value !== current.title)
+        void ui.send({ kind: 'patch', todoId, patch: { title: value } }).catch(error => saveError(error, feedback));
+    };
+    activeEditor = { host: input, dispose() { finished = true; input.remove(); title.hidden = false; } };
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape' || event.key === 'Enter') {
+        event.preventDefault(); event.stopPropagation(); finish(event.key === 'Enter'); title.focus();
+      }
+    });
+    input.focus({ preventScroll: true }); input.select();
+  }
+  function editProject(todoId: string, trigger: HTMLElement, feedback: HTMLElement): void {
+    closeEditor();
+    const current = latest.find(todo => todo.todoId === todoId);
+    if (!current) return;
+    const host = trigger.ownerDocument.createElement('span'); host.className = 'sws-p3-planner-inline-picker';
+    const fromMenu = trigger === trigger.closest('.sws-p3-planner-task');
+    if (fromMenu) trigger.append(host);
+    else { trigger.after(host); trigger.hidden = true; }
+    const commit = (patch: { projectId: string | null }) => {
+      closeEditor();
+      void ui.send({ kind: 'patch', todoId, patch }).catch(error => saveError(error, feedback));
+    };
+    const onDismiss = () => {
+      const restoreFocus = fromMenu || host.contains(host.ownerDocument.activeElement);
+      closeEditor();
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    };
+    const picker = mountTodayProjectPicker(host, { projects: options.projects ?? [], value: current.projectId, compact: true,
+        onChange: projectId => commit({ projectId }), onDismiss });
+    activeEditor = { host, dispose() { picker.dispose(); host.remove(); if (!fromMenu) trigger.hidden = false; } };
+    picker.open();
+  }
+  function createTaskCard(todo: Todo, date: string | null, mode: CardMode): HTMLElement {
+    const feedback = date ? columns.get(date)?.error ?? railError : railError;
+    const row = doc.createElement('div');
+    row.className = 'sws-p3-planner-task';
+    row.dataset.todoId = todo.todoId; row.classList.toggle('is-complete', todo.completed);
+    row.dataset.plannerCard = mode;
+    row.tabIndex = 0;
+    if (mode === 'rail') row.dataset.plannerPendingKind = todo.scheduledDate === null ? 'unscheduled' : 'overdue';
+    attachCardDrag(row, todo.todoId);
+    const check = button(row, (todo.completed ? '取消完成：' : '完成：') + todo.title, () => {
+      void (options.onToggle ? options.onToggle(todo.todoId, todo.todoId) : ui.toggle(todo.todoId, todo.todoId)).catch(error => saveError(error, feedback));
+    }, todo.completed ? 'check-square' : 'square');
+    check.className = 'sws-p3-planner-task-check'; check.setAttribute('aria-pressed', String(todo.completed));
+    const content = node('div', row, 'sws-p3-planner-task-content');
+    const title = button(content, '编辑标题：' + todo.title,
+      () => editTitle(todo.todoId, title, feedback), undefined, todo.title);
+    title.className = 'sws-p3-planner-task-title';
+    if (todo.projectId) {
+      const sub = node('div', content, 'sws-p3-planner-task-sub');
+      const project = options.projects?.find(item => item.id === todo.projectId);
+      const badge = button(sub, '修改所属项目', () => editProject(todo.todoId, badge, feedback), project?.icon ?? 'folder-kanban',
+        project?.name ?? todo.projectId);
+      badge.className = 'sws-p3-planner-project'; badge.dataset.tone = project?.tone ?? 'violet';
+    }
+    const meta = node('div', row, 'sws-p3-planner-task-meta');
+    const estimate = node('input', meta, 'sws-p3-planner-estimate-action');
+    estimate.type = 'text';
+    estimate.inputMode = 'numeric';
+    estimate.placeholder = '未估时';
+    estimate.title = '输入预计分钟数，留空清除';
+    estimate.setAttribute('aria-label', '编辑预计用时（分钟）：' + todo.title);
+    const display = todo.estimatedMinutes === null ? '' : minutes(todo.estimatedMinutes);
+    estimate.value = display;
+    estimate.addEventListener('focus', () => {
+      closeEditor();
+      // Keep the click target in place when the formatted duration switches to digits.
+      estimate.style.minInlineSize = win.getComputedStyle(estimate).inlineSize;
+      estimate.value = todo.estimatedMinutes?.toString() ?? '';
+      estimate.select();
+      activeEditor = { host: estimate, dispose() {
+        estimate.setCustomValidity('');
+        estimate.style.removeProperty('min-inline-size');
+        estimate.value = display;
+      } };
+    });
+    const validMinutes = () => {
+      const draft = estimate.value.trim();
+      return !draft || (/^\d+$/.test(draft) && Number(draft) >= 1 && Number(draft) <= 10080);
+    };
+    const invalidMessage = '预计用时请输入 1 至 10080 的整数分钟';
+    estimate.addEventListener('input', () => {
+      estimate.style.removeProperty('min-inline-size');
+      estimate.setCustomValidity('');
+    });
+    estimate.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Escape' && event.key !== 'Enter') return;
+      event.preventDefault(); event.stopPropagation();
+      if (event.key === 'Enter' && !validMinutes()) {
+        estimate.setCustomValidity(invalidMessage);
+        estimate.reportValidity();
+        return;
+      }
+      if (event.key === 'Escape') closeEditor();
+      row.focus({ preventScroll: true });
+    });
+    estimate.addEventListener('blur', () => {
+      if (activeEditor?.host !== estimate) return;
+      const valid = validMinutes();
+      const value = estimate.value.trim() ? Number(estimate.value) : null;
+      closeEditor();
+      if (!valid) { saveError(Error(invalidMessage), feedback); return; }
+      if (value !== todo.estimatedMinutes)
+        void ui.send({ kind: 'patch', todoId: todo.todoId, patch: { estimatedMinutes: value } })
+          .catch(error => saveError(error, feedback));
+    });
+    // One contextual menu is created only when requested, instead of two
+    // buttons per task during the 208-task cold projection and every update.
+    // A's shared date picker is now the single month/day UI; this card only
+    // forwards the selected value into its existing canonical schedule().
+    let context: HTMLElement | null = null;
+    const closeMenu = () => { if (context) { if (context.matches(':popover-open')) context.hidePopover(); context.hidden = true; } };
+    const readConfirmed = () => ui.runtime.query.get(todo.todoId);
+    const openContext = () => {
+      const current = ui.tasks().find(item => item.todoId === todo.todoId);
+      if (!current) return;
+      root.querySelectorAll<HTMLElement>('.sws-p3-planner-context-menu').forEach(menu => { if (menu.matches(':popover-open')) menu.hidePopover(); menu.hidden = true; });
+      if (!context) {
+        context = node('div', row, 'sws-p3-planner-context-menu');
+        context.hidden = true;
+        context.setAttribute('role', 'menu');
+        context.setAttribute('popover', 'manual');
+      }
+      const menu = context;
+      menu.replaceChildren();
+      const action = (label: string, fn: () => void) => {
+        const item = button(menu, label, () => { closeMenu(); fn(); }, undefined, label);
+        item.setAttribute('role', 'menuitem');
+      };
+      action('安排今天', () => { void schedule(todo.todoId, today(), feedback).catch(() => {}); });
+      action('选择计划日期', () => chooseTodoDate(todo.todoId, row, feedback));
+      action('取消排期', () => { void schedule(todo.todoId, null, feedback).catch(() => {}); });
+      if (!current.projectId) action('设置所属项目', () => editProject(todo.todoId, row, feedback));
+      action(current.estimatedMinutes === null ? '设置预计用时' : '修改预计用时', () => estimate.focus({ preventScroll: true }));
+      const confirmed = readConfirmed();
+      if (confirmed) action(confirmed.reminderAt ? '修改提醒' : '设置提醒', () => {
+        const latest = readConfirmed();
+        if (!latest) return;
+        todoDialog?.close();
+        todoDialog = openTodoReminderDialog({
+          title: latest.title, reminderAt: latest.reminderAt, now: options.now, anchor: row,
+          onSubmit: reminderAt => ui.send({ kind: 'patch', todoId: todo.todoId, patch: { reminderAt } })
+            .then(() => { todoDialog = null; }),
+        });
+      });
+      const { projectId } = current;
+      if (projectId && options.onOpenProject) action('打开所属项目', () => options.onOpenProject?.(projectId));
+      context.hidden = false;
+      const rowRect = row.getBoundingClientRect();
+      context.showPopover();
+      const { width, height } = context.getBoundingClientRect();
+      const view = row.ownerDocument.defaultView ?? win;
+      context.style.left = Math.max(8, Math.min(rowRect.left + 14, view.innerWidth - width - 8)) + 'px';
+      context.style.top = Math.max(8, Math.min(view.innerHeight - height - 8,
+        rowRect.bottom + height + 8 <= view.innerHeight ? rowRect.bottom - 2 : rowRect.top - height + 2)) + 'px';
+      context.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    };
+    row.addEventListener('contextmenu', event => { event.preventDefault(); if (!drag) openContext(); });
+    row.addEventListener('focusout', event => {
+      if (context && !context.contains(event.relatedTarget as Node | null)) closeMenu();
+    });
+    row.addEventListener('keydown', event => {
+      if (context && !context.hidden && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        const items = Array.from(context.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).filter(item => !item.disabled);
+        if (items.length) {
+          const index = items.indexOf(row.ownerDocument.activeElement as HTMLButtonElement);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+            (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+          event.preventDefault(); event.stopPropagation();
+          items[next]!.focus({ preventScroll: true });
+        }
+      } else if (event.key === 'Escape' && context && !context.hidden) {
+        event.preventDefault(); closeMenu(); row.focus();
+      } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        event.preventDefault(); openContext();
+      }
+    });
+    // The card is detached until its container inserts it; this keeps the
+    // reconcile paths of the day columns and the rail identical.
+    return row;
+  }
+
+  function createDay(date: string): DayColumn {
+    const section = node('section', dateColumns, 'sws-p3-planner-day-card');
+    const index = weekdayIndex(date);
+    section.dataset.date = date; section.classList.toggle('is-today', date === today()); section.tabIndex = 0;
+    section.setAttribute('aria-label', weekdays[index] + ' ' + date + '，右键新建任务');
+    const head = node('header', section, 'sws-p3-planner-day-head');
+    const line = node('div', head, 'sws-p3-planner-day-line');
+    const heading = node('span', line, 'sws-p3-planner-day-title', weekdays[index]);
+    const dateLabel = node('span', line, 'sws-p3-planner-day-date', date.slice(5).replace('-', '/'));
+    const capacity = node('span', head, 'sws-p3-planner-day-capacity');
+    const dateDrop = node('div', section, 'sws-p3-planner-drop-zone sws-p3-planner-date-zone', '安排日期');
+    dateDrop.setAttribute('aria-label', '拖到此处安排计划日期 ' + date);
+    const active = node('div', section, 'sws-p3-planner-task-list');
+    const completed = node('details', section, 'sws-p3-planner-completed');
+    const completedLabel = node('summary', completed, '', '已完成 (0)');
+    const completedList = node('div', completed, 'sws-p3-planner-completed-list');
+    const error = node('div', section, 'sws-p3-planner-error');
+    error.setAttribute('role', 'status'); error.setAttribute('aria-live', 'polite');
+    error.textContent = dayErrors.get(date) ?? '';
+    const state: DayColumn = { host: section, date, header: head, heading, dateLabel, capacity, active,
+      completed, completedLabel, completedList, error, signature: '', members: [], rows: new Map() };
+    const openCreate = () => {
+      todoDialog?.close();
+      todoDialog = openTodoCreateDialog({
+        date, now: options.now, anchor: section,
+        onSubmit: value => ui.createForDate(value.title, date, value.reminderAt).then(() => { todoDialog = null; }),
+      });
+    };
+    section.addEventListener('contextmenu', event => {
+      if ((event.target as Element | null)?.closest('.sws-p3-planner-task')) return;
+      event.preventDefault(); openCreate();
+    });
+    section.addEventListener('keydown', event => {
+      if ((event.target as Element | null)?.closest('.sws-p3-planner-task')) return;
+      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+      event.preventDefault(); openCreate();
+    });
+    return state;
+  }
+
+  function paintDays(todos: Todo[]): boolean {
+    const byDate = new Map<string, Todo[]>();
+    for (const todo of todos) if (todo.scheduledDate) {
+      let daily = byDate.get(todo.scheduledDate);
+      if (!daily) { daily = []; byDate.set(todo.scheduledDate, daily); }
+      daily.push(todo);
+    }
+    let changed = false;
+    for (const date of horizonDates()) {
+      const day = columns.get(date); if (!day) continue;
+      const index = weekdayIndex(date);
+      const daily = byDate.get(date) ?? [];
+      day.members = daily;
+      const capacity = options.planner?.capacityByWeekday?.[weekdayKeys[index]] ?? 480;
+      const rowKeys = new Map(daily.map(todo => [todo.todoId, JSON.stringify([
+        todo.title, todo.completed, todo.projectId, todo.estimatedMinutes, todo.important,
+        todo.children.map(child => child.completed),
+      ])]));
+      const signature = JSON.stringify([capacity, ...rowKeys]);
+      if (day.signature === signature) continue;
+      day.signature = signature;
+      changed = true;
+      const known = daily.reduce((sum, todo) => sum + (todo.estimatedMinutes ?? 0), 0);
+      const unknown = daily.filter(todo => todo.estimatedMinutes === null).length;
+      const remaining = capacity - known;
+      const capacityLabel = '已排 ' + minutes(known) + ' / 可用 ' + minutes(capacity) + (unknown ? ' · ' + unknown + ' 未估' : '');
+      if (day.capacity.textContent !== capacityLabel) day.capacity.textContent = capacityLabel;
+      const description = '已计划 ' + minutes(known) + ' / 可用 ' + minutes(capacity)
+        + ' · ' + (remaining < 0 ? '超额 ' + minutes(-remaining) : '剩余 ' + minutes(remaining))
+        + (unknown ? ' · ' + unknown + ' 项未估时' : '');
+      day.capacity.title = description;
+      day.capacity.setAttribute('aria-label', description);
+      day.capacity.classList.toggle('is-over', remaining < 0);
+      const present = new Set(daily.map(todo => todo.todoId));
+      for (const [id, record] of day.rows) if (!present.has(id)) {
+        record.element.remove(); day.rows.delete(id);
+      }
+      const reconcile = (container: HTMLElement, entries: Todo[]) => {
+        let next: HTMLElement | null = null;
+        for (let i = entries.length - 1; i >= 0; i--) {
+          const todo = entries[i]!;
+          const key = rowKeys.get(todo.todoId)!;
+          let record = day.rows.get(todo.todoId);
+          if (!record || record.signature !== key) {
+            const element = createTaskCard(todo, date, 'day');
+            record?.element.remove();
+            record = { element, signature: key, order: '' };
+            day.rows.set(todo.todoId, record);
+          }
+          if (record.element.parentElement !== container || record.element.nextElementSibling !== next)
+            container.insertBefore(record.element, next);
+          next = record.element;
+        }
+      };
+      reconcile(day.active, daily.filter(item => !item.completed));
+      reconcile(day.completedList, daily.filter(item => item.completed));
+      const activeCount = daily.filter(item => !item.completed).length;
+      const completedCount = daily.length - activeCount;
+      day.completed.hidden = completedCount === 0;
+      day.completedLabel.textContent = '已完成 (' + completedCount + ')';
+    }
+    return changed;
+  }
+
+  function paintRail(todos: Todo[]): boolean {
+    const active = todos.filter(item => !item.deleted && !item.completed);
+    const ranks = new Map(railOrder.map((id, index) => [id, index]));
+    let unscheduled = active.filter(item => item.scheduledDate === null)
+      .sort((a, b) => (ranks.get(a.todoId) ?? railOrder.length) - (ranks.get(b.todoId) ?? railOrder.length));
+    if (railPlacements.size) {
+      const visible = new Map(unscheduled.map(todo => [todo.todoId, todo]));
+      let ids = [...visible.keys()];
+      for (const placement of railPlacements) if (placement.active && visible.has(placement.todoId))
+        ids = placeRailId(ids, placement.todoId, placement);
+      unscheduled = ids.map(id => visible.get(id)!);
+    }
+    const overdue = active.filter(item => item.scheduledDate !== null && item.scheduledDate < today())
+      .sort((a, b) => a.scheduledDate!.localeCompare(b.scheduledDate!));
+    const key = JSON.stringify([today(), unscheduled.map(item => [item.todoId, item.title, item.projectId, item.estimatedMinutes, item.children.map(child => child.completed)]),
+      overdue.map(item => [item.todoId, item.title, item.projectId, item.scheduledDate, item.estimatedMinutes, item.children.map(child => child.completed)])]);
+    if (key === railSignature) return false;
+    railSignature = key;
+    const openState = {
+      unscheduled: railGroups.unscheduled.details.open,
+      overdue: railGroups.overdue.details.open,
+    };
+    const fill = (group: RailGroup, kind: 'unscheduled' | 'overdue', entries: Todo[]) => {
+      group.details.hidden = entries.length === 0;
+      group.count.textContent = String(entries.length);
+      group.summary.setAttribute('aria-label', (kind === 'unscheduled' ? '未排期' : '逾期待重排') + ' ' + entries.length + ' 项');
+      const present = new Set(entries.map(todo => todo.todoId));
+      for (const [id, row] of group.rows) if (!present.has(id)) {
+        row.element.remove();
+        group.rows.delete(id);
+      }
+      let next: HTMLElement | null = null;
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const todo = entries[i]!;
+        const signature = JSON.stringify([todo.title, todo.projectId, todo.scheduledDate,
+          todo.estimatedMinutes, todo.important, todo.children.map(child => child.completed)]);
+        let row = group.rows.get(todo.todoId);
+        if (!row || row.signature !== signature) {
+          const element = createTaskCard(todo, null, 'rail');
+          element.dataset.plannerPendingKind = kind;
+          row?.element.remove();
+          row = { element, signature };
+          group.rows.set(todo.todoId, row);
+        }
+        if (row.element.parentElement !== group.list || row.element.nextElementSibling !== next)
+          group.list.insertBefore(row.element, next);
+        next = row.element;
+      }
+    };
+    fill(railGroups.unscheduled, 'unscheduled', unscheduled);
+    fill(railGroups.overdue, 'overdue', overdue);
+    railGroups.unscheduled.details.open = openState.unscheduled;
+    railGroups.overdue.details.open = openState.overdue;
+    railTotal.textContent = String(unscheduled.length + overdue.length);
+    railEmpty.hidden = unscheduled.length + overdue.length > 0;
+    rail.dataset.unscheduledCount = String(unscheduled.length);
+    rail.dataset.overdueCount = String(overdue.length);
+    return true;
+  }
+
+  function update(todos: Todo[]): void {
+    latest = todos;
+    paintArrangementFeedback();
+    const railChanged = paintRail(todos);
+    if (!initialized) {
+      horizonStart = today();
+      horizonLength = Math.max(28, Math.ceil((dayDiff(horizonStart, anchor) + 1) / horizonStep) * horizonStep);
+      syncColumns();
+      initialized = true;
+      paintDays(todos);
+      showAnchor(anchor);
+      scrollToDate(anchor);
+      return;
+    }
+    const daysChanged = paintDays(todos);
+    if (railChanged || daysChanged) reconcileDragRows();
+    if (activeEditor && !activeEditor.host.isConnected) closeEditor();
+  }
+  function reconcileDragRows(): void {
+    const session = drag;
+    if (session?.active) {
+      if (!session.source.isConnected || session.source.parentElement !== session.sourceList) detachDrag();
+      else {
+        const rows = taskRows(session.sourceList);
+        if (rows.length !== session.sourceRows.length || rows.some((row, index) => row !== session.sourceRows[index])) {
+          session.sourceRows = rows;
+          session.sourceMidpoints = rows.map(row => row.offsetTop + row.offsetHeight / 2);
+        }
+        refreshDragHit();
+      }
+    }
+  }
+  let preferredColumnWidth: PlannerColumnWidth = 0;
+  return { root, update, setColumnWidth(width: PlannerColumnWidth) {
+    if (preferredColumnWidth === width) return;
+    preferredColumnWidth = width;
+    detachDrag();
+    if (width) layout.style.setProperty('--planner-preferred-column-width', width + 'px');
+    else layout.style.removeProperty('--planner-preferred-column-width');
+    if (initialized) scrollToDate(anchor);
+  }, cancelInteraction() {
+    cancelResize();
+    settleFold();
+    root.querySelectorAll<HTMLElement>('.sws-p3-planner-context-menu:popover-open').forEach(menu => {
+      menu.hidePopover();
+      menu.hidden = true;
+    });
+    closeEditor();
+    todoDialog?.close(); todoDialog = null;
+    taskDatePicker?.dispose(); taskDatePicker = null;
+    closeCalendar();
+    detachDrag();
+    clearDragClickGuard();
+  } };
+}
