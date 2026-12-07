@@ -17,7 +17,7 @@ async function hmac(key, message) {
 }
 /** @param {string} path @param {Record<string, unknown>} data */
 async function post(path, data, endpoint=base) {
-  return fetch(endpoint + path, {
+  return self.fetch(endpoint + path, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data), cache: "no-store", credentials: "omit",
     redirect: "error", signal: AbortSignal.timeout(1500)
@@ -41,7 +41,7 @@ async function readFaviconBlob(tab){
   /** @param {string} url */
   const read=async url=>{
     try{
-      const response=await fetch(url,{signal:AbortSignal.timeout(1500)});
+      const response=await self.fetch(url,{signal:AbortSignal.timeout(1500)});
       if(!response.ok)return undefined;
       const blob=await response.blob();
       return blob.size>0&&blob.size<=131072?blob:undefined;
@@ -49,7 +49,7 @@ async function readFaviconBlob(tab){
   };
   /** @param {string} pageUrl */
   const endpointFor=pageUrl=>{
-    const endpoint=new URL(chrome.runtime.getURL("/_favicon/"));
+    const endpoint=new URL(self.chrome.runtime.getURL("/_favicon/"));
     endpoint.searchParams.set("pageUrl",pageUrl);endpoint.searchParams.set("size","32");
     return endpoint.href;
   };
@@ -112,7 +112,7 @@ async function fetchRequestedIcon(key,app){
     if(typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)||id===lastIconId||typeof host!=="string"||!/^[a-z0-9.-]{1,253}$/.test(host)||proof!==await hmac(key,`icon-grant:${app}:${nonce}:${id}:${host}`))return;
     grantedId=id;
     const sibling=host.startsWith("www.")?host.slice(4):"www."+host;
-    const tabs=await chrome.tabs.query({url:[`http://${host}/*`,`https://${host}/*`,`http://${sibling}/*`,`https://${sibling}/*`]});
+    const tabs=await self.chrome.tabs.query({url:[`http://${host}/*`,`https://${host}/*`,`http://${sibling}/*`,`https://${sibling}/*`]});
     const candidates = tabs.flatMap(tab => !tab.incognito && typeof tab.url === "string"
       ? [{ url: tab.url, favIconUrl: tab.favIconUrl, active: tab.active }] : []);
     candidates.sort((a,b)=>Number(Boolean(b.active))-Number(Boolean(a.active)));
@@ -128,11 +128,11 @@ async function fetchRequestedIcon(key,app){
   }catch{if(grantedId)iconDiagnostic("request-failed",grantedId)}finally{iconRunning=false}
 }
 async function sample() {
-  const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+  const win = await self.chrome.windows.getLastFocused({ windowTypes: ["normal"] });
   // The native host additionally gates by foreground process. An unfocused
   // profile must not overwrite another profile's report with a null hostname.
   if (!win || win.id == null || !win.focused) return undefined;
-  const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
+  const [tab] = await self.chrome.tabs.query({ active: true, windowId: win.id });
   if (!tab?.url || tab.incognito) return null;
   try {
     const url = new URL(tab.url);
@@ -145,10 +145,10 @@ async function cycle() {
   if (running) { pending = true; return; }
   running = true;
   try {
-    const settings = await chrome.storage.local.get(["enabled", "key", "app"]);
+    const settings = await self.chrome.storage.local.get(["enabled", "key", "app"]);
     if (settings.enabled !== true || typeof settings.key !== "string" || !keyPattern.test(settings.key) || (settings.app !== "chrome" && settings.app !== "msedge")) {
       if (timer) { self.clearInterval(timer); timer = undefined; }
-      await chrome.action.setBadgeText({ text: "" });
+      await self.chrome.action.setBadgeText({ text: "" });
       return;
     }
     const app = settings.app;
@@ -158,7 +158,7 @@ async function cycle() {
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const response = await post("/probe", { app, nonce, proof: await hmac(key, `probe:${app}:${nonce}`) });
     if (!response.ok) {
-      await chrome.action.setBadgeText({text:response.status===409?"WAIT":response.status===403?"KEY":"…"});
+      await self.chrome.action.setBadgeText({text:response.status===409?"WAIT":response.status===403?"KEY":"…"});
       return;
     }
     const reply = await readReply(response);
@@ -166,13 +166,13 @@ async function cycle() {
     if (typeof grant !== "string" || !/^[a-f0-9]{32}$/.test(grant) || proof !== await hmac(key, `grant:${app}:${nonce}:${grant}`)) throw Error("Unverified local host");
     // Only after the host proves it is the paired, active Focus session.
     const host = await sample();
-    if(host===undefined){await chrome.action.setBadgeText({text:"WAIT"});return}
-    const current = await chrome.storage.local.get(["enabled", "key", "app"]);
+    if(host===undefined){await self.chrome.action.setBadgeText({text:"WAIT"});return}
+    const current = await self.chrome.storage.local.get(["enabled", "key", "app"]);
     if (!current.enabled || current.key !== settings.key || current.app !== app) return;
     const result = await post("/report", { app, grant, host, proof: await hmac(key, `report:${app}:${grant}:${host ?? ""}`) });
-    await chrome.action.setBadgeText({ text: result.ok ? (host?"ON":"TAB") : result.status===409?"WAIT":result.status===403?"KEY":"…" });
+    await self.chrome.action.setBadgeText({ text: result.ok ? (host?"ON":"TAB") : result.status===409?"WAIT":result.status===403?"KEY":"…" });
   } catch {
-    await chrome.action.setBadgeText({ text: "…" });
+    await self.chrome.action.setBadgeText({ text: "…" });
   } finally {
     running = false;
     if (pending) { pending = false; void cycle(); }
@@ -180,15 +180,15 @@ async function cycle() {
 }
 function start() {
   // Re-establish the wake-up alarm after browser restart or worker eviction.
-  void chrome.alarms.create("smart-focus", { periodInMinutes: 0.5 });
+  void self.chrome.alarms.create("smart-focus", { periodInMinutes: 0.5 });
   void cycle();
 }
-chrome.runtime.onInstalled.addListener(start);
-chrome.runtime.onStartup.addListener(start);
-chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "smart-focus") start(); });
-chrome.storage.onChanged.addListener(start);
-chrome.tabs.onActivated.addListener(() => { void cycle(); });
-chrome.tabs.onUpdated.addListener((_id, change, tab) => { if ((tab.active && (change.url || change.status))||change.favIconUrl) void cycle(); });
-chrome.windows.onFocusChanged.addListener(() => { void cycle(); });
-chrome.action.onClicked.addListener(() => { void chrome.runtime.openOptionsPage(); });
+self.chrome.runtime.onInstalled.addListener(start);
+self.chrome.runtime.onStartup.addListener(start);
+self.chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "smart-focus") start(); });
+self.chrome.storage.onChanged.addListener(start);
+self.chrome.tabs.onActivated.addListener(() => { void cycle(); });
+self.chrome.tabs.onUpdated.addListener((_id, change, tab) => { if ((tab.active && (change.url || change.status))||change.favIconUrl) void cycle(); });
+self.chrome.windows.onFocusChanged.addListener(() => { void cycle(); });
+self.chrome.action.onClicked.addListener(() => { void self.chrome.runtime.openOptionsPage(); });
 start();
