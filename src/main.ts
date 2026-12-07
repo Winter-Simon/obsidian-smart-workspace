@@ -5854,7 +5854,7 @@ export default class SmartHomepagePlugin extends Plugin {
     this.addCommand({id:"end-focus",name:"结束专注",callback:()=>void this.endFocusSession()});
     this.addCommand({
       id: "refresh-smart-homepage",
-      name: "刷新 Smart WorkSpace",
+      name: "刷新工作台",
       callback: () => void this.refreshHomepage()
     });
 
@@ -5872,7 +5872,6 @@ export default class SmartHomepagePlugin extends Plugin {
     this.addCommand({
       id: "capture-today-task",
       name: "聚焦今日待办快速输入",
-      hotkeys: [{ modifiers: ["Ctrl", "Shift"], key: "a" }],
       callback: () => void (async () => {
         await this.openSmartHomepage("keep");
         await this.setWorkspaceLevel("dispatch");
@@ -5891,7 +5890,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
     this.addCommand({
       id: "open-homepage",
-      name: "打开 Smart WorkSpace",
+      name: "打开工作台",
       callback: () => void this.openSmartHomepage(this.settings.manualOpenMode)
     });
 
@@ -5914,7 +5913,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
     this.addCommand({
       id: "health-check",
-      name: "检查 Smart WorkSpace 健康状态",
+      name: "检查工作台健康状态",
       callback: () => void this.showHealthCheck()
     });
 

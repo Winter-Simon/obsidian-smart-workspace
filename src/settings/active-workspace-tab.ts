@@ -217,7 +217,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     };
     applyTypography();
     const header = el.createDiv('sws-active-settings-header');
-    new Setting(header).setName('Smart WorkSpace 设置').setHeading().setClass('sws-active-settings-title');
+    new Setting(header).setName('工作台设置').setHeading().setClass('sws-active-settings-title');
     const toolbar = header.createDiv('sws-active-settings-toolbar');
     const search = toolbar.createEl('input', { type: 'search', cls: 'sws-active-settings-search',
       placeholder: '搜索设置', attr: { 'aria-label': '搜索设置' } });

@@ -399,7 +399,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     this.subpageButtons.clear();
     this.renderedSettingKeys.clear();
     const heading = containerEl.createDiv("smart-homepage-settings-heading");
-    new Setting(heading).setName("Smart WorkSpace 设置").setHeading();
+    new Setting(heading).setName("工作台设置").setHeading();
     heading.createEl("p", { text: "按使用场景整理工作区；修改会自动保存。" });
     const toolbar = heading.createDiv("smart-homepage-settings-toolbar");
     const search = toolbar.createDiv("smart-homepage-settings-search");

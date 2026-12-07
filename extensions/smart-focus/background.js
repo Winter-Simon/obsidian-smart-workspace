@@ -1,13 +1,17 @@
 const base = "http://127.0.0.1:47831";
 const iconBase = "http://127.0.0.1:47832";
-const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16));
+/** @param {string} value */
+const bytes = value => Uint8Array.from(value.match(/../g) ?? [], pair => parseInt(pair, 16));
+/** @param {ArrayBuffer | Uint8Array} value */
 const hex = value => Array.from(new Uint8Array(value), b => b.toString(16).padStart(2, "0")).join("");
 const encoder = new TextEncoder();
 const keyPattern = /^[a-f0-9]{64}$/;
 let running = false, pending = false, timer;
+/** @param {CryptoKey} key @param {string} message */
 async function hmac(key, message) {
   return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
 }
+/** @param {string} path @param {Record<string, unknown>} data */
 async function post(path, data, endpoint=base) {
   return fetch(endpoint + path, {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -15,12 +19,21 @@ async function post(path, data, endpoint=base) {
     redirect: "error", signal: AbortSignal.timeout(1500)
   });
 }
+/** @param {Response} response @returns {Promise<Record<string, unknown> | undefined>} */
+async function readReply(response) {
+  /** @type {unknown} */
+  const value = await response.json();
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  return Object.fromEntries(Object.entries(value));
+}
 let lastIconId="",iconRunning=false,lastIconDiagnostic="";
 function iconDiagnostic(reason,id=""){
   const signature=reason+":"+id;if(signature===lastIconDiagnostic)return;lastIconDiagnostic=signature;
   try{console.debug("[Smart Focus] favicon lookup:",reason)}catch{}
 }
+/** @param {{url: string, favIconUrl?: string}} tab */
 async function readFaviconBlob(tab){
+  /** @param {string} url */
   const read=async url=>{
     try{
       const response=await fetch(url,{signal:AbortSignal.timeout(1500)});
@@ -29,6 +42,7 @@ async function readFaviconBlob(tab){
       return blob.size>0&&blob.size<=131072?blob:undefined;
     }catch{return undefined}
   };
+  /** @param {string} pageUrl */
   const endpointFor=pageUrl=>{
     const endpoint=new URL(chrome.runtime.getURL("/_favicon/"));
     endpoint.searchParams.set("pageUrl",pageUrl);endpoint.searchParams.set("size","32");
@@ -48,11 +62,12 @@ async function readFaviconBlob(tab){
           const alternate=await read(endpointFor(url.href));
           if(alternate)return alternate;
         }
-      }catch{}
+      }catch{ return undefined; }
     }
   }
   return undefined;
 }
+/** @param {Blob} blob */
 async function toPngDataUrl(blob){
   if(!blob||blob.size===0||blob.size>131072)return undefined;
   let data=new Uint8Array(await blob.arrayBuffer());
@@ -75,18 +90,21 @@ async function toPngDataUrl(blob){
   if(data.length>12000||data.length<8||data[0]!==137||data[1]!==80||data[2]!==78||data[3]!==71)return undefined;
   return "data:image/png;base64,"+btoa(String.fromCharCode(...data));
 }
+/** @param {CryptoKey} key @param {string} app */
 async function fetchRequestedIcon(key,app){
   if(iconRunning)return;iconRunning=true;let grantedId="";
   try{
     const nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
     const response=await post("/icon-probe",{app,nonce,proof:await hmac(key,`icon-probe:${app}:${nonce}`)},iconBase);
     if(!response.ok)return
-    const {id,host,proof,kind}=await response.json();
+    const reply = await readReply(response);
+    if (!reply) return;
+    const {id,host,proof,kind} = reply;
     if(kind==="pairing"){
       if(proof===await hmac(key,`pair-grant:${app}:${nonce}`))iconDiagnostic("pairing-verified");
       return;
     }
-    if(!/^[a-f0-9]{32}$/.test(id)||id===lastIconId||typeof host!=="string"||!/^[a-z0-9.-]{1,253}$/.test(host)||proof!==await hmac(key,`icon-grant:${app}:${nonce}:${id}:${host}`))return;
+    if(typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)||id===lastIconId||typeof host!=="string"||!/^[a-z0-9.-]{1,253}$/.test(host)||proof!==await hmac(key,`icon-grant:${app}:${nonce}:${id}:${host}`))return;
     grantedId=id;
     const sibling=host.startsWith("www.")?host.slice(4):"www."+host;
     const tabs=await chrome.tabs.query({url:[`http://${host}/*`,`https://${host}/*`,`http://${sibling}/*`,`https://${sibling}/*`]});
@@ -122,13 +140,13 @@ async function cycle() {
   running = true;
   try {
     const settings = await chrome.storage.local.get(["enabled", "key", "app"]);
-    if (!settings.enabled || !keyPattern.test(settings.key ?? "") || !["chrome", "msedge"].includes(settings.app)) {
-      if (timer) { clearInterval(timer); timer = undefined; }
+    if (settings.enabled !== true || typeof settings.key !== "string" || !keyPattern.test(settings.key) || (settings.app !== "chrome" && settings.app !== "msedge")) {
+      if (timer) { self.clearInterval(timer); timer = undefined; }
       await chrome.action.setBadgeText({ text: "" });
       return;
     }
     const app = settings.app;
-    if (!timer) timer = setInterval(() => { void cycle(); }, 1000);
+    if (!timer) timer = self.setInterval(() => { void cycle(); }, 1000);
     const key = await crypto.subtle.importKey("raw", bytes(settings.key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     void fetchRequestedIcon(key,app);
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -137,8 +155,9 @@ async function cycle() {
       await chrome.action.setBadgeText({text:response.status===409?"WAIT":response.status===403?"KEY":"…"});
       return;
     }
-    const { grant, proof } = await response.json();
-    if (!/^[a-f0-9]{32}$/.test(grant) || proof !== await hmac(key, `grant:${app}:${nonce}:${grant}`)) throw Error("Unverified local host");
+    const reply = await readReply(response);
+    const grant = reply?.grant, proof = reply?.proof;
+    if (typeof grant !== "string" || !/^[a-f0-9]{32}$/.test(grant) || proof !== await hmac(key, `grant:${app}:${nonce}:${grant}`)) throw Error("Unverified local host");
     // Only after the host proves it is the paired, active Focus session.
     const host = await sample();
     if(host===undefined){await chrome.action.setBadgeText({text:"WAIT"});return}
