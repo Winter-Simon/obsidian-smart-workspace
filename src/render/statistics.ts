@@ -1,3 +1,4 @@
+import { createDetachedSvg } from "../ui/create-detached-el";
 import { setIcon } from "obsidian";
 import { focusTimeline } from "../focus/report";
 import { focusSectionHeading, renderFocusBars, renderFocusTimeline } from "./focus-report";
@@ -309,7 +310,7 @@ function summaryMetric(parent: HTMLElement, value: string, label: string): void 
 function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today: string, plugin: SmartHomepagePlugin, metricLabel = "综合"): void {
   const frame = parent.createDiv("sws-statistics-trend-chart");
   const doc = frame.ownerDocument;
-  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const svg = createDetachedSvg(doc, "svg");
   // Keep the logical frame close to the displayed 2.5:1 ratio. The CSS
   // constrains the physical width/height together, so wide panes do not
   // flatten the data vertically through non-uniform scaling.
@@ -322,19 +323,19 @@ function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today:
   const plotRight = 846;
   const xFor = (index: number) => points.length <= 1 ? (plotLeft + plotRight) / 2 : plotLeft + index * ((plotRight - plotLeft) / (points.length - 1));
   [100, 50, 0].forEach((value) => {
-    const line = doc.createElementNS("http://www.w3.org/2000/svg", "line");
+    const line = createDetachedSvg(doc, "line");
     line.setAttribute("x1", String(plotLeft)); line.setAttribute("x2", String(plotRight)); line.setAttribute("y1", String(trendPlotY(value))); line.setAttribute("y2", String(trendPlotY(value)));
     line.classList.add("sws-statistics-trend-gridline");
     if (value === 50) line.classList.add("is-mid");
     svg.appendChild(line);
-    const label = doc.createElementNS("http://www.w3.org/2000/svg", "text");
+    const label = createDetachedSvg(doc, "text");
     label.setAttribute("x", "4"); label.setAttribute("y", String(trendPlotY(value) + 4)); label.textContent = `${value}%`; label.classList.add("sws-statistics-trend-axis"); svg.appendChild(label);
   });
   const appendSegments = (values: Array<{ progress: number | null }>, className: string): void => {
     let segment: number[] = [];
     const flush = (): void => {
       if (!segment.length) return;
-      const path = doc.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      const path = createDetachedSvg(doc, "polyline");
       path.setAttribute("points", segment.map((index) => `${xFor(index)},${trendPlotY(values[index].progress!)}`).join(" "));
       path.classList.add(className); svg.appendChild(path); segment = [];
     };
@@ -348,25 +349,25 @@ function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today:
     const average = movingAverage[index].progress;
     // Raw values are discrete observations: a quiet stem/dot communicates
     // magnitude without inventing a day-to-day connecting path.
-    const stem = doc.createElementNS("http://www.w3.org/2000/svg", "line");
+    const stem = createDetachedSvg(doc, "line");
     stem.setAttribute("x1", String(xFor(index))); stem.setAttribute("x2", String(xFor(index)));
     stem.setAttribute("y1", String(trendPlotY(0))); stem.setAttribute("y2", String(trendPlotY(point.progress)));
     stem.classList.add("sws-statistics-trend-raw-stem"); svg.appendChild(stem);
-    const hit = doc.createElementNS("http://www.w3.org/2000/svg", "circle");
+    const hit = createDetachedSvg(doc, "circle");
     hit.setAttribute("cx", String(xFor(index))); hit.setAttribute("cy", String(trendPlotY(point.progress))); hit.setAttribute("r", "9"); hit.classList.add("sws-statistics-trend-raw-hit"); hit.setAttribute("tabindex", "0"); hit.setAttribute("role", "button");
     const tooltip = `${point.date}；${metricLabel} ${Math.round(point.progress)}%${average === null ? "" : `；7日均值 ${Math.round(average)}%`}`;
     hit.setAttribute("aria-label", tooltip);
     hit.addEventListener("click", () => void plugin.openCalendarDiary(point.date));
     hit.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); void plugin.openCalendarDiary(point.date); } });
     svg.appendChild(hit);
-    const marker = doc.createElementNS("http://www.w3.org/2000/svg", "circle");
+    const marker = createDetachedSvg(doc, "circle");
     marker.setAttribute("cx", String(xFor(index))); marker.setAttribute("cy", String(trendPlotY(point.progress))); marker.setAttribute("r", point.date === today ? "4" : "2.5"); marker.classList.add("sws-statistics-trend-raw-marker");
     if (point.date === today) marker.classList.add("is-today");
     svg.appendChild(marker);
   });
   const dateTickIndices = trendDateTickIndices(points.length);
   dateTickIndices.forEach((index, tickIndex) => {
-    const label = doc.createElementNS("http://www.w3.org/2000/svg", "text");
+    const label = createDetachedSvg(doc, "text");
     label.setAttribute("x", String(xFor(index))); label.setAttribute("y", String(TREND_PLOT_TOP + TREND_PLOT_HEIGHT + 25));
     label.setAttribute("text-anchor", index === 0 ? "start" : index === points.length - 1 ? "end" : "middle");
     const [, month, day] = points[index].date.split("-"); label.textContent = `${Number(month)}/${Number(day)}`; label.classList.add("sws-statistics-trend-x-label");

@@ -1,3 +1,4 @@
+import { createDetachedSvg } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { propertyText } from "../utils/property-text";
 import { App, Menu, Modal, Notice, setIcon, TFile } from "obsidian";
@@ -538,7 +539,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
   const dates = series.raw.map((point) => point.date);
   const x = (date: string) => metricDatePosition(date, dates, left, right);
   const y = (value: number) => bottom - (value - scale.min) / Math.max(1e-9, scale.max - scale.min) * (bottom - top);
-  const svg = shell.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const svg = createDetachedSvg(shell.ownerDocument, "svg");
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
   svg.setAttribute("role", "img");
@@ -546,8 +547,8 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
   shell.appendChild(svg);
   const tooltip = shell.createDiv("sws-project-data-tooltip");
   tooltip.hidden = true;
-  const element = (name: string, attrs: Record<string, string>) => {
-    const node = shell.ownerDocument.createElementNS("http://www.w3.org/2000/svg", name);
+  const element = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string>) => {
+    const node = createDetachedSvg(shell.ownerDocument, name);
     Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, value));
     svg.appendChild(node);
     return node;
@@ -626,7 +627,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
   };
   series.raw.forEach((point, index) => {
     const latest = index === series.raw.length - 1;
-    const circle = element("circle", { cx: String(x(point.date)), cy: String(y(point.value)), r: String(latest ? marker.latestRadius : marker.ordinaryRadius), opacity: String(latest ? 1 : marker.ordinaryOpacity), class: `sws-metric-raw-point${series.judgedEqualsRaw ? " is-primary" : " is-secondary"} is-density-${marker.density}${latest ? " is-latest" : ""}`, tabindex: "0", "aria-label": `${point.date}，原始 ${formatMetricValue(point.value, evaluation.metric.unit)}` }) as SVGCircleElement;
+    const circle = element("circle", { cx: String(x(point.date)), cy: String(y(point.value)), r: String(latest ? marker.latestRadius : marker.ordinaryRadius), opacity: String(latest ? 1 : marker.ordinaryOpacity), class: `sws-metric-raw-point${series.judgedEqualsRaw ? " is-primary" : " is-secondary"} is-density-${marker.density}${latest ? " is-latest" : ""}`, tabindex: "0", "aria-label": `${point.date}，原始 ${formatMetricValue(point.value, evaluation.metric.unit)}` });
     circle.addEventListener("pointerenter", () => { if (!lockedDate) showTooltip(point, circle); });
     circle.addEventListener("focus", () => { if (!lockedDate) showTooltip(point, circle); });
     circle.addEventListener("pointerleave", hideTooltip);
@@ -652,7 +653,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
     const tickIndices = selectMetricXTicks(series.raw.map((point) => x(point.date)), minimumGap);
     tickIndices.forEach((index) => {
       const point = series.raw[index];
-      const label = shell.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "text");
+      const label = createDetachedSvg(shell.ownerDocument, "text");
       label.setAttribute("x", String(x(point.date)));
       label.setAttribute("y", String(height - 18));
       label.setAttribute("class", "sws-metric-x-label");

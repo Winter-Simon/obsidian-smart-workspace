@@ -5,3 +5,9 @@ export function createDetachedEl<K extends keyof HTMLElementTagNameMap>(doc: Doc
   // Inert documents and plain iframe realms have no Obsidian globals.
   return doc.importNode(createEl(tag), false);
 }
+
+export function createDetachedSvg<K extends keyof SVGElementTagNameMap>(doc: Document, tag: K): SVGElementTagNameMap[K] {
+  const view = doc.defaultView;
+  if (typeof view?.createSvg === "function") return view.createSvg(tag);
+  return doc.importNode(createSvg(tag), false);
+}

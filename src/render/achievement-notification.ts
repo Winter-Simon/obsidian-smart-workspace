@@ -87,7 +87,6 @@ export class AchievementNotificationCoordinator {
     this.dismissDelay = importance === "landmark" ? 9000 : importance === "major" ? 7000 : 5200;
     this.activeNotice?.hide();
 
-    const fragment = documentRef.createDocumentFragment();
     const card = createDetachedEl(documentRef, "section");
     card.className = `sws-achievement-notification-card is-${importance}`;
     card.setAttribute("role", "status");
@@ -110,7 +109,6 @@ export class AchievementNotificationCoordinator {
     close.setAttribute("aria-label", "关闭成就通知");
     close.title = "关闭";
     close.textContent = "×";
-    close.addEventListener("click", () => this.activeNotice?.hide());
     head.append(heading, close);
     card.append(head);
 
@@ -123,8 +121,9 @@ export class AchievementNotificationCoordinator {
     footer.className = "sws-achievement-notification-footer";
     footer.textContent = `${batch[batch.length - 1]?.date ?? ""} · 已记入成就历史`;
     card.append(footer);
-    fragment.append(card);
-    const notice = new Notice(fragment, this.dismissDelay);
+    const notice = new Notice("", this.dismissDelay);
+    close.addEventListener("click", () => notice.hide());
+    notice.messageEl.appendChild(card);
     notice.containerEl.addClass("sws-achievement-native-notice");
     notice.messageEl.addClass("sws-achievement-native-message");
     this.activeNotice = notice;
