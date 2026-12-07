@@ -1,5 +1,5 @@
 import { trackVaultOperation, processLegacyTodoFile } from "./vault-write-lifecycle";
-import type { App, TFile } from "obsidian";
+import { type App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { formatDate } from "../utils/date";
 import { appendUnderHeading, findHeadingSection } from "../utils/markdown";
@@ -344,8 +344,8 @@ export function renderDailyTaskOccurrence(task: DailyTemplateTask): string {
 export const readDailyTaskTemplate = trackVaultOperation('daily-tasks:readDailyTaskTemplate', async function readDailyTaskTemplate(app: App, settings: SmartHomepageSettings, ensureIds: boolean = false): Promise<{ file: TFile; content: string; tasks: DailyTemplateTask[] } | null> {
   const normalizedPath = settings.dailyTaskTemplatePath.replace(/\\/g, "/");
   const existing = app.vault.getAbstractFileByPath(normalizedPath);
-  if (!existing || !("extension" in existing)) return null;
-  const file = existing as TFile;
+  if (!(existing instanceof TFile)) return null;
+  const file = existing;
   let content = await app.vault.cachedRead(file);
   if (ensureIds && !legacyDailyTodoFenceEnabled(app.vault.adapter)) {
     if (ensureDailyTaskIds(content).changed) await processDailyTaskTemplate(app, file, (current) => { content = ensureDailyTaskIds(current).content; return content; });
@@ -392,10 +392,10 @@ export const migrateLegacyDailyTaskSettings = trackVaultOperation('daily-tasks:m
   });
   const todayPath = `${scope.diaryFolder.replace(/\/$/, "")}/${formatDate(new Date())}.md`;
   const todayFile = app.vault.getAbstractFileByPath(todayPath);
-  if (todayFile && "extension" in todayFile) {
-    const current = await app.vault.cachedRead(todayFile as TFile);
+  if (todayFile instanceof TFile) {
+    const current = await app.vault.cachedRead(todayFile);
     const backfilled = backfillGeneratedDailyTaskIds(current, normalized.tasks);
-    if (backfilled !== current) await processDailyTaskTemplate(app, todayFile as TFile, latest => {
+    if (backfilled !== current) await processDailyTaskTemplate(app, todayFile, latest => {
       assertScope();
       return backfillGeneratedDailyTaskIds(latest, normalized.tasks);
     });
@@ -486,7 +486,7 @@ async function processDailyTaskTemplate(app: App, file: TFile, change: (content:
 async function ensureTextFile(app: App, path: string, initial: string): Promise<TFile> {
   const normalized = path.replace(/\\/g, "/");
   const existing = app.vault.getAbstractFileByPath(normalized);
-  if (existing && "extension" in existing) return existing as TFile;
+  if (existing instanceof TFile) return existing;
   const parts = normalized.split("/").filter(Boolean);
   const filename = parts.pop();
   if (!filename) throw new Error("每日任务模板路径无效");

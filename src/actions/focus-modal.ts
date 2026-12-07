@@ -87,7 +87,7 @@ export class FocusStartModal extends Modal {
         const commit = (candidate: number) => {
           const next = Math.max(1, Math.min(field.max ?? 360, Math.round(candidate) || 1));
           input.value = String(next);
-          Object.assign(this.plan, { [field.key]: next });
+          this.plan = { ...this.plan, [field.key]: next };
           timingCopy.setText(focusLaunchClock(this.plan, this.mode));
         };
         input.addEventListener("blur", () => commit(Number(input.value)));
@@ -115,8 +115,8 @@ export class FocusStartModal extends Modal {
         toggle.createSpan({ text: field.label });
         const state = toggle.createSpan({ text: this.plan[field.key] ? "开启" : "关闭", cls: "sws-focus-option-state" });
         toggle.addEventListener("click", () => {
-          const next = !Boolean(this.plan[field.key]);
-          Object.assign(this.plan, { [field.key]: next });
+          const next = !this.plan[field.key];
+          this.plan = { ...this.plan, [field.key]: next };
           toggle.setAttr("aria-pressed", String(next));
           state.setText(next ? "开启" : "关闭");
         });

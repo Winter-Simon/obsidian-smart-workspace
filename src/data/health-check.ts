@@ -1,5 +1,5 @@
 import { knownContextNote, contextHeader } from "./project-context-files";
-import type { App, TFile } from "obsidian";
+import { type App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { parseTodayTodosCore } from "./todo-parse";
 import { normalizeProjectStatus } from "./status";
@@ -93,7 +93,7 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
   const dailyTemplate = typeof app.vault.getAbstractFileByPath === "function"
     ? app.vault.getAbstractFileByPath(settings.dailyTaskTemplatePath)
     : app.vault.getMarkdownFiles().find((file) => file.path === settings.dailyTaskTemplatePath);
-  if (!dailyTemplate) findings.push({
+  if (!(dailyTemplate instanceof TFile)) findings.push({
     severity: "警告",
     code: "missing-daily-task-template",
     message: "每日任务模板不存在；对账将安全跳过，不会静默创建空文件。",
@@ -101,7 +101,7 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
   });
   else {
     try {
-      parseDailyTemplateTasks(await app.vault.cachedRead(dailyTemplate as TFile));
+      parseDailyTemplateTasks(await app.vault.cachedRead(dailyTemplate));
     } catch (error) {
       findings.push({ severity: "错误", code: "invalid-recurrence-metadata", message: `每日任务周期元数据损坏：${error instanceof Error ? error.message : String(error)}`, path: settings.dailyTaskTemplatePath });
     }
@@ -206,8 +206,8 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
     const achievementFile = typeof app.vault.getAbstractFileByPath === "function"
       ? app.vault.getAbstractFileByPath(settings.achievementDefinitionPath)
       : app.vault.getMarkdownFiles().find((file) => file.path === settings.achievementDefinitionPath);
-    if (achievementFile && typeof achievementFile === "object" && "path" in achievementFile) {
-      achievementRaw = await app.vault.cachedRead(achievementFile as TFile);
+    if (achievementFile instanceof TFile) {
+      achievementRaw = await app.vault.cachedRead(achievementFile);
       achievementDefinitions = parseCustomAchievements(achievementRaw);
       achievementImageOverrides = parseAchievementImageOverrides(achievementRaw);
       projectDisplayOverrides = parseProjectAchievementDisplayOverrides(achievementRaw);
@@ -232,7 +232,7 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
   const habitFile = typeof app.vault.getAbstractFileByPath === "function"
     ? app.vault.getAbstractFileByPath(habitRegistryPath(settings))
     : app.vault.getMarkdownFiles().find((file) => file.path === habitRegistryPath(settings));
-  const habitIds = new Set(habitFile && typeof habitFile === "object" && "path" in habitFile ? parseHabitDefinitions(await app.vault.cachedRead(habitFile as TFile)).map((item) => item.taskId) : []);
+  const habitIds = new Set(habitFile instanceof TFile ? parseHabitDefinitions(await app.vault.cachedRead(habitFile)).map((item) => item.taskId) : []);
   achievementDefinitions.forEach((definition) => {
     if (definition.kind === "honor" || !definition.condition) return;
     const condition = definition.condition;

@@ -1,4 +1,4 @@
-import type { App, TFile } from "obsidian";
+import { type App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { addDays, daysBetween, formatDate } from "../utils/date";
 import { extractSectionLines } from "../utils/markdown";
@@ -48,7 +48,7 @@ export async function loadRecordSupervisions(app: App, settings: SmartHomepageSe
   for (const date of recordSupervisionDates(today)) {
     const path = `${settings.diaryFolder.replace(/\/$/, "")}/${date}.md`;
     const candidate = app.vault.getAbstractFileByPath(path);
-    const file = candidate && "extension" in candidate ? candidate as TFile : null;
+    const file = candidate instanceof TFile ? candidate : null;
     sources.push({ date, file, content: file ? await app.vault.cachedRead(file) : null });
   }
   const missing = buildRecordSupervisionItems(sources, settings.recordHeadings, today);

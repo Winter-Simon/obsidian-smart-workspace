@@ -1,4 +1,4 @@
-import type { App, TFile } from "obsidian";
+import { type App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { addDays, formatDate, startOfDay } from "../utils/date";
 import { loadDailyTaskTemplate, readDailyTaskTemplate } from "./daily-tasks";
@@ -300,7 +300,7 @@ export function reactivateHabitInDefinitions(definitions: HabitDefinition[], tas
 export async function loadHabitDefinitions(app: App, settings: SmartHomepageSettings): Promise<{ file: TFile | null; definitions: HabitDefinition[] }> {
   const path = habitRegistryPath(settings), existing = app.vault.getAbstractFileByPath(path);
   // SW-044: historical registry is an archive. A missing archive is not provisioned.
-  const file = existing && 'extension' in existing ? existing as TFile : null;
+  const file = existing instanceof TFile ? existing : null;
   if (!file) return { file: null, definitions: [] };
   const [content, template] = await Promise.all([app.vault.cachedRead(file), readDailyTaskTemplate(app, settings)]);
   const schedules = new Map((template?.tasks ?? []).map((task) => [task.id, task.recurrence]));
@@ -346,7 +346,7 @@ export async function loadHabitExecutions(app: App, settings: SmartHomepageSetti
 
 async function ensureHabitFile(app: App, path: string): Promise<TFile> {
   const existing = app.vault.getAbstractFileByPath(path);
-  if (existing && "extension" in existing) return existing as TFile;
+  if (existing instanceof TFile) return existing;
   const parts = path.split("/").filter(Boolean);
   parts.pop();
   let folder = "";

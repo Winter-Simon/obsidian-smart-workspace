@@ -266,8 +266,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const containsQuery = (value: string, query: string) => value.toLocaleLowerCase().includes(query);
     const controlMatches = (node: HTMLElement, query: string) => [
       node.getAttribute('aria-label') ?? '', node.getAttribute('placeholder') ?? '',
-      node instanceof HTMLButtonElement ? node.textContent ?? '' : '',
-      node instanceof HTMLSelectElement ? Array.from(node.options).map(option => option.textContent ?? '').join(' ') : '',
+      node.instanceOf(HTMLButtonElement) ? node.textContent ?? '' : '',
+      node.instanceOf(HTMLSelectElement) ? Array.from(node.options).map(option => option.textContent ?? '').join(' ') : '',
     ].some(value => containsQuery(value, query));
     const rowMatches = (row: HTMLElement, query: string) =>
       containsQuery(row.querySelector(':scope > span')?.textContent ?? '', query) ||
@@ -368,7 +368,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
               .map(node => [
                 node.getAttribute('aria-label') ?? '',
                 node.getAttribute('placeholder') ?? '',
-                node instanceof HTMLSelectElement ? Array.from(node.options).map(option => option.textContent).join(' ') : '',
+                node.instanceOf(HTMLSelectElement) ? Array.from(node.options).map(option => option.textContent).join(' ') : '',
               ].join(' ')).join(' ');
             visible = !query || categoryMatch || groupMatch ||
               ((child.textContent ?? '') + ' ' + controls).toLocaleLowerCase().includes(query);

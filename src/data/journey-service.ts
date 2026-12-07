@@ -222,8 +222,8 @@ function machineAdapterAvailable(app: App): boolean {
 
 async function legacyReadJourneyEvents(app: App, settings: Pick<SmartHomepageSettings, "journeyFilePath">): Promise<JourneyEvent[]> {
   const file = app.vault.getAbstractFileByPath(normalizePath(settings.journeyFilePath.trim()));
-  return file && typeof file === "object" && "path" in file
-    ? parseJourneyEvents(await app.vault.cachedRead(file as TFile))
+  return file instanceof TFile
+    ? parseJourneyEvents(await app.vault.cachedRead(file))
     : [];
 }
 

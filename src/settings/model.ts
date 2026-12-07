@@ -243,7 +243,7 @@ export interface SmartHomepageSettings {
   viewTitle: string;
   smartTitleFontFamily: string;
   smartWordmarkFontFamily: string;
-  homepageFontFamily: "obsidian" | "obsidian" | "wenkai";
+  homepageFontFamily: "obsidian" | "wenkai";
   workspaceUiFontFamily?: string;
   homepageFontSize: number;
   closeoutTitleFontSize: number;
