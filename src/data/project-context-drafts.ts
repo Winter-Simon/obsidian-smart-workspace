@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import type { App } from 'obsidian';
 
 interface Draft { token:string; path:string; text:string }
@@ -13,11 +14,11 @@ const watchers=new WeakMap<App,Set<(id:string)=>void>>();
 const key=(id:string)=>'sws-context-recovery:'+id;
 export function contextDrafts(app:App,id:string):readonly Draft[] {
   let map=sessions.get(app);
-  if(!map)sessions.set(app,map=new Map());
+  if(!map)sessions.set(app,map=new Map<string, Draft[]>());
   if(!map.has(id)){
     let saved:unknown;
     try{saved=app.loadLocalStorage(key(id));}catch{/* session fallback */}
-    map.set(id,Array.isArray(saved)?saved.filter(d=>d && typeof d.token==='string' && typeof d.path==='string' && typeof d.text==='string'):[]);
+    map.set(id,Array.isArray(saved)?saved.filter((d: unknown): d is Draft => isRendererRecord(d) && typeof d.token==='string' && typeof d.path==='string' && typeof d.text==='string'):[]);
   }
   return map.get(id)!;
 }

@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import type { WriteOutcome } from "../utils/write-lifecycle";
 
 /** Read-only, pair-scoped diagnostic for *retired* Calendar Todo sources.
@@ -34,19 +35,23 @@ export function assertLegacyCalendarDrainSucceeded(outcomes: readonly WriteOutco
 interface Entry { title: string }
 type Probe = { count: number; entry?: Entry; corrupt: boolean };
 
+function isLegacyTodo(value: unknown): value is { id: string; title: string } {
+  return isRendererRecord(value) && typeof value.id === "string" && typeof value.title === "string"
+    && value.id.trim().length > 0 && value.title.trim().length > 0;
+}
+
 function inspectSource(source: LegacyCalendarSource, stableId: string): Probe {
   if (source.raw === null) return { count: 0, corrupt: false };
   if (source.kind === "daily-sidecar") {
     let parsed: unknown;
     try { parsed = JSON.parse(source.raw); }
     catch { return { count: 0, corrupt: true }; }
-    if (!parsed || typeof parsed !== "object" || !("dailyTodos" in parsed)) return { count: 0, corrupt: true };
-    const header = parsed as { schemaVersion?: unknown; date?: unknown };
+    if (!isRendererRecord(parsed) || !("dailyTodos" in parsed)) return { count: 0, corrupt: true };
+    const header = parsed;
     if ((header.schemaVersion !== 1 && header.schemaVersion !== 2)
       || typeof header.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(header.date)) return { count: 0, corrupt: true };
-    const todos = (parsed).dailyTodos;
-    if (!Array.isArray(todos) || todos.some(item => !item || typeof item !== "object"
-      || typeof item.id !== "string" || typeof item.title !== "string" || !item.id.trim() || !item.title.trim()))
+    const todos = parsed.dailyTodos;
+    if (!Array.isArray(todos) || !todos.every(isLegacyTodo))
       return { count: 0, corrupt: true };
     const found = todos.filter(item => item.id === stableId);
     return { count: found.length, entry: found.length === 1 ? { title: found[0].title.trim() } : undefined, corrupt: found.length > 1 };

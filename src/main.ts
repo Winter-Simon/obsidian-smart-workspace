@@ -1,3 +1,4 @@
+import { assertFrontmatter } from "./utils/frontmatter";
 import { flashnotePath } from "./settings/flashnote-rule";
 import { focusSourcePresentation, focusVisualState } from "./focus/presentation";
 import { resolveSmartFocusReferenceProvider, type SmartFocusReferenceProvider } from "./focus/smart-focus-references";
@@ -1150,7 +1151,7 @@ export default class SmartHomepagePlugin extends Plugin {
       const file = this.app.vault.getAbstractFileByPath(this.diaryPath(today));
       if (file instanceof TFile) {
         const frontmatter = extractFrontmatterValues(await this.app.vault.cachedRead(file));
-        finalized = frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true";
+        finalized = frontmatter["日终收卷"] === true || (typeof frontmatter["日终收卷"] === "string" && frontmatter["日终收卷"].toLowerCase() === "true");
       }
     }
     this.settings.streakRule = resolveStreakRuleState(this.settings.streakRule, today, finalized);
@@ -1841,7 +1842,8 @@ export default class SmartHomepagePlugin extends Plugin {
   async setCalendarDayState(date: string, state: "normal" | "leave"): Promise<void> {
     const file = await ensureDiaryForDate(this.app, this.settings, date);
     this.beginManagedWrite(file.path);
-    await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
+    await this.app.fileManager.processFrontMatter(file, (frontmatter: unknown) => {
+      assertFrontmatter(frontmatter);
       frontmatter["日状态"] = state === "leave" ? "请假" : "正常";
       if (state === "normal") frontmatter["请假说明"] = "";
       else if (frontmatter["请假说明"] === undefined) frontmatter["请假说明"] = "";
@@ -2563,7 +2565,7 @@ export default class SmartHomepagePlugin extends Plugin {
     try { frontmatter = frontmatterText ? (parseYaml(frontmatterText) as Record<string, unknown>) ?? {} : {}; }
     catch { /* A broken YAML header cannot grant a historical close correction. */ }
     const closed = Boolean(sidecar?.closeSnapshot)
-      || frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true";
+      || frontmatter["日终收卷"] === true || (typeof frontmatter["日终收卷"] === "string" && frontmatter["日终收卷"].toLowerCase() === "true");
     if (!closed) {
       await this.openCloseoutForDate(date);
       return;
@@ -2630,7 +2632,7 @@ export default class SmartHomepagePlugin extends Plugin {
       let frontmatter: Record<string, unknown> = {};
       try { frontmatter = frontmatterText ? (parseYaml(frontmatterText) as Record<string, unknown>) ?? {} : {}; } catch { frontmatter = {}; }
       if (correctionMode !== "grace" &&
-          (sidecar?.closeSnapshot || frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true")) {
+          (sidecar?.closeSnapshot || frontmatter["日终收卷"] === true || (typeof frontmatter["日终收卷"] === "string" && frontmatter["日终收卷"].toLowerCase() === "true"))) {
         new Notice(`${date} 已经收卷，历史结果保持不变。`);
         await this.exitCloseoutPage();
         return;
@@ -2737,9 +2739,10 @@ export default class SmartHomepagePlugin extends Plugin {
       }
       let wasClosed = isGraceCorrection;
       let previouslyPerfect = existingSidecar?.closeSnapshot?.perfectClose ?? false;
-      if (!isGraceCorrection) await this.app.fileManager.processFrontMatter(diary, (frontmatter) => {
-          wasClosed = frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true";
-          previouslyPerfect = previouslyPerfect || frontmatter["圆满收卷"] === true || String(frontmatter["圆满收卷"]).toLowerCase() === "true";
+      if (!isGraceCorrection) await this.app.fileManager.processFrontMatter(diary, (frontmatter: unknown) => {
+          assertFrontmatter(frontmatter);
+          wasClosed = frontmatter["日终收卷"] === true || (typeof frontmatter["日终收卷"] === "string" && frontmatter["日终收卷"].toLowerCase() === "true");
+          previouslyPerfect = previouslyPerfect || frontmatter["圆满收卷"] === true || (typeof frontmatter["圆满收卷"] === "string" && frontmatter["圆满收卷"].toLowerCase() === "true");
           if (!wasClosed) frontmatter["日终收卷"] = true;
         });
       if (wasClosed && !isGraceCorrection) {
@@ -2834,7 +2837,8 @@ export default class SmartHomepagePlugin extends Plugin {
           // Long-range Streak reads derive old diary facts directly from the diary
           // index outside the 90-day overview window. Mirror *frozen* credit so
           // historical backfills remain effective after they age out of that window.
-          await this.app.fileManager.processFrontMatter(diary, (frontmatter) => {
+          await this.app.fileManager.processFrontMatter(diary, (frontmatter: unknown) => {
+            assertFrontmatter(frontmatter);
             frontmatter["历史实录Streak进度"] = refreshed.report.todayProgress.value;
             frontmatter["历史实录Streak合格"] = lockedDay?.journalComplete === true;
           });
@@ -2860,8 +2864,9 @@ export default class SmartHomepagePlugin extends Plugin {
         }
         const file = this.app.vault.getAbstractFileByPath(this.diaryPath(date));
         if (file instanceof TFile) {
-          await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
-            if (frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true") delete frontmatter["日终收卷"];
+          await this.app.fileManager.processFrontMatter(file, (frontmatter: unknown) => {
+            assertFrontmatter(frontmatter);
+            if (frontmatter["日终收卷"] === true || (typeof frontmatter["日终收卷"] === "string" && frontmatter["日终收卷"].toLowerCase() === "true")) delete frontmatter["日终收卷"];
           });
           diaryIndexFor(this.app).invalidate(file.path);
         }
@@ -3781,7 +3786,8 @@ export default class SmartHomepagePlugin extends Plugin {
       async (value) => {
         let nextFrontmatter: Record<string, unknown> = {};
         this.beginManagedWrite(file.path);
-        await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
+        await this.app.fileManager.processFrontMatter(file, (frontmatter: unknown) => {
+          assertFrontmatter(frontmatter);
           const error = diaryPropertyCommitPatch(frontmatter, value);
           if (error) throw new Error(error);
           nextFrontmatter = { ...frontmatter };
@@ -3825,7 +3831,7 @@ export default class SmartHomepagePlugin extends Plugin {
     const today = formatDate(new Date());
     const content = await this.app.vault.cachedRead(await ensureTodayDiary(this.app, this.settings));
     const frontmatter = extractFrontmatterValues(content);
-    if (frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true") {
+    if (frontmatter["日终收卷"] === true || (typeof frontmatter["日终收卷"] === "string" && frontmatter["日终收卷"].toLowerCase() === "true")) {
       await this.openFile(this.diaryPath(today));
       return;
     }
@@ -4578,7 +4584,8 @@ export default class SmartHomepagePlugin extends Plugin {
   confirmProjectMilestone(project: ProjectItem, milestone: CustomProjectMilestone): void {
     new ConfirmActionModal(this.app, "标记阶段达成", `确认“${milestone.name}”已经达成？`, "确认达成", async () => {
       this.beginManagedWrite(project.file.path, this.settings.journeyFilePath);
-      await this.app.fileManager.processFrontMatter(project.file, (frontmatter) => {
+      await this.app.fileManager.processFrontMatter(project.file, (frontmatter: unknown) => {
+        assertFrontmatter(frontmatter);
         const source = Array.isArray(frontmatter["里程碑"]) ? frontmatter["里程碑"] : Array.isArray(frontmatter.milestones) ? frontmatter.milestones : [];
         source.forEach((item: unknown) => {
           if (!item || typeof item !== "object") return;
@@ -5042,7 +5049,8 @@ export default class SmartHomepagePlugin extends Plugin {
       if (!Number.isFinite(days) || days < 1 || days > 365) throw new Error("审议周期须为 1–365 天。");
       const anchor = opinion.lastReviewDate || opinion.createdDate || todayDateOnly();
       this.beginManagedWrite(opinion.file.path);
-      await this.app.fileManager.processFrontMatter(opinion.file, (frontmatter) => {
+      await this.app.fileManager.processFrontMatter(opinion.file, (frontmatter: unknown) => {
+        assertFrontmatter(frontmatter);
         frontmatter["审议周期"] = days;
         frontmatter["下次审议"] = opinionNextReviewDate(anchor, days);
       });
@@ -5145,7 +5153,8 @@ export default class SmartHomepagePlugin extends Plugin {
     const nextStatus = decisionStatusForReviewConclusion(value.conclusion);
     if (nextStatus) {
       this.beginManagedWrite(decision.file.path);
-      await this.app.fileManager.processFrontMatter(decision.file, (frontmatter) => {
+      await this.app.fileManager.processFrontMatter(decision.file, (frontmatter: unknown) => {
+        assertFrontmatter(frontmatter);
         frontmatter["状态"] = nextStatus;
         frontmatter["状态变更日期"] = date;
       });
@@ -5280,7 +5289,7 @@ export default class SmartHomepagePlugin extends Plugin {
       const raw = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1];
       try {
         const frontmatter = raw ? (parseYaml(raw) as Record<string, unknown>) ?? {} : {};
-        if (frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true") closures++;
+        if (frontmatter["日终收卷"] === true || (typeof frontmatter["日终收卷"] === "string" && frontmatter["日终收卷"].toLowerCase() === "true")) closures++;
       } catch { /* damaged frontmatter is reported by health check */ }
     }
     return { records, closures };

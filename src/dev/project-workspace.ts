@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { renameProjectTitle, titleOwnerAvailable } from '../data/project-title';
 import { acquireContexts } from '../data/project-context-store';
 import { mountContextPanel } from '../render/project-context-panel';
@@ -73,9 +74,9 @@ export function mountProjectWorkspace(
   const contextKey='sws-project-context-rail';
   const contextPrefs = {collapsed:false,width:244};
   try {
-    const saved=app.loadLocalStorage(contextKey);
-    if(typeof saved?.collapsed==='boolean')contextPrefs.collapsed=saved.collapsed;
-    if(Number.isInteger(saved?.width) && saved.width>=172 && saved.width<=560)contextPrefs.width=saved.width;
+    const saved: unknown = app.loadLocalStorage(contextKey);
+    if(isRendererRecord(saved) && typeof saved.collapsed==='boolean')contextPrefs.collapsed=saved.collapsed;
+    if(isRendererRecord(saved) && typeof saved.width === 'number' && Number.isInteger(saved.width) && saved.width>=172 && saved.width<=560)contextPrefs.width=saved.width;
   } catch { /* unavailable storage: retain session preferences */ }
   const persistContext=()=>{try {app.saveLocalStorage(contextKey,{...contextPrefs});} catch { /* session only */ }};
 

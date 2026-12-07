@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { PRIMARY_NAV_ITEMS, renderPrimaryNavIcon, type PrimaryNavItem } from './header';
 
 export type PrimaryWorkspaceLevel = PrimaryNavItem['id'];
@@ -13,8 +14,8 @@ export const WORKSPACE_PAGES: readonly NavEntry<WorkspaceDestination>[] = [
   { id: 'statistics', label: '统计', icon: 'chart-no-axes-combined' },
 ];
 export function orderedWorkspacePages(order: unknown) {
-  const saved = Array.isArray(order) ? order : [];
-  const byId = new Map(WORKSPACE_PAGES.map(page => [page.id, page]));
+  const saved: string[] = Array.isArray(order) ? order.filter((id: unknown): id is string => typeof id === "string") : [];
+  const byId = new Map<string, NavEntry<WorkspaceDestination>>(WORKSPACE_PAGES.map(page => [page.id, page]));
   return [...new Set([...saved, ...byId.keys()])].flatMap(id => {
     const page = byId.get(id);
     return page ? [page] : [];
@@ -44,7 +45,7 @@ export function createRibbonEntries<T extends WorkspaceDestination>(host: Primar
     const action = host.addRibbonIcon(item.icon, `Smart WorkSpace · ${installedName}`, () => void host.navigate(item.id));
     const items = (host.leftRibbon as {items?: unknown} | undefined)?.items;
     if (Array.isArray(items)) {
-      const owned = items.find(entry => entry?.buttonEl === action);
+      const owned = items.find((entry: unknown): entry is Record<string, unknown> => isRendererRecord(entry) && entry.buttonEl === action);
       if (owned && typeof owned.title === 'string') owned.title = label;
     }
     action.addClass("sws-ribbon-nav");
