@@ -1,3 +1,4 @@
+import { assertFrontmatter } from "../utils/frontmatter";
 import { propertyText } from "../utils/property-text";
 import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
@@ -126,14 +127,16 @@ export async function updateOpinionReview(app: App, opinion: OpinionItem, date =
   const trace = `- ${date} · ${note.trim() || "完成审议"}`;
   const updated = content.includes("## 审议记录") ? `${content.trimEnd()}\n${trace}\n` : `${content.trimEnd()}\n\n## 审议记录\n${trace}\n`;
   await app.vault.modify(opinion.file, updated);
-  await app.fileManager.processFrontMatter(opinion.file, (frontmatter) => {
+  await app.fileManager.processFrontMatter(opinion.file, (frontmatter: unknown) => {
+    assertFrontmatter(frontmatter);
     frontmatter["上次审议"] = date;
     frontmatter["下次审议"] = next;
   });
 }
 
 export async function setOpinionStatus(app: App, opinion: OpinionItem, status: OpinionStatus, decisionPath = ""): Promise<void> {
-  await app.fileManager.processFrontMatter(opinion.file, (frontmatter) => {
+  await app.fileManager.processFrontMatter(opinion.file, (frontmatter: unknown) => {
+    assertFrontmatter(frontmatter);
     frontmatter["状态"] = status;
     if (decisionPath) frontmatter["对应决议"] = `[[${decisionPath.replace(/\.md$/, "")}]]`;
   });

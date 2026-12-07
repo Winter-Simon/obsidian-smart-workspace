@@ -14,7 +14,7 @@ export function calendarReviewPresetLayers(preset: CalendarReviewPreset): Set<Ca
 
 export function normalizeCalendarReviewLayers(value: unknown): CalendarReviewLayer[] {
   if (!Array.isArray(value)) return [...PRESETS.standard];
-  return [...new Set(value.filter((item): item is CalendarReviewLayer => ALL_LAYERS.includes(item)))];
+  return [...new Set(value.filter((item: unknown): item is CalendarReviewLayer => ALL_LAYERS.some(layer => layer === item)))];
 }
 
 export function calendarReviewMatchingPreset(layers: ReadonlySet<CalendarReviewLayer>): CalendarReviewPreset | null {

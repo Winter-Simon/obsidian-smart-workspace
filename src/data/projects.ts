@@ -1,3 +1,4 @@
+import { assertFrontmatter } from "../utils/frontmatter";
 import { propertyText } from "../utils/property-text";
 import { knownContextNote, contextHeader } from "./project-context-files";
 import { readProgressPlan, type ProjectProgressPlan } from "./project-storage";
@@ -280,7 +281,8 @@ function parseFrontmatterSafe(raw: string | undefined): Record<string, unknown> 
  * 禁止手写字符串正则改 YAML）。
  */
 export async function updateProjectProperties(app: App, file: TFile, patch: Record<string, unknown>): Promise<void> {
-  await app.fileManager.processFrontMatter(file, (frontmatter) => {
+  await app.fileManager.processFrontMatter(file, (frontmatter: unknown) => {
+    assertFrontmatter(frontmatter);
     Object.entries(patch).forEach(([key, value]) => {
       if (value === undefined || value === null || value === "") {
         delete frontmatter[key];
@@ -336,7 +338,8 @@ export async function createProjectFile(app: App, settings: SmartHomepageSetting
     return file;
   }
   const file = await app.vault.create(path, `# 项目正文\n`);
-  await app.fileManager.processFrontMatter(file, (frontmatter) => {
+  await app.fileManager.processFrontMatter(file, (frontmatter: unknown) => {
+    assertFrontmatter(frontmatter);
     Object.assign(frontmatter, buildProjectCreateFrontmatter(value), { "项目ID": createProjectStableId() });
   });
   const migration = await ensureProjectStorageMigration(app, settings, file, await app.vault.read(file));

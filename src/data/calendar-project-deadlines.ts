@@ -37,7 +37,7 @@ export async function loadCalendarProjectDeadlinesReadOnly(
     if (!rawFrontmatter) continue;
     let frontmatter: Record<string, unknown>;
     try {
-      const parsed = parseYaml(rawFrontmatter);
+      const parsed: unknown = parseYaml(rawFrontmatter);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
       frontmatter = parsed as Record<string, unknown>;
     } catch {

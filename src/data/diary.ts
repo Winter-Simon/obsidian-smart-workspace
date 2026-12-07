@@ -1,3 +1,4 @@
+import { assertFrontmatter } from "../utils/frontmatter";
 import { propertyText } from "../utils/property-text";
 import { DAILY_FILENAME, flashnoteEntry, flashnotePath } from "../settings/flashnote-rule";
 import { trackVaultOperation, processLegacyTodoFile } from "./vault-write-lifecycle";
@@ -1070,7 +1071,7 @@ export function cleanMarkdownLine(line: string): string {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[[^\]]*]\([^)]+\)/g, "")
     .replace(/\[([^\]]+)]\([^)]+\)/g, "$1")
-    .replace(/\[\[([^|\]]+)\|?([^\]]*)]]/g, (_match, target, alias) => alias || target)
+    .replace(/\[\[([^|\]]+)\|?([^\]]*)]]/g, (_match: string, target: string, alias: string) => alias || target)
     .replace(/^\s*[-*+]\s+/g, "")
     .replace(/^\s*>\s?/g, "")
     .replace(/\|/g, " ")
@@ -1214,7 +1215,8 @@ export async function saveDiaryKeyEvent(app: App, settings: SmartHomepageSetting
   if (!(file instanceof TFile)) throw new Error("日记路径已被文件夹占用。");
   const legacy = parseLegacyKeyEvents(await app.vault.read(file)).map(event => event.title);
   let saved: string[] = [];
-  await app.fileManager.processFrontMatter(file, properties => {
+  await app.fileManager.processFrontMatter(file, (properties: unknown) => {
+    assertFrontmatter(properties);
     const existing: unknown = properties["关键事件"];
     const titles = existing === undefined ? legacy : existing === null ? []
       : typeof existing === "string" ? [existing] : existing;

@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import type { KeyEventEdit } from "../data/key-events";
 import { setIcon } from 'obsidian';
 import { todayFocusSeconds, formatFocusDuration } from '../focus/time-projection';
@@ -66,7 +67,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     inboxHistoryReturnExpiryTimers.delete(token);
   };
   const clearInboxHistoryMarkers = () => {
-    const state = win.history.state;
+    const state: unknown = win.history.state;
     if (!state || typeof state !== 'object' || Array.isArray(state)) return;
     const next = { ...(state as Record<string, unknown>) };
     delete next.__swsTodoInbox;
@@ -273,9 +274,9 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   let historyReturnPending = false, disposed = false;
   let unconfirmedOrigin: string | null = null;
   const adoptUnconfirmedInboxHistory = () => {
-    const state = win.history.state;
+    const state: unknown = win.history.state;
     const token = unconfirmedOrigin;
-    if (!token || pendingInboxHistoryReturn?.token !== token || state?.__swsTodoInbox !== true ||
+    if (!token || pendingInboxHistoryReturn?.token !== token || !isRendererRecord(state) || state.__swsTodoInbox !== true ||
         state.__swsTodoInboxOriginRef !== token) return false;
     inboxHistoryEntry = true;
     inboxOriginToken = token;
@@ -283,7 +284,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     return true;
   };
   const attachInboxHistory = () => {
-    const state = win.history.state;
+    const state: unknown = win.history.state;
     const base: Record<string, unknown> = state && typeof state === 'object' && !Array.isArray(state)
       ? { ...(state as Record<string, unknown>) } : {};
     delete base.__swsTodoInbox;

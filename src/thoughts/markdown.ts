@@ -1,3 +1,4 @@
+import { trimCache } from "../utils/bounded-cache";
 import { Component, MarkdownRenderer, finishRenderMath, renderMath, type App } from "obsidian";
 import type { ThoughtBlock } from "./blocks";
 import { thoughtPreviewPieces } from "./preview-pieces";
@@ -95,7 +96,7 @@ export class ThoughtMarkdownRenderer {
           if(glyph){const clone=glyph.cloneNode(true) as Element;clone.removeAttribute("id");const transform=use.getAttribute("transform");if(transform)clone.setAttribute("transform",transform);use.replaceWith(clone);}else use.remove();
         }
         const html=sanitizeThoughtMarkdown(target);
-        if(!this.disposed){this.cache.set(key,html);if(this.cache.size>256)this.cache.delete(this.cache.keys().next().value);}
+        if(!this.disposed){this.cache.set(key,html);trimCache(this.cache, 256);}
         return html;
       } finally {this.owner.removeChild(component);target.remove();}
     })().finally(()=>this.pending.delete(key));

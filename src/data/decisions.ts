@@ -1,3 +1,4 @@
+import { assertFrontmatter } from "../utils/frontmatter";
 import { propertyText } from "../utils/property-text";
 import { App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
@@ -112,7 +113,10 @@ export async function loadDecisions(app: App, settings: SmartHomepageSettings): 
     const hasPersistentId = Boolean(stableId);
     if (!stableId) {
       stableId = createDecisionStableId();
-      await app.fileManager.processFrontMatter(file, (current) => { if (!text(current["决议ID"])) current["决议ID"] = stableId; });
+      await app.fileManager.processFrontMatter(file, (current: unknown) => {
+        assertFrontmatter(current);
+        if (!text(current["决议ID"])) current["决议ID"] = stableId;
+      });
     }
     const runtimeKey = hasPersistentId && (identityCounts.get(stableId) ?? 0) > 1 ? `${stableId}::${file.path}` : stableId;
     items.push({

@@ -1,3 +1,4 @@
+import { trimCache } from "../utils/bounded-cache";
 import { validDate, validId } from './model';
 
 export interface TimeBlock {
@@ -36,7 +37,7 @@ function formatter(timeZone: string): Intl.DateTimeFormat {
       });
     } catch { throw new Error('Invalid IANA time zone'); }
     formatterCache.set(timeZone, value);
-    if (formatterCache.size > 64) formatterCache.delete(formatterCache.keys().next().value);
+    trimCache(formatterCache, 64);
   }
   return value;
 }

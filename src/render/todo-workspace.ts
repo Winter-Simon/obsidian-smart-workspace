@@ -312,7 +312,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       ? { owner: inspectorHistoryOwner, route: value.route } : null;
   };
   const writeInspectorHistory = (todoId: string, replace: boolean) => {
-    const state = win.history.state;
+    const state: unknown = win.history.state;
     const base = state && typeof state === 'object' && !Array.isArray(state) ? state as Record<string, unknown> : {};
     const route = currentRoute();
     const marker = { owner: inspectorHistoryOwner, todoId, route };

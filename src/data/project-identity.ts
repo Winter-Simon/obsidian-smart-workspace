@@ -1,3 +1,4 @@
+import { assertFrontmatter } from "../utils/frontmatter";
 import { createIdSuffix } from "../utils/stable-id";
 import { normalizeProjectSourcePath, conservativeProjectBasenameAlias } from "./project-source";
 export { normalizeProjectSourcePath, resolveProjectSource, conservativeProjectBasenameAlias } from "./project-source";
@@ -197,7 +198,11 @@ export async function repairDuplicateProjectIdentities(
   for (const rekey of rekeys) {
     const project = projects.find((item) => normalizeProjectSourcePath(item.file.path) === rekey.sourcePath);
     if (!project || !(project.file instanceof TFile)) continue;
-    await app.fileManager.processFrontMatter(project.file, (frontmatter) => { frontmatter["项目ID"] = rekey.newId; delete frontmatter.id; });
+    await app.fileManager.processFrontMatter(project.file, (frontmatter: unknown) => {
+      assertFrontmatter(frontmatter);
+      frontmatter["项目ID"] = rekey.newId;
+      delete frontmatter.id;
+    });
   }
 
   let migratedJourneyEvents = 0;

@@ -1,6 +1,6 @@
 /** Bound native I/O and settle active reads before returning or throwing. */
 export async function readEvidenceInParallel<T, R>(values: readonly T[], action: (value: T) => Promise<R>, slots = 8): Promise<R[]> {
-  const output: R[] = new Array(values.length);
+  const output: R[] = new Array<R>(values.length);
   let next = 0, failed = false;
   const read = async () => {
     while (!failed && next < values.length) {

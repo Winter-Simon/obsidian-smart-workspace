@@ -1,3 +1,4 @@
+import { trimCache } from "../utils/bounded-cache";
 import { createHash } from 'node:crypto';
 import { validSmartFocusId } from '../focus/smart-focus-strategy';
 import { canonical, copy, validateTodo, validDate, validId, type NewTodoChild, type TodoChildPatch, type NewTodo, type Todo, type TodoPatch } from './model';
@@ -353,7 +354,7 @@ export class TodoStore {
       const remember = (id: string, version: TodoState): void => {
         versions.delete(id); versions.set(id, version);
         // Bounded in-memory acceleration only; evicted historical states are reconstructible.
-        while (versions.size > 16) versions.delete(versions.keys().next().value);
+        trimCache(versions, 16);
       };
       while (waiting.length) {
         const ready = waiting.findIndex(event => event.parents.every(parent => seen.has(parent)));

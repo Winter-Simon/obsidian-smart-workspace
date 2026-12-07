@@ -21,7 +21,7 @@ export function recordCharacterCount(content: string, headings: string[]): numbe
     .replace(/^```.*$/gm, "")
     .replace(/!\[[^\]]*]\([^)]+\)/g, "")
     .replace(/\[([^\]]+)]\([^)]+\)/g, "$1")
-    .replace(/\[\[([^|\]]+)\|?([^\]]*)]]/g, (_match, target, alias) => alias || target)
+    .replace(/\[\[([^|\]]+)\|?([^\]]*)]]/g, (_match: string, target: string, alias: string) => alias || target)
     .replace(/<!--.*?-->/gs, "")
     .replace(/<[^>]+>/g, "")
     .replace(/[`*_~#>|-]/g, "")

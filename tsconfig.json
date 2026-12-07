@@ -12,6 +12,9 @@
     "importHelpers": true,
     "isolatedModules": true,
     "strictNullChecks": true,
+    "strictBindCallApply": true,
+    "strictBuiltinIteratorReturn": true,
+    "useUnknownInCatchVariables": true,
     "lib": [
       "DOM",
       "ES2022"

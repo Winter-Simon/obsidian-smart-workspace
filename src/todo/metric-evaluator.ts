@@ -1,3 +1,4 @@
+import { trimCache } from "../utils/bounded-cache";
 import { validProjectStatistics, type ProjectStatistic } from "../data/project-statistics";
 
 export type MetricValue = number | boolean;
@@ -196,7 +197,7 @@ function dateFormatter(timeZone: string): Intl.DateTimeFormat {
       fail("invalid-time-zone", `Unknown IANA time zone: ${timeZone}`);
     }
     formatters.set(timeZone, formatter);
-    if (formatters.size > 64) formatters.delete(formatters.keys().next().value);
+    trimCache(formatters, 64);
   }
   return formatter;
 }

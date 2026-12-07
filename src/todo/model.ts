@@ -1,3 +1,4 @@
+import { trimCache } from "../utils/bounded-cache";
 import type { TodoQuantity } from '../data/todo-types';
 import { childProgress } from '../data/todo-completion';
 import { taskWeight } from '../data/r1-task-progress';
@@ -76,7 +77,7 @@ export function validDate(value: unknown): asserts value is string {
       !Number.isFinite(Date.parse(`${value}T00:00:00Z`)) || new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value)
     throw new Error('Invalid Todo date');
   validatedDates.add(value);
-  if (validatedDates.size > 256) validatedDates.delete(validatedDates.values().next().value);
+  trimCache(validatedDates, 256);
 }
 export const TODO_FIELDS = ['todoId', 'title', 'completed', 'completedAt', 'weight', 'quantity', 'quantityHidden', 'children',
   'projectId', 'scheduledDate', 'description', 'important', 'estimatedMinutes', 'smartFocus', 'manualActualMinutes', 'reminderAt', 'deleted', 'compatibility', 'completionUndo', 'occurrence'] as const;

@@ -347,7 +347,7 @@ export function calendarOutlookVisibleSchedule<T>(items: readonly T[], weekRows:
  */
 export function calendarRecordPreview(content: string, headings: readonly string[]): string {
   if (!content || !Array.isArray(headings) || headings.length === 0) return "";
-  const record = extractDiaryRecord(content, [...headings]);
+  const record = extractDiaryRecord(content, headings.filter((heading: unknown): heading is string => typeof heading === "string"));
   if (!record.trim()) return "";
   const withoutComments = record.replace(/<!--[\s\S]*?-->/g, " ");
   const withReadableLinks = withoutComments
