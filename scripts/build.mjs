@@ -14,6 +14,7 @@ await mkdir(join(output, extension), { recursive: true });
 for (const file of ['manifest.json', 'background.js', 'options.html', 'options.js', 'README.md']) {
   await copyFile(join(extension, file), join(output, extension, file));
 }
+await copyFile('LICENSE', join(output, extension, 'LICENSE'));
 const guide = await readFile('README.zh-CN.md', 'utf8');
 const main = await esbuild.build({
   metafile: true, entryPoints: ['src/dev/todo-standalone-plugin.ts'],
@@ -38,5 +39,6 @@ for (const file of ['smart-workspace-icon.png', 'obsidian.png', 'smart-workspace
 const css = ['src/base.css', ...['todo-workspace', 'planner-workspace', 'sw022-calendar-project', 'statistics-review'].map(name => 'src/dev/' + name + '.css')];
 await writeFile(join(output, 'styles.css'), (await Promise.all(css.map(file => readFile(file, 'utf8')))).join('\n'));
 await copyFile('manifest.json', join(output, 'manifest.json'));
+await copyFile('LICENSE', join(output, 'LICENSE'));
 
 await writeFile(join(output, 'THIRD-PARTY-NOTICES.txt'), await bundledLicenses(bundles));

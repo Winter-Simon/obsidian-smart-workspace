@@ -74,4 +74,4 @@ npm run package
 
 ## 许可证
 
-已发布的 2.0.11 源码尚无项目级许可证。安装包中的第三方组件适用各自的许可条款，详见包内的 `THIRD-PARTY-NOTICES.txt`。
+Smart WorkSpace 采用 [MIT 许可证](LICENSE)，版权所有 © 2026 Winter-Simon。随插件分发的第三方组件沿用各自的许可证，详见安装包内的 `THIRD-PARTY-NOTICES.txt`。

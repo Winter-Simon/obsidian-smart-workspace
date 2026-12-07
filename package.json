@@ -2,6 +2,7 @@
   "name": "smart-workspace-desktop",
   "version": "2.0.11",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
