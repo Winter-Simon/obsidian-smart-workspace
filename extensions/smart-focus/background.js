@@ -1,0 +1,169 @@
+const base = "http://127.0.0.1:47831";
+const iconBase = "http://127.0.0.1:47832";
+const bytes = value => Uint8Array.from(value.match(/../g), pair => parseInt(pair, 16));
+const hex = value => Array.from(new Uint8Array(value), b => b.toString(16).padStart(2, "0")).join("");
+const encoder = new TextEncoder();
+const keyPattern = /^[a-f0-9]{64}$/;
+let running = false, pending = false, timer;
+async function hmac(key, message) {
+  return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
+}
+async function post(path, data, endpoint=base) {
+  return fetch(endpoint + path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data), cache: "no-store", credentials: "omit",
+    redirect: "error", signal: AbortSignal.timeout(1500)
+  });
+}
+let lastIconId="",iconRunning=false,lastIconDiagnostic="";
+function iconDiagnostic(reason,id=""){
+  const signature=reason+":"+id;if(signature===lastIconDiagnostic)return;lastIconDiagnostic=signature;
+  try{console.debug("[Smart Focus] favicon lookup:",reason)}catch{}
+}
+async function readFaviconBlob(tab){
+  const read=async url=>{
+    try{
+      const response=await fetch(url,{signal:AbortSignal.timeout(1500)});
+      if(!response.ok)return undefined;
+      const blob=await response.blob();
+      return blob.size>0&&blob.size<=131072?blob:undefined;
+    }catch{return undefined}
+  };
+  const endpointFor=pageUrl=>{
+    const endpoint=new URL(chrome.runtime.getURL("/_favicon/"));
+    endpoint.searchParams.set("pageUrl",pageUrl);endpoint.searchParams.set("size","32");
+    return endpoint.href;
+  };
+  const cached=await read(endpointFor(tab.url));
+  if(cached)return cached;
+  const fallback=tab.favIconUrl;
+  if(typeof fallback==="string"&&fallback.length<=20000){
+    if(fallback.startsWith("data:image/")){
+      const inline=await read(fallback);
+      if(inline)return inline;
+    }else{
+      try{
+        const url=new URL(fallback,tab.url);
+        if(url.protocol==="http:"||url.protocol==="https:"){
+          const alternate=await read(endpointFor(url.href));
+          if(alternate)return alternate;
+        }
+      }catch{}
+    }
+  }
+  return undefined;
+}
+async function toPngDataUrl(blob){
+  if(!blob||blob.size===0||blob.size>131072)return undefined;
+  let data=new Uint8Array(await blob.arrayBuffer());
+  const isPng=data.length>=8&&data[0]===137&&data[1]===80&&data[2]===78&&data[3]===71;
+  if(!isPng){
+    if(typeof createImageBitmap!=="function"||typeof OffscreenCanvas!=="function")return undefined;
+    let bitmap;
+    try{
+      bitmap=await createImageBitmap(blob);
+      if(!bitmap.width||!bitmap.height)return undefined;
+      const canvas=new OffscreenCanvas(32,32),context=canvas.getContext("2d");
+      if(!context)return undefined;
+      const scale=Math.min(32/bitmap.width,32/bitmap.height),width=bitmap.width*scale,height=bitmap.height*scale;
+      context.clearRect(0,0,32,32);context.drawImage(bitmap,(32-width)/2,(32-height)/2,width,height);
+      const normalized=await canvas.convertToBlob({type:"image/png"});
+      data=new Uint8Array(await normalized.arrayBuffer());
+    }catch{return undefined}
+    finally{bitmap?.close?.()}
+  }
+  if(data.length>12000||data.length<8||data[0]!==137||data[1]!==80||data[2]!==78||data[3]!==71)return undefined;
+  return "data:image/png;base64,"+btoa(String.fromCharCode(...data));
+}
+async function fetchRequestedIcon(key,app){
+  if(iconRunning)return;iconRunning=true;let grantedId="";
+  try{
+    const nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
+    const response=await post("/icon-probe",{app,nonce,proof:await hmac(key,`icon-probe:${app}:${nonce}`)},iconBase);
+    if(!response.ok)return
+    const {id,host,proof,kind}=await response.json();
+    if(kind==="pairing"){
+      if(proof===await hmac(key,`pair-grant:${app}:${nonce}`))iconDiagnostic("pairing-verified");
+      return;
+    }
+    if(!/^[a-f0-9]{32}$/.test(id)||id===lastIconId||typeof host!=="string"||!/^[a-z0-9.-]{1,253}$/.test(host)||proof!==await hmac(key,`icon-grant:${app}:${nonce}:${id}:${host}`))return;
+    grantedId=id;
+    const sibling=host.startsWith("www.")?host.slice(4):"www."+host;
+    const tabs=await chrome.tabs.query({url:[`http://${host}/*`,`https://${host}/*`,`http://${sibling}/*`,`https://${sibling}/*`]});
+    const candidates=tabs.filter(tab=>!tab.incognito&&typeof tab.url==="string");
+    candidates.sort((a,b)=>Number(Boolean(b.active))-Number(Boolean(a.active)));
+    if(!candidates.length){iconDiagnostic("no-matching-tab",id);return}
+    let png;
+    for(const tab of candidates.slice(0,3)){
+      const blob=await readFaviconBlob(tab);
+      if(blob&&(png=await toPngDataUrl(blob)))break;
+    }
+    if(!png){iconDiagnostic("empty-or-unsupported-icon",id);return}
+    const result=await post("/icon-report",{app,id,png,proof:await hmac(key,`icon-report:${app}:${id}:${png}`)},iconBase);
+    if(result.ok){lastIconId=id;lastIconDiagnostic=""}else iconDiagnostic("report-rejected",id);
+  }catch{if(grantedId)iconDiagnostic("request-failed",grantedId)}finally{iconRunning=false}
+}
+async function sample() {
+  const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+  // The native host additionally gates by foreground process. An unfocused
+  // profile must not overwrite another profile's report with a null hostname.
+  if (!win || win.id == null || !win.focused) return undefined;
+  const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
+  if (!tab?.url || tab.incognito) return null;
+  try {
+    const url = new URL(tab.url);
+    // Do not carry an allowed site's evidence across a different-host navigation.
+    if(tab.pendingUrl&&new URL(tab.pendingUrl).hostname!==url.hostname)return null;
+    return url.protocol === "http:" || url.protocol === "https:" ? url.hostname.toLowerCase().replace(/\.$/, "") : null;
+  } catch { return null; }
+}
+async function cycle() {
+  if (running) { pending = true; return; }
+  running = true;
+  try {
+    const settings = await chrome.storage.local.get(["enabled", "key", "app"]);
+    if (!settings.enabled || !keyPattern.test(settings.key ?? "") || !["chrome", "msedge"].includes(settings.app)) {
+      if (timer) { clearInterval(timer); timer = undefined; }
+      await chrome.action.setBadgeText({ text: "" });
+      return;
+    }
+    const app = settings.app;
+    if (!timer) timer = setInterval(() => { void cycle(); }, 1000);
+    const key = await crypto.subtle.importKey("raw", bytes(settings.key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    void fetchRequestedIcon(key,app);
+    const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const response = await post("/probe", { app, nonce, proof: await hmac(key, `probe:${app}:${nonce}`) });
+    if (!response.ok) {
+      await chrome.action.setBadgeText({text:response.status===409?"WAIT":response.status===403?"KEY":"…"});
+      return;
+    }
+    const { grant, proof } = await response.json();
+    if (!/^[a-f0-9]{32}$/.test(grant) || proof !== await hmac(key, `grant:${app}:${nonce}:${grant}`)) throw Error("Unverified local host");
+    // Only after the host proves it is the paired, active Focus session.
+    const host = await sample();
+    if(host===undefined){await chrome.action.setBadgeText({text:"WAIT"});return}
+    const current = await chrome.storage.local.get(["enabled", "key", "app"]);
+    if (!current.enabled || current.key !== settings.key || current.app !== app) return;
+    const result = await post("/report", { app, grant, host, proof: await hmac(key, `report:${app}:${grant}:${host ?? ""}`) });
+    await chrome.action.setBadgeText({ text: result.ok ? (host?"ON":"TAB") : result.status===409?"WAIT":result.status===403?"KEY":"…" });
+  } catch {
+    await chrome.action.setBadgeText({ text: "…" });
+  } finally {
+    running = false;
+    if (pending) { pending = false; void cycle(); }
+  }
+}
+function start() {
+  // Re-establish the wake-up alarm after browser restart or worker eviction.
+  void chrome.alarms.create("smart-focus", { periodInMinutes: 0.5 });
+  void cycle();
+}
+chrome.runtime.onInstalled.addListener(start);
+chrome.runtime.onStartup.addListener(start);
+chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "smart-focus") start(); });
+chrome.storage.onChanged.addListener(start);
+chrome.tabs.onActivated.addListener(() => { void cycle(); });
+chrome.tabs.onUpdated.addListener((_id, change, tab) => { if ((tab.active && (change.url || change.status))||change.favIconUrl) void cycle(); });
+chrome.windows.onFocusChanged.addListener(() => { void cycle(); });
+chrome.action.onClicked.addListener(() => { void chrome.runtime.openOptionsPage(); });
+start();

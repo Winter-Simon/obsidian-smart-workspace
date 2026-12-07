@@ -1,6 +1,6 @@
 {
   "name": "smart-workspace-desktop",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",

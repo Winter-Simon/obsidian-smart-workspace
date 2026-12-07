@@ -627,6 +627,10 @@ export default class IsolatedTodoPlugin extends Plugin {
           await host.updateFocusProductSettings(patch, beforeSave);
         },
         status: () => this.legacyProjectHost?.smartFocusBrowserStatus() ?? "off",
+        openExtensionFolder: async () => {
+          const folder = join(this.environmentRoot, this.manifest.dir ?? join(this.app.vault.configDir, 'plugins', this.manifest.id), 'extensions', 'smart-focus');
+          return require('electron').shell.openPath(folder);
+        },
         resourceTodoReferences: id => this.smartFocusResourceTodoReferences(id),
         templateTodoReferences: id => this.smartFocusTemplateTodoReferences(id),
         deleteResourceReferences: (id, persistCatalog) => this.smartFocusDeleteResourceReferences(id, persistCatalog),

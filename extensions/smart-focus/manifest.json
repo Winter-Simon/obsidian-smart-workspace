@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Smart WorkSpace · Smart Focus",
+  "version": "0.2.1",
+  "description": "在启用智能专注时，仅向本机 Smart WorkSpace 报告活动网站域名。",
+  "permissions": ["tabs", "storage", "alarms", "favicon"],
+  "host_permissions": ["http://127.0.0.1:47831/*", "http://127.0.0.1:47832/*"],
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "action": { "default_title": "Smart Focus" }
+}

@@ -9,6 +9,11 @@ const manifest = JSON.parse(await readFile('manifest.json', 'utf8'));
 const output = join('build', manifest.id);
 const assets = join(output, 'assets');
 await mkdir(assets, { recursive: true });
+const extension = join('extensions', 'smart-focus');
+await mkdir(join(output, extension), { recursive: true });
+for (const file of ['manifest.json', 'background.js', 'options.html', 'options.js', 'README.md']) {
+  await copyFile(join(extension, file), join(output, extension, file));
+}
 const guide = await readFile('README.md', 'utf8');
 const main = await esbuild.build({
   metafile: true, entryPoints: ['src/dev/todo-standalone-plugin.ts'],

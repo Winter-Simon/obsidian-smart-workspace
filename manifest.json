@@ -1,8 +1,8 @@
 {
   "id": "smart-workspace-desktop",
   "name": "Smart WorkSpace",
-  "version": "2.0.10",
-  "minAppVersion": "1.7.2",
+  "version": "2.0.11",
+  "minAppVersion": "1.15.1",
   "description": "在本地库中管理待办、规划、项目、习惯和专注记录。",
   "author": "Smart WorkSpace",
   "isDesktopOnly": true

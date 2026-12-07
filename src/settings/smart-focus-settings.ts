@@ -15,6 +15,7 @@ export type SmartFocusProductPatch = Partial<Pick<SmartHomepageSettings, SmartFo
 export interface SmartFocusSettingsHost {
   save(patch: SmartFocusProductPatch | (() => SmartFocusProductPatch), beforeSave?: () => void): Promise<void>;
   status(): BrowserBridgeStatus;
+  openExtensionFolder?(): Promise<string>;
   resourceTodoReferences?(id:string):number|null;
   templateTodoReferences?(id:string):number|null;
   deleteResourceReferences?(id:string,saveCatalog:()=>Promise<void>):Promise<number>;
@@ -28,7 +29,7 @@ export const SMART_FOCUS_SETTING_LABELS = {
   smartFocusDeniedSites: ["全局禁止网站", "默认黑名单；每行一个域名，包含其子域。未匹配名单的网站不计入有效专注。"],
   smartFocusCatalog: ["专注策略与资源", "模板、全局默认规则与已注册应用/网站。"],
   smartFocusGraceMs: ["离开容忍期", "0–60 秒，默认 10 秒；确认中断后从离开时刻扣除，返回立即恢复。"],
-  smartFocusBrowserKey: ["浏览器配对", "一次配对，长期有效。加载 extensions/smart-focus 中的扩展并保存密钥；有效专注阶段自动重连。"],
+  smartFocusBrowserKey: ["浏览器配对", "在浏览器扩展管理页开启开发者模式，加载下方目录。复制密钥到扩展选项，启用后点击检测连接。"],
   focusJournalMode: ["专注日记记录", "会话结束时，将摘要写入开始当天的日记，与闪念共用段落。关闭后仍保存专注历史。对下次会话生效。"],
 } as const;
 
@@ -82,6 +83,12 @@ export function mountSmartFocusSettings(
       : status === "waiting" ? "等待扩展／已失联" : "密钥已保存 · 等待专注";
   };
   refresh();
+  if (host.openExtensionFolder) pairing.addButton(button => button.setButtonText("打开扩展目录").onClick(async () => {
+    try {
+      if (!await host.openExtensionFolder!()) return;
+    } catch { /* Show the same recovery guidance when the native shell is unavailable. */ }
+    new Notice("无法打开扩展目录，请解压配套扩展 ZIP，选择其中的 smart-focus 文件夹。");
+  }));
   pairing.addButton(button => button.setButtonText("生成并复制").onClick(async () => {
     const existing = read().smartFocusBrowserKey;
     const key = validBrowserKey(existing) ? existing

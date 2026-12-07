@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Smart Focus · 配对</title>
+<style>
+body { font: 15px system-ui, sans-serif; max-width: 560px; margin: 36px auto; padding: 0 20px; line-height: 1.6; }
+label { display: block; margin: 16px 0; }
+input[type=password] { width: 100%; box-sizing: border-box; padding: 8px; }
+button, select { padding: 6px 12px; }
+</style>
+<h2>Smart Focus · 配对</h2>
+<p>仅在本机 Smart WorkSpace 开启智能专注并要求网站追踪时，报告活动 HTTP(S) 域名。不会发送完整网址、网页正文或浏览历史。</p>
+<label>浏览器
+  <select id="app"><option value="chrome">Chrome</option><option value="msedge">Edge</option></select>
+</label>
+<label>配对密钥（从 Smart WorkSpace 设置复制）
+  <input id="key" type="password" autocomplete="off" spellcheck="false">
+</label>
+<label><input type="checkbox" id="enabled"> 启用本机配对</label>
+<button id="save">保存</button>
+<p id="status" role="status"></p>
+<p>ON：域名报告成功；WAIT：浏览器尚未处于有效前台；KEY：配对验证失败；TAB：当前标签不能识别；…：等待主机或连接失败。隐私窗口及非网页标签不识别。</p>
+<p>资源设置中主动获取图标时，可读取指定已打开网站的本地图标缓存，不发送完整网址或浏览记录。</p>
+<script src="options.js"></script>
+</html>

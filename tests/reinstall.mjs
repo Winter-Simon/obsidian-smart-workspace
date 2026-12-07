@@ -44,7 +44,23 @@ try {
   assert.equal(reinstall.runtime.query.read().length, 0);
   await reinstall.runtime.submit({ commandId: 'example', expectedHeads: null,
     request: { kind: 'create', input: { todoId: 'example', title: 'Example', scheduledDate: null, projectId: null } } });
+  await reinstall.runtime.submit({ commandId: 'example-complete', expectedHeads: reinstall.runtime.revision('example'),
+    request: { kind: 'complete', todoId: 'example', targetId: 'example', completed: true, at: new Date().toISOString() } });
+  const expected = structuredClone(reinstall.runtime.query.read());
+  assert.equal(expected[0].completed, true);
   await reinstall.runtime.close();
+  const confirmations = join(process.env.LOCALAPPDATA, 'SmartWorkSpace', 'SingleMachineTodo');
+  const backup = join(sandbox, 'backup');
+  await fs.mkdir(backup);
+  await fs.cp(root, join(backup, 'vault'), { recursive: true });
+  await fs.cp(confirmations, join(backup, 'confirmations'), { recursive: true });
+  await fs.rename(root, join(sandbox, 'pre-restore-vault'));
+  await fs.rename(confirmations, join(sandbox, 'pre-restore-confirmations'));
+  await fs.cp(join(backup, 'vault'), root, { recursive: true });
+  await fs.cp(join(backup, 'confirmations'), confirmations, { recursive: true });
+  const restored = await start();
+  assert.deepEqual(restored.runtime.query.read(), expected);
+  await restored.runtime.close();
   await fs.rename(binding, join(sandbox, 'second-binding'));
   const recovered = await start();
   assert.equal(recovered.runtime.query.read()[0].title, 'Example');
@@ -53,7 +69,7 @@ try {
   await fs.rename(data, join(sandbox, 'confirmed-data'));
   await assert.rejects(start, /已有待办写入/);
   assert.equal(await adapter.exists('.smart-workspace/todos'), false);
-  console.log('PASS fresh install, empty reinstall, confirmed history replay, refusal with missing history');
+  console.log('PASS fresh install, empty reinstall, full backup restore with completion, confirmed history replay, refusal with missing history');
 } finally {
   process.env.LOCALAPPDATA = profile;
   await fs.rm(sandbox, { recursive: true, force: true });
