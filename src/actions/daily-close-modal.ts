@@ -676,10 +676,11 @@ export class DailyCloseModal extends Modal {
   }
 
   private autoGrowEvent(input: HTMLTextAreaElement): void {
-    input.setCssStyles({ height: "auto" });
+    input.classList.add("sws-measure-text-height");
     const max = 220;
     const actual = input.scrollHeight + 1;
     input.style.height = Math.min(max, Math.max(30, actual)) + "px";
+    input.classList.remove("sws-measure-text-height");
     input.style.overflowY = actual > max ? "auto" : "hidden";
   }
 
@@ -687,9 +688,10 @@ export class DailyCloseModal extends Modal {
     const view = this.recordInput.ownerDocument.defaultView;
     const max = Math.min(360, Math.max(150, Math.round((view?.innerHeight ?? 800) * .38)));
     if (this.inlineExit) return;
-    this.recordInput.setCssStyles({ height: "auto" });
+    this.recordInput.classList.add("sws-measure-text-height");
     const height = this.recordInput.scrollHeight + 2;
     this.recordInput.style.height = Math.min(max, Math.max(92, height)) + "px";
+    this.recordInput.classList.remove("sws-measure-text-height");
     this.recordInput.style.overflowY = height > max ? "auto" : "hidden";
   }
 

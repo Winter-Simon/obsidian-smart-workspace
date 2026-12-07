@@ -62,7 +62,7 @@ interface OverviewDayState {
 const overviewDayState = new WeakMap<HTMLElement, OverviewDayState>();
 let activeOverviewOverflow: { close: () => void } | undefined;
 type CalendarDeadlineMap = ReadonlyMap<string, CalendarProjectDeadline[]>;
-type CalendarDiaryEntries = Awaited<ReturnType<ReturnType<typeof diaryIndexFor>["entries"]>>;
+type CalendarDiaryEntries = Array<{ file: TodayTodo["file"]; todos: TodayTodo[]; content: string }>;
 export interface CalendarMonthModel {
   anchorMonth: string;
   selectedDate: string;
@@ -288,7 +288,7 @@ async function ensureCalendarDataSnapshot(plugin: SmartHomepagePlugin): Promise<
     plugin.renderInstrumentation.increment("calendar-project-load");
     const projects = await loadProjects(plugin.app, plugin.settings);
     plugin.renderInstrumentation.increment("calendar-vault-read");
-    const entries = [...await diaryIndexFor(plugin.app).entries(plugin.settings)];
+    const entries: CalendarDiaryEntries = [...await diaryIndexFor(plugin.app).entries(plugin.settings)];
     {
       const owned = new Set(entries.map((item) => item.file.basename));
       const sidecarOnlyDates = (await listDailySidecarDates(plugin.app)).filter((date) => !owned.has(date));

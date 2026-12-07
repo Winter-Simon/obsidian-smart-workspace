@@ -31,9 +31,8 @@ export class BackgroundTasks {
 // Plugin bundles are evaluated again on reload. Keep the barrier in the shared
 // realm so a fresh bundle can await writes owned by the previous generation.
 const shutdownKey = Symbol.for('smart-workspace.background-shutdown.v1');
-const shutdownRegistry = globalThis as typeof globalThis & {
-  [key: symbol]: WeakMap<object, Promise<unknown>> | undefined;
-};
+const host = typeof window === "undefined" ? process : window;
+const shutdownRegistry = host as { [shutdownKey]?: WeakMap<object, Promise<unknown>> };
 const closing = shutdownRegistry[shutdownKey] ??= new WeakMap<object, Promise<unknown>>();
 export function recordBackgroundShutdown(owner: object, promise: Promise<unknown>): void {
   // Retain even a completed rejection: the next generation must observe failure

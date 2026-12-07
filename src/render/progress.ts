@@ -63,9 +63,9 @@ export function updateProgress(root: HTMLElement, value: number | null, animate 
   if (!indicator) return;
   const offset = String(100 - percent);
   if (!animate) {
-    indicator.setCssStyles({ transition: "none" });
+    indicator.classList.add("sws-motion-instant");
     indicator.style.strokeDashoffset = offset;
-    window.requestAnimationFrame(() => indicator.style.removeProperty("transition"));
+    indicator.win.requestAnimationFrame(() => indicator.classList.remove("sws-motion-instant"));
   } else {
     indicator.style.strokeDashoffset = offset;
   }

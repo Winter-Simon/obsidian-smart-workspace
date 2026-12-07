@@ -112,9 +112,10 @@ export function renderTodayTaskInspector(
     note.value = initialNote.value;
     const fitNote = () => {
       if (!note.isConnected || !description.open) return;
-      note.setCssStyles({ height: "auto" });
+      note.classList.add("sws-measure-text-height");
       const contentHeight = note.scrollHeight;
       note.style.height = `${Math.max(112, Math.min(contentHeight, 360))}px`;
+      note.classList.remove("sws-measure-text-height");
       note.style.overflowY = contentHeight > 360 ? "auto" : "hidden";
     };
     const status = description.createDiv({ cls: "sws-r1-today-note-status", attr: { "aria-live": "polite" } });

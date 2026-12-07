@@ -143,7 +143,7 @@ export class FocusCheckpointModal extends Modal {
         }
       };
       reflection.addEventListener("keydown", event => {
-        if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+        if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
         event.preventDefault();
         void submit();
       });
@@ -206,10 +206,11 @@ export class FocusTargetReachedModal extends Modal {
 }
 function bindAutoGrow(textarea: HTMLTextAreaElement): void {
   const grow = () => {
-    textarea.setCssStyles({ height: "auto" });
+    textarea.classList.add("sws-measure-text-height");
     const max = 132;
     const scroll = Number(textarea.scrollHeight) || 44;
     textarea.style.height = `${Math.min(max, Math.max(44, scroll))}px`;
+    textarea.classList.remove("sws-measure-text-height");
     textarea.style.overflowY = scroll > max ? "auto" : "hidden";
   };
   textarea.addEventListener("input", grow);

@@ -9,7 +9,7 @@ import type { SmartHomepageSettings } from "../settings";
 import { addDays, diaryDatePath, formatDate, lastNDates, todayDateOnly, parseDateOnly } from "../utils/date";
 import { appendUnderHeading, countMeaningfulLines, extractSectionLines, findHeadingSection, setTaskCompletion } from "../utils/markdown";
 import { ensureTodayTodoStableIds, parseTodayTodosCore, locateTodoTask } from "./todo-parse";
-import type { SubTodoDetailsValue, TodoDetailsValue, TodoLocator, TodoQuantity, TodaySubTodo, TodayTodo } from "./todo-types";
+import type { SubTodoDetailsValue, TodoDetailsValue, TodoFileRef, TodoLocator, TodoQuantity, TodaySubTodo, TodayTodo } from "./todo-types";
 import { expectedDailyTasksForDate, readDailyTaskTemplate } from "./daily-tasks";
 import { habitObligationSatisfied, loadHabitDefinitions, type HabitDefinition } from "./habits";
 import { addTodoStableMarker, appendSubTodoAt, deleteTodoBlock, deleteTodoLine, replaceTodoBlockDetails, replaceTodoLineDetails } from "./todo-edit";
@@ -98,7 +98,7 @@ export interface WeekDiaryDay {
 
 export interface TodoReminderTarget {
   key: string;
-  file: TFile;
+  file: TodoFileRef;
   line: number;
   text: string;
   reminderAt: string;
@@ -222,7 +222,7 @@ async function reconcileDailyTasksInFile(
     const path = diaryPathForDailyTodo(settings, date);
     const raw = `${settings.todoHeading}\n${task.raw}\n`;
     const normalized = ensureTodayTodoStableIds(raw, settings.todoHeading, { path }).content;
-    const parsed = parseTodayTodosCore(normalized, settings.todoHeading, { path, basename: date });
+    const parsed = parseTodayTodosCore(normalized, settings.todoHeading, file);
     const todo = parsed[0];
     if (!todo) throw new Error(`Daily task occurrence could not be parsed: ${task.id}`);
     const item = dailyTodoFromParsed(todo, normalized.split(/\r?\n/));
@@ -440,9 +440,11 @@ export const setProjectTodoMetricActual = trackVaultOperation('diary:setProjectT
   requested: number
 ): Promise<ProjectMetricUpdate> {
   assertLegacyTodoWriteAllowed(app.vault.adapter);
+  const file = todo.file;
+  assertMarkdownTodoFile(file);
   let result: ProjectMetricUpdate | null = null;
-  await processLegacyTodoFile(app,todo.file, (content) => {
-    const parsedTodos = parseTodayTodos(content, settings.todoHeading, todo.file);
+  await processLegacyTodoFile(app,file, (content) => {
+    const parsedTodos = parseTodayTodos(content, settings.todoHeading, file);
     const currentTodo = parsedTodos.find((item) => item.sourcePath === todo.sourcePath && item.scheduleDate === todo.scheduleDate);
     if (!currentTodo) return content;
     const prefix = kind === "input" ? "输入 ·" : "输出 ·";
@@ -572,7 +574,7 @@ export const placeTodayTodo = trackVaultOperation('diary:placeTodayTodo', async 
   await processLegacyTodoFile(app,moving.file, (content) => placeTopLevelTodo(content, settings.todoHeading, moving.stableId!, target.stableId!, placement));
 });
 
-export const reorderTodaySubTodo = trackVaultOperation('diary:reorderTodaySubTodo', async function reorderTodaySubTodo(app: App, settings: SmartHomepageSettings, file: TFile, todo: TodaySubTodo, direction: TodoMoveDirection, ownerId?: string): Promise<void> {
+export const reorderTodaySubTodo = trackVaultOperation('diary:reorderTodaySubTodo', async function reorderTodaySubTodo(app: App, settings: SmartHomepageSettings, file: TodoFileRef, todo: TodaySubTodo, direction: TodoMoveDirection, ownerId?: string): Promise<void> {
   assertLegacyTodoWriteAllowed(app.vault.adapter);
   const sidecarOwner = ownerId && todo.stableId ? { date: file.basename, ownerId } :
     await findDailyTodoChildOwner(app, settings, file, todo.stableId);
@@ -586,6 +588,7 @@ export const reorderTodaySubTodo = trackVaultOperation('diary:reorderTodaySubTod
     });
     return;
   }
+  assertMarkdownTodoFile(file);
   await processLegacyTodoFile(app,file, (content) => reorderSiblingSubTodo(content, todo.line, direction));
 });
 
@@ -621,7 +624,7 @@ export const updateTodayTodoDetails = trackVaultOperation('diary:updateTodayTodo
   });
 });
 
-export const updateTodaySubTodoDetails = trackVaultOperation('diary:updateTodaySubTodoDetails', async function updateTodaySubTodoDetails(app: App, settings: SmartHomepageSettings, file: TFile, parentText: string, todo: TodaySubTodo, value: SubTodoDetailsValue, ownerId?: string): Promise<void> {
+export const updateTodaySubTodoDetails = trackVaultOperation('diary:updateTodaySubTodoDetails', async function updateTodaySubTodoDetails(app: App, settings: SmartHomepageSettings, file: TodoFileRef, parentText: string, todo: TodaySubTodo, value: SubTodoDetailsValue, ownerId?: string): Promise<void> {
   assertLegacyTodoWriteAllowed(app.vault.adapter);
   const sidecarOwner = ownerId && todo.stableId ? { date: file.basename, ownerId } :
     await findDailyTodoChildOwner(app, settings, file, todo.stableId);
@@ -635,6 +638,7 @@ export const updateTodaySubTodoDetails = trackVaultOperation('diary:updateTodayS
     return;
   }
   const migrationId = todo.stableId || createTodoStableId();
+  assertMarkdownTodoFile(file);
   await processLegacyTodoFile(app,file, (content) => {
     const target = locateTodoTask(parseTodayTodos(content, settings.todoHeading, file), { id: todo.stableId, filePath: file.path, taskText: todo.text, depth: todo.depth, parentText, lineHint: todo.line });
     if (!target) throw new Error("子待办已变化，修改未写入，请刷新后重试。");
@@ -645,7 +649,7 @@ export const updateTodaySubTodoDetails = trackVaultOperation('diary:updateTodayS
   });
 });
 
-export const deleteTodaySubTodo = trackVaultOperation('diary:deleteTodaySubTodo', async function deleteTodaySubTodo(app: App, settings: SmartHomepageSettings, file: TFile, parentText: string, todo: TodaySubTodo): Promise<void> {
+export const deleteTodaySubTodo = trackVaultOperation('diary:deleteTodaySubTodo', async function deleteTodaySubTodo(app: App, settings: SmartHomepageSettings, file: TodoFileRef, parentText: string, todo: TodaySubTodo): Promise<void> {
   assertLegacyTodoWriteAllowed(app.vault.adapter);
   const sidecarOwner = await findDailyTodoChildOwner(app, settings, file, todo.stableId);
   if (sidecarOwner) {
@@ -656,6 +660,7 @@ export const deleteTodaySubTodo = trackVaultOperation('diary:deleteTodaySubTodo'
     });
     return;
   }
+  assertMarkdownTodoFile(file);
   await processLegacyTodoFile(app,file, (content) => {
     const target = locateTodoTask(parseTodayTodos(content, settings.todoHeading, file), { id: todo.stableId, filePath: file.path, taskText: todo.text, depth: todo.depth, parentText, lineHint: todo.line });
     if (!target) throw new Error("子待办已变化，删除未执行，请刷新后重试。");
@@ -709,7 +714,7 @@ export function createTodoStableId(): string {
   return `todo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export const setTodaySubTodoCompleted = trackVaultOperation('diary:setTodaySubTodoCompleted', async function setTodaySubTodoCompleted(app: App, settings: SmartHomepageSettings, todo: TodaySubTodo & { file: TFile }, completed: boolean, ownerId?: string): Promise<void> {
+export const setTodaySubTodoCompleted = trackVaultOperation('diary:setTodaySubTodoCompleted', async function setTodaySubTodoCompleted(app: App, settings: SmartHomepageSettings, todo: TodaySubTodo & { file: TodoFileRef }, completed: boolean, ownerId?: string): Promise<void> {
   assertLegacyTodoWriteAllowed(app.vault.adapter);
   const sidecarOwner = ownerId && todo.stableId ? { date: todo.file.basename, ownerId } :
     await findDailyTodoChildOwner(app, settings, todo.file, todo.stableId);
@@ -725,8 +730,10 @@ export const setTodaySubTodoCompleted = trackVaultOperation('diary:setTodaySubTo
     });
     return;
   }
-  await processLegacyTodoFile(app,todo.file, (content) => {
-    const target = locateTodoTask(parseTodayTodos(content, settings.todoHeading, todo.file), { id: todo.stableId, taskText: todo.text, depth: todo.depth, parentText: undefined, lineHint: todo.line });
+  const file = todo.file;
+  assertMarkdownTodoFile(file);
+  await processLegacyTodoFile(app,file, (content) => {
+    const target = locateTodoTask(parseTodayTodos(content, settings.todoHeading, file), { id: todo.stableId, taskText: todo.text, depth: todo.depth, parentText: undefined, lineHint: todo.line });
     if (!target || !("parentLine" in target)) throw new Error("子待办已变化，完成状态未写入，请刷新后重试。");
     const lines = setTaskCompletion(content, target.line, completed).split(/\r?\n/);
     syncAncestorTaskCompletion(lines, target.line);
@@ -735,7 +742,7 @@ export const setTodaySubTodoCompleted = trackVaultOperation('diary:setTodaySubTo
   });
 });
 
-export const setTodayTodoQuantity = trackVaultOperation('diary:setTodayTodoQuantity', async function setTodayTodoQuantity(app: App, settings: SmartHomepageSettings, file: TFile, locator: TodoLocator, current: number, total: number): Promise<void> {
+export const setTodayTodoQuantity = trackVaultOperation('diary:setTodayTodoQuantity', async function setTodayTodoQuantity(app: App, settings: SmartHomepageSettings, file: TodoFileRef, locator: TodoLocator, current: number, total: number): Promise<void> {
   assertLegacyTodoWriteAllowed(app.vault.adapter);
   const date = dateFromDailyTodoFile(file, settings);
   const sidecar = date ? await readDailySidecar(app, date) : null;
@@ -755,6 +762,7 @@ export const setTodayTodoQuantity = trackVaultOperation('diary:setTodayTodoQuant
     });
     return;
   }
+  assertMarkdownTodoFile(file);
   await processLegacyTodoFile(app,file, (content) => {
     const parsed = parseTodayTodos(content, settings.todoHeading, file);
     const target = locateTodoTask(parsed, locator);
@@ -773,7 +781,11 @@ export const setTodayTodoQuantity = trackVaultOperation('diary:setTodayTodoQuant
   });
 });
 
-async function findDailyTodoChildOwner(app: App, settings: SmartHomepageSettings, file: TFile, childId?: string): Promise<{ date: string; ownerId: string } | null> {
+function assertMarkdownTodoFile(file: TodoFileRef): asserts file is TFile {
+  if (!(file instanceof TFile)) throw new Error("待办已变化，请刷新后重试。");
+}
+
+async function findDailyTodoChildOwner(app: App, settings: SmartHomepageSettings, file: TodoFileRef, childId?: string): Promise<{ date: string; ownerId: string } | null> {
   const date = dateFromDailyTodoFile(file, settings);
   if (!date || !childId) return null;
   const sidecar = await readDailySidecar(app, date);
@@ -1042,10 +1054,11 @@ export const updateDiarySection = trackVaultOperation('diary:updateDiarySection'
 });
 
 export async function loadDueTodoReminders(app: App, settings: SmartHomepageSettings, now = new Date()): Promise<TodoReminderTarget[]> {
-  return (await todoReminderIndexFor(app).due(settings, now)).flatMap((item) => {
+  return (await todoReminderIndexFor(app).due(settings, now)).map((item) => {
     const file = app.vault.getAbstractFileByPath(item.filePath);
-    const synthetic = { path: item.filePath, basename: item.filePath.split("/").at(-1)?.replace(/\.md$/, "") ?? "" } as TFile;
-    return [{ ...item, file: file instanceof TFile ? file : synthetic }];
+    return { ...item, file: file instanceof TFile ? file : {
+      path: item.filePath, basename: item.filePath.split("/").at(-1)?.replace(/\.md$/, "") ?? ""
+    } };
   });
 }
 

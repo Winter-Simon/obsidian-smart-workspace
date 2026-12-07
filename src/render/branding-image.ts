@@ -33,14 +33,14 @@ export function loadBrandingImage(
   image.dataset.smartBrandingSource = source;
   image.removeAttribute("data-smart-fallback-applied");
   clearBrandingOrientation(container, image);
-  image.setCssStyles({ opacity: "0" });
+  image.classList.add("sws-branding-loading");
 
   const load = (candidate: string, isFallback: boolean): void => {
     image.dataset.smartBrandingSource = candidate;
     image.onload = () => {
       if (image.dataset.smartBrandingGeneration !== generation || image.dataset.smartBrandingSource !== candidate) return;
       applyBrandingOrientation(container, image, image.naturalWidth, image.naturalHeight);
-      image.style.removeProperty("opacity");
+      image.classList.remove("sws-branding-loading");
     };
     image.onerror = () => {
       if (image.dataset.smartBrandingGeneration !== generation || image.dataset.smartBrandingSource !== candidate) return;

@@ -153,7 +153,7 @@ export function createInspectorDescriptionDraftSession(
       const onEnd = () => { record.composing = false; schedule(record); };
       const onBlur = () => { if (!record.composing) void save(record); };
       const onKey = (event: KeyboardEvent) => {
-        if (record.composing || event.isComposing || event.keyCode === 229) return;
+        if (record.composing || event.isComposing || event.key === 'Process') return;
         if (event.key !== 'Escape') return;
         event.preventDefault(); event.stopPropagation();
         if (record.saving || record.error || port.failed(id)) return;

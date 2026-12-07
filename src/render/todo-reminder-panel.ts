@@ -42,7 +42,7 @@ function animateReminderDisclosure(fold: HTMLDetailsElement, content: HTMLElemen
     motion?.cancel();
     motion = undefined;
     closing = false;
-    content.style.removeProperty("overflow");
+    content.classList.remove("sws-reminder-animating");
     content.inert = false;
     if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       fold.open = open;
@@ -52,7 +52,7 @@ function animateReminderDisclosure(fold: HTMLDetailsElement, content: HTMLElemen
     const to = open ? content.getBoundingClientRect().height : 0;
     closing = !open;
     content.inert = closing;
-    content.setCssStyles({ overflow: "clip" });
+    content.classList.add("sws-reminder-animating");
     const animation = content.animate(
       [{ height: from + 'px', boxSizing: 'border-box' }, { height: to + 'px', boxSizing: 'border-box' }],
       { duration: 150, easing: 'ease-out', fill: 'both' },
@@ -63,7 +63,7 @@ function animateReminderDisclosure(fold: HTMLDetailsElement, content: HTMLElemen
       fold.open = open;
       closing = false;
       content.inert = false;
-      content.style.removeProperty("overflow");
+      content.classList.remove("sws-reminder-animating");
       motion = undefined;
       animation.cancel();
     };

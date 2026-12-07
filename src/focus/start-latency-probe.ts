@@ -51,7 +51,13 @@ export class FocusStartProbe {
     if (this.stopped) return;
     this.stopped = true;
     if (this.reportDeadline !== undefined) window.clearTimeout(this.reportDeadline);
-    console.info('[SWS Focus start probe]', JSON.stringify({ trial: this.trial, outcome, passiveIncomplete: this.passiveInFlight, stages: this.stages }));
+    try {
+      performance.clearMeasures('sws-focus-start');
+      performance.measure('sws-focus-start', {
+        start: this.start,
+        detail: { trial: this.trial, outcome, passiveIncomplete: this.passiveInFlight, stages: this.stages },
+      });
+    } catch { /* instrumentation only */ }
     for (const { stage } of this.stages) {
       try { performance.clearMarks(`sws-focus-start:${this.trial}:${stage}`); } catch { /* instrumentation only */ }
     }

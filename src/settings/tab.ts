@@ -203,7 +203,6 @@ async function chooseQuickCaptureImage(): Promise<PickedQuickCaptureImage | null
     } | undefined;
     const dialog = remote?.dialog ?? electron?.remote?.dialog ?? electron?.dialog;
     if (dialog?.showOpenDialog) {
-      console.info("[Smart WorkSpace] Quick Capture identity picker opened", { mechanism: "electron" });
       const owner = remote?.getCurrentWindow?.() ?? electron?.remote?.getCurrentWindow?.();
       const result = await dialog.showOpenDialog(owner, {
         properties: ["openFile"],
@@ -216,7 +215,6 @@ async function chooseQuickCaptureImage(): Promise<PickedQuickCaptureImage | null
   } catch (error) {
     console.warn("[Smart WorkSpace] Electron identity picker unavailable; using file input", error);
   }
-  console.info("[Smart WorkSpace] Quick Capture identity picker opened", { mechanism: "file-input" });
   return chooseQuickCaptureImageWithFileInput();
 }
 
@@ -266,7 +264,6 @@ export async function copyQuickCaptureImageBytesIntoVault(app: App, extension: s
   const written = await app.vault.adapter.readBinary(target);
   if (!written.byteLength) throw new Error("图片已写入但内容为空，无法使用。");
   if (written.byteLength !== arrayBuffer.byteLength) throw new Error("图片写入校验失败，字节数不一致。");
-  console.info("[Smart WorkSpace] Quick Capture identity copied", { copyTarget: target, copyResult: "ok" });
   return target;
 }
 
@@ -781,7 +778,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         this.plugin.settings.quickCaptureIdentityMode = "custom";
         void updateIdentityRow();
         await this.persistSettings();
-        console.info("[Smart WorkSpace] Quick Capture identity persisted", { persistedRelativePath: vaultPath });
       };
       imageSetting.addButton((button) => {
         chooseButton = button;

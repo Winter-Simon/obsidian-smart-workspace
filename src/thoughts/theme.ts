@@ -19,7 +19,7 @@ export function readThoughtTheme(doc: Document, settings: Pick<SmartHomepageSett
   // not the homepage's decorative display font. Resolve nested CSS vars on a
   // real element before projecting the value into an isolated BrowserWindow.
   const heading=doc.createElement("h1");
-  heading.setCssStyles({ fontFamily: "var(--h1-font, var(--font-text, sans-serif))" });
+  heading.classList.add("sws-markdown-heading-probe");
   root.appendChild(heading);
   const markdownHeadingFont=win.getComputedStyle(heading).fontFamily||value("--font-text",body.fontFamily);
   const canvas=doc.createElement("canvas");canvas.width=canvas.height=1;const context=canvas.getContext("2d");
@@ -35,7 +35,8 @@ export function readThoughtTheme(doc: Document, settings: Pick<SmartHomepageSett
   // Share embedded / local font declarations only, never inject a host stylesheet wholesale.
   const faces: NonNullable<ThoughtTheme["fontFaces"]>=[];
   for(const sheet of Array.from(doc.styleSheets)) try { for(const rule of Array.from(sheet.cssRules)) {
-    if(rule.type!==5)continue; const style=(rule as CSSFontFaceRule).style, family=style.getPropertyValue("font-family"), source=style.getPropertyValue("src");
+    if (!(rule instanceof win.CSSFontFaceRule)) continue;
+    const style=rule.style, family=style.getPropertyValue("font-family"), source=style.getPropertyValue("src");
     const urls=Array.from(source.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi));
     if(source && urls.every(match=>/^data:(?:font\/|application\/(?:font|x-font))/i.test(match[2])) && source.length<2_000_000 && [result.uiFont,result.textFont,result.titleFont].some(font=>font.includes(family.replace(/["']/g,""))))faces.push({family,source,weight:style.getPropertyValue("font-weight")||"normal",style:style.getPropertyValue("font-style")||"normal"});
   }} catch {/* inaccessible third-party stylesheets */}

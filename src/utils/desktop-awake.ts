@@ -10,8 +10,10 @@ const leaseKey = Symbol.for("smart-workspace.desktop-awake");
 /** Focus and thought windows share the same renderer owner; only the final release restores it. */
 export function keepDesktopOwnerAwake(contents?: DesktopWebContents | null): () => void {
   if (!contents?.getBackgroundThrottling) return () => {};
-  const global = globalThis as typeof globalThis & { [key: symbol]: Map<unknown, AwakeLease> };
-  const leases = global[leaseKey] ??= new Map<unknown, AwakeLease>();
+  // The renderer that owns the web contents stays fixed as popout focus changes.
+  const host = typeof window === "undefined" ? process : window;
+  const registry = host as { [leaseKey]?: Map<unknown, AwakeLease> };
+  const leases = registry[leaseKey] ??= new Map<unknown, AwakeLease>();
   const key = contents.id ?? contents;
   let lease = leases.get(key);
   if (!lease) {

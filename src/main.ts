@@ -9,12 +9,13 @@ import { OptimisticSave } from "./utils/optimistic-save";
 import { syncCompletedTodoVisibility } from "./render/modules/todos";
 import { normalizeCalendarReviewLayers } from "./data/calendar-review";
 import { patchTodayFocus, patchTodayMainlineProjection, refreshTodayFocusHistory } from "./render/workspace";
-import { FileSystemAdapter, ItemView, MarkdownRenderChild, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
+import { FileSystemAdapter, ItemView, MarkdownRenderChild, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, View, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
 import {
   cloneDefaultSettings,
   DEFAULT_SETTINGS,
   LegacySmartModuleLayout,
   migrateSettingsData,
+  normalizeLegacyCalendarSettings,
   normalizeModuleLayout,
   normalizeCalendarSplitRatio,
   normalizeCalendarWeekCardWidth,
@@ -440,6 +441,7 @@ export default class SmartHomepagePlugin extends Plugin {
   homepageRequestSequence = 0;
   statisticsRequestSequence = 0;
   private primaryRouteNavigationGeneration = 0;
+  private readonly modalDocuments = new Set<Document>();
   private renderedRoots = new Set<HTMLElement>();
   private lazyRootRefresh = new LazyRootRefreshState<HTMLElement, SmartModuleId>();
   private navigationEventRoots = new WeakSet<HTMLElement>();
@@ -620,7 +622,7 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private initializeFocusHostFlashnoteCapture(): void {
-    this.applyModalOpacity();
+    this.registerModalOpacity();
     this.flashnoteCaptureWindow = new FlashnoteCaptureWindowController(
       resolveFocusedFlashnoteRuntime(),
       createFlashnotePendingToken,
@@ -787,7 +789,7 @@ export default class SmartHomepagePlugin extends Plugin {
         publish(true);
       }
     } catch (error) { console.error("[Smart WorkSpace] Cyberboss bridge initialization unavailable", error); }
-    this.applyModalOpacity();
+    this.registerModalOpacity();
     this.flashnoteCaptureWindow = new FlashnoteCaptureWindowController(
       resolveFocusedFlashnoteRuntime(),
       createFlashnotePendingToken,
@@ -1032,7 +1034,8 @@ export default class SmartHomepagePlugin extends Plugin {
     this.workspaceFocusBridge?.dispose();
     this.workspaceFocusBridge = null;
     this.focusCoordinator?.dispose();
-    document.body.style.removeProperty("--sws-modal-opacity");
+    for (const doc of this.modalDocuments) doc.body.style.removeProperty("--sws-modal-opacity");
+    this.modalDocuments.clear();
     clearNotificationContexts();
     this.renderedRoots.forEach((root) => this.unregisterRoot(root));
     this.renderedRoots.clear();
@@ -1169,7 +1172,7 @@ export default class SmartHomepagePlugin extends Plugin {
     for (const key of Object.keys(defaults) as (keyof SmartHomepageSettings)[]) {
       if (Object.prototype.hasOwnProperty.call(candidate, key)) Object.defineProperty(recognized, key, { value: Reflect.get(candidate, key), enumerable: true });
     }
-    this.settings = this.normalizeSettings({ ...defaults, ...recognized });
+    this.settings = this.normalizeSettings({ ...defaults, ...recognized, ...normalizeLegacyCalendarSettings(recognized) });
     await this.saveSettings();
     await this.refreshHomepage();
   }
@@ -2979,11 +2982,8 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private isRootActive(root: HTMLElement): boolean {
-    const activeLeaf = this.app.workspace.activeLeaf;
-    if (!activeLeaf) return false;
-    const container = (activeLeaf.view as ItemView & { containerEl?: HTMLElement }).containerEl
-      ?? (activeLeaf as WorkspaceLeaf & { containerEl?: HTMLElement }).containerEl;
-    return Boolean(container?.contains(root));
+    const view = this.app.workspace.getActiveViewOfType(View);
+    return view?.containerEl.contains(root) ?? false;
   }
 
   private markRootModulesDirty(root: HTMLElement, moduleIds: Iterable<SmartModuleId>): void {
@@ -3026,8 +3026,8 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private handlePrimaryTabShortcut(event: KeyboardEvent): void {
-    const view = this.app.workspace.activeLeaf?.view;
-    if (!(view instanceof SmartHomepageView)) return;
+    const view = this.app.workspace.getActiveViewOfType(SmartHomepageView);
+    if (!view) return;
     cyclePrimaryRibbon(event, view.contentEl, this.workspaceLevel, this.primaryRibbonNavigation, next => void this.setWorkspaceLevel(next));
   }
 
@@ -3407,7 +3407,7 @@ export default class SmartHomepagePlugin extends Plugin {
       () => void (action === "review" ? this.revealReview() : this.revealHomepage())
     );
     if (!result.system && result.reason) {
-      console.info(`[Smart WorkSpace] notification fallback: ${result.reason}`);
+      console.warn(`[Smart WorkSpace] notification fallback: ${result.reason}`);
     }
   }
 
@@ -4522,7 +4522,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
   private achievementNotificationHost(): AchievementNotificationHost {
     const activeRoot = this.connectedRoots().find((root) => this.isRootActive(root));
-    const documentRef = activeRoot?.ownerDocument ?? document;
+    const documentRef = activeRoot?.ownerDocument ?? activeDocument;
     return { host: documentRef.body };
   }
 
@@ -4606,7 +4606,7 @@ export default class SmartHomepagePlugin extends Plugin {
     }).open();
   }
 
-  async completeSubTodo(file: TFile, todo: TodaySubTodo, completed: boolean,
+  async completeSubTodo(file: TodayTodo["file"], todo: TodaySubTodo, completed: boolean,
     options: { skipTodaySurfaceRefresh?: boolean; ownerId?: string } = {}): Promise<void> {
     if (!this.isCalendarStreakGraceActive(file.basename) && await this.isPathClosed(file.path)) throw new Error("该日期已收卷，子待办状态未保存。");
     this.beginManagedWrite(file.path);
@@ -4786,7 +4786,7 @@ export default class SmartHomepagePlugin extends Plugin {
     }).open();
   }
 
-  confirmDeleteSubTodo(file: TFile, parentText: string, todo: TodaySubTodo): void {
+  confirmDeleteSubTodo(file: TodayTodo["file"], parentText: string, todo: TodaySubTodo): void {
     new ConfirmActionModal(this.app, "删除子待办", `确认删除“${todo.text}”？`, "确认删除", async () => {
       if (await this.isPathClosed(file.path)) return;
       this.beginManagedWrite(file.path);
@@ -4908,7 +4908,7 @@ export default class SmartHomepagePlugin extends Plugin {
     return true;
   }
 
-  async moveSubTodoInQueue(file: TFile, todo: TodaySubTodo, direction: "up" | "down",
+  async moveSubTodoInQueue(file: TodayTodo["file"], todo: TodaySubTodo, direction: "up" | "down",
     options: { skipTodaySurfaceRefresh?: boolean; ownerId?: string } = {}): Promise<void> {
     if (await this.isPathClosed(file.path)) return;
     this.beginManagedWrite(file.path);
@@ -5940,7 +5940,7 @@ export default class SmartHomepagePlugin extends Plugin {
   private async showHealthCheck(): Promise<void> {
     const report = await runWorkspaceHealthCheck(this.app, this.settings);
     new HealthCheckModal(this.app, report.findings, () => void this.confirmRepairDuplicateProjectIds(), () => void this.confirmSyncHistoricalProjectCompletions()).open();
-    console.info("[Smart WorkSpace] health check", report);
+    console.debug("[Smart WorkSpace] health check", report);
   }
 
   private async confirmRepairDuplicateProjectIds(): Promise<void> {
@@ -6187,7 +6187,7 @@ export default class SmartHomepagePlugin extends Plugin {
       customExists
     });
     if ((window as unknown as { SMART_WORKSPACE_DEBUG?: boolean }).SMART_WORKSPACE_DEBUG === true) {
-      console.info("[Smart WorkSpace] quick capture identity resolution", {
+      console.debug("[Smart WorkSpace] quick capture identity resolution", {
         identityMode: this.settings.quickCaptureIdentityMode,
         configuredRelativePath: custom,
         managedExists: customExists,
@@ -6404,7 +6404,6 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.calendarWeekPastMode = (["schedule", "record", "future"].includes(String(settings.calendarWeekPastMode))
       ? String(settings.calendarWeekPastMode)
       : DEFAULT_SETTINGS.calendarWeekPastMode) as SmartHomepageSettings["calendarWeekPastMode"];
-    settings.calendarHidePastTaskMarkers = settings.calendarHidePastTaskMarkers !== false;
     settings.opinionFolder = normalizePath(String(settings.opinionFolder ?? DEFAULT_SETTINGS.opinionFolder).trim() || DEFAULT_SETTINGS.opinionFolder);
     settings.notificationAppName = normalizeNotificationAppName(String(settings.notificationAppName ?? DEFAULT_SETTINGS.notificationAppName));
     settings.notificationImagePath = isNotificationImagePath(String(settings.notificationImagePath ?? ""))
@@ -6536,8 +6535,25 @@ export default class SmartHomepagePlugin extends Plugin {
     return settings;
   }
 
+  private registerModalOpacity(): void {
+    const workspace = this.app.workspace;
+    this.modalDocuments.add(workspace.rootSplit.doc);
+    workspace.iterateAllLeaves(leaf => { this.modalDocuments.add(leaf.getContainer().doc); });
+    this.applyModalOpacity();
+    this.registerEvent(workspace.on("window-open", win => {
+      this.modalDocuments.add(win.doc);
+      win.doc.body.style.setProperty("--sws-modal-opacity", `${this.settings.modalOpacity}%`);
+    }));
+    this.registerEvent(workspace.on("window-close", win => {
+      win.doc.body.style.removeProperty("--sws-modal-opacity");
+      this.modalDocuments.delete(win.doc);
+    }));
+  }
+
   private applyModalOpacity(): void {
-    document.body.style.setProperty("--sws-modal-opacity", `${this.settings.modalOpacity}%`);
+    for (const doc of this.modalDocuments) {
+      doc.body.style.setProperty("--sws-modal-opacity", `${this.settings.modalOpacity}%`);
+    }
   }
 
   private clampSetting(value: unknown, min: number, max: number, fallback: number): number {

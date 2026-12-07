@@ -25409,3 +25409,19 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
   visibility:hidden;
   pointer-events:none;
 }
+
+/* Temporary layout measurements must override the previous measured inline size. */
+.sws-measure-text-height { height: auto !important; }
+.sws-measure-choice-height { max-height: none !important; }
+.sws-project-description-input { resize: none; }
+.sws-branding-loading { opacity: 0; }
+.sws-tooltip-measuring { visibility: hidden; }
+.sws-reminder-animating { overflow: clip; }
+.sws-today-clock-picker { overflow-y: auto; }
+.sws-markdown-heading-probe { font-family: var(--h1-font, var(--font-text, sans-serif)); }
+.sws-motion-instant { transition: none !important; }
+.sws-motion-at-rest { transform: translate3d(0, 0, 0) !important; }
+.is-planner-dragging .is-planner-drag-source { opacity: 0 !important; pointer-events: none !important; cursor: grabbing; }
+.sws-queue-motion { will-change: transform !important; }
+.sws-queue-motion.is-queue-dragging { position: relative !important; z-index: 5 !important; }
+.sws-queue-measuring { transform: none !important; }

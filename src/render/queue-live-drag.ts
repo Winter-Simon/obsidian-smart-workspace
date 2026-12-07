@@ -70,9 +70,6 @@ export interface QueueLiveDragOptions<T> {
 interface InlineMotionSnapshot {
   transform: string;
   transition: string;
-  willChange: string;
-  position: string;
-  zIndex: string;
 }
 
 interface QueueRow<T> extends QueueLiveDragEntry<T> {
@@ -179,9 +176,6 @@ function scrollViewport(container: HTMLElement, ownerWindow: Window): { top: num
 function restoreInlineMotion(element: HTMLElement, snapshot: InlineMotionSnapshot): void {
   element.style.transform = snapshot.transform;
   element.style.transition = snapshot.transition;
-  element.style.willChange = snapshot.willChange;
-  element.style.position = snapshot.position;
-  element.style.zIndex = snapshot.zIndex;
 }
 
 /**
@@ -264,12 +258,13 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         const target = plan ? rows.find(item => item.item === plan.target)?.element : null;
         if (plan && !target) return;
         const positions = new Map(rows.map(item => [item.element, item.element.getBoundingClientRect().top]));
-        row.setCssStyles({ transform: "none" });
+        row.classList.add("sws-queue-measuring");
         if (target) list.insertBefore(row, plan!.placement === "before" ? target : target.nextSibling);
         else list.insertBefore(row, originalNext?.parentNode === list ? originalNext : null);
         options.onLiveOrderChange?.();
         // Dragged row remains attached to the cursor even while its DOM slot moves.
         const newTop = row.getBoundingClientRect().top;
+        row.classList.remove("sws-queue-measuring");
         row.style.transform = `translate3d(0, ${rows[sourceIndex].top - newTop + pointerY - startY + currentScrollDelta()}px, 0)`;
         if (!reduced) for (const item of rows) {
           if (item.element === row || !item.element.isConnected || typeof item.element.animate !== "function") continue;
@@ -306,8 +301,9 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       applyInsertion(canDropHere() ? queueInsertionIndex(centerY, rowMidpoints(), sourceIndex) : sourceIndex);
       if (options.liveDomReorder) {
         // Use a layout coordinate, not the currently transformed visual top.
-        row.setCssStyles({ transform: "none" });
+        row.classList.add("sws-queue-measuring");
         const layoutTop = row.getBoundingClientRect().top;
+        row.classList.remove("sws-queue-measuring");
         row.style.transform = `translate3d(0, ${rows[sourceIndex].top - layoutTop + pointerY - startY + currentScrollDelta()}px, 0)`;
       } else {
         row.style.transform = `translate3d(0, ${pointerY - startY + currentScrollDelta()}px, 0)`;
@@ -331,14 +327,15 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       const duration = !options.liveDomReorder && animate && !reduced ? QUEUE_SIBLING_MOTION_MS : 0;
       rows.forEach((item) => {
         item.element.style.transition = duration ? `transform ${duration}ms cubic-bezier(0.2, 0.8, 0.2, 1)` : "none";
-        item.element.setCssStyles({ transform: "translate3d(0, 0, 0)" });
+        item.element.classList.remove("sws-queue-measuring");
+        item.element.classList.add("sws-motion-at-rest");
         item.element.classList.remove("is-live-displaced");
       });
       const cleanup = () => {
         rows.forEach((item) => {
           const snapshot = snapshots.get(item.element);
           if (snapshot) restoreInlineMotion(item.element, snapshot);
-          item.element.classList.remove("is-queue-dragging");
+          item.element.classList.remove("is-queue-dragging", "sws-queue-motion", "sws-motion-at-rest", "sws-motion-instant");
           item.element.removeAttribute("aria-grabbed");
         });
         for (const owner of overflowOwners) owner.classList.remove("sws-drag-within");
@@ -411,12 +408,9 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       rows.forEach((item) => {
         snapshots.set(item.element, {
           transform: item.element.style.transform,
-          transition: item.element.style.transition,
-          willChange: item.element.style.willChange,
-          position: item.element.style.position,
-          zIndex: item.element.style.zIndex
+          transition: item.element.style.transition
         });
-        item.element.setCssStyles({ willChange: "transform" });
+        item.element.classList.add("sws-queue-motion");
         item.element.style.transition = reduced || options.liveDomReorder || item.element === row
           ? "none" : `transform ${QUEUE_SIBLING_MOTION_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
       });
@@ -424,7 +418,6 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       list.classList.add("is-queue-live-dragging");
       row.classList.add("is-queue-dragging");
       row.setAttribute("aria-grabbed", "true");
-      row.setCssStyles({ position: "relative", zIndex: "5" });
       ownerDocument.getSelection()?.removeAllRanges();
       try { row.setPointerCapture(pointerId); } catch { /* Document listeners remain the fallback. */ }
       scrollContainer.addEventListener("scroll", onScroll, { passive: true });
@@ -493,8 +486,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
           const originalNext = row.nextSibling;
           // Only this sibling group moves. There is no store write until onCommit.
           rows.forEach(item => {
-            item.element.setCssStyles({ transition: "none" });
-            item.element.setCssStyles({ transform: "none" });
+            item.element.classList.add("sws-motion-instant", "sws-queue-measuring");
           });
           const first = new Map(rows.map(item => [item.element, item.element.getBoundingClientRect().top]));
           list.insertBefore(row, plan.placement === "before" ? target : target.nextSibling);

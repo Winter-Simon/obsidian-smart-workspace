@@ -77,7 +77,7 @@ export function sidecarPathForTodo(todo: TodayTodo): string | null {
 function projectDailyTodo(todo: DailyTodo, date: string, path: string, line: number): TodayTodo {
   // TodayTodo's file is a compatibility locator for UI/focus identity. No Vault
   // operation may use it when storage === "daily-sidecar".
-  const file = { path, basename: date, name: `${date}.md`, extension: "md" } as TFile;
+  const file = { path, basename: date, name: `${date}.md`, extension: "md" };
   const children: TodaySubTodo[] = todo.children.map((child, index) => ({
     stableId: child.id, weight: child.weight, line: index, parentLine: line, depth: child.depth,
     text: child.title, completed: child.completed, quantity: child.quantity

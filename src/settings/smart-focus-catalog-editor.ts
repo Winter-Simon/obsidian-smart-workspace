@@ -51,9 +51,19 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
     const count=host.templateTodoReferences?.(template.id);
     if(count==null){fail("无法核查待办引用，暂不能安全删除。");return}
     if(count>0){fail("此模板仍被 "+count+" 个待办引用，请先切换相关待办策略。");return}
-    if(!window.confirm("删除模板 "+template.name+"？模板中的规则将一并删除，历史专注记录不变。"))return;
-    if(host.resourceDeletionBlocked?.()||host.templateTodoReferences?.(template.id)!==0){fail("待办引用或专注状态已改变，请重新核查。");return}
-    void save({...catalog,templates:catalog.templates.filter(t=>t.id!==template.id)},{},()=>{templateEditing=""});
+    const dialog=sfEl(root,"dialog");
+    dialog.setAttribute("aria-label","删除模板");
+    sfEl(dialog,"p","","删除模板 "+template.name+"？模板中的规则将一并删除，历史专注记录不变。");
+    const actions=sfEl(dialog,"div","sws-sf-line");
+    const cancel=btn(actions,"取消",()=>dialog.close());
+    btn(actions,"确认删除",()=>{
+      dialog.close();
+      if(host.resourceDeletionBlocked?.()||host.templateTodoReferences?.(template.id)!==0){fail("待办引用或专注状态已改变，请重新核查。");return}
+      void save({...catalog,templates:catalog.templates.filter(t=>t.id!==template.id)},{},()=>{templateEditing=""});
+    });
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    dialog.showModal();
+    cancel.focus();
   }
   function removeResource(resource:SmartFocusResource,button:HTMLButtonElement){
     if(busy)return;

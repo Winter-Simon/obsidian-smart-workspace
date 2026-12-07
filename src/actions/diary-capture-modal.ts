@@ -70,7 +70,7 @@ export class DiaryRelayModal extends Modal {
   }
 
   private onKeydown(event: KeyboardEvent, key: keyof DiaryPropertyPatchValue, index: number, total: number): void {
-    if (event.isComposing || this.composing || event.keyCode === 229) return;
+    if (event.isComposing || this.composing || event.key === 'Process') return;
     if (event.key === "Escape") {
       event.preventDefault();
       this.close();

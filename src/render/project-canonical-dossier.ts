@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { handleAsyncAction } from "../ui/async-action";
 import { buildProjectSourceFields, buildProjectStatisticFields, createProjectSetupDialog } from './project-data-setup';
 import {createSplitHandle} from './split';
@@ -7,7 +8,7 @@ import { canEditProjectDay, effectiveProjectMetricComparator, formatProjectDeskR
 import { focusMetricObservations, projectFocusSeconds } from "../todo/project-focus-metric";
 import { renderDailyProjectMetricTrend } from "./project-metric-chart";
 import { addDateOnlyDays } from "../utils/date";
-import { Notice, setIcon } from 'obsidian';
+import { type App, Notice, setIcon } from 'obsidian';
 import type SmartHomepagePlugin from '../main';
 import type { ProjectItem } from '../data/projects';
 import type { MetricDefinition, MetricObservation } from '../todo/metric-evaluator';
@@ -38,21 +39,32 @@ const pendingMetricRecords = new WeakMap<TodoWorkspacePresenter, Map<string, Pen
 
 interface ProjectDataViewPrefs { range: ProjectMetricRangeDays; metricId?: string; }
 const PROJECT_DATA_PREFS = "sws:sw043:project-data:";
-function readProjectDataPrefs(key: string, fallback: ProjectDataViewPrefs): ProjectDataViewPrefs {
+function saveViewPreference(app: App, key: string, value: unknown): void {
+  try { app.saveLocalStorage(key, value); } catch { /* preference only */ }
+}
+
+function loadViewPreference(app: App, doc: Document, key: string): unknown {
   try {
-    const raw = localStorage.getItem(PROJECT_DATA_PREFS + key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<ProjectDataViewPrefs>;
-    return {
-      range: parsed.range === 7 || parsed.range === 14 || parsed.range === 30 || parsed.range === null ? parsed.range : fallback.range,
-      metricId: typeof parsed.metricId === "string" ? parsed.metricId : undefined,
-    };
+    const saved: unknown = app.loadLocalStorage(key);
+    if (saved != null) return saved;
+    // Import this key on first use. Older installations used unscoped browser storage.
+    const raw = doc.defaultView?.localStorage.getItem(key);
+    if (raw == null) return null;
+    const legacy: unknown = JSON.parse(raw);
+    saveViewPreference(app, key, legacy);
+    return legacy;
   } catch {
-    return fallback;
+    return null;
   }
 }
-function writeProjectDataPrefs(key: string, prefs: ProjectDataViewPrefs): void {
-  try { localStorage.setItem(PROJECT_DATA_PREFS + key, JSON.stringify(prefs)); } catch { /* preference only */ }
+
+function readProjectDataPrefs(app: App, doc: Document, key: string): ProjectDataViewPrefs {
+  const saved = loadViewPreference(app, doc, key);
+  if (!isRendererRecord(saved)) return { range: 30 };
+  return {
+    range: saved.range === 7 || saved.range === 14 || saved.range === null ? saved.range : 30,
+    metricId: typeof saved.metricId === "string" ? saved.metricId : undefined,
+  };
 }
 
 /** Reuses the existing formal 1.2.17 dossier header, tabs and overview grid.
@@ -71,10 +83,10 @@ export async function renderCanonicalProjectDossier(
   const binding = bindProjectMetadata(data.projects).find(value => value.metadata.file.path === project.file.path);
   const canWriteMetrics = Boolean(binding?.projectId && presenter.runtime.createMetric && !options.readOnly && !presenter.runtime.metricWritesDisabled);
   const v3 = options.v3 === true;
-  const prefsKey = `${project.file.path}|${binding?.projectId ?? "unbound"}`;
-  const prefs = readProjectDataPrefs(prefsKey, { range: 30 });
+  const prefsKey = PROJECT_DATA_PREFS + `${project.file.path}|${binding?.projectId ?? "unbound"}`;
+  const prefs = readProjectDataPrefs(plugin.app, doc, prefsKey);
   let selectedMetricId = options.initialMetricId ?? prefs.metricId;
-  const savePrefs = () => writeProjectDataPrefs(prefsKey, { ...prefs, metricId: selectedMetricId });
+  const savePrefs = () => saveViewPreference(plugin.app, prefsKey, { ...prefs, metricId: selectedMetricId });
   let projectProgressPlan: ProjectProgressPlan = structuredClone(project.phaseOnePlan?.version === 1 || project.phaseOnePlan?.version === 2
     ? project.phaseOnePlan : { version: 1, members: [] });
   const root = parent.createDiv(options.metricsOnly ? `sws-project-v4-data${v3 ? " is-v3" : ""}` : 'sws-project-v4-execution');
@@ -311,8 +323,9 @@ export async function renderCanonicalProjectDossier(
   const metricList = metricRail.createDiv('sws-p3-project-metric-list');
 
   if(v3){const key='sws:project-data:rail',initial=.22;let ratio=initial;
-    try{const stored=Number(root.ownerDocument.defaultView?.localStorage.getItem(key));if(stored>=.18&&stored<=.55)ratio=stored}catch{/* UI preference only */}
-    createSplitHandle(metricLayout,ratio,next=>{try{root.ownerDocument.defaultView?.localStorage.setItem(key,String(next))}catch{/* unavailable */}},{minRatio:.18,maxRatio:.55,minLeftPx:165,minRightPx:350,dividerPx:21,resetRatio:initial,defaultLeftPx:224});
+    const stored = loadViewPreference(plugin.app, doc, key);
+    if (typeof stored === 'number' && stored >= .18 && stored <= .55) ratio = stored;
+    createSplitHandle(metricLayout,ratio,next => saveViewPreference(plugin.app, key, next),{minRatio:.18,maxRatio:.55,minLeftPx:165,minRightPx:350,dividerPx:21,resetRatio:initial,defaultLeftPx:224});
   }
   const metricDetail = metricLayout.createDiv('sws-project-metric-detail');
   let dataDeskView: ReturnType<typeof renderProjectDataDesk> | undefined;

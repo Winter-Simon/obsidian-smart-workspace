@@ -587,7 +587,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   // Escape dismisses the IME candidate first. Intercept before field handlers
   // can discard a draft, while leaving the native IME default action intact.
   root.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && (composingWithin || event.isComposing || event.keyCode === 229)) event.stopPropagation();
+    if (event.key === 'Escape' && (composingWithin || event.isComposing)) event.stopPropagation();
   }, true);
   root.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || !root.classList.contains('is-inspector-open')) return;
@@ -1221,7 +1221,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       editor.addEventListener('click', event => event.stopPropagation());
       editor.addEventListener('compositionstart', () => { composingTitle = true; });
       editor.addEventListener('compositionend', () => { composingTitle = false; });
-      editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.select();
+      editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.key === 'Process') return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.select();
     });
     const focus = button(actions, '开始专注', () => options.onFocus?.(todo.todoId), 'play'); focus.classList.add('sws-r1-task-focus'); focus.disabled = !options.onFocus;
     const projectSchedule = projectScoped ? element('div', host, 'sws-p3-project-row-schedule') : null;
@@ -1319,8 +1319,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     control.value = initial;
     const fit = win.CSS.supports('field-sizing', 'content') ? undefined : () => {
       if (!control.isConnected || !control.clientWidth) return;
-      control.setCssStyles({ height: "auto" });
+      control.classList.add("sws-measure-text-height");
       control.style.height = `${control.scrollHeight + control.offsetHeight - control.clientHeight}px`;
+      control.classList.remove("sws-measure-text-height");
     };
     let observer: ResizeObserver | undefined;
     if (fit) {
@@ -1404,7 +1405,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     taskTitle.addEventListener('compositionend', () => { composingTitle = false; });
     taskTitle.addEventListener('blur', saveTitle);
     taskTitle.addEventListener('keydown', event => {
-      if (composingTitle || event.isComposing || event.keyCode === 229) return;
+      if (composingTitle || event.isComposing || event.key === 'Process') return;
       if (event.key === 'Escape' || event.key === 'Enter') {
         event.preventDefault(); event.stopPropagation();
         if (event.key === 'Escape' && !taskTitle.readOnly) taskTitle.value = currentTitle;
@@ -1547,7 +1548,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     button(childForm, '取消添加子待办', cancelChild, 'x');
     let childComposing = false; childInput.addEventListener('compositionstart', () => { childComposing = true; }); childInput.addEventListener('compositionend', () => { childComposing = false; });
     childInput.addEventListener('keydown', event => {
-      if (event.isComposing || childComposing || event.keyCode === 229) {
+      if (event.isComposing || childComposing || event.key === 'Process') {
         if (event.key === 'Enter') event.preventDefault();
         return;
       }

@@ -1,5 +1,5 @@
 import { findHeadingSection } from "../utils/markdown";
-import type { TodoQuantity, TodaySubTodo, TodayTodo, TodoLocator } from "./todo-types";
+import type { MarkdownTodo, TodoFileRef, TodoQuantity, TodaySubTodo, TodayTodo, TodoLocator } from "./todo-types";
 import { parseTodoLine, parseTodoVisibleText, serializeTodoLine } from "./todo-line";
 
 /**
@@ -8,12 +8,12 @@ import { parseTodoLine, parseTodoVisibleText, serializeTodoLine } from "./todo-l
  * { path, basename } 的轻量对象（结构兼容 TFile 的这些字段）。
  */
 
-export function parseTodayTodosCore<F extends { path: string; basename: string }>(content: string, heading: string, file: F): TodayTodo[] {
+export function parseTodayTodosCore<F extends TodoFileRef>(content: string, heading: string, file: F): MarkdownTodo<F>[] {
   const lines = content.split(/\r?\n/);
   const section = findHeadingSection(content, heading);
   const start = section ? section.startLine + 1 : 0;
   const end = section ? section.endLine : lines.length;
-  const todos: TodayTodo[] = [];
+  const todos: MarkdownTodo<F>[] = [];
   const topTaskRegex = /^(\s*)-\s+\[([ xX])\]\s*(.*)$/;
 
   for (let index = start; index < end; index++) {
@@ -89,7 +89,7 @@ export function parseTodayTodosCore<F extends { path: string; basename: string }
     }
     const source = sourcePath ? "project" : dailyTaskId ? "daily-template" : "ordinary";
     todos.push({
-      file: file as unknown as TodayTodo["file"],
+      file,
       important,
       line: index,
       text: parsed.text,
@@ -203,7 +203,7 @@ function stableHash(value: string): string {
  * 在最新解析结果中按 locator 定位真正的任务行。
  * 行号只是 hint：文件变化后旧 line 可能已指向任务描述或其他行，必须按任务身份重找。
  */
-export function locateTodoTask(todos: TodayTodo[], locator: TodoLocator): TodayTodo | TodaySubTodo | null {
+export function locateTodoTask<T extends TodayTodo | MarkdownTodo<TodoFileRef>>(todos: T[], locator: TodoLocator): T | TodaySubTodo | null {
   if (locator.filePath && todos.some((todo) => todo.file.path !== locator.filePath)) return null;
   const stableId = locator.id?.trim();
   if (stableId) {
@@ -214,13 +214,13 @@ export function locateTodoTask(todos: TodayTodo[], locator: TodoLocator): TodayT
       }
     }
   }
-  const matchTask = (task: { text: string; line: number; depth?: number }, owner: TodayTodo) => {
+  const matchTask = (task: { text: string; line: number; depth?: number }, owner: T) => {
     if (task.text !== locator.taskText) return false;
     if (locator.depth !== undefined && (task.depth ?? 0) !== locator.depth) return false;
     if (locator.parentText !== undefined && owner.text !== locator.parentText) return false;
     return true;
   };
-  const candidates: Array<TodayTodo | TodaySubTodo> = [];
+  const candidates: Array<T | TodaySubTodo> = [];
   for (const todo of todos) {
     if (matchTask(todo, todo)) candidates.push(todo);
     for (const child of todo.children) {

@@ -57,13 +57,14 @@ export interface FinanceTodoMetadata {
 
 export type TodoSource = "ordinary" | "daily-template" | "project";
 
-export interface TodayTodo extends ParsedTask {
+export type TodoFileRef = Pick<TFile, "path" | "basename">;
+export type MarkdownTodo<F extends TodoFileRef = TFile> = TodoFields & { storage?: "markdown"; file: F };
+export type TodayTodo = MarkdownTodo | (TodoFields & { storage: "daily-sidecar"; file: TodoFileRef });
+
+interface TodoFields extends ParsedTask {
   weight?: number;
-  /** Storage routing only; `source` continues to describe business origin. */
-  storage?: "markdown" | "daily-sidecar";
   stableId?: string;
   important: boolean;
-  file: TFile;
   quantity: TodoQuantity | null;
   description: string;
   reminderAt: string;

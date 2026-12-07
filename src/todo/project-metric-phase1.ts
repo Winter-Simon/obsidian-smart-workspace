@@ -160,12 +160,20 @@ export function projectCompletionBlockers(
 
 export type ProjectEvaluationSnapshot = ReturnType<typeof evaluatePhaseOneProject>;
 
-export function projectMetricUnit(definition: MetricDefinition): string {
+/** Fields needed to display a saved metric, including historical definitions. */
+export interface ProjectMetricDisplayDefinition {
+  measurement: string;
+  unitCode?: string | null;
+  windowAggregate?: string;
+  projectPolicy?: { bucket?: string; state?: string } | null;
+}
+
+export function projectMetricUnit(definition: ProjectMetricDisplayDefinition): string {
   const unit = definition.measurement === "duration" ? "分钟" : definition.unitCode ?? "";
   return definition.windowAggregate === "average" ? unit + (definition.projectPolicy?.bucket === "week" ? "/周" : "/日") : unit;
 }
 
-export function projectMetricDisplayValue(definition: MetricDefinition, value: number | boolean | null | undefined): string {
+export function projectMetricDisplayValue(definition: Pick<ProjectMetricDisplayDefinition, "measurement">, value: number | boolean | null | undefined): string {
   if (value === null || value === undefined) return "—";
   return definition.measurement === "duration" ? (Number(value) / 60).toFixed(1)
     : typeof value === "number" ? String(Number(value.toFixed(2))) : String(value);

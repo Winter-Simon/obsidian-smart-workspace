@@ -473,7 +473,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     sourceMidpoints: number[];
     geometry: Map<HTMLElement, ListGeometry>;
     sourceCenterOffset: number;
-    sourceHeight: number; sourceStep: number; sourceOpacity: string; sourcePointerEvents: string;
+    sourceHeight: number; sourceStep: number;
     target: DropTarget | null; markedTarget: DropTarget | null; frame: number;
     moved: boolean; rehit: boolean;
     boardRect: DOMRect; railRect: DOMRect; railToggleRect: DOMRect | null; startScrollLeft: number;
@@ -729,9 +729,6 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       row.style.transform = state.original;
     }
     session.source.classList.remove('is-planner-drag-source');
-    session.source.style.removeProperty("cursor");
-    session.source.style.opacity = session.sourceOpacity;
-    session.source.style.pointerEvents = session.sourcePointerEvents;
     delete root.dataset.dragging;
     const ending = pendingSwallow;
     if (ending) win.setTimeout(() => {
@@ -797,10 +794,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     session.sourceHeight = session.source.offsetHeight;
     const gap = Number.parseFloat(win.getComputedStyle(session.sourceList).rowGap) || 0;
     session.sourceStep = session.sourceHeight + gap;
-    session.source.setCssStyles({ opacity: "0" });
-    session.source.setCssStyles({ pointerEvents: "none" });
     session.source.classList.add('is-planner-drag-source');
-    session.source.setCssStyles({ cursor: "grabbing" });
     // Keep subsequent pointer events on the board while positioning rows from cached geometry.
     try { root.setPointerCapture(session.pointerId); } catch { /* Window listeners also handle synthetic or interrupted input. */ }
     root.classList.add('is-planner-dragging');
@@ -837,7 +831,6 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
         offsetX: 0, offsetY: 0, active: false, ghost: null,
         shifted: new Map(), sourceList, sourceDate,
         sourceRows: [], sourceMidpoints: [], geometry: new Map(), sourceCenterOffset: 0, sourceHeight: 0, sourceStep: 0,
-        sourceOpacity: row.style.opacity, sourcePointerEvents: row.style.pointerEvents,
         target: null, markedTarget: null, frame: 0,
         moved: false, rehit: false,
         boardRect: new DOMRect(), railRect: new DOMRect(), railToggleRect: null, startScrollLeft: 0,
@@ -1008,7 +1001,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     activeEditor = { host: input, dispose() { finished = true; input.remove(); title.hidden = false; } };
     input.addEventListener('blur', () => finish(true));
     input.addEventListener('keydown', event => {
-      if (event.isComposing || event.keyCode === 229) return;
+      if (event.isComposing || event.key === 'Process') return;
       if (event.key === 'Escape' || event.key === 'Enter') {
         event.preventDefault(); event.stopPropagation(); finish(event.key === 'Enter'); title.focus();
       }
@@ -1092,7 +1085,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       estimate.setCustomValidity('');
     });
     estimate.addEventListener('keydown', event => {
-      if (event.isComposing || event.keyCode === 229) return;
+      if (event.isComposing || event.key === 'Process') return;
       if (event.key !== 'Escape' && event.key !== 'Enter') return;
       event.preventDefault(); event.stopPropagation();
       if (event.key === 'Enter' && !validMinutes()) {

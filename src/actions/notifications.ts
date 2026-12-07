@@ -120,7 +120,7 @@ export function captureWindowContext(): NotificationContext {
   const electronWindow = getElectronWindow();
   return {
     wasMinimized: Boolean(electronWindow?.isMinimized?.()),
-    wasFocused: Boolean(electronWindow?.isFocused?.() ?? document.hasFocus())
+    wasFocused: Boolean(electronWindow?.isFocused?.() ?? activeDocument.hasFocus())
   };
 }
 
@@ -151,10 +151,9 @@ export function restoreWindowAfterNotification(context?: NotificationContext | n
 
     if (action === "blur") {
       electronWindow?.blur?.();
-      window.blur();
     }
-  } catch {
-    window.blur();
+  } catch (error) {
+    console.debug("[Smart WorkSpace] notification window restoration unavailable", error);
   }
 }
 
@@ -180,7 +179,7 @@ export async function sendSmartNotification(
     ? cacheNotificationImage(identity.imagePath, identity.fallbackImagePath)
     : {};
   if (cachedImage.reason) {
-    console.info(`[Smart WorkSpace] notification image fallback: ${cachedImage.reason}`);
+    console.warn(`[Smart WorkSpace] notification image fallback: ${cachedImage.reason}`);
   }
   if (preferSystem) {
     const windowsResult = await sendWindowsToast(title, body, effectiveIdentity, cachedImage.uri, activationToken, onInlineCapture, onClick);
@@ -324,8 +323,8 @@ async function sendWindowsToast(
         lines.map((line) => line.trim()).filter(Boolean).forEach((line) => {
           if (line === '{"kind":"ready"}') {
             ready = true;
-            if (identity.action === "flashnote") {
-              console.info(`[Smart WorkSpace] flashnote toast request→ready +${Date.now() - requestedAt}ms`);
+            if (identity.action === "flashnote" && process.env.SMART_CAPTURE_DEBUG === "1") {
+              console.debug(`[Smart WorkSpace] flashnote toast request→ready +${Date.now() - requestedAt}ms`);
             }
             resolve();
             return;

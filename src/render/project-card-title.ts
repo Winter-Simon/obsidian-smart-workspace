@@ -48,7 +48,7 @@ export function mountEditableCardTitle(heading: HTMLElement, label: string, save
   el.addEventListener('compositionstart', () => { composing = true; });
   el.addEventListener('compositionend', () => { composing = false; });
   el.addEventListener('keydown', event => {
-    if (event.isComposing || composing || event.keyCode === 229) return;
+    if (event.isComposing || composing || event.key === 'Process') return;
     if (!editing && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); start(true); }
     else if (editing && (event.key === 'Enter' || event.key === 'Escape')) {
       event.preventDefault(); event.stopPropagation();

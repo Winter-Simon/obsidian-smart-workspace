@@ -115,7 +115,7 @@ export function mountTodoInlineQuantity(parent: HTMLElement, compact = parent.ma
   input.addEventListener('compositionstart', () => { composing = true; });
   input.addEventListener('compositionend', () => { composing = false; });
   input.addEventListener('keydown', event => {
-    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (composing || event.isComposing || event.key === 'Process') return;
     if (event.key === 'Escape') {
       event.stopPropagation(); event.preventDefault();
       draftGeneration++; reset(); input.blur();

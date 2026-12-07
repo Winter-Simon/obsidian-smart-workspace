@@ -1,3 +1,5 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
+import type { ProjectMetricDisplayDefinition } from "../todo/project-metric-phase1";
 import { assertFrontmatter } from "../utils/frontmatter";
 import { propertyText } from "../utils/property-text";
 import { knownContextNote, contextHeader } from "./project-context-files";
@@ -26,6 +28,44 @@ export { normalizeProjectStatus } from "./status";
 
 export type ProjectRetention = "active" | "archived" | "deleted";
 
+interface HistoricalProjectMetric {
+  definition: ProjectMetricDisplayDefinition & { metricId: string; name: string };
+  evaluation?: { value?: number | boolean | null } | null;
+}
+
+interface HistoricalProjectEvaluation {
+  version: 1;
+  recordedAt: string;
+  asOf: string;
+  evaluation?: unknown;
+  blockers?: unknown;
+  metrics: HistoricalProjectMetric[];
+}
+
+function isHistoricalProjectMetric(value: unknown): value is HistoricalProjectMetric {
+  if (!isRendererRecord(value) || !isRendererRecord(value.definition)) return false;
+  const { metricId, name, measurement, unitCode, windowAggregate, projectPolicy } = value.definition;
+  if (typeof metricId !== "string" || typeof name !== "string" || typeof measurement !== "string" ||
+      (unitCode != null && typeof unitCode !== "string") ||
+      (windowAggregate !== undefined && typeof windowAggregate !== "string")) return false;
+  if (projectPolicy != null && (!isRendererRecord(projectPolicy) ||
+      (projectPolicy.bucket !== undefined && typeof projectPolicy.bucket !== "string") ||
+      (projectPolicy.state !== undefined && typeof projectPolicy.state !== "string"))) return false;
+  const evaluation = value.evaluation;
+  return evaluation == null || (isRendererRecord(evaluation) &&
+    (evaluation.value == null || typeof evaluation.value === "number" || typeof evaluation.value === "boolean"));
+}
+
+function isHistoricalProjectEvaluation(value: unknown): value is HistoricalProjectEvaluation {
+  return isRendererRecord(value) && value.version === 1 && typeof value.recordedAt === "string" &&
+    typeof value.asOf === "string" && Array.isArray(value.metrics) && value.metrics.every(isHistoricalProjectMetric);
+}
+
+function lastProjectEvaluation(history: unknown): HistoricalProjectEvaluation | undefined {
+  const last: unknown = Array.isArray(history) ? history.at(-1) : undefined;
+  return isHistoricalProjectEvaluation(last) ? last : undefined;
+}
+
 export interface ProjectItem {
   retention?: ProjectRetention;
   phaseOnePlan?: ProjectProgressPlan;
@@ -50,7 +90,7 @@ export interface ProjectItem {
   completed: boolean;
   completedAt: string;
   historicalCompletionDate: string;
-  lastEvaluationSnapshot?: import("../todo/project-metric-phase1").ProjectEvaluationSnapshot;
+  lastEvaluationSnapshot?: HistoricalProjectEvaluation;
   effectiveProgress: number | null;
   lifecycleState: ProjectLifecycleState;
   completionConditionCompleted: number;
@@ -176,8 +216,7 @@ export async function loadProjects(app: App, settings: SmartHomepageSettings, cr
       completed,
       completedAt: text(firstValue(frontmatter, ["结项日期", "completedAt"])),
       historicalCompletionDate: "",
-      lastEvaluationSnapshot: Array.isArray(frontmatter["项目结项评价"])
-        ? frontmatter["项目结项评价"].at(-1) : undefined,
+      lastEvaluationSnapshot: lastProjectEvaluation(frontmatter["项目结项评价"]),
       effectiveProgress: null,
       lifecycleState: abolished ? "abolished" : completed ? "completed" : normalizedStatus === "立项中" ? "establishing" : "running",
       completionConditionCompleted: 0,

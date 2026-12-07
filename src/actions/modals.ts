@@ -48,8 +48,9 @@ export function resizeTodoDescription(input: HTMLTextAreaElement): void {
   const lineHeight = Number.parseFloat(style.lineHeight) || 22;
   const minHeight = lineHeight * 2 + 2;
   const maxHeight = lineHeight * 6 + 2;
-  input.setCssStyles({ height: "auto" });
+  input.classList.add("sws-measure-text-height");
   input.style.height = `${Math.min(maxHeight, Math.max(minHeight, input.scrollHeight))}px`;
+  input.classList.remove("sws-measure-text-height");
   input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
 }
 
@@ -1309,7 +1310,7 @@ export class ProjectCreateModal extends Modal {
     new Setting(body).setName("项目描述").setDesc("显示在项目 Card 与案卷总览中，不复制正文。")
       .addTextArea((area) => {
         area.inputEl.rows = 2;
-        area.inputEl.setCssStyles({ resize: "none" });
+        area.inputEl.classList.add("sws-project-description-input");
         area.setValue(this.value.description).setPlaceholder("一句话说明这个项目").onChange((raw) => { this.value.description = raw; });
       });
     new Setting(body).setName("截止日期").addText((text) => {

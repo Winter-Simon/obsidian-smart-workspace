@@ -64,7 +64,7 @@ export function bindTodayInspectorChildRowBehavior(
 ): TodayInspectorChildRowBehavior {
   const toggle = () => callbacks.onToggle();
   const keyboard = (event: KeyboardEvent) => {
-    if (event.target !== parts.element || event.isComposing || event.keyCode === 229 ||
+    if (event.target !== parts.element || event.isComposing ||
       !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
     event.preventDefault();
     event.stopPropagation();

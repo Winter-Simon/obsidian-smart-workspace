@@ -64,6 +64,7 @@ export function animateTodoReorder(root: HTMLElement, before: ReadonlyMap<string
   const cleanup = (element: HTMLElement) => {
     element.style.removeProperty("transform");
     element.style.removeProperty("transition");
+    element.classList.remove("sws-motion-instant", "sws-motion-at-rest");
     element.removeEventListener("transitionend", onTransitionEnd);
   };
   const onTransitionEnd = (event: TransitionEvent) => {
@@ -72,12 +73,14 @@ export function animateTodoReorder(root: HTMLElement, before: ReadonlyMap<string
   deltas.forEach(({ key, x, y }) => {
     const element = byKey.get(key);
     if (!element) return;
-    element.setCssStyles({ transition: "none" });
+    element.classList.add("sws-motion-instant");
     element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     element.addEventListener("transitionend", onTransitionEnd);
     element.win.requestAnimationFrame(() => {
+      element.classList.remove("sws-motion-instant");
       element.style.transition = `transform ${duration}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
-      element.setCssStyles({ transform: "translate3d(0, 0, 0)" });
+      element.style.removeProperty("transform");
+      element.classList.add("sws-motion-at-rest");
     });
     window.setTimeout(() => cleanup(element), duration + 80);
   });

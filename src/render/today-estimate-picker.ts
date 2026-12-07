@@ -304,7 +304,6 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
     const left = Math.max(leftLimit,Math.min(rightLimit-width,rect.right-width));
     popup.style.width = width+'px';
     popup.style.maxHeight = Math.max(0,win.innerHeight-16)+'px';
-    popup.setCssStyles({ overflowY: "auto" });
     const height = Math.min(popup.scrollHeight,Math.max(0,win.innerHeight-16));
     const above=rect.top-8, below=win.innerHeight-rect.bottom-8;
     const useAbove=above>=height+8 || (below<height+8 && above>=below);
@@ -317,7 +316,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
     close();
   }
   function onKeydown(event: KeyboardEvent) {
-    if (!opened || event.isComposing || event.keyCode === 229 || event.key !== 'Escape') return;
+    if (!opened || event.isComposing || event.key !== 'Escape') return;
     event.preventDefault(); event.stopPropagation(); close(true);
   }
   const open = () => {

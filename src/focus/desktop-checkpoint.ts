@@ -268,7 +268,7 @@ export class FocusCheckpointWindow {
 
   private async paint(): Promise<void> {
     if (!this.window || this.window.isDestroyed?.() || !this.view) return;
-    const payload = { ...this.view, dark: typeof document !== "undefined" && document.body.classList.contains("theme-dark") };
+    const payload = { ...this.view, dark: typeof activeDocument !== "undefined" && activeDocument.body.classList.contains("theme-dark") };
     await this.window.webContents.executeJavaScript(`window.render(${JSON.stringify(payload)})`);
   }
 

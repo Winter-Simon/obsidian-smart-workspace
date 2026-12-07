@@ -612,7 +612,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
     }
     tooltip.hidden = false;
     tooltip.toggleClass("is-locked", Boolean(lockedDate));
-    tooltip.setCssStyles({ visibility: "hidden" });
+    tooltip.classList.add("sws-tooltip-measuring");
     const shellBounds = shell.getBoundingClientRect();
     const anchorBounds = anchor.getBoundingClientRect();
     const gap = 9;
@@ -622,7 +622,7 @@ function renderDetailedMetricChart(parent: HTMLElement, evaluation: NumericMetri
     const topPosition = preferredTop >= 8 ? preferredTop : anchorBounds.bottom - shellBounds.top + gap;
     tooltip.style.left = `${leftPosition}px`;
     tooltip.style.top = `${Math.max(8, Math.min(topPosition, shell.clientHeight - tooltip.offsetHeight - 8))}px`;
-    tooltip.style.removeProperty("visibility");
+    tooltip.classList.remove("sws-tooltip-measuring");
   };
   series.raw.forEach((point, index) => {
     const latest = index === series.raw.length - 1;

@@ -41,7 +41,7 @@ export function bindContextTitle(heading:HTMLElement, bound:()=>TFile|undefined,
     }
   }
   field.addEventListener('keydown',ev=>{
-    if(ev.isComposing || ev.keyCode===229 || (ev.key!=='Enter' && ev.key!=='Escape'))return;
+    if(ev.isComposing || ev.key === 'Process' || (ev.key!=='Enter' && ev.key!=='Escape'))return;
     ev.preventDefault();ev.stopPropagation();void finish(ev.key==='Enter',true);
   });
   field.addEventListener('blur',()=>void finish(true,false));

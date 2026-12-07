@@ -373,6 +373,11 @@ export const DEFAULT_MODULE_LAYOUT: SmartModuleLayout = [
   { id: "due-decisions", order: 2, span: 8, visible: true },
 ];
 
+/** Keep the 0.18 on-disk flag readable by older versions after saving or importing. */
+export function normalizeLegacyCalendarSettings(raw: { calendarHidePastTaskMarkers?: unknown } = {}) {
+  return { calendarHidePastTaskMarkers: raw.calendarHidePastTaskMarkers !== false };
+}
+
 export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   diaryFolder: "Daily",
@@ -404,7 +409,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   plannerCapacityByWeekday: { ...DEFAULT_PLANNER_CAPACITY_BY_WEEKDAY },
   plannerColumnWidth: 0,
   plannerQueueCollapsed: false,
-  calendarHidePastTaskMarkers: true,
+  ...normalizeLegacyCalendarSettings(),
   flashnoteHeadings: ["# 闪念", "# 3 浮记", "# 2 浮记", "# 4 浮记"],
   recordHeadings: ["# 1 实录"],
   thoughtHeadings: ["# 4 思论", "# 3 思论"],
@@ -750,7 +755,7 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
     if (isSameStringList(migrated.flashnoteHeadings, ["# 2 浮记", "# 3 浮记", "# 4 浮记"])) migrated.flashnoteHeadings = DEFAULT_SETTINGS.flashnoteHeadings;
     if (isSameStringList(migrated.thoughtHeadings, ["# 3 思论"])) migrated.thoughtHeadings = DEFAULT_SETTINGS.thoughtHeadings;
     if (migrated.todayTaskSplit === undefined || migrated.todayTaskSplit === 0.5 || migrated.todayTaskSplit === 0.68) migrated.todayTaskSplit = DEFAULT_SETTINGS.todayTaskSplit;
-    if (migrated.calendarHidePastTaskMarkers === undefined) migrated.calendarHidePastTaskMarkers = DEFAULT_SETTINGS.calendarHidePastTaskMarkers;
+    if (migrated.calendarHidePastTaskMarkers === undefined) migrated.calendarHidePastTaskMarkers = true;
     version = 10;
   }
   if (version < 11) {
@@ -1042,6 +1047,7 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
   migrated.hideMainWorkspaceRail = migrated.hideMainWorkspaceRail === true;
   if (typeof migrated.opinionFolder !== "string") migrated.opinionFolder = DEFAULT_SETTINGS.opinionFolder;
   migrated.schemaVersion = SETTINGS_SCHEMA_VERSION;
+  Object.assign(migrated, normalizeLegacyCalendarSettings(migrated));
   const allowed = new Set(Object.keys(DEFAULT_SETTINGS));
   return Object.fromEntries(Object.entries(migrated).filter(([key]) => allowed.has(key)));
 }
