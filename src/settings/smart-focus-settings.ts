@@ -29,7 +29,7 @@ export const SMART_FOCUS_SETTING_LABELS = {
   smartFocusDeniedSites: ["全局禁止网站", "默认黑名单；每行一个域名，包含其子域。未匹配名单的网站不计入有效专注。"],
   smartFocusCatalog: ["专注策略与资源", "模板、全局默认规则与已注册应用/网站。"],
   smartFocusGraceMs: ["离开容忍期", "0–60 秒，默认 10 秒；确认中断后从离开时刻扣除，返回立即恢复。"],
-  smartFocusBrowserKey: ["浏览器配对", "在浏览器扩展管理页开启开发者模式，加载下方目录。复制密钥到扩展选项，启用后点击检测连接。"],
+  smartFocusBrowserKey: ["浏览器配对", "仅按网站识别专注时需要扩展。社区安装请从本插件的 GitHub Releases 下载同版本的浏览器扩展 ZIP，解压后在 Edge 或 Chrome 的开发者模式下加载 smart-focus 文件夹。手动安装包已附带该目录。复制配对密钥到扩展选项，启用后点击检测连接。"],
   focusJournalMode: ["专注日记记录", "会话结束时，将摘要写入开始当天的日记，与闪念共用段落。关闭后仍保存专注历史。对下次会话生效。"],
 } as const;
 

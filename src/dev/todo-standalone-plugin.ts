@@ -9,6 +9,7 @@ import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { resolveFocusProjectIcon } from '../focus/project-icon';
 import type { FocusSource } from '../focus/types';
 import type { SmartHomepageSettings } from '../settings/model';
+declare const __SWS_BUNDLED_IMAGES__: Readonly<Record<string, string>>;
 const focusAppearanceKeys = ['flashnoteFilename','flashnoteTimeStyle','flashnoteHeadings','diaryTemplatePath','projectCoverImageFolder','flashnoteEnabled','flashnoteDisplayName','quickCaptureIdentityMode','quickCaptureIdentityImagePath','focusOrbSize','focusOrbFollowTheme','focusOrbAppearance','focusCompactWidth','focusSidebarHeight','focusFontCjk','focusFontNumeric'] as const;
 function applyFocusAppearance(target: SmartHomepageSettings, source: Partial<SmartHomepageSettings>): void {
   for (const key of focusAppearanceKeys) if (source[key] !== undefined) Object.assign(target, { [key]: source[key] });
@@ -115,6 +116,18 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
   }
 
   protected override async startFocusRuntime(): Promise<void> {
+    // Native Windows notifications and the capture window need file paths.
+    // Community installations receive just main.js, manifest.json and styles.css.
+    const folder = (this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`) + '/assets';
+    const adapter = this.app.vault.adapter;
+    if (!await adapter.exists(folder)) await adapter.mkdir(folder);
+    for (const [name, encoded] of Object.entries(__SWS_BUNDLED_IMAGES__)) {
+      const path = folder + '/' + name;
+      if (!(await adapter.stat(path))?.size) {
+        const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+        await adapter.writeBinary(path, bytes.buffer);
+      }
+    }
     const host = new EmbeddedFocusRuntime(this);
     this.embeddedFocus = host;
     this.addChild(host);

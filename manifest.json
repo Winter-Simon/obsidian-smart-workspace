@@ -1,9 +1,9 @@
 {
   "id": "smart-workspace-desktop",
   "name": "Smart WorkSpace",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "minAppVersion": "1.15.1",
-  "description": "在本地库中管理待办、规划、项目、习惯和专注记录。",
+  "description": "Plan tasks, manage projects, track habits, and record focus sessions in your vault.",
   "author": "Smart WorkSpace",
   "isDesktopOnly": true
 }

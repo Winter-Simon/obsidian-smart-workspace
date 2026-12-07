@@ -16,24 +16,24 @@ for (const file of ['manifest.json', 'background.js', 'options.html', 'options.j
 }
 await copyFile('LICENSE', join(output, extension, 'LICENSE'));
 const guide = await readFile('README.zh-CN.md', 'utf8');
+const imageFiles = ['obsidian.png', 'smart-workspace-icon.png'];
+const embeddedImages = Object.fromEntries(await Promise.all(imageFiles.map(async name => [
+  name, (await readFile(join('assets', name))).toString('base64'),
+])));
 const main = await esbuild.build({
   metafile: true, entryPoints: ['src/dev/todo-standalone-plugin.ts'],
   outfile: join(output, 'main.js'),
   bundle: true, minify: true, charset: 'utf8', format: 'cjs', platform: 'node', target: 'es2022',
   external: obsidianExternals,
-  define: { __SWS_FOCUS_BRIDGE_ONLY__: 'true', __SWS_FOCUS_START_PROBE__: 'false' },
+  define: { __SWS_FOCUS_BRIDGE_ONLY__: 'true', __SWS_FOCUS_START_PROBE__: 'false',
+    __SWS_BUNDLED_IMAGES__: JSON.stringify(embeddedImages) },
   plugins: [{ name: 'user-guide', setup(build) {
     build.onLoad({ filter: /[/\\]generated[/\\]user-guide\.ts$/ }, () => ({
       contents: 'export const USER_GUIDE_MARKDOWN = ' + JSON.stringify(guide),
     }));
   } }],
 });
-const bundles = [main];
-for (const [entry, file] of [['editor', 'thought-editor.js'], ['launcher-client', 'thought-launcher.js']]) {
-  bundles.push(await esbuild.build({ metafile: true, entryPoints: ['src/thoughts/' + entry + '.ts'], outfile: join(assets, file),
-    bundle: true, minify: true, format: 'iife', platform: 'browser', target: 'es2022' }));
-}
-for (const file of ['smart-workspace-icon.png', 'obsidian.png', 'smart-workspace-icon.ico', 'thought-preload.cjs']) {
+for (const file of imageFiles) {
   await copyFile(join('assets', file), join(assets, file));
 }
 const css = ['src/base.css', ...['todo-workspace', 'planner-workspace', 'sw022-calendar-project', 'statistics-review'].map(name => 'src/dev/' + name + '.css')];
@@ -41,4 +41,7 @@ await writeFile(join(output, 'styles.css'), (await Promise.all(css.map(file => r
 await copyFile('manifest.json', join(output, 'manifest.json'));
 await copyFile('LICENSE', join(output, 'LICENSE'));
 
-await writeFile(join(output, 'THIRD-PARTY-NOTICES.txt'), await bundledLicenses(bundles));
+const notices = await bundledLicenses([main]);
+await writeFile(join(output, 'THIRD-PARTY-NOTICES.txt'), notices);
+const license = await readFile('LICENSE', 'utf8');
+await writeFile(join(output, 'main.js'), '\n/*!\n' + (license + '\n' + notices).replaceAll('*/', '* /') + '\n*/\n', { flag: 'a' });
