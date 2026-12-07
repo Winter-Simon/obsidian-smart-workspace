@@ -1,3 +1,4 @@
+import * as timers from "node:timers";
 import type { Socket } from "net";
 import type { TLSSocket } from "tls";
 import type { SmartHomepageSettings, SmartMailProvider, SmartMailSecurity } from "../settings/model";
@@ -330,7 +331,7 @@ async function expectResponse(socket: Socket, expected: number[]): Promise<SmtpR
 function readResponse(socket: Socket): Promise<SmtpResponse> {
   return new Promise((resolve, reject) => {
     let buffer = "";
-    const timer = setTimeout(() => finish(new Error("等待 SMTP 响应超时。")), SMTP_TIMEOUT_MS);
+    const timer = timers.setTimeout(() => finish(new Error("等待 SMTP 响应超时。")), SMTP_TIMEOUT_MS);
     const onData = (chunk: Buffer | string) => {
       buffer += chunk.toString();
       const lines = buffer.split(/\r?\n/);
@@ -345,7 +346,7 @@ function readResponse(socket: Socket): Promise<SmtpResponse> {
     const onError = (error: Error) => finish(error);
     const onClose = () => finish(new Error("SMTP 连接已关闭。"));
     const cleanup = () => {
-      clearTimeout(timer);
+      timers.clearTimeout(timer);
       socket.off("data", onData);
       socket.off("error", onError);
       socket.off("close", onClose);

@@ -373,7 +373,7 @@ async function renderCalendarStage(plugin: SmartHomepagePlugin, root: HTMLElemen
   if (plugin.calendarView === "month") {
     const surface = createCalendarMonthSurface(stage);
     state.overviewCapacity = renderOverview(plugin, surface, state.model.entries, state.model.deadlineMap, state.model.perspective);
-    if (firstDate) requestAnimationFrame(() => state.overviewCapacity?.scrollToDate?.(firstDate));
+    if (firstDate) stage.win.requestAnimationFrame(() => state.overviewCapacity?.scrollToDate?.(firstDate));
     await patchDayInspector(plugin, root, state);
   } else if (plugin.calendarView === "week") await renderWeek(plugin, stage, state.model);
   else await renderList(plugin, stage, state.model.index, state.model.deadlineMap);

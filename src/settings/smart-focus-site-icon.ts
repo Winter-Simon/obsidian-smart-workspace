@@ -102,7 +102,7 @@ export function declaredIconUrls(html:string,base:string):string[]{
   for(const tag of html.match(/<link\s[^>]{1,2048}>/gi)??[]){
     const attr=(key:string)=>new RegExp("\\b"+key+"\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))","i").exec(tag)?.slice(1).find(v=>v!==undefined);
     if(!/\bicon\b/i.test(attr("rel")??""))continue;
-    try{const u=new URL(attr("href")??"",origin);if(u.protocol==="https:"&&publicIconHostname(u.hostname)&&!u.username&&!u.password&&(!u.port||u.port==="443")&&!u.hash&&u.pathname!=="/"&&!urls.includes(u.href))urls.push(u.href)}catch{}
+    try{const u=new URL(attr("href")??"",origin);if(u.protocol==="https:"&&publicIconHostname(u.hostname)&&!u.username&&!u.password&&(!u.port||u.port==="443")&&!u.hash&&u.pathname!=="/"&&!urls.includes(u.href))urls.push(u.href)}catch{ continue; }
     if(urls.length>=4)break;
   }
   return urls;
@@ -122,8 +122,8 @@ export function isHtmlIconDiscoveryResponse(type:string,body:string):boolean{
 }
 export async function readSiteIcon(raw:unknown,doc:Document):Promise<string|undefined>{
   const url=siteIconUrl(raw);if(!url)return;
-  const abort=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
-  const deadline=new Promise<undefined>(resolve=>{timer=setTimeout(()=>{abort.abort();resolve(undefined)},8000)});
+  const abort=new AbortController();let timer:number|undefined;
+  const deadline=new Promise<undefined>(resolve=>{timer=window.setTimeout(()=>{abort.abort();resolve(undefined)},8000)});
   const work=async(candidateUrl:string)=>{
     for(const candidate of standardSiteIconUrls(candidateUrl)){
       if(abort.signal.aborted)return;
@@ -149,5 +149,5 @@ export async function readSiteIcon(raw:unknown,doc:Document):Promise<string|unde
     let remaining=candidates.length;
     for(const candidate of candidates)void work(candidate).catch(()=>undefined).then(icon=>{if(icon)resolve(icon);else if(--remaining===0)resolve(undefined)});
   });
-  try{return await Promise.race([firstIcon,deadline])}catch{return undefined}finally{if(timer!==undefined)clearTimeout(timer);abort.abort()}
+  try{return await Promise.race([firstIcon,deadline])}catch{return undefined}finally{if(timer!==undefined)window.clearTimeout(timer);abort.abort()}
 }

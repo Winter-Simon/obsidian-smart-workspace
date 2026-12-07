@@ -1,3 +1,4 @@
+import * as timers from "node:timers";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { normalizeWebsiteHost, validBrowserKey } from "./smart-focus-rules";
@@ -62,8 +63,8 @@ export interface SmartBrowserBridge {
 export function openSmartBrowserBridge(key: string, changed: () => void, port = SMART_FOCUS_BROWSER_PORT, foreground?:()=>string|null): SmartBrowserBridge {
   const protocol = new BrowserEvidenceProtocol(key);
   let closed = false, listening = false, failed = false;
-  const expiries = new Map<SmartBrowserApp, ReturnType<typeof setTimeout>>();
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  const expiries = new Map<SmartBrowserApp, ReturnType<typeof timers.setTimeout>>();
+  let retry: ReturnType<typeof timers.setTimeout> | undefined;
   const notify = () => { if (!closed) changed(); };
   const server = createServer((req, res) => {
     const finish = (status: number, payload?: object) => {
@@ -98,8 +99,8 @@ export function openSmartBrowserBridge(key: string, changed: () => void, port = 
           notify();
           if (isBrowser(data.app)) {
             const app=data.app, previous=expiries.get(app);
-            if(previous!==undefined)clearTimeout(previous);
-            expiries.set(app,setTimeout(()=>{expiries.delete(app);notify()},SMART_FOCUS_BROWSER_FRESH_MS));
+            if(previous!==undefined)timers.clearTimeout(previous);
+            expiries.set(app,timers.setTimeout(()=>{expiries.delete(app);notify()},SMART_FOCUS_BROWSER_FRESH_MS));
           }
         }
       }
@@ -116,7 +117,7 @@ export function openSmartBrowserBridge(key: string, changed: () => void, port = 
     // Another vault or an old phase may still be releasing the fixed port.
     // Never rotate the pairing secret; retry only while this phase owns the bridge.
     if(!closed&&(error as NodeJS.ErrnoException).code==="EADDRINUSE"&&retry===undefined)
-      retry=setTimeout(()=>{retry=undefined;listen()},1500);
+      retry=timers.setTimeout(()=>{retry=undefined;listen()},1500);
   });
   listen();
   return {
@@ -126,9 +127,9 @@ export function openSmartBrowserBridge(key: string, changed: () => void, port = 
     stop: () => {
       if (closed) return;
       closed = true;
-      for(const expiry of expiries.values())clearTimeout(expiry);
+      for(const expiry of expiries.values())timers.clearTimeout(expiry);
       expiries.clear();
-      if(retry!==undefined)clearTimeout(retry);
+      if(retry!==undefined)timers.clearTimeout(retry);
       server.close();
       server.closeAllConnections();
     }

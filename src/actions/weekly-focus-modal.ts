@@ -51,7 +51,7 @@ export class WeeklyFocusModal extends Modal {
       search.addEventListener("input", () => { this.query = search.value; this.renderCandidates(); });
       this.listEl = projectField.createDiv("sws-weekly-focus-project-picker");
       this.renderCandidates();
-      requestAnimationFrame(() => search.focus());
+      search.win.requestAnimationFrame(() => search.focus());
     } else if (this.selected) this.renderSelectedProject(projectField, this.selected, this.options.mode === "add");
     if (this.options.activeCount >= 4 && this.options.mode === "add") {
       createModalNotice(body, "本周已达到 4 个推进项目；仍可继续列入，但建议先收束已有承诺。", "warning");
@@ -69,7 +69,7 @@ export class WeeklyFocusModal extends Modal {
       { label: this.options.mode === "carry" ? "延续" : this.options.mode === "edit" ? "保存成果" : "列入本周", cta: true, onClick: () => this.submit() }
     ]);
     footer.settingEl.addClass("sws-weekly-focus-modal-footer");
-    if (this.options.mode !== "add" || this.selected) requestAnimationFrame(() => { outcome.focus(); outcome.setSelectionRange(outcome.value.length, outcome.value.length); });
+    if (this.options.mode !== "add" || this.selected) outcome.win.requestAnimationFrame(() => { outcome.focus(); outcome.setSelectionRange(outcome.value.length, outcome.value.length); });
   }
 
   private renderCandidates(): void {

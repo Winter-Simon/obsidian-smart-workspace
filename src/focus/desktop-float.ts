@@ -170,15 +170,15 @@ export class FocusDesktopFloat {
         let value="";
         for(let i=bytes.length-1;i>=0;i--)value+=Number(bytes[i]).toString(16).padStart(2,"0");
         if(value.replace(/^0+/,"")===(handle.toLowerCase().replace(/^0+/,"")))return true;
-      }catch{}
+      }catch{ continue; }
     }
     return false;
   }
   private runtime: any = null;
   private ready: Promise<void> | null = null;
   private prepareTask: Promise<void> | null = null;
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private hoverTimer: ReturnType<typeof setInterval> | null = null;
+  private timer: number | null = null;
+  private hoverTimer: number | null = null;
   private nativeOrbWindow = false;
   private orbTheme: FocusOrbTheme | null = null;
   private orbThemeCheckedAt = 0;
@@ -221,7 +221,7 @@ export class FocusDesktopFloat {
   private reminderReturnDensity: FocusMiniDensity | null = null;
   private releaseAwake: (() => void) | null = null;
   private hostLifecycleCleanup: (() => void) | null = null;
-  private positionSettleTimer: ReturnType<typeof setTimeout> | null = null;
+  private positionSettleTimer: number | null = null;
   private lastSavedPosition = "";
   private positionPersistenceArmed = false;
   private unsubscribe: () => void;
@@ -400,16 +400,16 @@ export class FocusDesktopFloat {
         this.nativeMoving = false;
         this.nativeOrbWindow = false;
         this.window = null; this.ready = null; this.screenCleanup?.(); this.screenCleanup = null;
-        if (this.timer) clearInterval(this.timer);
+        if (this.timer) window.clearInterval(this.timer);
         this.timer = null;
-        if (this.hoverTimer) clearInterval(this.hoverTimer);
+        if (this.hoverTimer) window.clearInterval(this.hoverTimer);
         this.hoverTimer = null;
         this.nativeHover = false;
         this.nativeHoverOutsideSince = null;
       });
       win.on("close", (event: any) => { if (!this.disposed) { event.preventDefault(); this.hidden = true; this.forceVisible = false; win.hide(); } });
       const settlePosition = () => {
-        if (this.positionSettleTimer) clearTimeout(this.positionSettleTimer);
+        if (this.positionSettleTimer) window.clearTimeout(this.positionSettleTimer);
         this.positionSettleTimer = null;
         this.nativeMoving = false;
         if (this.window !== win || win.isDestroyed()) return;
@@ -435,15 +435,15 @@ export class FocusDesktopFloat {
         }
       };
       const schedulePositionSettle = () => {
-        if (this.positionSettleTimer) clearTimeout(this.positionSettleTimer);
-        this.positionSettleTimer = setTimeout(settlePosition, 120);
+        if (this.positionSettleTimer) window.clearTimeout(this.positionSettleTimer);
+        this.positionSettleTimer = window.setTimeout(settlePosition, 120);
       };
       // Keep the float on-screen without magnetic edge snapping. Continuous move
       // events are debounced so dragging cannot trigger settings writes at frame rate.
       win.on("will-move", () => {
         if (this.nativeMoving) return;
         this.nativeMoving = true;
-        if (this.positionSettleTimer) clearTimeout(this.positionSettleTimer);
+        if (this.positionSettleTimer) window.clearTimeout(this.positionSettleTimer);
         this.positionSettleTimer = null;
         this.closeOrbDetailWindow();
       });
@@ -455,10 +455,10 @@ export class FocusDesktopFloat {
       win.webContents.on("render-process-gone", () => { if (this.window === win) this.destroyNativeWindow(); });
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(FOCUS_FLOAT_HTML)}`);
       if (this.disposed) { win.destroy(); return; }
-      this.timer = setInterval(() => void this.poll(), orbWindow ? 50 : 100);
+      this.timer = window.setInterval(() => void this.poll(), orbWindow ? 50 : 100);
       // Whole-card hover (including the vertical island) is a DOM projection.
       // OS drag regions suppress :hover; native cursor bounds drive controls.
-      this.hoverTimer = setInterval(() => { if (this.nativeMoving) return; this.syncCompactNativeHover(); this.syncOrbDetailsHover(); }, 90);
+      this.hoverTimer = window.setInterval(() => { if (this.nativeMoving) return; this.syncCompactNativeHover(); this.syncOrbDetailsHover(); }, 90);
     })().catch(error => { this.window?.destroy(); this.window = null; this.ready = null; throw error; });
     return this.ready;
   }
@@ -845,12 +845,12 @@ export class FocusDesktopFloat {
   }
 
   private async waitForRenderer<T>(result: Promise<T>): Promise<T | undefined> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: number | undefined;
     try {
       return await Promise.race([result, new Promise<undefined>(resolve => {
-        timer = setTimeout(() => resolve(undefined), 500);
+        timer = window.setTimeout(() => resolve(undefined), 500);
       })]);
-    } finally { if (timer !== undefined) clearTimeout(timer); }
+    } finally { if (timer !== undefined) window.clearTimeout(timer); }
   }
 
   private async readRendererCommands(win: any, limit: number): Promise<any[]> {
@@ -947,11 +947,11 @@ export class FocusDesktopFloat {
     this.menuOpen = false;
     this.nativeOrbWindow = false;
     this.screenCleanup?.(); this.screenCleanup = null;
-    if (this.positionSettleTimer) clearTimeout(this.positionSettleTimer);
+    if (this.positionSettleTimer) window.clearTimeout(this.positionSettleTimer);
     this.positionSettleTimer = null;
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) window.clearInterval(this.timer);
     this.timer = null;
-    if (this.hoverTimer) clearInterval(this.hoverTimer);
+    if (this.hoverTimer) window.clearInterval(this.hoverTimer);
     this.hoverTimer = null;
     this.nativeHover = false;
     this.nativeHoverOutsideSince = null;

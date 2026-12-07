@@ -1,3 +1,4 @@
+import * as timers from "node:timers";
 import { normalizeForegroundApp } from "./smart-focus-rules";
 
 /** Windows native foreground events: no window titles, paths or input capture.
@@ -97,7 +98,7 @@ export function workerForegroundSource(Worker:ForegroundWorkerConstructor,parent
     }catch(error){
       // No start was submitted: terminating here cannot abandon a child.
       stopped=true;
-      try{void worker.terminate().catch(()=>{})}catch{}
+      try { void worker.terminate().catch(() => {}); } catch { throw error; }
       throw error;
     }
     return ()=>{
@@ -127,11 +128,11 @@ function startHostForeground(onChunk:(chunk:unknown)=>void,onEnd:()=>void):()=>v
 
 /** One watcher per active phase. Invalid messages do not refresh liveness. */
 export function watchWindowsForeground(onIdentity:(app:string|null,held?:boolean)=>void,source:ForegroundSource|null=startHostForeground,ignoreWindow:(handle:string)=>boolean=()=>false):()=>void {
-  let closed=false, ended=false, stopSource:(()=>void)|undefined, buffer="", last:string|null|undefined, held=false, timer:ReturnType<typeof setTimeout>|undefined;
+  let closed=false, ended=false, stopSource:(()=>void)|undefined, buffer="", last:string|null|undefined, held=false, timer:ReturnType<typeof timers.setTimeout>|undefined;
   const publish=(app:string|null)=>{if(!closed&&(last!==app||held)){held=false;last=app;onIdentity(app,false)}};
-  const clear=()=>{if(timer!==undefined)clearTimeout(timer);timer=undefined};
+  const clear=()=>{if(timer!==undefined)timers.clearTimeout(timer);timer=undefined};
   const stale=()=>{clear();publish(null)};
-  const stop=()=>{if(closed)return;closed=true;clear();try{stopSource?.()}catch{}};
+  const stop=()=>{if(closed)return;closed=true;clear();try { stopSource?.(); } catch { return; }};
   publish(null);
   if(!source)return stop;
   try {
@@ -149,7 +150,7 @@ export function watchWindowsForeground(onIdentity:(app:string|null,held?:boolean
         if(!line.startsWith("app\t")||line.includes("\uFFFD"))continue;
         const [raw,handle]=line.slice(4).split("\t"),app=normalizeForegroundApp(raw);
         if(raw&&!app)continue;
-        clear();timer=setTimeout(stale,2500);
+        clear();timer=timers.setTimeout(stale,2500);
         if(handle&&ignoreWindow(handle)){
           if(!held){held=true;onIdentity(last??null,true)}
           continue;

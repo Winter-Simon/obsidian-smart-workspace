@@ -2262,7 +2262,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     this.containerEl.querySelectorAll<HTMLElement>(".smart-homepage-settings-dependent.is-search-revealed").forEach((group) => {
       group.removeClass("is-search-revealed");
       const key = group.dataset.dependsOn as keyof SmartHomepageSettings;
-      group.hidden = !Boolean(this.plugin.settings[key]);
+      group.hidden = !this.plugin.settings[key];
     });
     this.containerEl.querySelectorAll<HTMLDetailsElement>("details.sws-settings-advanced-group.is-search-revealed").forEach((group) => {
       group.removeClass("is-search-revealed");

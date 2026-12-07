@@ -14,8 +14,8 @@ interface TodoRecurrenceClockOptions {
 export function startTodoRecurrenceClock(options: TodoRecurrenceClockOptions) {
   const now = options.now ?? (() => new Date());
   const schedule = options.schedule ?? ((callback, delay) => {
-    const timer = setTimeout(callback, delay);
-    return () => clearTimeout(timer);
+    const timer = window.setTimeout(callback, delay);
+    return () => window.clearTimeout(timer);
   });
   let cancelTimer: (() => void) | undefined;
   let closed = false;

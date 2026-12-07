@@ -145,7 +145,7 @@ export async function applyHeroReadability(plugin: SmartHomepagePlugin, rail: HT
     if (latestTone !== "auto") { setMainlineTextTone(rail, latestTone); return; }
     const current = mainlineToneSample(plugin, rail, path, kind);
     if (current.key !== sample.key) {
-      requestAnimationFrame(() => void applyHeroReadability(plugin, rail, kind));
+      rail.win.requestAnimationFrame(() => void applyHeroReadability(plugin, rail, kind));
       return;
     }
     setMainlineTextTone(rail, tone);

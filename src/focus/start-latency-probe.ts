@@ -23,7 +23,7 @@ export class FocusStartProbe {
   private outcome?: FocusStartOutcome;
   private passiveClaimed = false;
   private passiveInFlight = false;
-  private reportDeadline?: ReturnType<typeof setTimeout>;
+  private reportDeadline?: number;
   constructor(private readonly trial: number) { this.mark('click'); }
   mark(stage: FocusStartStage): void {
     if (this.stopped || this.stages.length >= 48) return;
@@ -44,13 +44,13 @@ export class FocusStartProbe {
   finish(outcome: FocusStartOutcome): void {
     if (this.outcome) return;
     this.outcome = outcome;
-    if (this.passiveInFlight) this.reportDeadline = setTimeout(() => this.report(outcome), 5_000);
+    if (this.passiveInFlight) this.reportDeadline = window.setTimeout(() => this.report(outcome), 5_000);
     else this.report(outcome);
   }
   private report(outcome: FocusStartOutcome): void {
     if (this.stopped) return;
     this.stopped = true;
-    if (this.reportDeadline !== undefined) clearTimeout(this.reportDeadline);
+    if (this.reportDeadline !== undefined) window.clearTimeout(this.reportDeadline);
     console.info('[SWS Focus start probe]', JSON.stringify({ trial: this.trial, outcome, passiveIncomplete: this.passiveInFlight, stages: this.stages }));
     for (const { stage } of this.stages) {
       try { performance.clearMarks(`sws-focus-start:${this.trial}:${stage}`); } catch { /* instrumentation only */ }

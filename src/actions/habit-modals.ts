@@ -101,7 +101,7 @@ export class DailyTaskEditorModal extends Modal {
     footer.addClass("sws-modal-footer");
     createButton(footer, { text: "取消", onClick: () => this.close() });
     this.saveButton = createButton(footer, { text: "保存", className: "mod-cta", onClick: () => this.submit() });
-    requestAnimationFrame(() => { if (description.isConnected) resizeTodoDescription(description); });
+    description.win.requestAnimationFrame(() => { if (description.isConnected) resizeTodoDescription(description); });
     name.focus();
   }
 

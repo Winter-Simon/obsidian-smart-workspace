@@ -31,7 +31,7 @@ export interface ThoughtDesktopBridge {
   openLink?(href: string, path: string): Promise<void>;
   dispose?(): void;
 }
-interface ThoughtWindowSlot { win: any; ready: Promise<void>; error: string; closing: boolean; themeSeen?: string; boundsTimer?: ReturnType<typeof setTimeout> }
+interface ThoughtWindowSlot { win: any; ready: Promise<void>; error: string; closing: boolean; themeSeen?: string; boundsTimer?: number }
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** Keep bundled JavaScript byte-for-byte intact when inserting it into HTML.
@@ -115,7 +115,7 @@ export class ThoughtDesktopWindows {
   private unsubscribe: () => void;
   private unbindHost: () => void;
   private releaseAwake: (() => void) | null = null;
-  private themeTimer?: ReturnType<typeof setInterval>;
+  private themeTimer?: number;
   private theme?: ThoughtTheme;
   private themeKey = "";
   private displayChanged = () => { for (const [id, slot] of this.slots) void this.rememberBounds(id, slot, true).catch((error) => this.fail(slot, error)); };
@@ -141,7 +141,7 @@ export class ThoughtDesktopWindows {
         if (!win.isDestroyed?.() && win.webContents?.getURL?.().includes(marker)) win.destroy();
       }
       await this.workspace.initialize();
-      if (this.bridge.theme) { this.refreshTheme(); this.themeTimer = setInterval(() => { if (this.slots.size || this.launcher) this.refreshTheme(); }, 1000); }
+      if (this.bridge.theme) { this.refreshTheme(); this.themeTimer = window.setInterval(() => { if (this.slots.size || this.launcher) this.refreshTheme(); }, 1000); }
       for (const event of ["display-added", "display-removed", "display-metrics-changed"]) this.runtime.remote.screen.on?.(event, this.displayChanged);
     })().catch((error) => { this.initializePromise = null; throw error; });
   }
@@ -302,13 +302,13 @@ export class ThoughtDesktopWindows {
       const slot = this.nativeWindow(bounds);
       this.slots.set(id, slot);
       const changed = () => {
-        if (slot.boundsTimer) clearTimeout(slot.boundsTimer);
-        slot.boundsTimer = setTimeout(() => { slot.boundsTimer = undefined; void this.rememberBounds(id, slot, true).catch((error) => this.fail(slot, error)); }, 180);
+        if (slot.boundsTimer) window.clearTimeout(slot.boundsTimer);
+        slot.boundsTimer = window.setTimeout(() => { slot.boundsTimer = undefined; void this.rememberBounds(id, slot, true).catch((error) => this.fail(slot, error)); }, 180);
       };
       slot.win.on("move", changed); slot.win.on("resize", changed);
       slot.win.on("restore", () => slot.win.setAlwaysOnTop(this.workspace.projection(id).record.alwaysOnTop));
       slot.win.on("close", (event: any) => { event.preventDefault(); void this.close(id).catch((error) => this.fail(slot, error)); });
-      slot.win.on("closed", () => { if (slot.boundsTimer) clearTimeout(slot.boundsTimer); if (this.slots.get(id) === slot) this.slots.delete(id); });
+      slot.win.on("closed", () => { if (slot.boundsTimer) window.clearTimeout(slot.boundsTimer); if (this.slots.get(id) === slot) this.slots.delete(id); });
       slot.win.webContents.on("ipc-message", (_event: any, channel: string, command: unknown) => {
         if (channel === "sws-thought-command" && this.slots.get(id) === slot) void this.command(id, slot, command).catch((error) => this.fail(slot, error));
       });
@@ -442,7 +442,7 @@ export class ThoughtDesktopWindows {
   dispose(): Promise<void> {
     if (this.cleanupPromise) return this.cleanupPromise;
     this.disposed = true;
-    if (this.themeTimer) clearInterval(this.themeTimer);
+    if (this.themeTimer) window.clearInterval(this.themeTimer);
     this.bridge.dispose?.();
     this.unbindHost();
     let safeToClose = false;
@@ -463,7 +463,7 @@ export class ThoughtDesktopWindows {
       this.unsubscribe();
       for (const event of ["display-added", "display-removed", "display-metrics-changed"]) this.runtime.remote.screen.removeListener?.(event, this.displayChanged);
       this.launcher?.win.destroy();
-      for (const slot of this.slots.values()) { if (slot.boundsTimer) clearTimeout(slot.boundsTimer); if (safeToClose) slot.win.destroy(); }
+      for (const slot of this.slots.values()) { if (slot.boundsTimer) window.clearTimeout(slot.boundsTimer); if (safeToClose) slot.win.destroy(); }
       if (safeToClose) this.slots.clear();
       this.releaseAwake?.(); this.releaseAwake = null;
     });

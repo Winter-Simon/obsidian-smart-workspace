@@ -37,7 +37,7 @@ interface RecordState {
   baseHeads: string[];
   saving: boolean;
   composing: boolean;
-  timer?: ReturnType<typeof setTimeout>;
+  timer?: number;
   pending?: Promise<void>;
   failedValue?: string;
   binding?: { textarea: HTMLTextAreaElement; status: HTMLElement; retry: HTMLButtonElement; onChange?: () => void; dispose?: () => void };
@@ -57,7 +57,7 @@ export function createInspectorDescriptionDraftSession(
       saving: false, composing: false });
   }
   const cancelTimer = (record: RecordState) => {
-    if (record.timer !== undefined) { clearTimeout(record.timer); record.timer = undefined; }
+    if (record.timer !== undefined) { window.clearTimeout(record.timer); record.timer = undefined; }
   };
   const paint = (record: RecordState) => {
     const binding = record.binding;
@@ -125,7 +125,7 @@ export function createInspectorDescriptionDraftSession(
   const schedule = (record: RecordState) => {
     cancelTimer(record);
     if (disposed || record.error || record.composing || record.pending) return;
-    record.timer = setTimeout(() => { record.timer = undefined; void save(record); }, debounceMs);
+    record.timer = window.setTimeout(() => { record.timer = undefined; void save(record); }, debounceMs);
   };
   return {
     bind(id, textarea, status, retry, onChange) {

@@ -91,9 +91,9 @@ const preview=StateField.define<PreviewState>({
   },provide:field=>EditorView.decorations.from(field,value=>value.decorations)
 });
 
-let view:EditorView|null=null, timer:ReturnType<typeof setTimeout>|undefined, request=0, applying=false, currentSource="", composing=false, paused=false;
+let view:EditorView|null=null, timer:number|undefined, request=0, applying=false, currentSource="", composing=false, paused=false;
 const readOnly=new Compartment();
-function schedule(){if(timer)clearTimeout(timer);timer=setTimeout(()=>{
+function schedule(){if(timer)window.clearTimeout(timer);timer=window.setTimeout(()=>{
   if(!view||composing)return;currentSource=view.state.doc.toString();
   const nextRequest=++request;
   // Ordinary typing is entirely local: do not round-trip plain paragraphs,
@@ -131,7 +131,7 @@ function extensions(){return [history(),drawSelection(),EditorView.lineWrapping,
       event.preventDefault();window.smartThought.send({action:"link",href});return true;
     },
     compositionstart(){composing=true;view?.dispatch({effects:composition.of(true)});return false;},
-    compositionend(){composing=false;setTimeout(()=>{view?.dispatch({effects:composition.of(false)});window.thoughtUI.edit();schedule();},0);return false;}
+    compositionend(){composing=false;window.setTimeout(()=>{view?.dispatch({effects:composition.of(false)});window.thoughtUI.edit();schedule();},0);return false;}
   })];}
 function mount(source:string){view=new EditorView({state:EditorState.create({doc:source,extensions:extensions()}),parent:document.getElementById("body")!});currentSource=source;schedule();}
 let mathSheet: CSSStyleSheet | undefined;
@@ -154,7 +154,7 @@ window.thoughtEditor={
     }
     view!.dispatch({effects:projection.of(p.blocks),annotations:Transaction.addToHistory.of(false)});return true;},
   schedule,blocks:thoughtBlocks,
-  destroy(){if(timer)clearTimeout(timer);view?.destroy();view=null;}
+  destroy(){if(timer)window.clearTimeout(timer);view?.destroy();view=null;}
 };
 const fontCache=new Set<string>();
 window.thoughtUI={...(window.thoughtUI||{}),groups:thoughtLauncherGroups,dateLabel:thoughtDateLabel,

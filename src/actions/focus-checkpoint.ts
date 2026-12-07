@@ -148,7 +148,7 @@ export class FocusCheckpointModal extends Modal {
         void submit();
       });
       const focus = () => reflection.focus({ preventScroll: true });
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(focus); else focus();
+      if (typeof reflection.win.requestAnimationFrame === "function") reflection.win.requestAnimationFrame(focus); else focus();
       return;
     }
     const label = root.createEl("label", { text: "本轮产出（可选）", cls: "sws-focus-output-label" });

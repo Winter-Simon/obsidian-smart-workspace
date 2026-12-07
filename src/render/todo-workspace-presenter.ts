@@ -253,7 +253,7 @@ export class TodoWorkspacePresenter {
           if (this.disposed || attempt >= this.options.retryDelays.length ||
               entry.command.request.kind === 'arrange' && isArrangementValidationError(error) ||
               /stale|conflict|checksum|unknown|pending|changed/i.test(text)) throw error;
-          await new Promise(resolve => setTimeout(resolve, this.options.retryDelays[attempt]));
+          await new Promise(resolve => window.setTimeout(resolve, this.options.retryDelays[attempt]));
         }
       }
     } catch (error) {

@@ -14,7 +14,7 @@ interface ThoughtSession {
   status: ThoughtSaveStatus;
   error: string;
   paused: number;
-  timer?: ReturnType<typeof setTimeout>;
+  timer?: number;
   saving?: Promise<boolean>;
 }
 export interface ThoughtProjection {
@@ -202,16 +202,16 @@ export class ThoughtWorkspace {
   }
   private schedule(id: string): void {
     const session = this.sessions.get(id)!;
-    if (session.timer) clearTimeout(session.timer);
+    if (session.timer) window.clearTimeout(session.timer);
     if (!this.disposed && !session.paused && session.status !== "conflict" && session.status !== "missing") {
-      session.timer = setTimeout(() => { session.timer = undefined; void this.save(id); }, this.debounceMs);
+      session.timer = window.setTimeout(() => { session.timer = undefined; void this.save(id); }, this.debounceMs);
     }
   }
   async save(id: string, allowPaused = false): Promise<boolean> {
     const session = this.sessions.get(id)!;
     if (session.paused && !allowPaused) return false;
     if (session.saving) return session.saving;
-    if (session.timer) clearTimeout(session.timer);
+    if (session.timer) window.clearTimeout(session.timer);
     session.timer = undefined;
     if (session.status === "conflict" || session.status === "missing") return false;
     if (session.draft === session.base) { session.status = "saved"; session.savedRevision = session.revision; this.emit(id); return true; }
@@ -366,7 +366,7 @@ export class ThoughtWorkspace {
     return this.registry.records.filter((r) => !r.missing && (r.path.startsWith(`${TEMP_DRAFT_FOLDER}/${date} 思论-`) || isThoughtLibraryPath(r.path))).map((r) => r.thoughtId);
   }
   pause(ids: string[]): () => void {
-    for (const id of ids) { const session = this.sessions.get(id); if (session) { session.paused++; if (session.timer) clearTimeout(session.timer); this.emit(id); } }
+    for (const id of ids) { const session = this.sessions.get(id); if (session) { session.paused++; if (session.timer) window.clearTimeout(session.timer); this.emit(id); } }
     return () => { for (const id of ids) { const session = this.sessions.get(id); if (session) { session.paused = Math.max(0, session.paused - 1); if (session.base !== session.draft) this.schedule(id); this.emit(id); } } };
   }
   async shutdown(): Promise<void> {
@@ -374,7 +374,7 @@ export class ThoughtWorkspace {
     if (!this.loaded) { this.listeners.clear(); return; }
     const failures: unknown[] = [];
     for (const [id, session] of this.sessions) {
-      if (session.timer) clearTimeout(session.timer);
+      if (session.timer) window.clearTimeout(session.timer);
       // A clean, explicitly trashed file must not create a new recovery draft.
       if (session.status === "missing" && session.base === session.draft) continue;
       try { await this.flush([id]); } catch { try { await this.preserve(id); } catch (error) { failures.push(error); } }

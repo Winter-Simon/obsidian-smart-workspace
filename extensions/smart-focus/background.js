@@ -29,7 +29,7 @@ async function readReply(response) {
 let lastIconId="",iconRunning=false,lastIconDiagnostic="";
 function iconDiagnostic(reason,id=""){
   const signature=reason+":"+id;if(signature===lastIconDiagnostic)return;lastIconDiagnostic=signature;
-  try{console.debug("[Smart Focus] favicon lookup:",reason)}catch{}
+  console.debug("[Smart Focus] favicon lookup:", reason);
 }
 /** @param {{url: string, favIconUrl?: string}} tab */
 async function readFaviconBlob(tab){

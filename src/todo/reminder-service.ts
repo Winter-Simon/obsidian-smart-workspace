@@ -1,3 +1,4 @@
+import { setTimeout as setSocketDeadline, clearTimeout as clearSocketDeadline } from 'node:timers';
 /** SW-020: one lifecycle-owned scheduler, with crash-durable recipient receipts. */
 import { connect as connectNet, type Socket } from 'node:net';
 import { connect as connectTls } from 'node:tls';
@@ -64,7 +65,7 @@ export class TodoReminderService {
   private state: ReminderPersisted;
   private serial: Promise<void> = Promise.resolve();
   private listeners = new Set<() => void>();
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: number | null = null;
   private running = false;
   private disposed = false;
   private readonly activeSends = new Set<AbortController>();
@@ -357,7 +358,7 @@ export class TodoReminderService {
       if (this.disposed) return;
       await (this.scanning ?? this.runScan(true));
       if (!this.disposed)
-        this.timer = setInterval(() => { void this.tick().catch(() => {}); },
+        this.timer = window.setInterval(() => { void this.tick().catch(() => {}); },
           Math.max(20_000, Math.min(30_000, this.options.intervalMs ?? 25_000)));
     } catch (error) { this.running = false; throw error; }
   }
@@ -365,7 +366,7 @@ export class TodoReminderService {
    * A durable pending record is conservatively recovered as unknown at restart. */
   async stop(): Promise<void> {
     this.disposed = true;
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) window.clearInterval(this.timer);
     this.timer = null;
     for (const controller of this.activeSends) controller.abort();
     this.listeners.clear();
@@ -628,9 +629,9 @@ function connected(socket: Socket, event: 'connect' | 'secureConnect', timeout: 
     const failed = (error: Error) => fail(error);
     const closed = () => fail(Error('SMTP 建连或 TLS 握手期间连接已关闭'));
     const aborted = () => fail(Error('SMTP 建连或 TLS 握手已取消'));
-    const timer = setTimeout(() => fail(Error(event === 'connect' ? 'SMTP TCP 建连超时' : 'SMTP TLS 握手超时')), timeout);
+    const timer = setSocketDeadline(() => fail(Error(event === 'connect' ? 'SMTP TCP 建连超时' : 'SMTP TLS 握手超时')), timeout);
     const cleanup = () => {
-      clearTimeout(timer); socket.off(event, ready);
+      clearSocketDeadline(timer); socket.off(event, ready);
       socket.off('error', failed); socket.off('close', closed);
       signal?.removeEventListener('abort', aborted);
     };

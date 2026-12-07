@@ -144,7 +144,7 @@ export class FocusCheckpointWindow {
   private runtime: any = null;
   private window: any = null;
   private ready: Promise<void> | null = null;
-  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private pollTimer: number | null = null;
   private view: (NativeCheckpointView & { dark?: boolean; todoCanComplete?: boolean; error?: string }) | null = null;
   private onAction: NativeCheckpointAction | null = null;
   private hidden = true;
@@ -216,7 +216,7 @@ export class FocusCheckpointWindow {
 
   dispose(): void {
     this.disposed = true;
-    if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.pollTimer) window.clearInterval(this.pollTimer);
     this.pollTimer = null;
     const win = this.window;
     this.window = null;
@@ -240,7 +240,7 @@ export class FocusCheckpointWindow {
       win.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(CHECKPOINT_HTML)}`);
       this.reapplyTopmost();
-      this.pollTimer = setInterval(() => void this.poll(), 160);
+      this.pollTimer = window.setInterval(() => void this.poll(), 160);
     })().catch(error => { this.window?.destroy?.(); this.window = null; this.ready = null; throw error; });
     return this.ready;
   }

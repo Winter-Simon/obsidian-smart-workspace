@@ -6,15 +6,15 @@ export interface NotificationWindowContext {
 interface ContextEntry {
   context: NotificationWindowContext;
   expiresAt: number;
-  timer: ReturnType<typeof setTimeout>;
+  timer: number;
 }
 
 export interface NotificationContextBridgeOptions {
   ttlMs?: number;
   now?: () => number;
   token?: () => string;
-  schedule?: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
-  cancel?: (timer: ReturnType<typeof setTimeout>) => void;
+  schedule?: (callback: () => void, delay: number) => number;
+  cancel?: (timer: number) => void;
 }
 
 export function notificationRestoreAction(context?: NotificationWindowContext | null): "none" | "minimize" | "blur" {
@@ -29,15 +29,15 @@ export class NotificationContextBridge {
   private readonly ttlMs: number;
   private readonly now: () => number;
   private readonly token: () => string;
-  private readonly schedule: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>;
-  private readonly cancel: (timer: ReturnType<typeof setTimeout>) => void;
+  private readonly schedule: (callback: () => void, delay: number) => number;
+  private readonly cancel: (timer: number) => void;
 
   constructor(options: NotificationContextBridgeOptions = {}) {
     this.ttlMs = options.ttlMs ?? 10 * 60_000;
     this.now = options.now ?? Date.now;
     this.token = options.token ?? (() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
-    this.schedule = options.schedule ?? ((callback, delay) => setTimeout(callback, delay));
-    this.cancel = options.cancel ?? ((timer) => clearTimeout(timer));
+    this.schedule = options.schedule ?? ((callback, delay) => window.setTimeout(callback, delay));
+    this.cancel = options.cancel ?? ((timer) => window.clearTimeout(timer));
   }
 
   capture(context: NotificationWindowContext): string {

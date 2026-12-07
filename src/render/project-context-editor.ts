@@ -29,7 +29,7 @@ export function bindContextEditor(o:Options){
   const sessions=new Map<SourceBlock,Session>();
   let active:Session|null=null, raw=o.raw, queue=Promise.resolve(), pending=0;
   let retiring=false,closed=false,changed=false,failed=false,withinGesture=false;
-  let blurTimer:ReturnType<typeof setTimeout>|undefined;
+  let blurTimer:number|undefined;
   function idle(){
     if(active || pending || withinGesture)return;
     // Losing focus commits the draft without replacing the visible editor.
@@ -104,8 +104,8 @@ export function bindContextEditor(o:Options){
             return false;
           },
           blur:()=>{
-            clearTimeout(blurTimer);
-            blurTimer=setTimeout(()=>{if(!withinGesture && active?.view===view && !mount.contains(doc.activeElement))finish();},0);
+            host.win.clearTimeout(blurTimer);
+            blurTimer=host.win.setTimeout(()=>{if(!withinGesture && active?.view===view && !mount.contains(doc.activeElement))finish();},0);
             return false;
           },
           mousedown:(ev,v)=>{
@@ -225,7 +225,7 @@ export function bindContextEditor(o:Options){
   function releaseGesture(){
     if(!withinGesture)return;
     withinGesture=false;
-    clearTimeout(blurTimer);blurTimer=setTimeout(()=>{if(active && !active.view.hasFocus)finish();else idle();},0);
+    host.win.clearTimeout(blurTimer);blurTimer=host.win.setTimeout(()=>{if(active && !active.view.hasFocus)finish();else idle();},0);
   }
   content.addEventListener('mouseleave',releaseGesture);
   content.addEventListener('mousedown',down,true);
@@ -242,7 +242,7 @@ export function bindContextEditor(o:Options){
   const release=o.hold();
   return {matches(file:TFile,path:string,text:string){return !failed && file===o.file && path===o.path && text===raw && o.allowed();},get occupied(){return !!active || !!pending || withinGesture;},finish,dispose(){
     if(closed)return;
-    closed=true;clearTimeout(blurTimer);content.removeEventListener('mouseup',releaseGesture);
+    closed=true;host.win.clearTimeout(blurTimer);content.removeEventListener('mouseup',releaseGesture);
     content.removeEventListener('mouseleave',releaseGesture);content.removeEventListener('mousedown',down,true);content.removeEventListener('click',click,true);content.removeEventListener('mouseup',mouseup);finish();
     queueMicrotask(()=>{void queue.finally(release);});
   }};

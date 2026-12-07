@@ -75,7 +75,7 @@ export function animateTodoReorder(root: HTMLElement, before: ReadonlyMap<string
     element.setCssStyles({ transition: "none" });
     element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     element.addEventListener("transitionend", onTransitionEnd);
-    requestAnimationFrame(() => {
+    element.win.requestAnimationFrame(() => {
       element.style.transition = `transform ${duration}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
       element.setCssStyles({ transform: "translate3d(0, 0, 0)" });
     });

@@ -1,3 +1,4 @@
+import * as timers from "node:timers";
 import { normalizeWebsiteHost, validBrowserKey } from "./smart-focus-rules";
 import { normalizeFocusResourceIcon } from "./smart-focus-catalog";
 
@@ -53,9 +54,9 @@ export function requestBrowserFavicon(key:unknown,raw:unknown,port=SMART_FOCUS_I
         }catch{finish(400)}
       });
     });
-    const timer=setTimeout(()=>complete(undefined),timeout);
+    const timer=timers.setTimeout(()=>complete(undefined),timeout);
     function complete(png:string|undefined){
-      if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener("abort",cancel);server.close();server.closeAllConnections();resolve(png);
+      if(done)return;done=true;timers.clearTimeout(timer);signal?.removeEventListener("abort",cancel);server.close();server.closeAllConnections();resolve(png);
     }
     const cancel=()=>complete(undefined);
     signal?.addEventListener("abort",cancel,{once:true});
@@ -74,8 +75,8 @@ export function checkBrowserPairing(key:unknown,port=SMART_FOCUS_ICON_PORT,timeo
   try{nativeHttp=req("node:http");nativeCrypto=req("node:crypto")}catch{return Promise.resolve("port-unavailable")}
   return new Promise(resolve=>{
     let done=false,wrongKey=false;
-    const finishCheck=(result:BrowserPairingCheck)=>{if(done)return;done=true;clearTimeout(timer);server.close();server.closeAllConnections();resolve(result)};
-    const timer=setTimeout(()=>finishCheck(wrongKey?"key-mismatch":"timeout"),timeout);
+    const finishCheck=(result:BrowserPairingCheck)=>{if(done)return;done=true;timers.clearTimeout(timer);server.close();server.closeAllConnections();resolve(result)};
+    const timer=timers.setTimeout(()=>finishCheck(wrongKey?"key-mismatch":"timeout"),timeout);
     const sign=(message:string)=>nativeCrypto.createHmac("sha256",Buffer.from(key,"hex")).update(message).digest("hex");
     const server=nativeHttp.createServer((req,res)=>{
       const origin=req.headers.origin;

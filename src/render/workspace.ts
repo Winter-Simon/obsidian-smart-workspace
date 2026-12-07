@@ -67,7 +67,7 @@ function renderMainlineRail(plugin: SmartHomepagePlugin, parent: HTMLElement, da
     backdrop.style.setProperty("--sws-mainline-image-opacity", String(1 - plugin.settings.mainlineBackgroundTransparency / 100));
     rail.style.setProperty("--sws-mainline-overlay-opacity", String(plugin.settings.mainlineBackgroundOverlayStrength / 100));
     rail.style.setProperty("--sws-hero-veil-strength", String(plugin.settings.mainlineBackgroundOverlayStrength / 100));
-    requestAnimationFrame(() => void applyHeroReadability(plugin, rail));
+    rail.win.requestAnimationFrame(() => void applyHeroReadability(plugin, rail));
   }
   const content = rail.createDiv("sws-mainline-content");
   if (data.mainline) {
