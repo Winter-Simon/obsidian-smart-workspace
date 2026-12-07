@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { renameProjectTitle, titleOwnerAvailable } from '../data/project-title';
 import { acquireContexts } from '../data/project-context-store';
@@ -334,8 +335,8 @@ export function mountProjectWorkspace(
       onChange: next => { visit(project, next); },
     });
 
-    function createDataTools() {
-      const actions = root.ownerDocument.createElement('div');
+    function createDataTools(doc: Document) {
+      const actions = createDetachedEl(doc, 'div');
       actions.className = 'sws-project-v8-source-actions sws-project-v3-actions sws-project-desk-tools';
       let toggleDataView: (() => void) | undefined;
       const viewButton = createIconButton(actions, {
@@ -528,7 +529,7 @@ export function mountProjectWorkspace(
         else activeDossierCleanup = () => { panel?.dispose();cleanup(); };
       } else if (tab === "数据") {
         const cleanup = await renderCanonicalProjectDossier(facade, main, project, presenter, data!, focus, {
-          metricsOnly: true, readOnly: !retained, initialMetricId: metricId, v3: true, ...createDataTools(),
+          metricsOnly: true, readOnly: !retained, initialMetricId: metricId, v3: true, ...createDataTools(root.ownerDocument),
         });
         if (request !== detailRequest || disposed || !root.isConnected) cleanup();
         else activeDossierCleanup = cleanup;

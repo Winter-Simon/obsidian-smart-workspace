@@ -54,6 +54,7 @@ export function createProjectDataPopover(host: HTMLElement, className: string, m
     panel.style.width = `${panelWidth}px`;
     // Short choice lists should show every option when the viewport allows it.
     // Keep the old cap for richer popovers (e.g. extra rule configuration).
+    panel.style.removeProperty("max-height");
     panel.classList.add("sws-measure-choice-height");
     const naturalHeight = panel.getBoundingClientRect().height;
     panel.classList.remove("sws-measure-choice-height");

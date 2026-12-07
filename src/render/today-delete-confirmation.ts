@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 /** Scoped destructive-action confirmation shared by Today and future Project adapters.
  * UI-only: the caller remains the sole owner of deletion, optimistic writes and undo.
  */
@@ -39,7 +40,7 @@ const scopedStyles = `
 
 export function mountTaskDeleteConfirmation(parent: HTMLElement): TaskDeleteConfirmationController {
   const doc = parent.ownerDocument;
-  const stylesheet = doc.createElement('style');
+  const stylesheet = createDetachedEl(doc, 'style');
   stylesheet.textContent = scopedStyles;
   parent.append(stylesheet);
   let disposed = false;
@@ -57,18 +58,18 @@ export function mountTaskDeleteConfirmation(parent: HTMLElement): TaskDeleteConf
     confirm(request) {
       if (disposed) return Promise.resolve(false);
       if (active) finish(false);
-      const dialog = doc.createElement('dialog');
+      const dialog = createDetachedEl(doc, 'dialog');
       dialog.className = 'sws-today-delete-dialog';
       const id = ++nextConfirmId;
-      const heading = doc.createElement('h3');
+      const heading = createDetachedEl(doc, 'h3');
       heading.id = `sws-delete-heading-${id}`;
       heading.className = 'sws-today-delete-dialog__heading';
       heading.textContent = request.kind === 'child' ? '删除子任务？' : '删除待办？';
-      const description = doc.createElement('p');
+      const description = createDetachedEl(doc, 'p');
       description.id = `sws-delete-description-${id}`;
       description.className = 'sws-today-delete-dialog__description';
       description.append('即将删除「');
-      const taskTitle = doc.createElement('span');
+      const taskTitle = createDetachedEl(doc, 'span');
       taskTitle.className = 'sws-today-delete-dialog__title';
       taskTitle.textContent = request.title;
       description.append(taskTitle, '」。');
@@ -77,11 +78,11 @@ export function mountTaskDeleteConfirmation(parent: HTMLElement): TaskDeleteConf
       if (request.undoAvailable !== false) description.append('删除后可在短时间内撤销。');
       dialog.setAttribute('aria-labelledby', heading.id);
       dialog.setAttribute('aria-describedby', description.id);
-      const body = doc.createElement('div'); body.className = 'sws-today-delete-dialog__body';
+      const body = createDetachedEl(doc, 'div'); body.className = 'sws-today-delete-dialog__body';
       body.append(heading, description);
-      const actions = doc.createElement('div'); actions.className = 'sws-today-delete-dialog__actions';
-      const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
-      const accept = doc.createElement('button'); accept.type = 'button'; accept.textContent = '确认删除';
+      const actions = createDetachedEl(doc, 'div'); actions.className = 'sws-today-delete-dialog__actions';
+      const cancel = createDetachedEl(doc, 'button'); cancel.type = 'button'; cancel.textContent = '取消';
+      const accept = createDetachedEl(doc, 'button'); accept.type = 'button'; accept.textContent = '确认删除';
       accept.className = 'is-destructive';
       actions.append(cancel, accept);
       dialog.append(body, actions);

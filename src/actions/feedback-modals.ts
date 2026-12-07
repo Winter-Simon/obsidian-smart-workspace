@@ -226,7 +226,9 @@ export class AchievementEditorModal extends Modal {
     const habits = this.facts.habits;
     if (!this.sourceId && habits[0]) this.sourceId = habits[0].id;
     new Setting(this.contentEl).setName("习惯").addDropdown((dropdown) => {
-      habits.forEach((habit) => dropdown.addOption(habit.id, habit.name));
+      for (const habit of habits) {
+        dropdown.addOption(habit.id, habit.name);
+      }
       const locked = Boolean(this.existing) && !canEditAchievementCondition(this.existing, this.existingUnlocked);
       dropdown.setValue(this.sourceId).onChange((value) => { if (!locked) this.sourceId = value; });
       dropdown.setDisabled(locked);
@@ -238,7 +240,9 @@ export class AchievementEditorModal extends Modal {
     if (!this.sourceId && projects[0]) { this.sourceId = projects[0].id; this.sourcePath = projects[0].path; }
     const selected = resolveProjectSource(projects, this.sourceId, this.sourcePath);
     new Setting(this.contentEl).setName("项目").addDropdown((dropdown) => {
-      projects.forEach((project) => dropdown.addOption(project.runtimeKey ?? project.id, `${project.name} · ${project.path.split("/").slice(0, -1).join("/") || "根目录"}`));
+      for (const project of projects) {
+        dropdown.addOption(project.runtimeKey ?? project.id, `${project.name} · ${project.path.split("/").slice(0, -1).join("/") || "根目录"}`);
+      }
       const locked = Boolean(this.existing) && !canEditAchievementCondition(this.existing, this.existingUnlocked);
       dropdown.setValue(selected?.runtimeKey ?? selected?.id ?? "").onChange((value) => {
         if (locked) return;

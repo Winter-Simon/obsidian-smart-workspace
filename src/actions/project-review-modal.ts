@@ -155,7 +155,7 @@ export class NumericMetricRecordModal extends Modal {
     const unit = this.metric.unit ? `（${this.metric.unit}）` : "";
     let updateInput = (_value: string): void => undefined;
     inputSetting.addText((text) => {
-      updateInput = (value) => text.setValue(value);
+      updateInput = (value) => { text.setValue(value); };
       text.inputEl.type = "number";
       text.inputEl.step = "any";
       if (this.metric.aggregate === "sum") text.inputEl.min = "0";
@@ -306,7 +306,9 @@ export class ProjectEstablishmentModal extends Modal {
     const selector = new Setting(this.contentEl).setName("指标");
     selector.addDropdown((dropdown) => {
       if (!this.metrics.length) dropdown.addOption("", "尚未添加指标");
-      this.metrics.forEach((metric) => dropdown.addOption(metric.id, metric.name || "未命名指标"));
+      for (const metric of this.metrics) {
+        dropdown.addOption(metric.id, metric.name || "未命名指标");
+      }
       dropdown.setValue(this.selectedMetricId).onChange((value) => { this.selectedMetricId = value; this.render(); });
     }).addButton((button) => button.setButtonText("＋ 新建指标").onClick(() => {
       const metric = defaultMetric(); this.metrics.push(metric); this.selectedMetricId = metric.id; this.render();
@@ -323,7 +325,14 @@ export class ProjectEstablishmentModal extends Modal {
       } });
     }
     this.contentEl.createEl("h3", { text: "结项清单" });
-    this.checklistTitles.forEach((title, index) => new Setting(this.contentEl).addText((text) => text.setValue(title).onChange((value) => { this.checklistTitles[index] = value; })).addExtraButton((button) => button.setIcon("trash-2").onClick(() => { this.checklistTitles.splice(index, 1); this.render(); })));
+    this.checklistTitles.forEach((title, index) => {
+      new Setting(this.contentEl)
+        .addText((text) => text.setValue(title).onChange((value) => { this.checklistTitles[index] = value; }))
+        .addExtraButton((button) => button.setIcon("trash-2").onClick(() => {
+          this.checklistTitles.splice(index, 1);
+          this.render();
+        }));
+    });
     new Setting(this.contentEl).addButton((button) => button.setButtonText("新增清单项").onClick(() => { this.checklistTitles.push(""); this.render(); }));
     renderMetricModalFooter(this.contentEl, [
       { text: "稍后继续", onClick: () => this.close() },

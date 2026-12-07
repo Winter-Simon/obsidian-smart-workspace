@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 /** Shared Task estimate control. UI state only; TodoStore remains the single fact owner. */
 export interface TaskEstimatePickerOptions {
   value: number | null;
@@ -173,14 +174,14 @@ const style = `
 
 export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstimatePickerOptions): TaskEstimatePickerController {
   const doc = parent.ownerDocument, win = doc.defaultView!;
-  const css = doc.createElement('style'); css.textContent = style; parent.append(css);
+  const css = createDetachedEl(doc, 'style'); css.textContent = style; parent.append(css);
   const boundary = options.compactWithin;
   const compact = boundary !== undefined;
   let boundaryObserver: ResizeObserver | undefined;
   let minutes = options.value, draft = minutes, disposed = false, opened = false;
   let unit: "min" | "h" = minutes !== null && minutes >= 60 && minutes % 30 === 0 ? "h" : "min";
-  const anchor = doc.createElement('div'); anchor.className = 'sws-today-clock-anchor'; parent.append(anchor);
-  const toggle = doc.createElement('button'); toggle.type = 'button'; toggle.className = 'sws-today-clock-toggle';
+  const anchor = createDetachedEl(doc, 'div'); anchor.className = 'sws-today-clock-anchor'; parent.append(anchor);
+  const toggle = createDetachedEl(doc, 'button'); toggle.type = 'button'; toggle.className = 'sws-today-clock-toggle';
   toggle.setAttribute('aria-label', '预计时间'); toggle.setAttribute('aria-expanded', 'false');
   anchor.append(toggle);
   const svgNS = 'http://www.w3.org/2000/svg';
@@ -192,7 +193,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   const ring = doc.createElementNS(svgNS, 'circle'); ring.setAttribute('cx', '12'); ring.setAttribute('cy', '12'); ring.setAttribute('r', '9');
   const hands = doc.createElementNS(svgNS, 'path'); hands.setAttribute('d', 'M12 7v5l3.5 2');
   symbol.append(ring, hands);
-  const label = doc.createElement('span');
+  const label = createDetachedEl(doc, 'span');
   const chevron = doc.createElementNS(svgNS, 'svg'); chevron.classList.add('sws-today-clock-chevron');
   chevron.setAttribute('viewBox', '0 0 24 24'); chevron.setAttribute('fill', 'none');
   chevron.setAttribute('stroke', 'currentColor'); chevron.setAttribute('stroke-width', '1.65');
@@ -200,14 +201,14 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   chevron.setAttribute('aria-hidden', 'true');
   const chevronPath = doc.createElementNS(svgNS, 'path'); chevronPath.setAttribute('d', 'm6 9 6 6 6-6');
   chevron.append(chevronPath); toggle.append(symbol, label, chevron);
-  const popup = doc.createElement('div'); popup.className = 'sws-today-clock-picker';
+  const popup = createDetachedEl(doc, 'div'); popup.className = 'sws-today-clock-picker';
   popup.classList.toggle('is-compact', compact);
   popup.setAttribute('role', 'dialog'); popup.setAttribute('aria-label', '预计用时选择器');
   toggle.setAttribute('aria-haspopup', 'dialog');
   popup.hidden = true; doc.body.append(popup);
-  const head = doc.createElement('div'); head.className = 'sws-today-clock-head';
+  const head = createDetachedEl(doc, 'div'); head.className = 'sws-today-clock-head';
   const makeButton = (host: HTMLElement, cls: string, text: string, name: string, callback: () => void) => {
-    const button = doc.createElement('button'); button.type = 'button'; button.className = cls;
+    const button = createDetachedEl(doc, 'button'); button.type = 'button'; button.className = cls;
     button.textContent = text; button.setAttribute('aria-label', name); button.addEventListener('click', callback);
     host.append(button); return button;
   };
@@ -222,8 +223,8 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
     if (restoreFocus && toggle.isConnected) toggle.focus({ preventScroll:true });
     if (dismiss) options.onDismiss?.();
   };
-  const headingActions = doc.createElement('span'); headingActions.className = 'sws-today-clock-head-actions';
-  const unitGroup=doc.createElement('div'); unitGroup.className='sws-today-clock-units'; unitGroup.setAttribute('role','group'); unitGroup.setAttribute('aria-label','估时单位'); head.append(unitGroup);
+  const headingActions = createDetachedEl(doc, 'span'); headingActions.className = 'sws-today-clock-head-actions';
+  const unitGroup=createDetachedEl(doc, 'div'); unitGroup.className='sws-today-clock-units'; unitGroup.setAttribute('role','group'); unitGroup.setAttribute('aria-label','估时单位'); head.append(unitGroup);
   const selectUnit = (next: 'min'|'h') => {
     if (unit===next) return;
     if ((input.value !== '' || input.validity.badInput) && draft === null) { input.setCustomValidity('请输入有效估时'); input.reportValidity(); return; }
@@ -233,20 +234,20 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   const minuteButton=makeButton(unitGroup,'sws-today-clock-unit','min','切换为分钟',()=>selectUnit('min'));
   const hourButton=makeButton(unitGroup,'sws-today-clock-unit','h','切换为小时',()=>selectUnit('h'));
   head.append(headingActions);
-  const shortcuts = doc.createElement('div'); shortcuts.className = 'sws-today-clock-shortcuts';
+  const shortcuts = createDetachedEl(doc, 'div'); shortcuts.className = 'sws-today-clock-shortcuts';
   const presets = new Map<number, HTMLButtonElement>();
 
-  const custom = doc.createElement('form'); custom.className = 'sws-today-clock-custom';
-  const customLabel = doc.createElement('label'); customLabel.className = 'sws-today-clock-custom-label';
+  const custom = createDetachedEl(doc, 'form'); custom.className = 'sws-today-clock-custom';
+  const customLabel = createDetachedEl(doc, 'label'); customLabel.className = 'sws-today-clock-custom-label';
   customLabel.textContent = 'or';
-  const input = doc.createElement('input'); input.type = 'number'; input.min = '1'; input.max = '10080'; input.step = '1';
+  const input = createDetachedEl(doc, 'input'); input.type = 'number'; input.min = '1'; input.max = '10080'; input.step = '1';
   input.setAttribute('aria-label','自定义分钟数');
   if (!compact) input.placeholder = '分钟';
   customLabel.htmlFor = 'sws-estimate-'+Math.random().toString(36).slice(2); input.id = customLabel.htmlFor;
-  const apply = doc.createElement('button'); apply.type = 'submit'; apply.className = 'sws-today-clock-apply';
+  const apply = createDetachedEl(doc, 'button'); apply.type = 'submit'; apply.className = 'sws-today-clock-apply';
   apply.setAttribute('aria-label', '确认预计用时'); apply.title = '确认估时';
   custom.append(customLabel,input,apply);
-  const footer = doc.createElement('div'); footer.className = 'sws-today-clock-footer';
+  const footer = createDetachedEl(doc, 'div'); footer.className = 'sws-today-clock-footer';
   const clear = makeButton(headingActions, 'sws-today-clock-clear', '', '清除估时', () => commit(null));
   clear.title = '清除估时';
   const glyph = (button: HTMLButtonElement, paths: string[]) => {
@@ -256,7 +257,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   };
   glyph(clear,['M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6','M10 10v6M14 10v6']);
   glyph(apply,['m5 12 4 4L19 6']);
-  const status = doc.createElement('span'); status.className = 'sws-today-clock-status'; footer.append(status);
+  const status = createDetachedEl(doc, 'span'); status.className = 'sws-today-clock-status'; footer.append(status);
   popup.append(head,shortcuts,custom);
   if (!compact) popup.append(footer);
   function parseDraft(): number | null {

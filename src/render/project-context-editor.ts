@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { ChangeSet, EditorState } from '@codemirror/state';
 import { EditorView, placeholder, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -85,7 +86,7 @@ export function bindContextEditor(o:Options){
     withinGesture=true;
     if(active)leave(active);
     withinGesture=false;
-    const mount=doc.createElement('div');
+    const mount=createDetachedEl(doc, 'div');
     mount.dataset.sw065='context-editor';
     const style=doc.defaultView!.getComputedStyle(block.el);
     mount.style.marginBlock=style.marginBlock;
@@ -187,7 +188,7 @@ export function bindContextEditor(o:Options){
       // A zero-width source slice: clicking allocates only an editor, never a newline.
       const existing=[...placeholders].map(el=>blocks.get(el)!).find(b=>b.from===hit.offset);
       if(existing){const end=sessions.get(existing)?.view.state.doc.length ?? 0;start(existing,end,end);return;}
-      const el=doc.createElement('span');el.hidden=true;
+      const el=createDetachedEl(doc, 'span');el.hidden=true;
       host.insertBefore(el,hit.before ?? null);placeholders.add(el);
       const block={el,from:hit.offset,to:hit.offset,source:''};blocks.set(el,block);start(block,0,0);
     }

@@ -1075,7 +1075,7 @@ export default class SmartHomepagePlugin extends Plugin {
       readDeviceSettings<SmartHomepageData>(this.app.vault.adapter),
     ]);
     const data = FOCUS_BRIDGE_ONLY_BUILD ? mergeFocusHostSettings(legacy, device) : device ?? legacy;
-    this.settings = this.normalizeSettings(Object.assign(cloneDefaultSettings(), migrateSettingsData(data?.settings as unknown as Record<string, unknown> | undefined)));
+    this.settings = this.normalizeSettings(Object.assign(cloneDefaultSettings(), migrateSettingsData(data?.settings)));
     this.reminderState = Object.assign({}, DEFAULT_REMINDER_STATE, data?.reminderState ?? {});
     if (data?.reminderState?.lastFlashnoteReminderAt === undefined) {
       this.reminderState.lastFlashnoteReminderAt = data?.reminderState?.lastFlashnoteAt ?? 0;

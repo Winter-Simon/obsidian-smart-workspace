@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { normalizeRecurrenceDraft, recurrenceSummary, type RecurrenceRule } from '../data/recurrence';
 import type { TodoRecurrenceInfo } from '../todo/workspace-recurrence';
@@ -19,7 +20,7 @@ let nextPanelId = 0;
 export function mountTodoRecurrenceInspector(parent: HTMLElement, options: RecurrenceInspectorOptions) {
   const doc = parent.ownerDocument;
   const create = <K extends keyof HTMLElementTagNameMap>(host: HTMLElement, tag: K, cls = '', text = '') => {
-    const node = doc.createElement(tag); node.className = cls; node.textContent = text; host.append(node); return node;
+    const node = createDetachedEl(doc, tag); node.className = cls; node.textContent = text; host.append(node); return node;
   };
   const makeButton = (host: HTMLElement, cls: string, text = '') => {
     const button = create(host, 'button', cls, text); button.type = 'button'; return button;

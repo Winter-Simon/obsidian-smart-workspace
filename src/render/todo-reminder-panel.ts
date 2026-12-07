@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 /** SW-020 shared Inspector reminder controls. No second Todo writer. */
 import { setIcon } from 'obsidian';
 import { fillInspectorHeading } from './today-inspector-elements';
@@ -117,7 +118,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const { service } = owner;
   const doc = host.ownerDocument;
   const create = <K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
-    const node = doc.createElement(tag); node.className = cls; node.textContent = text;
+    const node = createDetachedEl(doc, tag); node.className = cls; node.textContent = text;
     parent.append(node); return node;
   };
   const details = create(host, 'div', settingsOnly ? 'sws-p3-reminder sws-p3-reminder-settings' : 'sws-p3-reminder sws-p3-reminder-task');
@@ -241,7 +242,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const tlsRow = create(smtp, 'label', 'sws-p3-reminder-row'); create(tlsRow, 'span', '', '连接加密');
   const security = create(tlsRow, 'select'); security.setAttribute('aria-label', '连接加密');
   for (const item of ['ssl', 'starttls']) { const option = create(security, 'option', '', item); option.value = item; }
-  const detached = doc.createElement('div');
+  const detached = createDetachedEl(doc, 'div');
   let historyDisclosure: HTMLDetailsElement | null = null;
   let deliveryOptions: HTMLDetailsElement | null = null;
   let templateStatus: HTMLElement | undefined;
@@ -652,12 +653,12 @@ export function mountTodoReminderSettings(host: HTMLElement) {
 export function mountTodoReminderPanel(host: HTMLElement, options: TodoReminderPanelOptions) {
   const doc = host.ownerDocument;
   const state = scheduleState, owner = context;
-  const section = doc.createElement('section'); section.className = 'sws-p3-reminder-section sws-p3-property';
-  const heading = doc.createElement('div');
+  const section = createDetachedEl(doc, 'section'); section.className = 'sws-p3-reminder-section sws-p3-property';
+  const heading = createDetachedEl(doc, 'div');
   fillInspectorHeading(heading, '提醒', 'bell');
-  const button = doc.createElement('button'); button.type = 'button'; button.className = 'sws-p3-reminder-shortcut';
+  const button = createDetachedEl(doc, 'button'); button.type = 'button'; button.className = 'sws-p3-reminder-shortcut';
   button.textContent = '设置提醒'; button.setAttribute('aria-label','设置待办提醒');
-  const status = doc.createElement('span'); status.className = 'sws-p3-reminder-update-status'; status.setAttribute('role', 'status');
+  const status = createDetachedEl(doc, 'span'); status.className = 'sws-p3-reminder-update-status'; status.setAttribute('role', 'status');
   section.append(heading, button, status); host.append(section);
   const updateSummary = () => {
     const update = state.updates.get(options.todoId), pending = update?.error === null;

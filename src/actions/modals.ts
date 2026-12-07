@@ -48,6 +48,7 @@ export function resizeTodoDescription(input: HTMLTextAreaElement): void {
   const lineHeight = Number.parseFloat(style.lineHeight) || 22;
   const minHeight = lineHeight * 2 + 2;
   const maxHeight = lineHeight * 6 + 2;
+  input.style.removeProperty("height");
   input.classList.add("sws-measure-text-height");
   input.style.height = `${Math.min(maxHeight, Math.max(minHeight, input.scrollHeight))}px`;
   input.classList.remove("sws-measure-text-height");
@@ -1326,16 +1327,22 @@ export class ProjectCreateModal extends Modal {
     new Setting(advanced).setName("存放文件夹").setDesc("相对于项目根目录。")
       .addText((text) => text.setValue(this.value.folder).onChange((raw) => { this.value.folder = raw.trim(); }));
     new Setting(advanced).setName("项目类型 / 属性").addDropdown((dropdown) => {
-      this.options.types.forEach((type) => dropdown.addOption(type, type));
+      for (const type of this.options.types) {
+        dropdown.addOption(type, type);
+      }
       dropdown.setValue(this.value.type).onChange((raw) => { this.value.type = raw; });
     });
     new Setting(advanced).setName("项目性质").addDropdown((dropdown) => {
-      this.options.natures.forEach((nature) => dropdown.addOption(nature, nature));
+      for (const nature of this.options.natures) {
+        dropdown.addOption(nature, nature);
+      }
       dropdown.setValue(this.value.nature).onChange((raw) => { this.value.nature = raw; });
     });
     new Setting(advanced).setName("项目从属").addDropdown((dropdown) => {
       dropdown.addOption("", "（无）");
-      this.options.projects.forEach((name) => dropdown.addOption(name, name));
+      for (const name of this.options.projects) {
+        dropdown.addOption(name, name);
+      }
       dropdown.setValue(this.value.parent ?? "").onChange((raw) => { this.value.parent = raw; });
     });
     new Setting(advanced).setName("起始日期").addText((text) => {

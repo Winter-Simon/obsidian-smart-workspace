@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import { isProvisionalSetextList } from "./ambiguous-list";
@@ -10,7 +11,7 @@ class BulletMarkerWidget extends WidgetType {
   constructor(level:number){super();this.level=level;}
   eq(other:BulletMarkerWidget){return this.level===other.level;}
   toDOM(view:EditorView):HTMLElement {
-    const el=view.dom.ownerDocument.createElement("span");
+    const el=createDetachedEl(view.dom.ownerDocument, "span");
     el.className="cm-thought-bullet cm-thought-bullet-"+String(Math.min(this.level,3));
     el.textContent=["•","◦","▪"][(this.level-1)%3];
     el.setAttribute("aria-hidden","true");
@@ -24,7 +25,7 @@ class WikiLinkWidget extends WidgetType {
   constructor(label:string,target:string){super();this.label=label;this.target=target;}
   eq(other:WikiLinkWidget){return this.label===other.label && this.target===other.target;}
   toDOM(view:EditorView):HTMLElement {
-    const element=view.dom.ownerDocument.createElement("span");
+    const element=createDetachedEl(view.dom.ownerDocument, "span");
     element.className="cm-thought-wikilink";
     element.dataset.target=this.target;
     element.textContent=this.label;
@@ -38,7 +39,7 @@ class TaskCheckboxWidget extends WidgetType {
   constructor(from:number,checked:boolean){super();this.from=from;this.checked=checked;}
   eq(other:TaskCheckboxWidget){return this.from===other.from && this.checked===other.checked;}
   toDOM(view:EditorView):HTMLElement {
-    const input=view.dom.ownerDocument.createElement("input");
+    const input=createDetachedEl(view.dom.ownerDocument, "input");
     input.type="checkbox";input.className="cm-thought-task-checkbox";
     input.checked=this.checked;input.setAttribute("aria-label","切换思论待办完成状态");
     input.addEventListener("mousedown",event=>event.stopPropagation());

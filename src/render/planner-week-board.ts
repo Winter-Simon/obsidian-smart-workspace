@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { bindDeferredWidth } from './deferred-width';
 import { setIcon } from 'obsidian';
 import type { Todo } from '../todo/model';
@@ -68,7 +69,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   const doc = host.ownerDocument;
   const win = doc.defaultView!;
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, into: HTMLElement, cls = '', content = ''): HTMLElementTagNameMap[K] => {
-    const item = doc.createElement(tag); item.className = cls; item.textContent = content; into.append(item); return item;
+    const item = createDetachedEl(doc, tag); item.className = cls; item.textContent = content; into.append(item); return item;
   };
   const button = (into: HTMLElement, label: string, fn: () => void, glyph?: string, content = '') => {
     const item = node('button', into, '', content); item.type = 'button'; item.title = label;
@@ -760,7 +761,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     session.offsetX = Math.max(0, session.startX - box.left);
     session.offsetY = Math.max(0, session.startY - box.top);
     // Keep the card's markup and theme while escaping transformed ancestors.
-    const ghost = doc.createElement('div');
+    const ghost = createDetachedEl(doc, 'div');
     ghost.className = 'sws-p3-isolated sws-p3-planner-drag-ghost';
     ghost.setAttribute('aria-hidden', 'true');
     ghost.inert = true;
@@ -987,7 +988,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     closeEditor();
     const current = latest.find(todo => todo.todoId === todoId);
     if (!current) return;
-    const input = doc.createElement('input');
+    const input = createDetachedEl(doc, 'input');
     input.className = 'sws-p3-planner-title-editor'; input.value = current.title;
     input.setAttribute('aria-label', '编辑任务标题'); title.after(input); title.hidden = true;
     let finished = false;
@@ -1012,7 +1013,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     closeEditor();
     const current = latest.find(todo => todo.todoId === todoId);
     if (!current) return;
-    const host = trigger.ownerDocument.createElement('span'); host.className = 'sws-p3-planner-inline-picker';
+    const host = createDetachedEl(trigger.ownerDocument, 'span'); host.className = 'sws-p3-planner-inline-picker';
     const fromMenu = trigger === trigger.closest('.sws-p3-planner-task');
     if (fromMenu) trigger.append(host);
     else { trigger.after(host); trigger.hidden = true; }
@@ -1032,7 +1033,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   }
   function createTaskCard(todo: Todo, date: string | null, mode: CardMode): HTMLElement {
     const feedback = date ? columns.get(date)?.error ?? railError : railError;
-    const row = doc.createElement('div');
+    const row = createDetachedEl(doc, 'div');
     row.className = 'sws-p3-planner-task';
     row.dataset.todoId = todo.todoId; row.classList.toggle('is-complete', todo.completed);
     row.dataset.plannerCard = mode;

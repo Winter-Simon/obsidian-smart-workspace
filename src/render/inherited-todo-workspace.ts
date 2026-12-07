@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import type { KeyEventEdit } from "../data/key-events";
@@ -128,7 +129,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     inboxButton.empty(); setIcon(inboxButton, active ? 'arrow-left' : 'inbox');
   };
   const unsupported = (label: string) => options.onUnavailable?.(`${label}未连接隔离数据；未调用任何旧writer`);
-  const statisticsHeader = parent.ownerDocument.createElement('div');
+  const statisticsHeader = createDetachedEl(parent.ownerDocument, 'div');
   const context = () => {
     const header = parent.querySelector<HTMLElement>('.sws-page-context');
     const toolbar = parent.querySelector<HTMLElement>('.sws-p3-planner-toolbar');
@@ -411,7 +412,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   applyWorkspaceTypography(parent, settings);
   const content = ensureHomepageShell(host, parent, 'dispatch');
   const focusAction = parent.querySelector<HTMLButtonElement>('[data-sws-header-action=focus]');
-  const focusTotal = parent.ownerDocument.createElement('span'); focusTotal.className='sws-focus-header-total';
+  const focusTotal = createDetachedEl(parent.ownerDocument, 'span'); focusTotal.className='sws-focus-header-total';
   let focusTotalDay = '';
   function renderTodayFocusTotal(){
     const context=parent.querySelector<HTMLElement>('.sws-page-context.is-today-summary');

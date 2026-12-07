@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 /**
  * The Smart WorkSpace page has one vertical scroller: ItemView.contentEl.
  * Some Windows Obsidian scrollbar styles reserve 0px when that scroller is
@@ -27,14 +28,14 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
     element.classList.add("sws-page-scroll-ancestor-managed");
     outerScrollHosts.push(element);
   }
-  const track = root.ownerDocument.createElement("div");
+  const track = createDetachedEl(root.ownerDocument, "div");
   track.className = "sws-page-scroll-track";
   track.setAttribute("role", "scrollbar");
   track.setAttribute("aria-label", "工作区纵向滚动");
   track.setAttribute("aria-orientation", "vertical");
   if (root.id) track.setAttribute("aria-controls", root.id);
   track.tabIndex = 0;
-  const thumb = root.ownerDocument.createElement("div");
+  const thumb = createDetachedEl(root.ownerDocument, "div");
   thumb.className = "sws-page-scroll-thumb";
   track.appendChild(thumb);
   host.appendChild(track);
@@ -185,8 +186,7 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
   const observer = new win.MutationObserver((records) => {
     // The track is hidden in Calendar. Its virtual week rows may change every
     // scroll frame; only a shell/route mutation can make this track relevant.
-    if (calendar && routeElement?.isConnected && records.every(({ target }) =>
-      target !== routeElement && !(target instanceof win.Element && target.contains(routeElement)))) return;
+    if (calendar && routeElement?.isConnected && records.every(({ target }) => !target.contains(routeElement))) return;
     if (records.some((record) => record.type === "childList" || record.attributeName === "data-smart-workspace-level")) treeDirty = true;
     invalidate();
   });

@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { PluginSettingTab, type SettingDefinitionItem, Setting, Notice, type App, type Plugin } from 'obsidian';
 import { DEFAULT_CALENDAR_COLORS, DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, normalizePlannerColumnWidth, type PlannerWeekdayKey, type SmartHomepageSettings, type CalendarColorKey, type LightSurfaceColorKey } from './model';
@@ -410,7 +411,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       return value;
     };
     const showSliderValue = (field: { sliderEl: HTMLInputElement }, unit: string) => {
-      const value = field.sliderEl.ownerDocument.createElement('output');
+      const value = createDetachedEl(field.sliderEl.ownerDocument, 'output');
       value.className = 'sws-active-settings-slider-value';
       value.setAttribute('aria-live', 'off');
       const update = () => { value.textContent = field.sliderEl.value + unit; };

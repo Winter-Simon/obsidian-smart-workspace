@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import type { MetricPeriodValue } from '../todo/metric-evaluator';
 import { addDateOnlyDays } from '../utils/date';
 import { projectRecordCalendarData, recordCalendarRange } from '../data/project-record-calendar';
@@ -85,20 +86,20 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
     const contents = shadow ?? viewport;
     contents.replaceChildren();
     if (shadow) {
-      const style = host.ownerDocument.createElement('style');
+      const style = createDetachedEl(host.ownerDocument, 'style');
       style.textContent = statisticsGridStyle;
       shadow.append(style);
     }
     cells = new Map();
     setTabStop();
     if (!days.length) {
-      const empty = host.ownerDocument.createElement('div');
+      const empty = createDetachedEl(host.ownerDocument, 'div');
       empty.className = 'sws-record-calendar-empty';
       empty.textContent = '这段时间没有可记录的日期';
       contents.append(empty);
       return;
     }
-    const grid = host.ownerDocument.createElement('div');
+    const grid = createDetachedEl(host.ownerDocument, 'div');
     grid.className = 'sws-record-calendar-grid';
     grid.setAttribute('role', 'group');
     grid.setAttribute('aria-label', '全年记录日期');

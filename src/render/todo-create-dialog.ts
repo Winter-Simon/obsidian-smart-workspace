@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { mountReminderScheduleFields } from './reminder-schedule-fields';
 import { openReminderEditorDialog } from './reminder-editor-dialog';
@@ -52,15 +53,15 @@ const styles = `
 function mountDialog(anchor: HTMLElement, heading: string) {
   const doc = anchor.ownerDocument;
   if (!doc.querySelector('style[data-sws-v1-create-dialog]')) {
-    const style = doc.createElement('style'); style.dataset.swsV1CreateDialog = 'true'; style.textContent = styles; doc.head.append(style);
+    const style = createDetachedEl(doc, 'style'); style.dataset.swsV1CreateDialog = 'true'; style.textContent = styles; doc.head.append(style);
   }
-  const dialog = doc.createElement('dialog'); dialog.className = 'sws-v1-create-dialog';
-  const body = doc.createElement('form'); body.className = 'sws-v1-create-dialog__body'; body.method = 'dialog'; body.noValidate = true;
-  const title = doc.createElement('h3'); title.textContent = heading; body.append(title);
-  const error = doc.createElement('div'); error.className = 'sws-v1-create-dialog__error'; error.setAttribute('role', 'alert');
-  const actions = doc.createElement('div'); actions.className = 'sws-v1-create-dialog__actions';
-  const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
-  const submit = doc.createElement('button'); submit.type = 'button'; submit.className = 'mod-cta'; submit.textContent = '保存';
+  const dialog = createDetachedEl(doc, 'dialog'); dialog.className = 'sws-v1-create-dialog';
+  const body = createDetachedEl(doc, 'form'); body.className = 'sws-v1-create-dialog__body'; body.method = 'dialog'; body.noValidate = true;
+  const title = createDetachedEl(doc, 'h3'); title.textContent = heading; body.append(title);
+  const error = createDetachedEl(doc, 'div'); error.className = 'sws-v1-create-dialog__error'; error.setAttribute('role', 'alert');
+  const actions = createDetachedEl(doc, 'div'); actions.className = 'sws-v1-create-dialog__actions';
+  const cancel = createDetachedEl(doc, 'button'); cancel.type = 'button'; cancel.textContent = '取消';
+  const submit = createDetachedEl(doc, 'button'); submit.type = 'button'; submit.className = 'mod-cta'; submit.textContent = '保存';
   actions.append(cancel, submit); dialog.append(body, actions); (anchor.closest('dialog[open]') ?? doc.body).append(dialog);
   let closed = false;
   let busy = false;
@@ -95,8 +96,8 @@ function mountDialog(anchor: HTMLElement, heading: string) {
 }
 
 function field(doc: Document, body: HTMLElement, labelText: string, type: string, value = ''): HTMLInputElement {
-  const label = doc.createElement('label'); label.append(labelText);
-  const input = doc.createElement('input'); input.type = type; input.value = value; label.append(input); body.append(label); return input;
+  const label = createDetachedEl(doc, 'label'); label.append(labelText);
+  const input = createDetachedEl(doc, 'input'); input.type = type; input.value = value; label.append(input); body.append(label); return input;
 }
 
 export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDialogHandle {
@@ -104,7 +105,7 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
   const ui = mountDialog(options.anchor, `新建 ${options.date} 的任务`);
   const title = field(ui.doc, ui.body, '任务名称', 'text'); title.required = true; title.maxLength = 240;
   if (options.sharedReminderEditor) {
-    const trigger = ui.doc.createElement('button');
+    const trigger = createDetachedEl(ui.doc, 'button');
     trigger.type = 'button';
     trigger.className = 'sws-p3-reminder-shortcut';
     trigger.setAttribute('aria-label', '设置待办提醒');
@@ -121,19 +122,19 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
     trigger.addEventListener('click', () => {
       if (reminderDialog) return;
       reminderDialog = openReminderEditorDialog(trigger, (content, footer, close) => {
-        const section = ui.doc.createElement('div');
+        const section = createDetachedEl(ui.doc, 'div');
         section.className = 'sws-p3-reminder sws-p3-reminder-task';
-        const heading = ui.doc.createElement('h3'); heading.textContent = '设置待办提醒';
-        const body = ui.doc.createElement('div'); body.className = 'sws-p3-reminder-body';
-        const grid = ui.doc.createElement('div'); grid.className = 'sws-p3-reminder-schedule-grid';
-        const error = ui.doc.createElement('p');
+        const heading = createDetachedEl(ui.doc, 'h3'); heading.textContent = '设置待办提醒';
+        const body = createDetachedEl(ui.doc, 'div'); body.className = 'sws-p3-reminder-body';
+        const grid = createDetachedEl(ui.doc, 'div'); grid.className = 'sws-p3-reminder-schedule-grid';
+        const error = createDetachedEl(ui.doc, 'p');
         error.className = 'sws-p3-reminder-error'; error.setAttribute('role', 'alert');
         body.append(grid, error); section.append(heading, body); content.prepend(section);
         const initial = reminderDraftFromValue(reminderAt) ?? nextWholeHourReminder(now());
         let date: string | null = initial.date;
         const schedule = mountReminderScheduleFields(grid, { date: () => date, onDate: value => { date = value; }, time: initial.time, now });
         const action = (label: string, handler: () => void) => {
-          const control = ui.doc.createElement('button');
+          const control = createDetachedEl(ui.doc, 'button');
           control.type = 'button'; control.textContent = label; control.addEventListener('click', handler);
           return control;
         };
@@ -165,15 +166,15 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
     title.focus({ preventScroll: true });
     return { close: ui.close };
   }
-  const disclosure = ui.doc.createElement('details');
+  const disclosure = createDetachedEl(ui.doc, 'details');
   disclosure.className = 'sws-v1-create-reminder';
-  const reminderRow = ui.doc.createElement('summary');
+  const reminderRow = createDetachedEl(ui.doc, 'summary');
   reminderRow.addEventListener('click', event => { if (ui.body.hasAttribute('aria-busy')) event.preventDefault(); });
-  const bell = ui.doc.createElement('span');
+  const bell = createDetachedEl(ui.doc, 'span');
   bell.setAttribute('aria-hidden', 'true');
   setIcon(bell, 'bell');
   reminderRow.append(bell, '设置提醒');
-  const fields = ui.doc.createElement('div');
+  const fields = createDetachedEl(ui.doc, 'div');
   fields.className = 'sws-reminder-schedule-fields';
   disclosure.append(reminderRow, fields); ui.body.append(disclosure);
   const initial = nextWholeHourReminder(now());
@@ -205,10 +206,10 @@ export function openTodoReminderDialog(options: TodoReminderDialogOptions): Todo
   const savedReminder = reminderDraftFromValue(options.reminderAt);
   const initial = savedReminder && isFutureTodoReminder(options.reminderAt, now()) ? savedReminder : nextWholeHourReminder(now());
   let pickedDate: string | null = initial.date;
-  const fields = ui.doc.createElement('div'); fields.className = 'sws-reminder-schedule-fields'; ui.body.append(fields);
+  const fields = createDetachedEl(ui.doc, 'div'); fields.className = 'sws-reminder-schedule-fields'; ui.body.append(fields);
   const reminder = mountReminderScheduleFields(fields, { date: () => pickedDate, onDate: value => { pickedDate = value; }, time: initial.time, now });
   ui.ownFields(() => reminder.dispose());
-  const clear = ui.doc.createElement('button'); clear.type = 'button'; clear.textContent = '清除提醒';
+  const clear = createDetachedEl(ui.doc, 'button'); clear.type = 'button'; clear.textContent = '清除提醒';
   ui.submit.before(clear);
   clear.addEventListener('click', () => { pickedDate = null; ui.body.requestSubmit(); });
   ui.body.append(ui.error);

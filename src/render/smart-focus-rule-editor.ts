@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from "obsidian";
 import { matchSmartFocusRule, normalizeForegroundApp, normalizeSmartFocusOverride, normalizeWebsiteHost, smartFocusEnabled,
   type ForegroundRules, type SmartFocusOverride, type SmartFocusRule, type SmartFocusDecision } from "../focus/smart-focus-rules";
@@ -77,7 +78,7 @@ ${SMART_TAG_STYLE}
 `;
 let nextEditorId = 0;
 function element<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
-  const el = parent.ownerDocument.createElement(tag); el.className = cls; if (text) el.textContent = text; parent.append(el); return el;
+  const el = createDetachedEl(parent.ownerDocument, tag); el.className = cls; if (text) el.textContent = text; parent.append(el); return el;
 }
 function select(parent: HTMLElement, entries: readonly (readonly [string,string])[], label: string): HTMLSelectElement {
   const el = element(parent,"select"); el.setAttribute("aria-label",label);

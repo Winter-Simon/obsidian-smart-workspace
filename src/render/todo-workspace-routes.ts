@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import type { Todo } from '../todo/model';
 import { Notice, setIcon } from 'obsidian';
 import { mountCanonicalProjectPanel, type ProjectCanonicalPanel } from './project-canonical-panel';
@@ -54,7 +55,7 @@ export function mountTodoRoutePanels(
 ): { update(todos: Todo[]): void; navigate(route: Route): void; setPlannerColumnWidth(width: PlannerColumnWidth): void; openProject(id: string): void; focusProject(id: string): void; refreshFocusProjection(): void; dispose(): void } {
   const doc = root.ownerDocument;
   const element = <K extends keyof HTMLElementTagNameMap>(tag: K, host: HTMLElement, cls = '', text = ''): HTMLElementTagNameMap[K] => {
-    const node = doc.createElement(tag); node.className = cls; node.textContent = text; host.append(node); return node;
+    const node = createDetachedEl(doc, tag); node.className = cls; node.textContent = text; host.append(node); return node;
   };
   const action = (host: HTMLElement, text: string, perform: () => void, label = text): HTMLButtonElement => {
     const node = element('button', host, '', text); node.type = 'button'; node.setAttribute('aria-label', label);

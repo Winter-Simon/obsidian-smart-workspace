@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 
 export interface TodayProjectOption { id: string; name: string; icon?: string; tone?: string; color?: string }
@@ -19,14 +20,14 @@ export function refreshOpenProjectPickers(projects: readonly TodayProjectOption[
 /** Accessible task project assignment. UI state only; command ownership stays with the presenter. */
 export function mountTodayProjectPicker(host: HTMLElement, options: TodayProjectPickerOptions) {
   const doc = host.ownerDocument;
-  const container = doc.createElement('div'); container.className = 'sws-p3-project-picker';
+  const container = createDetachedEl(doc, 'div'); container.className = 'sws-p3-project-picker';
   host.append(container);
-  const trigger = doc.createElement('button'); trigger.type = 'button';
+  const trigger = createDetachedEl(doc, 'button'); trigger.type = 'button';
   trigger.className = 'sws-p3-project-trigger'; trigger.setAttribute('aria-label', '所属项目');
   trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
-  const projectIcon = doc.createElement('span'); projectIcon.className = 'sws-r1-card-project-icon'; trigger.append(projectIcon);
-  const label = doc.createElement('span'); label.className = 'sws-p3-project-label'; trigger.append(label);
-  const list = doc.createElement('div'); list.className = 'sws-p3-project-options';
+  const projectIcon = createDetachedEl(doc, 'span'); projectIcon.className = 'sws-r1-card-project-icon'; trigger.append(projectIcon);
+  const label = createDetachedEl(doc, 'span'); label.className = 'sws-p3-project-label'; trigger.append(label);
+  const list = createDetachedEl(doc, 'div'); list.className = 'sws-p3-project-options';
   list.classList.toggle('is-compact', options.compact === true);
   list.id = 'sws-project-options-' + (++nextProjectPickerId);
   list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '选择所属项目');
@@ -96,18 +97,18 @@ export function mountTodayProjectPicker(host: HTMLElement, options: TodayProject
   const renderOptions = () => {
     list.replaceChildren();
     for (const item of items()) {
-      const option = doc.createElement('button'); option.type = 'button';
+      const option = createDetachedEl(doc, 'button'); option.type = 'button';
       option.className = 'sws-p3-project-option'; option.dataset.projectId = item.id;
       option.setAttribute('role', 'option'); option.setAttribute('aria-selected', String(item.id === (current ?? '')));
       if (options.compact) {
-        const icon = doc.createElement('span'); icon.className = 'sws-p3-project-option-icon';
+        const icon = createDetachedEl(doc, 'span'); icon.className = 'sws-p3-project-option-icon';
         icon.setAttribute('aria-hidden', 'true');
         setIcon(icon, item.icon ?? (item.id ? 'folder-kanban' : 'folder'));
         option.append(icon);
       }
-      const text = doc.createElement('span'); text.textContent = item.name; text.className = 'sws-p3-project-option-name'; option.append(text);
+      const text = createDetachedEl(doc, 'span'); text.textContent = item.name; text.className = 'sws-p3-project-option-name'; option.append(text);
       if (item.id === (current ?? '')) {
-        const check = doc.createElement('span'); check.className = 'sws-p3-project-option-check';
+        const check = createDetachedEl(doc, 'span'); check.className = 'sws-p3-project-option-check';
         setIcon(check, 'check'); option.append(check);
       }
       option.addEventListener('click', () => choose(item.id));

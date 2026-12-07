@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { propertyText } from "../utils/property-text";
 import { handleAsyncAction } from "../ui/async-action";
 import { AbstractInputSuggest, App, ButtonComponent, Component, MarkdownRenderer, Modal, Notice, PluginSettingTab, type SettingDefinitionItem, Setting, SuggestModal, TFile, TFolder, normalizePath } from "obsidian";
@@ -221,7 +222,7 @@ async function chooseQuickCaptureImage(): Promise<PickedQuickCaptureImage | null
 function chooseQuickCaptureImageWithFileInput(): Promise<PickedQuickCaptureImage | null> {
   return new Promise((resolve) => {
     const owner = activeWindow;
-    const input = owner.document.createElement("input");
+    const input = createDetachedEl(owner.document, "input");
     input.type = "file";
     input.accept = ".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp,image/x-icon";
     input.hidden = true;
@@ -1400,7 +1401,9 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         dropdown.addOption("", "暂无可用选项").setValue("").setDisabled(true);
         return;
       }
-      entries.forEach(([value, label]) => dropdown.addOption(value, label));
+      for (const [value, label] of entries) {
+        dropdown.addOption(value, label);
+      }
       let current = propertyText(this.plugin.settings[key]);
       if (!Object.prototype.hasOwnProperty.call(options, current)) {
         current = entries[0][0];
@@ -1438,7 +1441,9 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     };
     setting.addDropdown((dropdown) => {
       presetSelect = dropdown.selectEl;
-      presets.forEach(([value, label]) => dropdown.addOption(value, label));
+      for (const [value, label] of presets) {
+        dropdown.addOption(value, label);
+      }
       dropdown.addOption("__custom__", "自定义字体族…");
       dropdown.setValue(currentPreset()).onChange(async (value) => {
         if (value === "__custom__") { input?.focus(); return; }
@@ -2322,7 +2327,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
 
   private importSettings(): void {
     const owner = activeWindow;
-    const input = owner.document.createElement("input");
+    const input = createDetachedEl(owner.document, "input");
     input.type = "file";
     input.accept = ".json,application/json";
     input.addEventListener("change", handleAsyncAction(async () => {

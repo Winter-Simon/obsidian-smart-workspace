@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { createTodayTaskCardElements, bindTodayTaskCardBehavior } from './today-card-elements';
 import { createTodayInspectorSection, createTodayInspectorChildRow, bindTodayInspectorChildRowBehavior } from './today-inspector-elements';
@@ -79,16 +80,16 @@ export function mountProjectExecutionSurface(
     const pending = session.transferUndo;
     if (!pending) { undoBar?.remove(); undoBar = null; return; }
     if (!undoBar) {
-      undoBar = doc.createElement('div');
+      undoBar = createDetachedEl(doc, 'div');
       undoBar.className = 'sws-project-execution-undo';
       undoBar.setAttribute('role', 'status');
     }
     host.insertBefore(undoBar, host.firstChild);
     undoBar.replaceChildren();
-    const text = doc.createElement('span');
+    const text = createDetachedEl(doc, 'span');
     text.className = 'sws-project-execution-undo-text';
     text.textContent = `已移至「${nameOf(pending.targetProjectId)}」。`;
-    const button = doc.createElement('button');
+    const button = createDetachedEl(doc, 'button');
     button.type = 'button'; button.textContent = '撤销跨项目转移'; button.setAttribute('aria-label', '撤销跨项目转移');
     button.addEventListener('click', () => {
       const current = session.transferUndo;
@@ -248,7 +249,7 @@ export function mountCanonicalProjectPanel(
   const html = <K extends keyof HTMLElementTagNameMap>(
     parent: HTMLElement, tag: K, cls: string, text = ''
   ): HTMLElementTagNameMap[K] => {
-    const result = doc.createElement(tag);
+    const result = createDetachedEl(doc, tag);
     result.className = cls;
     if (text) result.textContent = text;
     parent.append(result);
@@ -336,12 +337,12 @@ export function mountCanonicalProjectPanel(
       const selector = html(owner, 'select', 'sws-p3-project-inspector-project-select');
       selector.setAttribute('aria-label', '更改所属项目');
       selector.title = '更改所属项目';
-      const current = doc.createElement('option');
+      const current = createDetachedEl(doc, 'option');
       current.value = currentProjectId;
       current.textContent = project?.name ?? currentProjectId;
       selector.append(current);
       lastProjects.filter(target => target.id !== currentProjectId).forEach(target => {
-        const option = doc.createElement('option');
+        const option = createDetachedEl(doc, 'option');
         option.value = target.id;
         option.textContent = target.name;
         selector.append(option);

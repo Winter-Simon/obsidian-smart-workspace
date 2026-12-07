@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { iconButton } from "./shared";
 import type { CalendarPerspective } from "../data/calendar";
 
@@ -28,7 +29,7 @@ export function createCalendarOverviewDay(week: HTMLElement, options: { date: st
   if (options.today) head.createSpan({ text: "今天", cls: "sws-calendar-overview-today" }); return { day, head };
 }
 export function createCalendarEventStrip(parent: HTMLElement, title: string, className: string, append = true, tooltip = true) {
-  const node = parent.ownerDocument.createElement("span"); node.className = `sws-calendar-event-strip ${className}`.trim(); node.textContent = title;
+  const node = createDetachedEl(parent.ownerDocument, "span"); node.className = `sws-calendar-event-strip ${className}`.trim(); node.textContent = title;
   node.setAttribute("aria-label", title); if (tooltip) node.setAttribute("title", title); if (append) parent.appendChild(node); return node;
 }
 export function createCalendarHeaderControls(context: HTMLElement, periodText: string, perspective: CalendarPerspective, compact = false) {

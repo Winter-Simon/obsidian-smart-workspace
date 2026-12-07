@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import type { Todo } from '../todo/model';
 import { addDateOnlyDays, formatDate, formatTime } from '../utils/date';
 import type { FocusWorkspacePort } from '../focus/workspace-bridge';
@@ -47,7 +48,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
   let detailDay: string | undefined;
   let detailIndex: ReturnType<typeof indexStatisticsTasks> | ReturnType<typeof indexStatisticsFocus> | undefined;
 
-  const toolbar = ports.toolbar ?? doc.createElement('div');
+  const toolbar = ports.toolbar ?? createDetachedEl(doc, 'div');
   toolbar.classList.add('sws-sr-toolbar');
   const switcher = toolbar.createDiv({ cls: 'sws-sr-switch', attr: { role: 'group', 'aria-label': '统计内容' } });
   const tabButtons = tabs.map(([id, label]) => ({
@@ -69,10 +70,10 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     return { id, button };
   });
 
-  const status = doc.createElement('p');
+  const status = createDetachedEl(doc, 'p');
   status.className = 'sws-sr-status';
   status.setAttribute('role', 'status');
-  const grid = doc.createElement('div');
+  const grid = createDetachedEl(doc, 'div');
   grid.className = 'sws-sr-grid';
   const chart = grid.createEl('section', { cls: 'sws-sr-section sws-sr-chart' });
   const header = chart.createDiv('sws-sr-headline');
@@ -147,7 +148,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     let calendar = calendars.get(tab);
     const focusedDay = focused?.dataset.heatmapDate;
     if (!calendar || calendar.today !== today || !sameHeatmap(calendar.heatmap, metric.heatmap)) {
-      const host = doc.createElement('section');
+      const host = createDetachedEl(doc, 'section');
       host.className = 'sws-sr-section sws-sr-calendar';
       currentCalendar?.host.remove();
       panel.insertBefore(host, grid.parentElement === panel ? grid : null);

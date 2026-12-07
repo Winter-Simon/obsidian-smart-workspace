@@ -73,6 +73,7 @@ export function animateTodoReorder(root: HTMLElement, before: ReadonlyMap<string
   deltas.forEach(({ key, x, y }) => {
     const element = byKey.get(key);
     if (!element) return;
+    element.style.removeProperty("transition");
     element.classList.add("sws-motion-instant");
     element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     element.addEventListener("transitionend", onTransitionEnd);

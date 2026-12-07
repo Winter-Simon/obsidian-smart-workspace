@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { createCalendarWeekScroll, type CalendarWeekScroll } from "./calendar-week-scroll";
@@ -845,7 +846,7 @@ function renderOverview(
     });
   };
   const renderWindowWeek = (weekStart: string, rowHeight: number): HTMLElement => {
-    const week = root.ownerDocument.createElement("div");
+    const week = createDetachedEl(root.ownerDocument, "div");
     week.className = "sws-calendar-virtual-week";
     week.dataset.weekStart = weekStart;
     const observedDays: HTMLElement[] = [];

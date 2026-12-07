@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { trimCache } from "../utils/bounded-cache";
 import { Component, MarkdownRenderer, finishRenderMath, renderMath, type App } from "obsidian";
 import type { ThoughtBlock } from "./blocks";
@@ -70,7 +71,7 @@ export class ThoughtMarkdownRenderer {
     if(this.pending.has(key))return this.pending.get(key)!;
     const job=(async()=>{
       if(this.disposed)return "";
-      const component=this.owner.addChild(new Component()), target=this.doc.createElement("div");
+      const component=this.owner.addChild(new Component()), target=createDetachedEl(this.doc, "div");
       target.className="markdown-rendered";
       // Obsidian queues math typesetting for connected render roots.
       target.classList.add("sws-thought-markdown-probe");
@@ -82,7 +83,7 @@ export class ThoughtMarkdownRenderer {
           // parser's separate math recognition across an Electron window.
           const latex=kind==="inline" ? source.slice(1,-1)
             : source.trim().replace(/^\$\$/,"").replace(/\$\$$/,"");
-          const wrapper=this.doc.createElement(kind==="inline"?"span":"div");
+          const wrapper=createDetachedEl(this.doc, kind==="inline"?"span":"div");
           wrapper.className=kind==="inline"?"math math-inline":"math math-block";
           wrapper.appendChild(renderMath(latex,displayMath));
           target.appendChild(wrapper);

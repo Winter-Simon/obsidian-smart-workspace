@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { formatFocusDuration, taskFocusTimeline } from '../focus/time-projection';
 import type { FocusSession } from '../focus/types';
@@ -8,7 +9,7 @@ let nextPanelId = 0;
 export function mountInspectorFocusTime(host: HTMLElement) {
   const doc = host.ownerDocument;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, parent: HTMLElement, className = '', text = '') => {
-    const element = doc.createElement(tag);
+    const element = createDetachedEl(doc, tag);
     element.className = className;
     element.textContent = text;
     parent.append(element);

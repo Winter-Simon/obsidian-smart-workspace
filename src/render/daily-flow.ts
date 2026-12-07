@@ -19,7 +19,7 @@ type Flow = {
   options: DailyFlowSettings; palette: FlowPalette; target: number; actual: number; distance: number; boost: number; age: number;
   particles: Particle[]; width: number; height: number; pixelRatio: number; last: number;
   raf: number; timer: number; attached: boolean; attempts: number; disposed: boolean;
-  win: Window & typeof globalThis; doc: Document; onVisibility: () => void;
+  win: Window; doc: Document; onVisibility: () => void;
 };
 
 const instances = new WeakMap<HTMLElement, Flow>();

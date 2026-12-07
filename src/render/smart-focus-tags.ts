@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from "obsidian";
 import type { SmartFocusDecision } from "../focus/smart-focus-rules";
 import type { SmartFocusResource, SmartFocusResourceRule } from "../focus/smart-focus-catalog";
@@ -31,7 +32,7 @@ export const SMART_TAG_STYLE = `
 .sws-sf-note{font-size:11px;color:var(--text-muted);overflow-wrap:anywhere}
 `;
 export function sfEl<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, cls="", text=""): HTMLElementTagNameMap[K] {
-  const el=parent.ownerDocument.createElement(tag);el.className=cls;if(text)el.textContent=text;parent.append(el);return el;
+  const el=createDetachedEl(parent.ownerDocument, tag);el.className=cls;if(text)el.textContent=text;parent.append(el);return el;
 }
 export function sfIcon(parent:HTMLElement, icon:string, label:string, action:()=>void):HTMLButtonElement {
   const b=sfEl(parent,"button","sws-sf-icon");b.type="button";b.title=label;b.setAttribute("aria-label",label);setIcon(b,icon);b.addEventListener("click",action);return b;

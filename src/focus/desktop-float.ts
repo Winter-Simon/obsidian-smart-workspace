@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { rendererCommands, isRendererRecord, resolveDesktopRuntime, type DesktopRuntime } from "../utils/desktop-runtime";
 import { focusStartProbeFor, type FocusStartProbe } from "./start-latency-probe";
@@ -55,7 +56,7 @@ export function sampleFocusOrbTheme(host: Document | null = typeof activeDocumen
   const body = host.body;
   const view = host.defaultView;
   if (!body?.appendChild || !view?.getComputedStyle) return null;
-  const probe = host.createElement("span");
+  const probe = createDetachedEl(host, "span");
   probe.classList.add("sws-orb-theme-probe");
   try {
     body.appendChild(probe);

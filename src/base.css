@@ -25410,18 +25410,20 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
   pointer-events:none;
 }
 
-/* Temporary layout measurements must override the previous measured inline size. */
-.sws-measure-text-height { height: auto !important; }
-.sws-measure-choice-height { max-height: none !important; }
+/* Callers release the last inline size before measuring the natural size. */
+textarea.sws-measure-text-height,
+.sws-daily-close-modal.sws-closeout-v2.sws-closeout-v12.sws-closeout-page .sws-closeout-v3-manuscript textarea.sws-closeout-v2-editor.sws-measure-text-height { height: auto; }
+.sws-project-data-choice > .sws-project-popover.sws-measure-choice-height { max-height: none; }
 .sws-project-description-input { resize: none; }
 .sws-branding-loading { opacity: 0; }
 .sws-tooltip-measuring { visibility: hidden; }
 .sws-reminder-animating { overflow: clip; }
 .sws-today-clock-picker { overflow-y: auto; }
 .sws-markdown-heading-probe { font-family: var(--h1-font, var(--font-text, sans-serif)); }
-.sws-motion-instant { transition: none !important; }
-.sws-motion-at-rest { transform: translate3d(0, 0, 0) !important; }
-.is-planner-dragging .is-planner-drag-source { opacity: 0 !important; pointer-events: none !important; cursor: grabbing; }
-.sws-queue-motion { will-change: transform !important; }
-.sws-queue-motion.is-queue-dragging { position: relative !important; z-index: 5 !important; }
-.sws-queue-measuring { transform: none !important; }
+.smart-progress-ring .smart-progress-ring-indicator.sws-motion-instant,
+:is([data-sws-todo-key], .sws-queue-motion).sws-motion-instant { transition: none; }
+:is([data-sws-todo-key], .sws-queue-motion).sws-motion-at-rest { transform: translate3d(0, 0, 0); }
+.sws-p3-planner-week-board.is-planner-dragging .sws-p3-planner-task.is-planner-drag-source { opacity: 0; pointer-events: none; cursor: grabbing; }
+.is-queue-live-dragging > .sws-queue-motion { will-change: transform; }
+.is-queue-live-dragging > .sws-queue-motion.is-queue-dragging { position: relative; z-index: 5; }
+.is-queue-live-dragging > .sws-queue-motion.sws-queue-measuring { transform: none; }

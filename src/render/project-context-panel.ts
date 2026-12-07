@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { Component, MarkdownRenderer, Notice, SuggestModal, getFrontMatterInfo, setIcon, type App, type TFile } from 'obsidian';
 import { checkTarget } from '../data/project-context-files';
 import type { ProjectContextStore } from '../data/project-context-store';
@@ -90,7 +91,7 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     const files = store.index.files(id);
     const state = files.length > 1 ? 'conflict' : files.length ? 'bound' : store.ready ? 'unbound' : 'indexing';
     // Stage a replacement. Do not discard the last successful native render while IO is pending.
-    const stage = content.ownerDocument.createElement('div');
+    const stage = createDetachedEl(content.ownerDocument, 'div');
     let nextEditor:ReturnType<typeof bindContextEditor>|undefined;
     let scope:Component | undefined;
     if (state === 'conflict') stage.createDiv({cls:'sws-context-hint',text:'关联了多篇笔记，请只保留一篇。'});

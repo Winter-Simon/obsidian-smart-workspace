@@ -1,3 +1,4 @@
+import { createDetachedEl } from "./create-detached-el";
 import type { Plugin } from 'obsidian';
 
 /** Suppress redundant native and Obsidian action hints on SW-owned surfaces. */
@@ -61,7 +62,7 @@ export function installNativeTooltipGuard(doc: Document): () => void {
   if (!body) return () => {};
   const ownedSelectors = SW_CLASS_PREFIXES.flatMap(prefix =>
     [`[class^="${prefix}"]`, `[class*=" ${prefix}"]`]).join(', ');
-  const css = doc.createElement('style');
+  const css = createDetachedEl(doc, 'style');
   css.textContent = `
     :is(${ownedSelectors})[aria-label],
     :is(${ownedSelectors}) [aria-label] {
@@ -135,7 +136,7 @@ export function installNativeTooltipGuard(doc: Document): () => void {
       const name = target.getAttribute('aria-label');
       if (!target.isConnected || !name) return;
       const box = target.getBoundingClientRect();
-      hint = doc.createElement('div');
+      hint = createDetachedEl(doc, 'div');
       hint.className = 'sws-delayed-icon-hint';
       hint.setAttribute('aria-hidden', 'true');
       hint.textContent = name;

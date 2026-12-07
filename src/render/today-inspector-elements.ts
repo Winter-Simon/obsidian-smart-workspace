@@ -1,12 +1,13 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 
 export function fillInspectorHeading(host: HTMLElement, name: string, icon: string): HTMLSpanElement {
   host.classList.add('sws-inspector-heading');
-  const symbol = host.ownerDocument.createElement('span');
+  const symbol = createDetachedEl(host.ownerDocument, 'span');
   symbol.className = 'sws-r1-today-detail-section-icon';
   symbol.setAttribute('aria-hidden', 'true');
   setIcon(symbol, icon);
-  const label = host.ownerDocument.createElement('span');
+  const label = createDetachedEl(host.ownerDocument, 'span');
   label.textContent = name;
   host.append(symbol, label);
   return label;
@@ -16,7 +17,7 @@ export function fillInspectorHeading(host: HTMLElement, name: string, icon: stri
 export function createTodayInspectorSection(parent: HTMLElement, name: string, icon: string, subtitle = ''): HTMLDetailsElement {
   const doc = parent.ownerDocument;
   const element = <K extends keyof HTMLElementTagNameMap>(tag: K, host: HTMLElement, cls = '', text = ''): HTMLElementTagNameMap[K] => {
-    const node = doc.createElement(tag); node.className = cls; node.textContent = text; host.append(node); return node;
+    const node = createDetachedEl(doc, tag); node.className = cls; node.textContent = text; host.append(node); return node;
   };
   const card = element('details', parent, 'sws-r1-today-detail-section'); card.open = true; card.dataset.sectionName = name;
   const heading = element('summary', card, 'sws-r1-today-detail-section-head');
@@ -82,12 +83,12 @@ export function bindTodayInspectorChildRowBehavior(
 /** Shared legacy Today child-row DOM. Adapters own every business action. */
 export function createTodayInspectorChildRow(parent: HTMLElement, initial: TodayInspectorChildRowState): TodayInspectorChildRowElements {
   const doc = parent.ownerDocument;
-  const row = doc.createElement('div');
+  const row = createDetachedEl(doc, 'div');
   row.className = 'sws-r1-today-detail-child';
   parent.append(row);
 
   const makeIconButton = (icon: string, className: string): HTMLButtonElement => {
-    const button = doc.createElement('button');
+    const button = createDetachedEl(doc, 'button');
     button.type = 'button';
     button.className = `sws-r1-today-inspector-icon ${className}`.trim();
     setIcon(button, icon);
@@ -99,13 +100,13 @@ export function createTodayInspectorChildRow(parent: HTMLElement, initial: Today
   let titleInput: HTMLInputElement | null = null;
   let titleText: HTMLSpanElement | null = null;
   if (initial.canEdit) {
-    titleInput = doc.createElement('input');
+    titleInput = createDetachedEl(doc, 'input');
     titleInput.type = 'text';
     titleInput.className = 'sws-r1-today-child-inline-title';
     titleInput.maxLength = 500;
     row.append(titleInput);
   } else {
-    titleText = doc.createElement('span');
+    titleText = createDetachedEl(doc, 'span');
     row.append(titleText);
   }
   const moveUp = makeIconButton('chevron-up', 'sws-r1-today-child-move');

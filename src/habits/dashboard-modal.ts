@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { Modal, Menu, getIconIds, setIcon, type App } from 'obsidian';
 import { createButton, createIconButton, createSegmentedControl, createModalHeader, createModalSection } from '../ui/primitives';
@@ -47,7 +48,7 @@ export class HabitDashboardPage {
   constructor(private readonly app: App, private readonly store: HabitStore, private readonly parent: HTMLElement, private readonly back: () => void, private readonly settings: () => SmartHomepageSettings) {
     this.opened = true;
     this.dashboardEl = parent.createDiv('sws-hb-page');
-    this.headerToolbar = parent.ownerDocument.createElement('div');
+    this.headerToolbar = createDetachedEl(parent.ownerDocument, 'div');
     this.headerToolbar.className = 'sws-hb-weekbar';
     this.headerToolbar.setAttribute('role','group');
     this.headerToolbar.setAttribute('aria-label','习惯周次与筛选');

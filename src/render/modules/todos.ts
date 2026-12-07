@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../../ui/create-detached-el";
 import { handleAsyncAction } from "../../ui/async-action";
 import { Menu, Modal, Notice, setIcon } from "obsidian";
 import SmartHomepagePlugin from "../../main";
@@ -177,7 +178,7 @@ async function openTodayProjectDispatchMenu(plugin: SmartHomepagePlugin, anchor:
   if (!projects.length) { new Notice("今日项目调度已全部处理。"); return; }
   const doc = anchor.ownerDocument;
   const view = doc.defaultView;
-  const popover = doc.createElement("div");
+  const popover = createDetachedEl(doc, "div");
   popover.className = "sws-project-dispatch-picker";
   popover.setAttribute("role", "dialog");
   popover.setAttribute("aria-label", "选择要调度的项目");

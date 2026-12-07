@@ -363,6 +363,7 @@ export function renderR1ProjectTaskInspector(
   note.value = task.detail ?? "";
   const fitNote = () => {
     if (!note.isConnected) return;
+    note.style.removeProperty("height");
     note.classList.add("sws-measure-text-height");
     note.style.height = Math.max(112, Math.min(note.scrollHeight, 360)) + "px";
     note.classList.remove("sws-measure-text-height");

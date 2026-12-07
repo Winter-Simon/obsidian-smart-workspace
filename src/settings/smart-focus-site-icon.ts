@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { normalizeWebsiteHost } from "../focus/smart-focus-rules";
 import { normalizeFocusResourceIcon } from "../focus/smart-focus-catalog";
 import type { IncomingMessage } from "node:http";
@@ -90,13 +91,13 @@ export async function decodeSiteIcon(blob:Blob,doc:Document):Promise<string|unde
   if(blob.size>131072||!ICON_TYPES.includes(blob.type))return;
   try{
     const bitmap=await createImageBitmap(blob,{resizeWidth:32,resizeHeight:32});
-    try{const canvas=doc.createElement("canvas");canvas.width=canvas.height=32;const ctx=canvas.getContext("2d");if(!ctx)return;ctx.drawImage(bitmap,0,0,32,32);return normalizeFocusResourceIcon(canvas.toDataURL("image/png"))}
+    try{const canvas=createDetachedEl(doc, "canvas");canvas.width=canvas.height=32;const ctx=canvas.getContext("2d");if(!ctx)return;ctx.drawImage(bitmap,0,0,32,32);return normalizeFocusResourceIcon(canvas.toDataURL("image/png"))}
     finally{bitmap.close()}
   }catch{
     const url=URL.createObjectURL(blob);
     try{
-      const img=doc.createElement("img");img.src=url;await img.decode();
-      const canvas=doc.createElement("canvas");canvas.width=canvas.height=32;const ctx=canvas.getContext("2d");if(!ctx)return;ctx.drawImage(img,0,0,32,32);return normalizeFocusResourceIcon(canvas.toDataURL("image/png"));
+      const img=createDetachedEl(doc, "img");img.src=url;await img.decode();
+      const canvas=createDetachedEl(doc, "canvas");canvas.width=canvas.height=32;const ctx=canvas.getContext("2d");if(!ctx)return;ctx.drawImage(img,0,0,32,32);return normalizeFocusResourceIcon(canvas.toDataURL("image/png"));
     }catch{return undefined}finally{URL.revokeObjectURL(url)}
   }
 }

@@ -206,6 +206,7 @@ export class FocusTargetReachedModal extends Modal {
 }
 function bindAutoGrow(textarea: HTMLTextAreaElement): void {
   const grow = () => {
+    textarea.style.removeProperty("height");
     textarea.classList.add("sws-measure-text-height");
     const max = 132;
     const scroll = Number(textarea.scrollHeight) || 44;

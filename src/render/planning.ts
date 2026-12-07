@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { Notice } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import type { TodayTodo } from "../data/todo-types";
@@ -35,7 +36,7 @@ export async function renderPlanningWorkspace(plugin: SmartHomepagePlugin, paren
     if (generation !== generationHere || plugin.workspaceLevel !== "week") return;
     const conflicts = conflictingPlanningIds(days);
     const priorScroll = root.querySelector<HTMLElement>(".sws-planning-grid")?.scrollLeft ?? 0;
-    const stage = root.ownerDocument.createElement("div");
+    const stage = createDetachedEl(root.ownerDocument, "div");
     stage.className = "sws-planning-stage";
     const toolbar = stage.createDiv("sws-planning-toolbar");
     const header = toolbar.createDiv("sws-planning-heading");

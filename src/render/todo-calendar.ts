@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import type { KeyEventEdit } from "../data/key-events";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { Menu, setIcon } from 'obsidian';
@@ -657,7 +658,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     }
   }
   const controller = createCalendarWeekScroll(overview.viewport, overview.grid, anchor, false, (weekStart, rowHeight) => {
-    const week = root.ownerDocument.createElement('div'); week.className = 'sws-calendar-virtual-week'; week.dataset.weekStart = weekStart;
+    const week = createDetachedEl(root.ownerDocument, 'div'); week.className = 'sws-calendar-virtual-week'; week.dataset.weekStart = weekStart;
     for (const date of calendarWeekDates(weekStart)) {
       const parts = parseDateOnly(date)!;
       const { day, head } = createCalendarOverviewDay(week, { date, day: parts.day, month: parts.month, outside: date.slice(0, 7) !== majorMonth, today: date === options.today(), selected: date === selectedDate && Boolean(pane), ariaLabel: `${date} 日详情` });
@@ -831,7 +832,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     historyBody?.remove(); historyBody = undefined;
     if (!historyBody) historyBody = body.createDiv({ text: '加载中…', cls: 'sws-calendar-loading' });
     const date = selectedDate;
-    const staging = root.ownerDocument.createElement('div'); staging.className = 'sws-calendar-day-panel sws-calendar-diary-markdown markdown-rendered';
+    const staging = createDetachedEl(root.ownerDocument, 'div'); staging.className = 'sws-calendar-day-panel sws-calendar-diary-markdown markdown-rendered';
     void options.readHistory(date).then(async day => {
       if (generation !== historyGeneration || disposed || !body.isConnected) return;
       if (date <= options.today() && options.saveKeyEvent) renderEventForm(staging, date, day);

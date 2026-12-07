@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 /** SW-041: one compact N / M unit editor shared by root and child Todo rows.
  * Only the caller owns the metric/Todo facts and persistence. */
 export interface TodoInlineQuantityState {
@@ -16,10 +17,10 @@ export function mountTodoInlineQuantity(parent: HTMLElement, compact = parent.ma
   dispose(): void;
 } {
   const doc = parent.ownerDocument;
-  const element = doc.createElement('span');
+  const element = createDetachedEl(doc, 'span');
   element.className = 'sws-p3-inline-quantity';
   element.setAttribute('data-sws-no-drag', '');
-  const input = doc.createElement('input');
+  const input = createDetachedEl(doc, 'input');
   input.type = 'number';
   input.min = '0';
   input.step = '1';
@@ -27,17 +28,17 @@ export function mountTodoInlineQuantity(parent: HTMLElement, compact = parent.ma
   input.className = 'sws-p3-inline-quantity-input';
   input.setAttribute('aria-label', '当前完成量');
   input.setAttribute('data-sws-no-drag', '');
-  const suffix = doc.createElement('span');
+  const suffix = createDetachedEl(doc, 'span');
   suffix.className = 'sws-p3-inline-quantity-target';
   suffix.setAttribute('aria-hidden', 'true');
-  const slash = doc.createElement('span'); slash.className = 'sws-p3-inline-quantity-slash'; slash.textContent = '/';
-  const goal = doc.createElement('span'); goal.className = 'sws-p3-inline-quantity-goal';
-  const unit = doc.createElement('span'); unit.className = 'sws-p3-inline-quantity-unit';
+  const slash = createDetachedEl(doc, 'span'); slash.className = 'sws-p3-inline-quantity-slash'; slash.textContent = '/';
+  const goal = createDetachedEl(doc, 'span'); goal.className = 'sws-p3-inline-quantity-goal';
+  const unit = createDetachedEl(doc, 'span'); unit.className = 'sws-p3-inline-quantity-unit';
   suffix.append(slash, goal, unit);
   // Root cards have a text-only resting face, with an independent editor.
   const rootCard = compact;
-  const field = doc.createElement('span'); field.className = 'sws-progress-value-field';
-  const display = doc.createElement('span'); display.className = 'sws-progress-value-display';
+  const field = createDetachedEl(doc, 'span'); field.className = 'sws-progress-value-field';
+  const display = createDetachedEl(doc, 'span'); display.className = 'sws-progress-value-display';
   display.setAttribute('aria-hidden','true');
   if(rootCard){field.append(display,input);element.append(field,suffix);}
   else element.append(input,suffix);

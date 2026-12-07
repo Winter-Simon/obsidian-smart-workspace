@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 /** Shared month picker: presentation only. The caller owns all Todo commands. */
 export interface SharedDatePickerOptions {
   anchor: HTMLElement;
@@ -39,7 +40,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   const defaultDate = minDate && today < minDate ? minDate : today;
   const initial = isDate(currentDate) && (!minDate || currentDate >= minDate) ? currentDate : defaultDate;
   let month = initial.slice(0, 7);
-  const popup = doc.createElement('div');
+  const popup = createDetachedEl(doc, 'div');
   popup.className = 'sws-shared-date-picker';
   if (surface === 'flat') popup.classList.add('sws-shared-date-picker-flat');
   popup.setAttribute('role', 'dialog');
@@ -50,7 +51,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   popup.tabIndex = -1;
   (anchor.closest('dialog[open]') ?? doc.body).append(popup);
   const makeButton = (parent: HTMLElement, text: string, label: string, onClick: () => void) => {
-    const button = doc.createElement('button');
+    const button = createDetachedEl(doc, 'button');
     button.type = 'button';
     button.textContent = text;
     button.setAttribute('aria-label', label);
@@ -76,18 +77,18 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   };
   const paint = () => {
     popup.replaceChildren();
-    const head = doc.createElement('div');
+    const head = createDetachedEl(doc, 'div');
     head.className = 'sws-shared-date-head';
     popup.append(head);
     if (granularity === 'month') {
       let year = Number(month.slice(0, 4));
-      const field = doc.createElement('input');
+      const field = createDetachedEl(doc, 'input');
       field.type = 'number'; field.min = '100'; field.max = '9999';
       field.setAttribute('aria-label', '年份');
       const previous = makeButton(head, '‹', '上一年', () => setYear(year - 1));
       head.append(field);
       const next = makeButton(head, '›', '下一年', () => setYear(year + 1));
-      const grid = doc.createElement('div');
+      const grid = createDetachedEl(doc, 'div');
       grid.className = 'sws-shared-date-grid sws-month-grid'; popup.append(grid);
       const monthDate = (m: number) => `${String(year).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
       const buttons = Array.from({ length: 12 }, (_, i) =>
@@ -114,19 +115,19 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
         if (field.validity.valid && field.value) buttons[0].focus();
       };
       setYear(year);
-      const footer = doc.createElement('div'); footer.className = 'sws-shared-date-footer'; popup.append(footer);
+      const footer = createDetachedEl(doc, 'div'); footer.className = 'sws-shared-date-footer'; popup.append(footer);
       makeButton(footer, '回到本月', '回到本月', () => finish(today));
       position(); return;
     }
     if (dateInputLabel) {
-      const form = doc.createElement('form');
+      const form = createDetachedEl(doc, 'form');
       form.className = 'sws-shared-date-direct';
-      const input = doc.createElement('input');
+      const input = createDetachedEl(doc, 'input');
       input.type = 'text'; input.maxLength = 10; input.placeholder = 'YYYY-MM-DD';
       input.autocomplete = 'off'; input.spellcheck = false;
       input.value = isDate(currentDate) ? currentDate : '';
       input.setAttribute('aria-label', dateInputLabel);
-      const error = doc.createElement('span');
+      const error = createDetachedEl(doc, 'span');
       error.className = 'sws-shared-date-error'; error.setAttribute('role', 'status');
       function confirm() {
         const date = input.value.trim();
@@ -143,7 +144,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
         input.removeAttribute('aria-invalid'); error.textContent = ''; position();
       });
       form.append(input);
-      const submit = doc.createElement('button');
+      const submit = createDetachedEl(doc, 'button');
       submit.type = 'submit'; submit.textContent = '确定'; form.append(submit, error);
       form.addEventListener('submit', event => { event.preventDefault(); confirm(); });
       popup.append(form);
@@ -159,22 +160,22 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
     };
     const previous = makeButton(head, '‹', '上一月', () => shift(-1));
     previous.disabled = !!minDate && month <= minDate.slice(0, 7);
-    const caption = doc.createElement('strong');
+    const caption = createDetachedEl(doc, 'strong');
     caption.textContent = month.replace('-', ' / ');
     head.append(caption);
     makeButton(head, '›', '下一月', () => shift(1)).disabled = !!maxDate && month >= maxDate.slice(0, 7);
-    const grid = doc.createElement('div');
+    const grid = createDetachedEl(doc, 'div');
     grid.className = 'sws-shared-date-grid';
     popup.append(grid);
     for (const day of ['一', '二', '三', '四', '五', '六', '日']) {
-      const label = doc.createElement('span');
+      const label = createDetachedEl(doc, 'span');
       label.textContent = day;
       grid.append(label);
     }
     const first = new Date(month + '-01T00:00:00Z');
     const offset = (first.getUTCDay() + 6) % 7;
     const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-    for (let i = 0; i < offset; i++) grid.append(doc.createElement('span'));
+    for (let i = 0; i < offset; i++) grid.append(createDetachedEl(doc, 'span'));
     for (let day = 1; day <= days; day++) {
       const date = month + '-' + String(day).padStart(2, '0');
       const button = makeButton(grid, String(day), '选择 ' + date, () => finish(date));
@@ -185,7 +186,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
       if (date === currentDate) button.setAttribute('aria-pressed', 'true');
     }
     if (clearLabel) {
-      const footer = doc.createElement('div');
+      const footer = createDetachedEl(doc, 'div');
       footer.className = 'sws-shared-date-footer';
       popup.append(footer);
       makeButton(footer, clearLabel, clearLabel, () => finish(null));

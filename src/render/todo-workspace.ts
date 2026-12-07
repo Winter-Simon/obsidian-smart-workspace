@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { Menu, setIcon } from 'obsidian';
 import { copy, type Todo, type TodoChild } from '../todo/model';
@@ -146,7 +147,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         at: (options.now ?? (() => new Date()))().toISOString() }, runtime.revision(intent.rootId))
     : undefined);
   const element = <K extends keyof HTMLElementTagNameMap>(tag: K, host: HTMLElement, cls = '', text = ''): HTMLElementTagNameMap[K] => {
-    const node = doc.createElement(tag); node.className = cls; node.textContent = text; host.append(node); return node;
+    const node = createDetachedEl(doc, tag); node.className = cls; node.textContent = text; host.append(node); return node;
   };
   const button = (host: HTMLElement, label: string, action: () => void, icon?: string, text = '') => {
     const node = element('button', host, '', text); node.type = 'button'; node.setAttribute('aria-label', label); node.title = label;
@@ -183,7 +184,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   // configured in the Inspector after creation, not in a second capture form.
   root.append(errors); // Shared Inspector failures stay reachable when a route hides capture.
   errors.removeAttribute('role'); errors.removeAttribute('aria-live');
-  const failureGroup = doc.createElement('details'); failureGroup.className = 'sws-p3-failure-group';
+  const failureGroup = createDetachedEl(doc, 'details'); failureGroup.className = 'sws-p3-failure-group';
   const failureSummary = element('summary', failureGroup);
   failureSummary.setAttribute('aria-live', 'polite');
   const failureList = element('ol', failureGroup, 'sws-p3-failure-list');
@@ -657,11 +658,13 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (closing) return;
       // The Inspector also owns a root context menu. A child edit or focus
       // change must never let that root menu take over the same right-click.
-      if (!child && event.target instanceof win.Element && event.target.closest('.sws-p3-child')) return;
+      const node = event.targetNode;
+      const target = node?.instanceOf(Element) ? node : null;
+      if (!child && target?.closest('.sws-p3-child')) return;
       if (child) event.stopPropagation();
-      const editing = event.target instanceof win.Element && event.target.closest('input, textarea, [contenteditable="true"]');
+      const editing = target?.closest('input, textarea, [contenteditable="true"]');
       if (editing && event instanceof win.MouseEvent &&
-          !(event.target instanceof win.HTMLInputElement && event.target.matches('.sws-r1-today-child-inline-title[readonly]'))) return;
+          !target?.matches('input.sws-r1-today-child-inline-title[readonly]')) return;
       event.preventDefault(); event.stopPropagation();
       const popup = new Menu();
       if (child) {
@@ -691,7 +694,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       }
       if (event instanceof win.MouseEvent) popup.showAtMouseEvent(event);
       else {
-        const bounds = (event.target instanceof win.Element ? event.target : host).getBoundingClientRect();
+        const bounds = (target ?? host).getBoundingClientRect();
         popup.showAtPosition({ x: bounds.left, y: bounds.bottom }, doc);
       }
     };
@@ -1319,6 +1322,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     control.value = initial;
     const fit = win.CSS.supports('field-sizing', 'content') ? undefined : () => {
       if (!control.isConnected || !control.clientWidth) return;
+      control.style.removeProperty("height");
       control.classList.add("sws-measure-text-height");
       control.style.height = `${control.scrollHeight + control.offsetHeight - control.clientHeight}px`;
       control.classList.remove("sws-measure-text-height");

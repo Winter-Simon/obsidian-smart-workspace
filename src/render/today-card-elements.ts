@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -33,7 +34,7 @@ function createCompletionMark(button: HTMLButtonElement): void {
 export function createTodayTaskCardElements(parent: HTMLElement) {
   const doc = parent.ownerDocument;
   const element = <K extends keyof HTMLElementTagNameMap>(tag: K, host: HTMLElement, cls: string): HTMLElementTagNameMap[K] => {
-    const node = doc.createElement(tag); node.className = cls; host.append(node); return node;
+    const node = createDetachedEl(doc, tag); node.className = cls; host.append(node); return node;
   };
   const row = element('div', parent, 'sws-r1-task-row sws-r1-today-card');
   const check = element('button', row, 'sws-r1-task-check'); check.type = 'button';

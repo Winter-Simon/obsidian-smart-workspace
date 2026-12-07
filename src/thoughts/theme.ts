@@ -1,9 +1,10 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import type { SmartHomepageSettings } from "../settings/model";
 export const THOUGHT_THEME_KEYS = ["uiFont","textFont","titleFont","monoFont","ink","muted","faint","paper","chrome","hover","line","accent","accentHover","input","focus","radius","success","warning","error","dark"] as const;
 export type ThoughtTheme = Record<typeof THOUGHT_THEME_KEYS[number], string> & { fontFaces?: {family:string;source:string;weight:string;style:string}[] };
 /** Host-only CSS token projection; no stylesheet or DOM access is exposed to the native renderer. */
 export function readThoughtTheme(doc: Document, settings: Pick<SmartHomepageSettings,"smartTitleFontFamily"|"accentColor"> & Partial<Pick<SmartHomepageSettings,"lightSurfaceColors">>): ThoughtTheme {
-  const win=doc.defaultView!, existing=doc.querySelector<HTMLElement>(".smart-homepage-root"), root=doc.createElement("div");
+  const win=doc.defaultView!, existing=doc.querySelector<HTMLElement>(".smart-homepage-root"), root=createDetachedEl(doc, "div");
   // Resolve the plugin's actual stylesheet even when its workspace tab is closed.
   // Current settings also take effect before the workspace has repainted.
   root.className=existing?.className??"smart-homepage-root";
@@ -14,15 +15,15 @@ export function readThoughtTheme(doc: Document, settings: Pick<SmartHomepageSett
   doc.body.appendChild(root);
   const css=win.getComputedStyle(root), body=win.getComputedStyle(doc.body);
   const value=(key:string,fallback:string)=>css.getPropertyValue(key).trim()||body.getPropertyValue(key).trim()||fallback;
-  const probe=doc.createElement("span");probe.hidden=true;root.appendChild(probe);
+  const probe=createDetachedEl(doc, "span");probe.hidden=true;root.appendChild(probe);
   // The notebook's Markdown headings follow Obsidian's editor heading font,
   // not the homepage's decorative display font. Resolve nested CSS vars on a
   // real element before projecting the value into an isolated BrowserWindow.
-  const heading=doc.createElement("h1");
+  const heading=createDetachedEl(doc, "h1");
   heading.classList.add("sws-markdown-heading-probe");
   root.appendChild(heading);
   const markdownHeadingFont=win.getComputedStyle(heading).fontFamily||value("--font-text",body.fontFamily);
-  const canvas=doc.createElement("canvas");canvas.width=canvas.height=1;const context=canvas.getContext("2d");
+  const canvas=createDetachedEl(doc, "canvas");canvas.width=canvas.height=1;const context=canvas.getContext("2d");
   const color=(key:string,fallback:string)=>{probe.style.removeProperty("color");probe.style.color=value(key,fallback);const resolved=win.getComputedStyle(probe).color||fallback;
     if(!context)return resolved;context.clearRect(0,0,1,1);context.fillStyle=resolved;context.fillRect(0,0,1,1);const pixel=context.getImageData(0,0,1,1).data;return `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${pixel[3]/255})`;};
   const dark=doc.body.classList.contains("theme-dark");

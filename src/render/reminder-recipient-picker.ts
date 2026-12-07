@@ -1,3 +1,4 @@
+import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 
 interface RecipientChoice { value: string; label: string; detail?: string }
@@ -8,7 +9,7 @@ export function mountReminderRecipientPicker(root: HTMLElement, onChoose: (value
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
   const append = <K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, className: string) => {
-    const node = doc.createElement(tag); node.className = className; parent.append(node); return node;
+    const node = createDetachedEl(doc, tag); node.className = className; parent.append(node); return node;
   };
   const trigger = append(root, 'button', 'sws-reminder-recipient-trigger');
   trigger.type = 'button';
