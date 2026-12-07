@@ -150,7 +150,7 @@ async function migrateLegacyAchievementUnlocked(app: App, legacyPath: string): P
     await publishLegacyImportWitness(app.vault.adapter, legacyPath, source, backupPath, importScope);
     return { imported: imported.definitions.length, removedLegacy: false, backupPath };
   }
-  if (legacyFile instanceof TFile) await app.vault.delete(legacyFile, true);
+  if (legacyFile instanceof TFile) await app.fileManager.trashFile(legacyFile);
   else await app.vault.adapter.remove(legacyPath);
   return { imported: imported.definitions.length, removedLegacy: true, backupPath };
 }

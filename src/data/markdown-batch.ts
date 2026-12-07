@@ -1,4 +1,4 @@
-import type { App, TFile } from "obsidian";
+import { type App, TFile } from "obsidian";
 
 export interface MarkdownChange { path: string; before: string | null; after: string; }
 
@@ -12,21 +12,23 @@ export async function commitMarkdownBatch(app: App, changes: MarkdownChange[]): 
   const applied: Array<{ file: TFile; change: MarkdownChange }> = [];
   try {
     for (const change of changes.filter((item) => item.before !== item.after)) {
-      let file = app.vault.getAbstractFileByPath(change.path);
+      const existing = app.vault.getAbstractFileByPath(change.path);
+      let file: TFile;
       if (change.before === null) {
-        if (file) throw new Error(`来源已变化：${change.path}`);
+        if (existing) throw new Error(`来源已变化：${change.path}`);
         const folders = change.path.split("/"); folders.pop();
         let path = "";
         for (const folder of folders) { path = path ? `${path}/${folder}` : folder; if (!app.vault.getAbstractFileByPath(path)) await app.vault.createFolder(path); }
         file = await app.vault.create(change.path, change.after);
       } else {
-        if (!file || !("extension" in file)) throw new Error(`来源文件已移动或删除：${change.path}`);
-        await app.vault.process(file as TFile, (current) => {
+        if (!(existing instanceof TFile)) throw new Error(`来源文件已移动或删除：${change.path}`);
+        file = existing;
+        await app.vault.process(file, (current) => {
           if (current !== change.before) throw new Error(`来源已变化：${change.path}`);
           return change.after;
         });
       }
-      applied.push({ file: file as TFile, change });
+      applied.push({ file, change });
     }
   } catch (error) {
     const conflicts: string[] = [];

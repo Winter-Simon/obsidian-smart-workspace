@@ -1,4 +1,4 @@
-import { parseYaml, type App, type FileSystemAdapter, type TFolder, type TFile } from 'obsidian';
+import { parseYaml, type App, type FileSystemAdapter, TFolder, TFile } from 'obsidian';
 import { getWorkspaceDisplayName } from '../utils/display';
 import { serializeOwnerWrite } from '../utils/serialized-write';
 import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
@@ -12,9 +12,9 @@ import type { ProjectItem } from './projects';
 // Traverse the in-memory project subtree, not all Markdown in the Vault.
 function* projectNotes(folder: TFolder): Generator<TFile> {
   for (const child of folder.children) {
-    if ('children' in child) {
-      if (child.name !== '_tasks') yield* projectNotes(child as TFolder);
-    } else if ((child as TFile).extension?.toLowerCase() === 'md') yield child as TFile;
+    if (child instanceof TFolder) {
+      if (child.name !== '_tasks') yield* projectNotes(child);
+    } else if (child instanceof TFile && child.extension.toLowerCase() === 'md') yield child;
   }
 }
 
@@ -69,8 +69,8 @@ export async function renameProjectTitle(app: App, folder: string, project: Proj
     assertReferences(fields,references);
     // Only cached headers, only on a changed name. Never load other note bodies.
     const root = app.vault.getAbstractFileByPath(folder);
-    if (!root || !('children' in root)) throw Error('项目目录索引未就绪。');
-    for (const peer of projectNotes(root as TFolder)) {
+    if (!(root instanceof TFolder)) throw Error('项目目录索引未就绪。');
+    for (const peer of projectNotes(root)) {
       if (peer === file) continue;
       const cache = app.metadataCache.getFileCache(peer);
       if (!cache) throw Error('项目索引未就绪，请稍后再试。');

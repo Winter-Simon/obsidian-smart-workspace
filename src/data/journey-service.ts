@@ -141,7 +141,7 @@ async function migrateLegacyJourneyUnlocked(app: App, settings: Pick<SmartHomepa
     await publishJourneyImportWitness(app.vault.adapter, legacyPath, source, backupPath);
     return { imported: importedEvents.length, removedLegacy: false, backupPath };
   }
-  if (legacyFile instanceof TFile) await app.vault.delete(legacyFile, true);
+  if (legacyFile instanceof TFile) await app.fileManager.trashFile(legacyFile);
   else await app.vault.adapter.remove(legacyPath);
   return { imported: importedEvents.length, removedLegacy: true, backupPath };
 }

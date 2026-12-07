@@ -538,7 +538,7 @@ export const trashProjectStorage = trackVaultOperation('project-storage:trashPro
     assertLegacyTodoWriteAllowed(app.vault.adapter);
     const current = source.file ? await app.vault.read(source.file) : await app.vault.adapter.read(source.path);
     if (current !== source.raw) throw new Error("Project archive source changed; manual review required: " + source.path);
-    if (source.file) await app.vault.trash(source.file, true);
+    if (source.file) await app.fileManager.trashFile(source.file);
     else await app.vault.adapter.remove(source.path);
     trashed.push(source.path);
   }

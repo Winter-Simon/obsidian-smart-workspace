@@ -1,5 +1,5 @@
 import { serializeOwnerWrite } from '../utils/serialized-write';
-import { parseYaml, type App, type TFile } from 'obsidian';
+import { parseYaml, type App, TFile } from 'obsidian';
 import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
 import { ProjectContextIndex } from './project-context-index';
 import { CONTEXT_KEY, checkTarget, contextExcerpt, contextFilename, contextMarkdown, createVerifiedNote, notePrefix, validateNotePath } from './project-context-files';
@@ -70,24 +70,25 @@ export class ProjectContextStore {
         vault.on('modify',f=>{
           // Until metadata has caught up, an ordinary file could have gained a
           // duplicate marker. Don't admit a body write against that stale index.
-          if((f as TFile).extension==='md')this.awaitingMetadata.add(f as TFile);
-          invalidate(f as TFile);
+          if (!(f instanceof TFile)) return;
+          if(f.extension==='md')this.awaitingMetadata.add(f);
+          invalidate(f);
         }),
         vault.on('rename',f=>{
-          if (!('extension' in f)) {
+          if (!(f instanceof TFile)) {
             // A folder rename can change every descendant's Markdown source path.
             for(const note of this.index.markedFiles()) if(note.path.startsWith(f.path+'/'))invalidate(note);
             return;
           }
-          if((f as TFile).extension.toLowerCase() !== 'md') accept(f as TFile,undefined);
-          else invalidate(f as TFile);
+          if(f.extension.toLowerCase() !== 'md') accept(f,undefined);
+          else invalidate(f);
         }),
         vault.on('create',f=>{
-          if((f as TFile).extension!=='md')return;
-          const data=cache.getFileCache(f as TFile);
-          if(data)accept(f as TFile,data.frontmatter);else this.pending.add(f as TFile);
+          if(!(f instanceof TFile) || f.extension!=='md')return;
+          const data=cache.getFileCache(f);
+          if(data)accept(f,data.frontmatter);else this.pending.add(f);
         }),
-        vault.on('delete',f=>accept(f as TFile,undefined))
+        vault.on('delete',f=>{ if (f instanceof TFile) accept(f,undefined); })
       ];
       this.cleanups.push(()=>refs.forEach(ref=>vault.offref(ref)));
     }
