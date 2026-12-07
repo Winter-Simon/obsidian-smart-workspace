@@ -92,8 +92,10 @@ export function mountProjectWorkspace(
   const facade = new Proxy((legacyHost ?? {}) as SmartHomepagePlugin, {
     get(target, property) {
       if (typeof property === "string" && Object.prototype.hasOwnProperty.call(facadeOverrides, property)) return facadeOverrides[property];
-      const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof value !== "function") return value;
+      const method = value as (...args: unknown[]) => unknown;
+      return method.bind(target);
     },
   });
 

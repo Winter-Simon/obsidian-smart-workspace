@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { lstat, mkdir, readdir, rename, rmdir } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { flattenStorageFolder } from '../data/flatten-storage-folder';
@@ -13,8 +14,8 @@ async function checkedMember(root: string, relative: string, file = false): Prom
   let path = root;
   for (const [index, part] of parts.entries()) {
     path = join(path, part);
-    const stat = await lstat(path).catch(error => {
-      if (error.code === 'ENOENT') return undefined;
+    const stat = await lstat(path).catch((error: unknown) => {
+      if (isRendererRecord(error) && error.code === 'ENOENT') return undefined;
       throw error;
     });
     if (!stat) return false;
@@ -69,8 +70,8 @@ export async function migrateTodoPaths(root: string, verifyBinding: () => Promis
   }
   for (const parent of ['Smart WorkSpace Data/todos', 'Smart WorkSpace Data/cutover', 'Smart WorkSpace Data']) {
     if (!await checkedMember(root, parent)) continue;
-    await rmdir(join(root, parent)).catch(error => {
-      if (!['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(error.code)) throw error;
+    await rmdir(join(root, parent)).catch((error: unknown) => {
+      if (!isRendererRecord(error) || typeof error.code !== 'string' || !['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(error.code)) throw error;
     });
   }
 }

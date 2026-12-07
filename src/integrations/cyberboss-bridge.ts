@@ -47,7 +47,7 @@ const keyPath = (base: string, folder: "requests" | "receipts", id: string): str
 export function validateBridgeRequest(value: unknown): BridgeRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Bridge request must be an object");
   const obj = value as Record<string, unknown>;
-  if (obj.version !== 1 || !safeId(String(obj.requestId ?? "")) || !OP_NAMES.includes(obj.operation as BridgeOperation)) throw new Error("Invalid bridge version, id or operation");
+  if (obj.version !== 1 || typeof obj.requestId !== "string" || !safeId(obj.requestId) || !OP_NAMES.includes(obj.operation as BridgeOperation)) throw new Error("Invalid bridge version, id or operation");
   if (typeof obj.createdAt !== "string" || !Number.isFinite(Date.parse(obj.createdAt))) throw new Error("Invalid creation time");
   if (!obj.payload || typeof obj.payload !== "object" || Array.isArray(obj.payload)) throw new Error("Invalid payload");
   const payload = obj.payload as Record<string, unknown>;
@@ -56,13 +56,13 @@ export function validateBridgeRequest(value: unknown): BridgeRequest {
     if (payload.occurredAt !== undefined && (typeof payload.occurredAt !== "string" || !Number.isFinite(Date.parse(payload.occurredAt)))) throw new Error("Invalid occurredAt");
   } else if (obj.operation === "todo.create") {
     if (!asText(payload.title, 300) || /[\r\n]/.test(String(payload.title))) throw new Error("Invalid todo title");
-    if (!validDate(String(payload.date ?? ""))) throw new Error("Invalid todo date");
+    if (typeof payload.date !== "string" || !validDate(payload.date)) throw new Error("Invalid todo date");
     if (payload.description !== undefined && typeof payload.description !== "string") throw new Error("Invalid description");
     if (payload.important !== undefined && typeof payload.important !== "boolean") throw new Error("Invalid important flag");
     if (payload.description && !asText(payload.description, 3000)) throw new Error("Description too long");
   } else {
     if (!asText(payload.title, 120) || /[\r\n/\\]/.test(String(payload.title))) throw new Error("Invalid thought title");
-    if (!validDate(String(payload.date ?? ""))) throw new Error("Invalid thought date");
+    if (typeof payload.date !== "string" || !validDate(payload.date)) throw new Error("Invalid thought date");
     if (payload.content !== undefined && typeof payload.content !== "string") throw new Error("Invalid thought content");
     if (payload.content && !asText(payload.content, 30000)) throw new Error("Thought content too long");
   }
@@ -158,7 +158,7 @@ export function createBridgeExecutor(app: App, settings: () => SmartHomepageSett
   return async (request: BridgeRequest): Promise<{ id?: string; path?: string; date?: string }> => {
     const payload = request.payload;
     if (request.operation === "flashnote.create") {
-      const at = payload.occurredAt ? new Date(String(payload.occurredAt)) : new Date(request.createdAt);
+      const at = typeof payload.occurredAt === "string" ? new Date(payload.occurredAt) : new Date(request.createdAt);
       const written = await appendFlashnote(app, settings(), String(payload.text), at);
       return { path: written.file.path, date: formatDate(at) };
     }
@@ -194,7 +194,7 @@ export function createBridgeExecutor(app: App, settings: () => SmartHomepageSett
 
 export function createFlashnoteInspector(app: App, settings: () => SmartHomepageSettings) {
   return async (request: BridgeRequest): Promise<{ count: number; path: string; date: string }> => {
-    const at = request.payload.occurredAt ? new Date(String(request.payload.occurredAt)) : new Date(request.createdAt);
+    const at = typeof request.payload.occurredAt === "string" ? new Date(request.payload.occurredAt) : new Date(request.createdAt);
     const rule = settings();
     const path = flashnotePath(rule, at);
     const file = app.vault.getAbstractFileByPath(path);

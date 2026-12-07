@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { knownContextNote, contextHeader } from "./project-context-files";
 import { type App, TFile } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
@@ -68,11 +69,11 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
       milestones.forEach((item: unknown) => {
         if (!item || typeof item !== "object") return;
         const record = item as Record<string, unknown>;
-        const milestoneId = String(record.id ?? "").trim();
+        const milestoneId = propertyText(record.id).trim();
         if (milestoneId && milestoneIds.has(milestoneId)) findings.push({ severity: "错误", message: `重复项目里程碑 ID：${milestoneId}`, path: file.path });
         if (milestoneId) milestoneIds.add(milestoneId);
         const threshold = record.threshold ?? record["阈值"];
-        if (threshold !== null && threshold !== undefined && threshold !== "" && (!Number.isFinite(Number(threshold)) || Number(threshold) < 0 || Number(threshold) > 100)) findings.push({ severity: "错误", message: `非法里程碑阈值：${threshold}`, path: file.path });
+        if (threshold !== null && threshold !== undefined && threshold !== "" && (!Number.isFinite(Number(threshold)) || Number(threshold) < 0 || Number(threshold) > 100)) findings.push({ severity: "错误", message: `非法里程碑阈值：${propertyText(threshold) || "格式无效"}`, path: file.path });
       });
     }
     projectByName.set(file.basename, [...(projectByName.get(file.basename) ?? []), file]);

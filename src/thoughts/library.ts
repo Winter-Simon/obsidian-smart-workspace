@@ -1,4 +1,4 @@
-import { App, TFile, normalizePath } from "obsidian";
+import { App, FileSystemAdapter, TFile, normalizePath } from "obsidian";
 import { readdir } from "node:fs/promises";
 import { flattenStorageFolder } from "../data/flatten-storage-folder";
 
@@ -28,7 +28,7 @@ function validEntry(value: unknown): value is ThoughtLibraryEntry {
 
 export async function migrateThoughtMetadata(app: App): Promise<void> {
   const adapter = app.vault.adapter;
-  if ("getBasePath" in adapter && typeof adapter.getBasePath === "function") {
+  if (adapter instanceof FileSystemAdapter) {
     await flattenStorageFolder(adapter.getBasePath(), "thought-library", "records", async source => {
       const entries = await readdir(source, { withFileTypes: true });
       if (entries.some(entry => !(entry.name === "records" && entry.isDirectory()) &&

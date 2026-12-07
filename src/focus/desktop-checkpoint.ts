@@ -280,13 +280,13 @@ export class FocusCheckpointWindow {
         if (command.action === "layout") { this.settlementLayout = command.settling === true; this.resize(this.settlementLayout); continue; }
         if (command.action === "hide") { this.hide(); continue; }
         if (command.action === "break" || command.action === "continue") {
-          await this.onAction(command.action, String(command.note ?? ""));
+          await this.onAction(command.action, typeof command.note === "string" ? command.note : "");
           continue;
         }
         if (command.action === "end") {
-          await this.onAction("end", String(command.note ?? ""), isRendererRecord(command.settlement) ? {
-            done: String(command.settlement?.done ?? ""),
-            nextStep: String(command.settlement?.nextStep ?? ""),
+          await this.onAction("end", typeof command.note === "string" ? command.note : "", isRendererRecord(command.settlement) ? {
+            done: typeof command.settlement.done === "string" ? command.settlement.done : "",
+            nextStep: typeof command.settlement.nextStep === "string" ? command.settlement.nextStep : "",
             completeTodo: command.settlement?.completeTodo === true
           } : undefined);
         }

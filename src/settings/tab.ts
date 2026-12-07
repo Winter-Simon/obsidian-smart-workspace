@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { handleAsyncAction } from "../ui/async-action";
 import { AbstractInputSuggest, App, ButtonComponent, Component, MarkdownRenderer, Modal, Notice, PluginSettingTab, type SettingDefinitionItem, Setting, SuggestModal, TFile, TFolder, normalizePath } from "obsidian";
 import type SmartHomepagePlugin from "../main";
@@ -1366,7 +1367,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
 
   private addText<K extends keyof SmartHomepageSettings>(parent: HTMLElement, name: string, desc: string, key: K): void {
     this.createSetting(parent, name, desc, key).addText((input) => input
-      .setValue(String(this.plugin.settings[key] ?? ""))
+      .setValue(propertyText(this.plugin.settings[key]))
       .onChange((value) => {
         (this.plugin.settings[key]) = value as SmartHomepageSettings[K];
         this.scheduleSave();
@@ -1404,7 +1405,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         return;
       }
       entries.forEach(([value, label]) => dropdown.addOption(value, label));
-      let current = String(this.plugin.settings[key] ?? "");
+      let current = propertyText(this.plugin.settings[key]);
       if (!Object.prototype.hasOwnProperty.call(options, current)) {
         current = entries[0][0];
         (this.plugin.settings[key]) = current as SmartHomepageSettings[K];
@@ -1471,7 +1472,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       input.inputEl.min = String(min);
       input.inputEl.max = String(max);
       input.inputEl.step = String(step);
-      input.setValue(String(this.plugin.settings[key])).onChange((raw) => {
+      input.setValue(propertyText(this.plugin.settings[key])).onChange((raw) => {
         const parsed = Number(raw);
         const inRange = Number.isFinite(parsed) && parsed >= min && parsed <= max;
         const value = key === "calendarMonthRecordPreviewLines"
@@ -2261,7 +2262,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     this.containerEl.querySelectorAll<HTMLElement>(".setting-item.is-search-revealed").forEach((item) => {
       item.removeClass("is-search-revealed");
       const key = item.dataset.visibleWhenKey as keyof SmartHomepageSettings;
-      item.toggle(String(this.plugin.settings[key]) === item.dataset.visibleWhenValue);
+      item.toggle(propertyText(this.plugin.settings[key]) === item.dataset.visibleWhenValue);
     });
     this.containerEl.querySelectorAll<HTMLElement>(".smart-homepage-settings-dependent.is-search-revealed").forEach((group) => {
       group.removeClass("is-search-revealed");
@@ -2271,7 +2272,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     this.containerEl.querySelectorAll<HTMLDetailsElement>("details.sws-settings-advanced-group.is-search-revealed").forEach((group) => {
       group.removeClass("is-search-revealed");
       const key = group.dataset.visibleWhenKey as keyof SmartHomepageSettings;
-      group.hidden = String(this.plugin.settings[key]) !== group.dataset.visibleWhenValue;
+      group.hidden = propertyText(this.plugin.settings[key]) !== group.dataset.visibleWhenValue;
     });
     this.containerEl.querySelectorAll<HTMLDetailsElement>("details.sws-settings-section-details.is-search-revealed").forEach((group) => {
       group.removeClass("is-search-revealed");
@@ -2332,7 +2333,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       const file = input.files?.[0];
       if (!file) return;
       try {
-        const imported = JSON.parse(await file.text());
+        const imported: unknown = JSON.parse(await file.text());
         new ConfirmActionModal(
           this.app,
           "导入这份设置？",

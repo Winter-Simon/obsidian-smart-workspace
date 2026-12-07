@@ -1,9 +1,10 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { lstat, readdir, rename, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 async function directory(path: string): Promise<boolean> {
-  const stat = await lstat(path).catch(error => {
-    if (error.code === 'ENOENT') return undefined;
+  const stat = await lstat(path).catch((error: unknown) => {
+    if (isRendererRecord(error) && error.code === 'ENOENT') return undefined;
     throw error;
   });
   if (stat && !stat.isDirectory()) throw Error('Unexpected or linked storage path: ' + path);

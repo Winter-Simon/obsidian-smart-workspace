@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { propertyText } from "../utils/property-text";
 import { trackVaultOperation } from "./vault-write-lifecycle";
 import { replaceLegacyMigrationSource } from "./legacy-migration-source";
@@ -264,7 +265,7 @@ export function legacyProjectWeights(metadata: Record<string, unknown>): Project
 }
 export function legacyProjectEvents(metadata: Record<string, unknown>): ProjectMachineEvent[] {
   const value = metadata['项目事件'];
-  return Array.isArray(value) ? value.filter((item): item is ProjectMachineEvent => item && ['id', 'date', 'kind', 'title', 'summary'].every(key => typeof item[key] === 'string')) : [];
+  return Array.isArray(value) ? value.filter((item: unknown): item is ProjectMachineEvent => isRendererRecord(item) && ['id', 'date', 'kind', 'title', 'summary'].every(key => typeof item[key] === 'string')) : [];
 }
 
 export function legacyProjectMetricDefinitions(frontmatter: Record<string, unknown>): NumericMetricDefinition[] {

@@ -920,7 +920,7 @@ export class FocusDesktopFloat {
           case "end-form": // Older renderers may still enqueue this action; end immediately.
             if (!this.focus.active || this.ending || this.focus.lifecycle === "recovering") break;
             this.ending = true;
-            try { await this.bridge.end(String(command.note ?? "").slice(0, 500)); }
+            try { await this.bridge.end(typeof command.note === "string" ? command.note.slice(0, 500) : ""); }
             finally { this.ending = false; }
             break;
           case "context": this.bridge.context(); break;

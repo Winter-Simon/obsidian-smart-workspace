@@ -298,7 +298,7 @@ export class TodoWorkspacePresenter {
   }
   async drain(): Promise<void> {
     const outcomes = await Promise.allSettled([...this.projectWrites.values(), ...[...this.pending.values()].map(entry => entry.promise)]);
-    const errors = outcomes.flatMap(outcome => outcome.status === 'rejected' ? [outcome.reason] : []);
+    const errors = outcomes.flatMap((outcome): unknown[] => outcome.status === 'rejected' ? [outcome.reason] : []);
     if ([...this.projectCaptures.values()].some(entry => entry.failed)) errors.push(Error('项目待办尚未保存'));
     if (errors.length) throw new AggregateError(errors, 'Unconfirmed UI operations retained');
   }

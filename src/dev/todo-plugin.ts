@@ -631,7 +631,9 @@ export default class IsolatedTodoPlugin extends Plugin {
         status: () => this.legacyProjectHost?.smartFocusBrowserStatus() ?? "off",
         openExtensionFolder: async () => {
           const folder = join(this.environmentRoot, this.manifest.dir ?? join(this.app.vault.configDir, 'plugins', this.manifest.id), 'extensions', 'smart-focus');
-          return require('electron').shell.openPath(folder);
+          const host = window as Window & { require?: (id: "electron") => Pick<typeof import("electron"), "shell"> };
+          if (!host.require) throw new Error("浏览器扩展目录需要在桌面版打开。");
+          return host.require("electron").shell.openPath(folder);
         },
         resourceTodoReferences: id => this.smartFocusResourceTodoReferences(id),
         templateTodoReferences: id => this.smartFocusTemplateTodoReferences(id),
@@ -989,7 +991,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       outcomes.push(...await Promise.allSettled([this.runtime?.close()]));
       outcomes.push(...await Promise.allSettled([this.configureTrace()]));
       const failures = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
-      if (failures.length) throw new AggregateError(failures.map(outcome => outcome.reason), 'V1 shutdown contains failed operations');
+      if (failures.length) throw new AggregateError(failures.map((outcome): unknown => outcome.reason), 'V1 shutdown contains failed operations');
     })();
     recordBackgroundShutdown(this.app.vault.adapter, this.backgroundShutdown);
     void this.backgroundShutdown.catch(error => console.error('[Todo isolation] unload retained unconfirmed UI drafts; not crash-durable', error));

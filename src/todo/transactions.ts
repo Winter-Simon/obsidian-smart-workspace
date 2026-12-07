@@ -961,7 +961,7 @@ export function requestLocks(request: TodoRequest, state?: TodoState): string[] 
     `slot:${occurrenceKey(request.input.occurrence.seriesId, request.input.occurrence.originScheduledDate)}`);
   const children = request.kind === 'create' || request.kind === 'project-create' ? request.input.children : request.kind === 'patch' ? request.patch.children
     : request.kind === 'add-child' ? [request.child] : undefined;
-  const visit = (nodes: { todoId: string; children?: unknown }[]): void => nodes.forEach(node => {
+  const visit = (nodes: readonly NewTodoChild[]): void => nodes.forEach(node => {
     keys.push(`identity:${node.todoId}`); if (Array.isArray(node.children)) visit(node.children);
   });
   if (Array.isArray(children)) visit(children);

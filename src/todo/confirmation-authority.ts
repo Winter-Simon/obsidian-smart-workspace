@@ -1,3 +1,4 @@
+import { isRendererRecord } from "../utils/desktop-runtime";
 import { createHash } from 'node:crypto';
 import { canonical } from './model';
 import { TodoConflictError } from './transactions';
@@ -60,11 +61,11 @@ function hasExactKeys(value: object, expected: ReadonlySet<string>): boolean {
   return keys.length === expected.size && keys.every(key => expected.has(key));
 }
 export function trustConflict(message: string): never { throw new TodoConflictError(`Todo confirmation authority: ${message}`); }
-export function validateAuthorityIdentity(identity: TodoAuthorityIdentity): void {
-  if (!identity || identity.version !== 1 || typeof identity.authorityId !== 'string' || !identity.authorityId ||
-    typeof identity.failureDomainId !== 'string' || !identity.failureDomainId || !identity.binding ||
+export function validateAuthorityIdentity(identity: unknown): asserts identity is TodoAuthorityIdentity {
+  if (!isRendererRecord(identity) || identity.version !== 1 || typeof identity.authorityId !== 'string' || !identity.authorityId ||
+    typeof identity.failureDomainId !== 'string' || !identity.failureDomainId || !isRendererRecord(identity.binding) ||
     typeof identity.binding.storeId !== 'string' || !identity.binding.storeId ||
-    typeof identity.binding.generationId !== 'string' || !identity.binding.generationId || !hex.test(identity.binding.manifestSha256) ||
+    typeof identity.binding.generationId !== 'string' || !identity.binding.generationId || typeof identity.binding.manifestSha256 !== "string" || !hex.test(identity.binding.manifestSha256) ||
     canonical(identity) !== canonical({ version: 1, authorityId: identity.authorityId, failureDomainId: identity.failureDomainId,
       binding: { storeId: identity.binding.storeId, generationId: identity.binding.generationId, manifestSha256: identity.binding.manifestSha256 } }))
     trustConflict('invalid pinned identity');

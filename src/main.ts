@@ -1,3 +1,4 @@
+import { propertyText } from "./utils/property-text";
 import { assertFrontmatter } from "./utils/frontmatter";
 import { flashnotePath } from "./settings/flashnote-rule";
 import { focusSourcePresentation, focusVisualState } from "./focus/presentation";
@@ -3812,7 +3813,7 @@ export default class SmartHomepagePlugin extends Plugin {
           counts[key].set(value, stat);
         });
         const raw = values[key];
-        const list = Array.isArray(raw) ? raw.map(String) : String(raw ?? "").split(/[、,，]/);
+        const list = Array.isArray(raw) ? raw.map(propertyText) : propertyText(raw).split(/[、,，]/);
         list.map((value) => value.trim()).filter(Boolean).forEach((value) => {
           const stat = counts[key].get(value) ?? { count: 0, recent: "" };
           stat.count++;
@@ -4590,7 +4591,7 @@ export default class SmartHomepagePlugin extends Plugin {
         source.forEach((item: unknown) => {
           if (!item || typeof item !== "object") return;
           const record = item as Record<string, unknown>;
-          if (String(record.id ?? "") === milestone.id) {
+          if (propertyText(record.id) === milestone.id) {
             if ("完成" in record || !("completed" in record)) record["完成"] = true;
             else record.completed = true;
           }
@@ -5090,7 +5091,7 @@ export default class SmartHomepagePlugin extends Plugin {
       return;
     }
 
-    new Notice(`无法打开文件：${String(fileOrPath)}`);
+    new Notice(`无法打开文件：${typeof fileOrPath === "string" ? fileOrPath : fileOrPath.path}`);
   }
 
   async createReview(decision: DecisionItem): Promise<void> {
@@ -6522,7 +6523,7 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.financeDefaultAccountId = String(settings.financeDefaultAccountId ?? "").trim();
     settings.financeDefaultExpenseCategoryId = String(settings.financeDefaultExpenseCategoryId ?? "").trim();
     settings.financeDefaultIncomeCategoryId = String(settings.financeDefaultIncomeCategoryId ?? "").trim();
-    settings.financeLastAccountByCategory = Object.fromEntries(Object.entries(settings.financeLastAccountByCategory ?? {}).map(([key, value]) => [String(key).trim(), String(value).trim()]).filter(([key, value]) => Boolean(key) && Boolean(value)));
+    settings.financeLastAccountByCategory = Object.fromEntries(Object.entries(settings.financeLastAccountByCategory ?? {}).map(([key, value]): [string, string] => [key.trim(), propertyText(value).trim()]).filter(([key, value]) => Boolean(key) && Boolean(value)));
     settings.financeLastAccountByType = {
       expense: String(settings.financeLastAccountByType?.expense ?? "").trim(),
       income: String(settings.financeLastAccountByType?.income ?? "").trim(),

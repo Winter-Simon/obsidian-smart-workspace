@@ -63,7 +63,7 @@ export function resolveSmartFocusReferenceProvider(registry: unknown, exclude?: 
       ...(typeof remove === "function" ? {
         deleteResourceReferences: (id, saveCatalog) => {
           try {
-            const result = remove.call(candidate, id, saveCatalog);
+            const result: unknown = remove.call(candidate, id, saveCatalog);
             return Promise.resolve(result).then(value => {
               if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
                 throw new Error("Invalid Smart Focus resource cleanup result");

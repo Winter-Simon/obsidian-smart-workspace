@@ -1,3 +1,4 @@
+import { propertyText } from "../utils/property-text";
 import { PROJECT_METRIC_ZONE, localDateAt } from "../todo/metric-evaluator";
 import { legacyDailyTodoFenceEnabled } from "./daily-todo-fence";
 import { sharedMachineJournalEnabled } from "./machine-sync-store";
@@ -35,7 +36,7 @@ export async function closeProject(app: App, settings: SmartHomepageSettings, pr
   const frontmatterMatch = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source.content);
   const frontmatter = frontmatterMatch ? parseYaml(frontmatterMatch[1]) as Record<string, unknown> : {};
   if (!frontmatter || typeof frontmatter !== "object" || Array.isArray(frontmatter)) throw new Error("项目 frontmatter 无法读取。");
-  const completedDate = String(frontmatter['结项日期'] ?? '');
+  const completedDate = propertyText(frontmatter['结项日期']);
   const retry = fenced && frontmatter['完成情况'] === true && frontmatter['状态'] === '已完成' && Number.isFinite(dateOnlyOrdinal(completedDate));
   const hasPlanConditions = project.sidecar?.progressPlan?.members.some(member => member.requiredForCompletion);
   const completionEligible = project.completionEligible || Boolean(checkProgressPlan && hasPlanConditions && project.completionConditionTotal === 0);
@@ -44,13 +45,14 @@ export async function closeProject(app: App, settings: SmartHomepageSettings, pr
   if (retry) date = completedDate;
   if (fenced && project.hasPersistentId && frontmatter['项目ID'] !== project.stableId) throw new Error('Project identity changed before close');
   if (retry && !frontmatter['项目ID']) throw new Error('Completed Project identity requires historical review');
-  const projectId = String(frontmatter["项目ID"] || (project.hasPersistentId ? project.stableId : createProjectStableId()));
+  const projectId = propertyText(frontmatter["项目ID"]) || (project.hasPersistentId ? project.stableId : createProjectStableId());
   const changes: MarkdownChange[] = [];
   const body = frontmatterMatch ? source.content.slice(frontmatterMatch[0].length) : source.content;
   const snapshot = !retry && phaseOneEvaluation ? await phaseOneEvaluation(project) : undefined;
   if (snapshot?.blockers.length) throw new Error(`待达成：${snapshot.blockers.join("、")}`);
   const previous = frontmatter["项目结项评价"];
-  const history = snapshot ? { "项目结项评价": [...(Array.isArray(previous) ? previous : []), snapshot] } : {};
+  const previousEvaluations: unknown[] = Array.isArray(previous) ? previous : [];
+  const history = snapshot ? { "项目结项评价": [...previousEvaluations, snapshot] } : {};
   const after = `---\n${stringifyYaml({ ...frontmatter, ...history, "项目ID": projectId, "完成情况": true, "状态": "已完成", "结项日期": date }).trimEnd()}\n---\n${body}`;
   if (!retry && hasPlanConditions && !phaseOneEvaluation) {
     if (!checkProgressPlan) throw new Error('请从支持项目进度计划的工作台结项。');

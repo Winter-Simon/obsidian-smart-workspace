@@ -2274,9 +2274,8 @@ function calendarDragPayload(todo: TodayTodo): string {
 function parseCalendarDragPayload(value: string): { path: string; id: string } | null {
   try {
     const parsed = JSON.parse(value) as { path?: unknown; id?: unknown };
-    const path = String(parsed.path ?? "");
-    const id = String(parsed.id ?? "");
-    return path && id ? { path, id } : null;
+    const { path, id } = parsed;
+    return typeof path === "string" && path && typeof id === "string" && id ? { path, id } : null;
   } catch {
     return null;
   }

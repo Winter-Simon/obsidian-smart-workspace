@@ -211,7 +211,7 @@ export async function openDesktopTodoEnvironment(options: {
   } else if (authorityExists) {
     const identityPath = join(authorityDirectory, 'identity.json');
     await assertNoLinkedPath(authorityRoot, identityPath, 'file');
-    const identity: TodoAuthorityIdentity = JSON.parse(await readFile(identityPath, 'utf8'));
+    const identity: unknown = JSON.parse(await readFile(identityPath, 'utf8'));
     validateAuthorityIdentity(identity);
     const useJournal = !hasData || Boolean(await pathStat(join(dataDirectory, JOURNAL_DIRECTORY)));
     config = configuration({

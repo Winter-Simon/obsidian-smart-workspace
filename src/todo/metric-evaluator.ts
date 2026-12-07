@@ -756,7 +756,7 @@ export function evaluateMetric(
   const knownAt = options.knownAt;
   if (knownAt !== undefined) validTimestamp(knownAt, "knownAt");
   const normalized = normalizeObservations(metric, knownAt === undefined ? observations :
-    observations.filter(observation => {
+    observations.filter((observation: MetricObservation) => {
       validTimestamp(observation?.recordedAt, "recordedAt");
       return Date.parse(observation.recordedAt) <= Date.parse(knownAt);
     }), options.timeZone);
