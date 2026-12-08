@@ -193,6 +193,8 @@ export class FocusCoordinator {
           stopwatchReferenceMinutes: settings.focusStopwatchReferenceMinutes,
           dockSide: settings.focusFloatDockSide,
           glyph: settings.focusDisplayGlyph,
+          iconMode: settings.focusIconMode,
+          iconImage: settings.focusIconImage,
           fontBody: settings.focusFontCjk,
           fontNumeric: settings.focusFontNumeric,
           orbSize: settings.focusOrbSize,

@@ -206,6 +206,8 @@ export interface SmartHomepageSettings {
   focusSidebarHeight: number;
   focusOrbFollowTheme: boolean;
   focusOrbAppearance: FocusOrbAppearance;
+  focusIconMode: 'project' | 'default';
+  focusIconImage: string;
   focusDisplayGlyph: string;
   focusFontDisplay: string;
   focusFontCjk: string;
@@ -476,6 +478,8 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   focusSidebarHeight: FOCUS_TIMER_DIMENSIONS.focusSidebarHeight.initial,
   focusOrbFollowTheme: false,
   focusOrbAppearance: { ...DEFAULT_FOCUS_ORB_APPEARANCE },
+  focusIconMode: 'project',
+  focusIconImage: '',
   focusDisplayGlyph: "🍅",
   focusFontDisplay: '"霞鹭文楷", "LXGW WenKai", "霞鹜文楷", STKaiti, KaiTi, serif',
   focusFontCjk: '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif',

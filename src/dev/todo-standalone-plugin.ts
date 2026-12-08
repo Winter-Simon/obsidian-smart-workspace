@@ -10,7 +10,7 @@ import { resolveFocusProjectIcon } from '../focus/project-icon';
 import type { FocusSource } from '../focus/types';
 import type { SmartHomepageSettings } from '../settings/model';
 declare const __SWS_BUNDLED_IMAGES__: Readonly<Record<string, string>>;
-const focusAppearanceKeys = ['flashnoteFilename','flashnoteTimeStyle','flashnoteHeadings','diaryTemplatePath','projectCoverImageFolder','flashnoteEnabled','flashnoteDisplayName','quickCaptureIdentityMode','quickCaptureIdentityImagePath','focusOrbSize','focusOrbFollowTheme','focusOrbAppearance','focusCompactWidth','focusSidebarHeight','focusFontCjk','focusFontNumeric'] as const;
+const focusAppearanceKeys = ['flashnoteFilename','flashnoteTimeStyle','flashnoteHeadings','diaryTemplatePath','projectCoverImageFolder','flashnoteEnabled','flashnoteDisplayName','quickCaptureIdentityMode','quickCaptureIdentityImagePath','focusIconMode', 'focusIconImage', 'focusOrbSize','focusOrbFollowTheme','focusOrbAppearance','focusCompactWidth','focusSidebarHeight','focusFontCjk','focusFontNumeric'] as const;
 function applyFocusAppearance(target: SmartHomepageSettings, source: Partial<SmartHomepageSettings>): void {
   for (const key of focusAppearanceKeys) if (source[key] !== undefined) Object.assign(target, { [key]: source[key] });
 }

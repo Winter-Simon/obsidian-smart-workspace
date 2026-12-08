@@ -11431,6 +11431,8 @@ details[open] > summary .smart-homepage-toggle-mark::before {
 .sws-focus-active-heading { justify-content: center; text-align: center; }
 .sws-focus-active-meta { text-align: center; font-family: var(--sws-focus-font-latin, var(--font-interface)), var(--sws-focus-font-cjk, var(--font-interface)); }
 .sws-focus-display-glyph { display: inline-grid; place-items: center; width: 2.15rem; height: 2.15rem; flex: 0 0 2.15rem; border: 1px solid color-mix(in srgb, var(--interactive-accent) 10%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-primary)); line-height: 1; }
+.sws-focus-display-glyph:empty { display:none; }
+.sws-focus-display-glyph > :is(img,svg) { width:1.1em; height:1.1em; object-fit:contain; }
 .sws-focus-launcher .sws-focus-display-glyph { width: 2.1rem; height: 2.1rem; flex-basis: 2.1rem; border: 0; border-radius: var(--sws-radius-sm); background: var(--sws-surface-accent-soft); font-size: 1.12rem; box-shadow: none; }
 .sws-focus-field-label { color: var(--text-muted); font-size: 13px; font-weight: 500; }
 .sws-focus-launcher .sws-focus-subject-input {

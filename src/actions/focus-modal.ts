@@ -13,6 +13,7 @@ export class FocusStartModal extends Modal {
   private plan: FocusPlan;
   private source: FocusSource;
   private submitting = false;
+  private headingIcon?: HTMLElement;
   private sourcePickerCleanup?: () => void;
   constructor(
     app: Modal["app"],
@@ -22,7 +23,8 @@ export class FocusStartModal extends Modal {
     private fonts: { body: string; numeric: string },
     initialSource: FocusSource,
     private targets: FocusTargetGroups | null,
-    private onSubmit: (value: FocusLaunchValue) => Promise<void>
+    private onSubmit: (value: FocusLaunchValue) => Promise<void>,
+    private paintIcon?: (el: HTMLElement, source: FocusSource) => void
   ) {
     super(app);
     this.subject = initialSubject;
@@ -40,7 +42,8 @@ export class FocusStartModal extends Modal {
     content.style.setProperty("--sws-focus-font-latin", numericFont);
     content.style.setProperty("--sws-font-numeric", numericFont);
     const heading = content.createDiv("sws-focus-launch-heading");
-    if (this.glyph) heading.createSpan({ text: this.glyph, cls: "sws-focus-display-glyph", attr: { "aria-hidden": "true" } });
+    this.headingIcon = heading.createSpan({ text: this.glyph, cls: "sws-focus-display-glyph", attr: { "aria-hidden": "true" } });
+    this.paintIcon?.(this.headingIcon, this.source);
     const headingCopy = heading.createDiv("sws-focus-launch-heading-copy");
     headingCopy.createEl("h2", { text: "开始专注" });
 
@@ -186,6 +189,7 @@ export class FocusStartModal extends Modal {
         this.source = focusSourceWithMetricChoice(this.source, choice.source);
         if (!keep) { this.subject = choice.subject; subject.value = choice.subject; }
       }
+      if (this.headingIcon) this.paintIcon?.(this.headingIcon, this.source);
       updateTrigger(); close(true);
     };
     const option = (id: string, title: string, meta = "") => {

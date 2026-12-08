@@ -7,6 +7,7 @@ export interface FocusOrbPreviewModel {
   followTheme: boolean;
   appearance: FocusOrbAppearance;
   numericFont?: string;
+  iconImage?: string;
   clock?: string;
   remainingPercent?: number;
 }
@@ -105,7 +106,10 @@ export function renderFocusOrbPreview(
     'font-family': '"Segoe UI Emoji",sans-serif',
   });
   tomato.textContent = '🍅';
-  svg.append(tomato);
+  if (input.iconImage) svg.append(svgElement(doc, 'image', {
+    href: input.iconImage, x: 30 - a.iconSize / 2, y: a.iconTop, width: a.iconSize, height: a.iconSize,
+  }));
+  else svg.append(tomato);
   const font = normalizeFocusFontFamily(input.numericFont, DEFAULT_FOCUS_NUMERIC_FONT);
   const clock = svgElement(doc, 'text', {
     x: 30, y: a.clockVisualCenterY, 'text-anchor': 'middle',

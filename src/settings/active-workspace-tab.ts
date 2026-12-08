@@ -18,6 +18,7 @@ import { flashnoteEntry, flashnotePath, validDiaryHeading, validFlashnoteFilenam
 import { readObsidianDiaryFolder } from './obsidian-diary-folder';
 import { DEFAULT_FOCUS_ORB_APPEARANCE, normalizeFocusOrbAppearance, normalizeFocusOrbSize, type FocusOrbAppearance } from '../focus/orb-appearance';
 import { DEFAULT_FOCUS_CJK_FONT, DEFAULT_FOCUS_NUMERIC_FONT, FOCUS_BODY_FONT_PRESETS, FOCUS_NUMERIC_FONT_PRESETS, normalizeFocusFontFamily, type FocusSingleFontPreset } from '../focus/display';
+import { importTimerImage, normalizeTimerImage } from '../focus/timer-icon';
 import { renderFocusOrbPreview } from './focus-orb-preview';
 import { FOCUS_TIMER_DIMENSIONS, normalizeFocusTimerDimension } from '../focus/timer-window-size';
 import { mountStandaloneSmartFocusSettings, type SmartFocusSettingsHost } from './smart-focus-settings';
@@ -131,6 +132,8 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
   if (data.focusCompactWidth !== undefined) result.focusCompactWidth = normalizeFocusTimerDimension('focusCompactWidth', data.focusCompactWidth);
   if (data.focusSidebarHeight !== undefined) result.focusSidebarHeight = normalizeFocusTimerDimension('focusSidebarHeight', data.focusSidebarHeight);
   if (typeof data.focusOrbFollowTheme === 'boolean') result.focusOrbFollowTheme = data.focusOrbFollowTheme;
+  if (data.focusIconMode === 'default' || data.focusIconMode === 'project') result.focusIconMode = data.focusIconMode;
+  if (data.focusIconImage !== undefined) result.focusIconImage = normalizeTimerImage(data.focusIconImage);
   if (data.focusOrbAppearance !== undefined) result.focusOrbAppearance = normalizeFocusOrbAppearance(data.focusOrbAppearance);
   if (typeof data.focusFontCjk === 'string') result.focusFontCjk = normalizeFocusFontFamily(data.focusFontCjk, DEFAULT_FOCUS_CJK_FONT);
   if (typeof data.focusFontNumeric === 'string') result.focusFontNumeric = normalizeFocusFontFamily(data.focusFontNumeric, DEFAULT_FOCUS_NUMERIC_FONT);
@@ -486,6 +489,26 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const focusPane = focusPage.createDiv('sws-focus-appearance');
     new Setting(focusPane).setName('番茄外观').setHeading();
     let preview = () => {};
+    new Setting(focusPane).setName('计时图标').setDesc('项目优先时，无项目图标的专注使用默认图标。')
+      .addDropdown(field => field.addOptions({ project: '优先使用项目图标', default: '始终使用默认图标' })
+        .setValue(current().focusIconMode ?? 'project')
+        .onChange(value => save({ focusIconMode: value === 'default' ? 'default' : 'project' })));
+    const imageRow = new Setting(focusPane).setName('默认图标').setDesc('PNG、JPEG 或 WebP，最多 5 MB。');
+    const upload = imageRow.controlEl.createEl('input', { type: 'file' });
+    upload.hidden = true;
+    upload.accept = 'image/png,image/jpeg,image/webp';
+    upload.onchange = async () => {
+      const file = upload.files?.[0]; upload.value = '';
+      if (!file) return;
+      try {
+        const image = await importTimerImage(file, upload.ownerDocument);
+        if (await save({ focusIconImage: image })) this.update();
+      } catch (error) { new Notice(error instanceof Error ? error.message : '读取图标失败。'); }
+    };
+    imageRow.addButton(button => button.setButtonText('上传图片').onClick(() => upload.click()));
+    if (current().focusIconImage) imageRow.addButton(button => button.setButtonText('恢复默认').onClick(async () => {
+      if (await save({ focusIconImage: '' })) this.update();
+    }));
     const addFocusFontSetting = (
       key: 'focusFontCjk' | 'focusFontNumeric', label: string, description: string,
       presets: readonly FocusSingleFontPreset[], fallback: string,
@@ -562,7 +585,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const darkStage = makeStage(true), lightStage = makeStage(false);
     preview = () => {
       const model = { size: orbSize, followTheme, appearance: orbAppearance, numericFont: current().focusFontNumeric,
-        clock: '24:17', remainingPercent: 47 };
+        clock: '24:17', iconImage: current().focusIconImage, remainingPercent: 47 };
       renderFocusOrbPreview(darkStage, model, true);
       renderFocusOrbPreview(lightStage, model, false);
     };

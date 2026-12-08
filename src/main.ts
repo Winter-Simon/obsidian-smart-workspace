@@ -84,6 +84,7 @@ import { createProjectFile, createProjectStableId, ensureProjectStableId, loadPr
 import { duplicateProjectIdentityGroups, normalizeProjectSourcePath, repairDuplicateProjectIdentities } from "./data/project-identity";
 import { buildProjectUpdateFrontmatter } from "./data/project-create";
 import type { ProjectCreateOptions, ProjectCreateValue } from "./data/projects";
+import { normalizeTimerImage } from "./focus/timer-icon";
 import { isNotificationImagePath, resolveNotificationImagePath } from "./data/notification-image";
 import { normalizeNotificationAppName, smartWorkspaceLaunchUri, SmartNotificationAction } from "./data/notification-toast";
 import { PendingGuard } from "./data/pending-guard";
@@ -5515,7 +5516,7 @@ export default class SmartHomepagePlugin extends Plugin {
       const started = await this.focusCoordinator.start(value.subject, value.source, value.plan);
       if (!started) throw new Error("已有一条活动专注。");
       if (this.settings.focusFloatEnabled) void this.focusCoordinator.showDesktop();
-    }).open();
+    }, (el, selected) => this.paintFocusIcon(el, selected)).open();
   }
 
   private async openActiveFocusContext(): Promise<void> {
@@ -5779,6 +5780,20 @@ export default class SmartHomepagePlugin extends Plugin {
     await this.focusCoordinator.end();
   }
 
+  private paintFocusIcon(el: HTMLElement, source: import("./focus/types").FocusSource): void {
+    const settings = this.settings;
+    el.replaceChildren();
+    if (settings.focusIconImage) el.createEl('img', { attr: { src: settings.focusIconImage, alt: '' } });
+    else el.textContent = settings.focusDisplayGlyph;
+    const projectId = settings.focusIconMode === 'default' ? '' : source.projectId ?? '';
+    el.dataset.iconProject = projectId;
+    if (projectId) void this.resolveEmbeddedFocusProjectIcon(source).then(svg => {
+      if (svg && el.dataset.iconProject === projectId) {
+        const icon = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+        el.replaceChildren(el.ownerDocument.importNode(icon, true));
+      }
+    }).catch(() => {});
+  }
   protected async resolveEmbeddedFocusProjectIcon(_source: import("./focus/types").FocusSource): Promise<string | null> { return null; }
 
   protected openFocusSettings(): void {
@@ -5800,7 +5815,7 @@ export default class SmartHomepagePlugin extends Plugin {
       modal.contentEl.style.setProperty("--sws-focus-font-latin", this.settings.focusFontNumeric);
       modal.contentEl.style.setProperty("--sws-font-numeric", this.settings.focusFontNumeric);
       const heading = modal.contentEl.createEl("h2", { cls: "sws-focus-launch-heading sws-focus-active-heading" });
-      if (this.settings.focusDisplayGlyph) heading.createSpan({ text: this.settings.focusDisplayGlyph, cls: "sws-focus-display-glyph", attr: { "aria-hidden": "true" } });
+      this.paintFocusIcon(heading.createSpan({ cls: 'sws-focus-display-glyph', attr: { 'aria-hidden': 'true' } }), active.session.source);
       heading.createSpan({ text: active.session.subject });
       modal.contentEl.createDiv({ text: focusSourcePresentation(active.session.source).label, cls: "sws-focus-source-identity" });
       const visual = focusVisualState(active);
@@ -6351,6 +6366,7 @@ export default class SmartHomepagePlugin extends Plugin {
       ? String(settings.focusFloatDefaultDensity)
       : DEFAULT_SETTINGS.focusFloatDefaultDensity) as SmartHomepageSettings["focusFloatDefaultDensity"];
     settings.focusFloatDockSide = settings.focusFloatDockSide === "left" ? "left" : "right";
+    settings.focusIconImage = normalizeTimerImage(settings.focusIconImage);
     settings.focusDisplayGlyph = normalizeFocusDisplayGlyph(settings.focusDisplayGlyph);
     settings.focusFontDisplay = normalizeFocusFontFamily(settings.focusFontDisplay, DEFAULT_FOCUS_DISPLAY_FONT);
     settings.focusFontCjk = normalizeFocusFontFamily(settings.focusFontCjk, DEFAULT_FOCUS_CJK_FONT);

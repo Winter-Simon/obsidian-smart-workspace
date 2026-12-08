@@ -164,6 +164,8 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   focusSidebarHeight: tab("reports", "focus", "focus"),
   focusOrbFollowTheme: tab("reports", "focus", "focus"),
   focusOrbAppearance: tab("reports", "focus", "focus"),
+  focusIconMode: tab("reports", "focus", "focus"),
+  focusIconImage: tab("reports", "focus", "focus"),
   focusDisplayGlyph: tab("reports", "focus", "focus"),
   focusFontDisplay: tab("reports", "focus", "focus"),
   focusFontCjk: tab("reports", "focus", "focus"),
