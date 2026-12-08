@@ -1,50 +1,62 @@
 # Smart WorkSpace 智能工作空间
 
-[English](README.md) · 简体中文
+[English](README.md) · [下载安装包](https://github.com/Winter-Simon/smart-workspace-public/releases/latest) · [版本记录](https://github.com/Winter-Simon/smart-workspace-public/releases)
 
-Smart WorkSpace 把待办、周规划、项目和专注放在同一个 Obsidian 工作台里。你可以先记下一项任务，拖到本周某一天，填写预计用时，完成后在统计里回看。
+Smart WorkSpace 是 Windows 版 Obsidian 里的个人工作台。把一项待办拖进本周的安排，到那天从「今日」打开它，点任务旁的播放键开始专注。项目资料、习惯打卡和随手记下的想法，也都能在这个工作台里找到。
 
-[下载 Windows 桌面版 2.0.13](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.13) · [查看 2.x 源码](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
+![今日工作台，左侧是「整理读书会提纲」，右侧显示讨论问题、计划日期和专注时长](docs/images/today.png)
 
-## 安装到自己的库
+*「今日」页面的示例数据。选中任务可查看子待办、计划日期和专注记录。*
 
-适用于 **Windows 桌面版 Obsidian**，本发行版支持 Obsidian 1.15.1 及以上。每个库独立安装，同一份 ZIP 可以重复使用。
+## 从本周计划到完成一项任务
 
-1. 下载 `smart-workspace-desktop-2.0.13.zip`。打开目标库的配置目录，默认是库根目录里的 `.obsidian`。如果设置过自定义配置目录，请使用自己的目录。
-2. 把 ZIP 里的整个 `smart-workspace-desktop` 文件夹解压到配置目录下的 `plugins`。检查最终路径为 `plugins/smart-workspace-desktop/manifest.json`，同级应有 `main.js`、`styles.css` 和 `assets`。
-3. 在 Obsidian 的「设置 → 第三方插件」中允许使用第三方插件，刷新插件列表，启用 **Smart WorkSpace**。
-4. 用命令面板运行 **打开 Smart WorkSpace**。首次启用时插件会为当前库初始化本机待办存储。
+假设周五要主持一场读书会。
 
-**已有用户**：该安装包使用独立插件 ID。先停用旧 Smart WorkSpace 或测试版。如果库中已有内部版本的待办存储，请先在新库试用；当前安装包不提供旧存储迁移。以后更新同一公开版本时，在停用插件后覆盖安装包中的文件，保留插件目录里的 `data.json` 和 `environment.json`。
+1. 打开 **待办**，记下「整理读书会提纲」，加一项子待办「选出三个讨论问题」。
+2. 打开 **规划**，从「待安排」把这项任务拖到周四，填上预计用时。当天已经排了多少工作，可以直接在日程上看。
+3. 周四打开 **今日**，点提纲旁的播放键开始专注。准备好后勾选完成，周末到 **统计** 回看这一周完成了哪些任务、花了多少时间专注。
 
-## 第一次使用
+## 还可以做什么
 
-- 在 **待办** 建一项任务。在 **规划** 展开「待安排」，把任务拖到某一天，点击任务旁的估时位置填写预计用时。
-- 在 **今日** 查看当天安排。完成一项任务后，在 **统计** 查看完成趋势和当天明细。
-- 在 **日历** 选择日期，查看待办或记录关键事件。在 **项目** 建立项目并关联任务，在 **习惯** 记录重复行动。
-- 点击页首的页面名称切换视图。工具栏可启动番茄钟、新建项目、打开闪念。日记和项目目录可在「设置 → 数据目录 → 资料目录」中修改。
+| 想做的事 | 从哪里开始 |
+| --- | --- |
+| 把一个项目的资料和行动放在一起 | 在 **项目** 建立项目，关联待办和库内项目文档。 |
+| 记录重复行动，回看某一天 | 在 **习惯** 的周视图打卡。在 **日历** 按日期查看待办和关键事件。 |
+| 工作中随手记下一句话 | 在 **闪念** 绑定日记目录，预览今天会写入的文件和段落。文件名、标题、时间格式和快捷键都可以调整。 |
+| 专注时按网站判断是否偏离任务 | 在 **番茄钟 → 浏览器配对** 配置可选的 Smart Focus 扩展。专注期间，扩展向本机插件报告活动网页的域名。普通番茄计时器可以直接使用。 |
 
-## 页面顺序和快捷键
+## 安装
 
-打开「设置 → Smart WorkSpace → 导航页」。拖动页面或点击上下箭头即可调整题头菜单顺序。在「闪念 → 快捷键」点击键位，按下新组合键即可保存，按 Esc 取消。Obsidian 左侧图标使用宿主的排序。
+**适用于 Windows 桌面版 Obsidian 1.15.1 及以上。**
 
-闪念默认开启。进入「设置 → Smart WorkSpace → 闪念」可以查看今天的写入路径和段落、开启或关闭闪念、更改名称和图标。首次使用时，如果没有保存过 Obsidian 日记配置，请点击「设置日记目录」选择库内文件夹或明确选择库根目录。提交后会在当天的 YYYY-MM-DD.md 中追加带时间的记录，缺少文件或段落时自动创建。关闭闪念会暂停系统闪念快捷键并保留已有笔记。
+1. 在[发行页面](https://github.com/Winter-Simon/smart-workspace-public/releases/latest)的 Assets 中下载 `smart-workspace-desktop-<版本号>.zip`。
+2. 将压缩包里的整个 `smart-workspace-desktop` 文件夹解压到库配置目录下的 `plugins`。默认配置下，最终应能找到 `.obsidian/plugins/smart-workspace-desktop/manifest.json`。
+3. 在 **设置 → 第三方插件** 启用 **Smart WorkSpace**，然后从命令面板运行 **打开 Smart WorkSpace**。
 
-在同一组设置可修改文件名（用 `{date}` 代表当天）、Markdown 段落标题和时间格式。默认文件名为 `{date}.md`。自定义文件名会独立保存，日历与专注摘要仍使用标准日记。新安装默认写入 `# 闪念`。在「数据目录」中可以指定日记模板；没有模板时仅初始化日期属性和实际写入的段落。「项目」中可修改封面选择器读取库内图片的目录。
+更新同一 ID 的插件时，先停用插件，再覆盖安装包中的文件，保留 `data.json` 和 `environment.json`。如果以前使用的是其他 ID 的内部版，请先在单独的库试用。当前发行版不会导入旧版待办存储。
 
-## 智能专注浏览器扩展
+<details>
+<summary>配置 2.0.13 的可选浏览器扩展</summary>
 
-需要按网站控制专注时，在「设置 → Smart WorkSpace → 番茄钟 → 浏览器配对」点击「打开扩展目录」。在 Edge 或 Chrome 的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，选中刚才打开的文件夹。回到插件点击「生成并复制」，在扩展选项中选择浏览器、粘贴密钥并启用，最后在插件点击「检测连接」。升级后在浏览器扩展管理页重新加载扩展。
+桌面安装包已经包含 `smart-focus` 文件夹，也可以从同一发行页面下载独立的浏览器扩展 ZIP。在 Edge 或 Chrome 的扩展管理页开启开发者模式，加载解压后的文件夹。回到 **番茄钟 → 浏览器配对** 点击 **生成并复制**，在扩展选项中选择浏览器、粘贴密钥并启用，最后回到工作台点击 **检测连接**。
 
-插件 ZIP 已包含扩展。单独安装时，可解压同版本的 `smart-workspace-browser-extension-2.0.13.zip` 后加载其中的 `smart-focus` 文件夹。网站识别在本机完成，扩展会在有效专注期间向插件报告当前标签的域名。使用普通计时器无需安装扩展。
+</details>
 
-## 本地行为分析
+## 常用设置
 
-在 **设置 → Smart WorkSpace → 数据目录** 中可开启「本地行为记录」，默认关闭。开启后，工作台会把页面访问、页面停留时间、待办操作类型和专注事件写入本库的 `.smart-workspace/telemetry`，按月份和设备保存为 JSONL。记录不包含任务标题或笔记正文，不上传。点击「查看统计」可以汇总最近 30 天的活动。关闭开关会停止采集并保留已有历史。
+- **导航页**：拖动页面或用上下箭头调整工作台题头菜单。闪念的系统快捷键在 **闪念 → 快捷键** 中录入。
+- **闪念**：默认开启。首次保存前需绑定日记目录，也可以明确选择库根目录。默认写入当天的 `{date}.md`，段落为 `# 闪念`。首次写入会补齐缺少的文件和段落。在这里还能更改名称、图标和写入规则。
+- **数据目录**：选择日记目录和模板，也可以开启本地行为记录。该记录默认关闭，开启后按月份和设备写入 `.smart-workspace/telemetry/`，可汇总最近 30 天的页面停留、待办操作和专注事件。记录不含任务标题或笔记正文。
+- **提醒**：如需邮件提醒，在此设置收发邮箱和 SMTP 服务。
 
-## 数据和备份
+## 数据与备份
 
-普通日记和项目资料位于当前库。待办的写入日志位于库内的 `.smart-workspace/todos`，插件目录中的 `environment.json` 记录库与本机存储的绑定。Windows 用户目录下的 `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo` 保存配套确认记录。
+日记和项目文档是库内的 Markdown 文件。待办日志位于 `.smart-workspace/todos/`，习惯记录位于 `.smart-workspace/habits/habits.json`。待办还依赖这台 Windows 电脑上的确认记录。
+
+**完整备份待办**时，请关闭 Obsidian，同时复制整个库（含配置目录）和 `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`。恢复时使用同一台电脑、同一 Windows 账户和原库路径，并配套恢复两份副本。只复制或同步库文件，可能导致待办存储无法打开。
+
+<details>
+<summary>旧版数据迁移与恢复</summary>
 
 从 2.0.6 起，在原路径重建空库时，如果本机确认记录显示从未写入待办，插件会自动补齐空存储；仅缺少插件绑定文件时，插件会核对本机记录并回放库内数据，再恢复绑定。有历史写入而数据缺失时需恢复匹配的备份。
 
@@ -54,24 +66,20 @@ Smart WorkSpace 把待办、周规划、项目和专注放在同一个 Obsidian 
 
 习惯定义和打卡记录保存在库内的 `.smart-workspace/habits/habits.json`。从 2.0.0 升级后，首次读取习惯时会整体迁移旧版的 `.sws-habits-v1` 目录。新旧目录同时存在或旧档案异常时，插件会保留原文件并提示检查。
 
-做完整备份时，关闭 Obsidian，同时备份**整个库（包括配置目录）**和上述本机目录。在同一台机器、同一 Windows 用户、原库路径下恢复匹配的备份。移动已初始化的库、更换设备或只同步其中一份，可能使待办无法打开。遇到存储不匹配时，先保留现有文件，避免删除确认记录后重新初始化。
+</details>
 
-邮件提醒需要自行配置收发地址和 SMTP 服务。启用网站图标等联网功能时，插件可能访问对应网站。安装包不附带笔记、账户配置或示例库。
+## 开发与反馈
 
-## 从源码构建
-
-2.x 源码位于 `main` 分支。在 Windows 上安装 Git、Node.js 和 npm 后运行以下命令。
+在 Windows 上安装 Git、Node.js 和 npm，克隆仓库后，在根目录运行以下命令。
 
 ```powershell
-git clone https://github.com/Winter-Simon/smart-workspace-public.git
-cd smart-workspace-public
 npm ci
 npm run typecheck
 npm run package
 ```
 
-插件文件生成于 `build/smart-workspace-desktop/`，安装包生成于 `dist/`。
+插件产物在 `build/smart-workspace-desktop/`，安装包在 `dist/`。反馈问题时，请附插件版本、Obsidian 版本和复现步骤。[提交 Issue](https://github.com/Winter-Simon/smart-workspace-public/issues)
 
 ## 许可证
 
-Smart WorkSpace 采用 [MIT 许可证](LICENSE)，版权所有 © 2026 Winter-Simon。随插件分发的第三方组件沿用各自的许可证，详见安装包内的 `THIRD-PARTY-NOTICES.txt`。
+[MIT 许可证](LICENSE)。随包组件各自的许可证见发行包中的 `THIRD-PARTY-NOTICES.txt`。

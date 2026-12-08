@@ -1,48 +1,65 @@
 # Smart WorkSpace
 
-English · [简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Download](https://github.com/Winter-Simon/smart-workspace-public/releases/latest) · [Release notes](https://github.com/Winter-Simon/smart-workspace-public/releases)
 
-Smart WorkSpace brings tasks, weekly planning, projects, habits and focus sessions into one Obsidian workspace. Plan a task for the week, work on it from the Today view and review your progress in Statistics. Quick notes go into your daily Markdown note.
+A personal workspace for Obsidian on Windows. Drag an unscheduled task onto your week, open it in **Today** when it is time to work, and start a focus session from the task itself. Projects, habits and daily notes share the same workspace.
 
-**Windows desktop · Obsidian 1.15.1 or later**
+![Today view with a reading group outline on the left and its discussion questions, planned date and focus time on the right](docs/images/today.png)
 
-[Download 2.0.13](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.13) · [Browse the 2.x source](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
+*Today view with example data. The play button starts a focus session for the selected task.*
+
+## From a weekly plan to a finished task
+
+Suppose you are hosting a reading group on Friday.
+
+1. In **Tasks (待办)**, add “Draft the reading group outline” and a subtask for choosing three discussion questions.
+2. Open **Planning (规划)** and drag the task from the unscheduled queue onto Thursday. Add a time estimate to see how much of the day is already spoken for.
+3. On Thursday, open **Today (今日)**. Start the timer next to the outline, then check off the task when it is ready. In **Statistics (统计)**, review completed work and focus time.
+
+## Elsewhere in the workspace
+
+| When you want to… | Open… |
+| --- | --- |
+| Keep related tasks with their project documents | **Projects (项目)**. Create a project and link tasks to it. |
+| Record a routine or look back at a particular day | **Habits (习惯)** for the weekly check-in grid, or **Calendar (日历)** for tasks and key events by date. |
+| Save a thought while working | **Quick capture (闪念)**. Bind a daily-note folder and preview the exact filename and heading. The shortcut, timestamp and destination are configurable. |
+| Use website rules during a focus session | **Pomodoro → Browser pairing (番茄钟 → 浏览器配对)**. The optional Smart Focus extension sends the active site's domain to the local plugin during focus. The ordinary timer works on its own. |
 
 ## Install
 
-1. Download `smart-workspace-desktop-2.0.13.zip` from the release page.
-2. Extract the entire `smart-workspace-desktop` folder into the vault configuration folder under `plugins`. With the default configuration, the manifest should be at `.obsidian/plugins/smart-workspace-desktop/manifest.json`, alongside `main.js`, `styles.css`, `assets/` and `extensions/`.
-3. In **Settings → Community plugins**, allow community plugins, refresh the list and enable **Smart WorkSpace**. Open the workspace from the command palette using **打开 Smart WorkSpace**.
+**Windows desktop · Obsidian 1.15.1 or later**
 
-To upgrade within the public 2.x line, disable the plugin, replace the distributed files and keep your existing `data.json` and `environment.json`. If you used an internal build with a different plugin ID, try the public build in a separate vault first. This package does not import that task store.
+1. On the [release page](https://github.com/Winter-Simon/smart-workspace-public/releases/latest), download the asset named `smart-workspace-desktop-<version>.zip`.
+2. Extract the **entire** `smart-workspace-desktop` folder into your vault's configuration folder under `plugins`. With the default configuration, the manifest will be at `.obsidian/plugins/smart-workspace-desktop/manifest.json`.
+3. In **Settings → Community plugins**, enable **Smart WorkSpace**. Run **打开 Smart WorkSpace** from the command palette.
 
-## Get started
+For an update under the same plugin ID, disable the plugin and replace the distributed files. Keep `data.json` and `environment.json`. If your previous installation used a different ID, try this release in a separate vault first. It does not import the old task store.
 
-- **Plan the week.** Create a task in **待办**, drag it onto a day in **规划** and add an estimate. Open **今日** to see what is scheduled for today.
-- **Track progress.** Link tasks to a project, check off habits in the weekly grid and use **统计** to review progress.
-- **Capture a thought.** Bind a daily-note folder before your first capture. In the **闪念** settings you can preview the destination and change the filename, heading, time format and keyboard shortcut.
-- **Start a focus session.** The timer works on its own. For website-based focus rules, download the matching browser-extension ZIP from the release page (also included in the manual plugin ZIP), load its smart-focus folder in Chrome or Edge and pair it under **番茄钟 → 浏览器配对**. During an active session, the extension reports the active tab's domain to the plugin.
+<details>
+<summary>Set up the optional browser extension in 2.0.13</summary>
 
-## Data and backup
+The desktop ZIP includes the `smart-focus` folder. You can also get the matching browser-extension ZIP from the same release. Load the extracted folder in Chrome or Edge using developer mode. In **番茄钟 → 浏览器配对**, choose **生成并复制**, paste the key into the extension's options, select the browser and enable it. Back in the workspace, choose **检测连接**.
 
-Daily notes and project documents live in the vault as Markdown. Task journals and habit records use local structured files under `.smart-workspace/`. Local activity logging is optional and off by default. When enabled, it writes monthly JSONL files under `.smart-workspace/telemetry/` for personal analysis.
+</details>
 
-For a complete task backup, close Obsidian and copy **both** the entire vault, including its configuration folder, and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore the matching copies under the same Windows account, on the same machine and at the original vault path. Moving only the vault can prevent the task store from opening.
+## Your data and backups
 
-## Build from source
+Daily notes and project documents are Markdown files in your vault. Task journals and habit records live under `.smart-workspace/`. Optional activity logging is off by default. When enabled, it records activity types and durations locally without task titles or note text.
 
-The public 2.x source is on the [main branch](https://github.com/Winter-Simon/smart-workspace-public/tree/main). On Windows with Git, Node.js and npm installed, run the following commands.
+**To back up tasks**, close Obsidian and copy both the entire vault (including its configuration folder) and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore the matching copies on the same machine, under the same Windows account and at the original vault path. A vault-only copy can leave the task store unable to open.
+
+## Development
+
+On Windows, clone the repository and run the following commands from its root with Node.js and npm installed.
 
 ```powershell
-git clone https://github.com/Winter-Simon/smart-workspace-public.git
-cd smart-workspace-public
 npm ci
 npm run typecheck
 npm run package
 ```
 
-The plugin is built under `build/smart-workspace-desktop/`. The plugin and standalone browser extension ZIPs are written to `dist/`.
+The plugin files are written to `build/smart-workspace-desktop/` and the ZIPs to `dist/`. To report a problem, include the plugin version, Obsidian version and steps to reproduce. [Open an issue](https://github.com/Winter-Simon/smart-workspace-public/issues)
 
 ## License
 
-Smart WorkSpace is licensed under the [MIT License](LICENSE). Copyright © 2026 Winter-Simon. Bundled third-party components retain their own licenses, listed in `THIRD-PARTY-NOTICES.txt` in the plugin ZIP.
+[MIT](LICENSE). Bundled components retain the licenses listed in the release package's `THIRD-PARTY-NOTICES.txt`.
