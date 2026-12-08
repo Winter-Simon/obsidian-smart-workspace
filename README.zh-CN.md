@@ -1,6 +1,6 @@
 # Smart WorkSpace 使用指南
 
-[中文首页](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.md)
+[中文首页](docs/overview.zh-CN.md)
 
 ## 从本周计划到完成一项任务
 
