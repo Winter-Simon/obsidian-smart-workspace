@@ -9,7 +9,7 @@ export async function importTimerImage(file: File, doc: Document): Promise<strin
   const bitmap = await createImageBitmap(file);
   try {
     const size = 64;
-    const canvas = doc.createElement('canvas');
+    const canvas = doc.createDocumentFragment().createEl('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('无法处理图片，请重试。');
