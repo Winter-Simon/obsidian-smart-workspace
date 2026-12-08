@@ -2,7 +2,7 @@
 
 Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里。工作时闪过的念头可以随手记进日记；排进日历的待办，到了当天就能从任务旁启动番茄钟。当你回到项目时，资料、下一步要做的事和最近的进度都在眼前。
 
-适用于 Windows 桌面版 Obsidian 1.15.1 或更高版本。新插件多有生疏，如有建议欢迎大家多开issues.
+适用于 Windows 桌面版 Obsidian 1.15.1 或更高版本。新插件多有生疏，如有建议欢迎大家多开issues。
 
 [安装插件](https://community.obsidian.md/plugins/smart-workspace-desktop) · [使用指南](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.zh-CN.md) · [English](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.en.md)
 
