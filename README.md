@@ -1,100 +1,53 @@
 # Smart WorkSpace
 
-[简体中文](README.zh-CN.md) · [Download](https://github.com/Winter-Simon/smart-workspace-public/releases/latest) · [Release notes](https://github.com/Winter-Simon/smart-workspace-public/releases)
+在 Windows 的 Obsidian 里，随手记下闪念，把待办排进日历，再从任务旁启动番茄钟。回到项目时，资料、下一步要做的事和最近的进度都在眼前。
 
-A personal workspace for Obsidian on Windows. Drag an unscheduled task onto your week, open it in **Today** when it is time to work, and start a focus session from the task itself. Projects, habits and daily notes share the same workspace.
+[安装插件](https://community.obsidian.md/plugins/smart-workspace-desktop) · [使用指南](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.zh-CN.md) · [English](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.en.md)
 
-![Today’s task list, project progress and floating Pomodoro timer](docs/images/showcase/overview.webp)
+![今日工作台里的待办列表与任务详情](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/overview.png)
 
-*Preview of the upcoming typography with fictional data from a demo vault.*
+## 全局闪念
 
-<details>
-<summary>Desktop feature gallery</summary>
+按下 `Alt+Q`，写下刚想到的一句话。保存后，它就出现在当天日记的「闪念」段落里。
 
-### Global quick capture
+![从桌面唤起闪念，保存到当天日记](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/capture.png)
 
-![Global quick capture](docs/images/showcase/capture.webp)
+## 日历待办
 
-Press Alt+Q to capture a thought and append it to your daily note.
+先看整月的安排，再点进某一天，查看当天的待办和所属项目。
 
-### Calendar tasks
+![从完整月历放大到有安排的日期与当天待办](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/calendar.gif)
 
-![Calendar tasks](docs/images/showcase/calendar.webp)
+[查看静态月历](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/calendar.png)
 
-Scan the month, then open a date to see its tasks and linked projects.
+## 番茄钟与智能专注
 
-### Email reminders
+设好每轮专注和休息时长，让倒计时以横条、竖条或圆形气泡置顶。启用智能专注后，离开任务允许的范围会中断计时，回来后继续。
 
-![Email reminders](docs/images/showcase/reminders.webp)
+![番茄轮次设置，以及横向、纵向和气泡三种置顶时钟](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/focus.png)
 
-Choose when to be reminded and preview the email before sending through your configured SMTP account.
+## 项目与进度
 
-### Pomodoro and Smart Focus
+从项目总览进入一个项目。左侧留着项目资料，中间列出待办，右侧展开选中任务的详情。
 
-![Pomodoro and Smart Focus](docs/images/showcase/focus.webp)
+![项目总览，以及项目资料、待办与详情并排的工作区](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/projects.png)
 
-Start a focus timer from a task and choose the focus policy for that task.
+回看近 30 天，用热力图找出活跃的日子，用柱形图比较每天的记录，再看累计趋势。
 
-### Project management
+![同一演示项目近 30 天的热力图、记录柱形图和累计趋势](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/project-data.png)
 
-![Project management](docs/images/showcase/projects.webp)
+## 邮件提醒
 
-Compare deadlines and progress, then open a project to work through its tasks.
+给待办设定提醒时间和收件人，发送前可以预览主题和正文。邮件通过你配置的 SMTP 账户发送。
 
-</details>
+![待办提醒设置与对应的邮件预览](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/reminders.png)
 
-## From a weekly plan to a finished task
+以上画面来自独立演示库，使用示例数据，包含下一版的界面样式。
 
-Suppose you are hosting a reading group on Friday.
+## 安装与备份
 
-1. In **Tasks (待办)**, add “Draft the reading group outline” and a subtask for choosing three discussion questions.
-2. Open **Planning (规划)** and drag the task from the unscheduled queue onto Thursday. Add a time estimate to see how much of the day is already spoken for.
-3. On Thursday, open **Today (今日)**. Start the timer next to the outline, then check off the task when it is ready. In **Statistics (统计)**, review completed work and focus time.
+在 Windows 桌面版 Obsidian 1.15.1 或更高版本中，打开 **设置 → 第三方插件 → 浏览**，搜索 **Smart WorkSpace**，安装并启用。浏览器网站识别需要另装 Smart Focus 扩展，可在[发行页面](https://github.com/Winter-Simon/smart-workspace-public/releases/latest)下载对应版本。
 
-## Elsewhere in the workspace
+备份待办时，先关闭 Obsidian，再同时复制整个库（含配置目录）和 `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`。恢复时使用同一台电脑、同一 Windows 账户和原库路径。
 
-| When you want to… | Open… |
-| --- | --- |
-| Keep related tasks with their project documents | **Projects (项目)**. Create a project and link tasks to it. |
-| Record a routine or look back at a particular day | **Habits (习惯)** for the weekly check-in grid, or **Calendar (日历)** for tasks and key events by date. |
-| Save a thought while working | **Quick capture (闪念)**. Bind a daily-note folder and preview the exact filename and heading. The shortcut, timestamp and destination are configurable. |
-| Use website rules during a focus session | **Pomodoro → Browser pairing (番茄钟 → 浏览器配对)**. The optional Smart Focus extension sends the active site's domain to the local plugin during focus. The ordinary timer works on its own. |
-
-## Install
-
-**Windows desktop · Obsidian 1.15.1 or later**
-
-1. On the [release page](https://github.com/Winter-Simon/smart-workspace-public/releases/latest), download the asset named `smart-workspace-desktop-<version>.zip`.
-2. Extract the **entire** `smart-workspace-desktop` folder into your vault's configuration folder under `plugins`. With the default configuration, the manifest will be at `.obsidian/plugins/smart-workspace-desktop/manifest.json`.
-3. In **Settings → Community plugins**, enable **Smart WorkSpace**. Run **打开 Smart WorkSpace** from the command palette.
-
-For an update under the same plugin ID, disable the plugin and replace the distributed files. Keep `data.json` and `environment.json`. If your previous installation used a different ID, try this release in a separate vault first. It does not import the old task store.
-
-<details>
-<summary>Set up the optional browser extension in 2.0.13</summary>
-
-The desktop ZIP includes the `smart-focus` folder. You can also get the matching browser-extension ZIP from the same release. Load the extracted folder in Chrome or Edge using developer mode. In **番茄钟 → 浏览器配对**, choose **生成并复制**, paste the key into the extension's options, select the browser and enable it. Back in the workspace, choose **检测连接**.
-
-</details>
-
-## Your data and backups
-
-Daily notes and project documents are Markdown files in your vault. Task journals and habit records live under `.smart-workspace/`. Optional activity logging is off by default. When enabled, it records activity types and durations locally without task titles or note text.
-
-**To back up tasks**, close Obsidian and copy both the entire vault (including its configuration folder) and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore the matching copies on the same machine, under the same Windows account and at the original vault path. A vault-only copy can leave the task store unable to open.
-
-## Development
-
-On Windows, clone the repository and run the following commands from its root with Node.js and npm installed.
-
-```powershell
-npm ci
-npm run typecheck
-npm run package
-```
-
-The plugin files are written to `build/smart-workspace-desktop/` and the ZIPs to `dist/`. To report a problem, include the plugin version, Obsidian version and steps to reproduce. [Open an issue](https://github.com/Winter-Simon/smart-workspace-public/issues)
-
-## License
-
-[MIT](LICENSE). Bundled components retain the licenses listed in the release package's `THIRD-PARTY-NOTICES.txt`.
+[使用与恢复指南](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.zh-CN.md) · [版本记录](https://github.com/Winter-Simon/smart-workspace-public/releases) · [反馈问题](https://github.com/Winter-Simon/smart-workspace-public/issues) · [MIT 许可证](https://github.com/Winter-Simon/smart-workspace-public/blob/main/LICENSE)

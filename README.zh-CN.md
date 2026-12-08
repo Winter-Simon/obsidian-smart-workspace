@@ -1,37 +1,6 @@
-# Smart WorkSpace 智能工作空间
+# Smart WorkSpace 使用指南
 
-[English](README.md) · [下载安装包](https://github.com/Winter-Simon/smart-workspace-public/releases/latest) · [版本记录](https://github.com/Winter-Simon/smart-workspace-public/releases)
-
-Smart WorkSpace 是 Windows 版 Obsidian 里的个人工作台。把一项待办拖进本周的安排，到那天从「今日」打开它，点任务旁的播放键开始专注。项目资料、习惯打卡和随手记下的想法，也都能在这个工作台里找到。
-
-![今日待办、项目进度和悬浮番茄钟](docs/images/showcase/overview.webp)
-
-*新版字体预览，画面来自独立演示库。*
-
-<details>
-<summary>桌面工作台功能图集</summary>
-
-### 全局闪念
-
-![全局闪念](docs/images/showcase/capture.webp)
-
-### 日历待办
-
-![日历待办](docs/images/showcase/calendar.webp)
-
-### 邮件提醒
-
-![邮件提醒](docs/images/showcase/reminders.webp)
-
-### 番茄钟与智能专注
-
-![番茄钟与智能专注](docs/images/showcase/focus.webp)
-
-### 项目管理
-
-![项目管理](docs/images/showcase/projects.webp)
-
-</details>
+[中文首页](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.md)
 
 ## 从本周计划到完成一项任务
 
@@ -53,6 +22,8 @@ Smart WorkSpace 是 Windows 版 Obsidian 里的个人工作台。把一项待办
 ## 安装
 
 **适用于 Windows 桌面版 Obsidian 1.15.1 及以上。**
+
+可在 Obsidian 的「设置 → 第三方插件 → 浏览」中搜索 Smart WorkSpace，安装并启用。手动安装步骤如下。
 
 1. 在[发行页面](https://github.com/Winter-Simon/smart-workspace-public/releases/latest)的 Assets 中下载 `smart-workspace-desktop-<版本号>.zip`。
 2. 将压缩包里的整个 `smart-workspace-desktop` 文件夹解压到库配置目录下的 `plugins`。默认配置下，最终应能找到 `.obsidian/plugins/smart-workspace-desktop/manifest.json`。
