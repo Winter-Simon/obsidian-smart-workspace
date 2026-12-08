@@ -1,7 +1,7 @@
 # Smart WorkSpace
 
 Smart WorkSpace brings daily notes, tasks, and projects together in Obsidian. Capture a thought while you work, schedule a task on your calendar, and start a Pomodoro from the task when the day comes. When you return to a project, your reference material, next steps, and recent progress are all in view.
-
+And I'm new to software development, so this project may have some rough edges or things I've overlooked. If you encounter any issues, feedback and contributions are always welcome. Feel free to open an issue!
 Requires Obsidian 1.15.1 or later on Windows.
 
 [Install the plugin](https://community.obsidian.md/plugins/smart-workspace-desktop) · [User guide (Chinese)](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.zh-CN.md) · [简体中文](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.md)
