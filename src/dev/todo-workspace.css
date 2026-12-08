@@ -857,7 +857,7 @@
 .sws-p3-recurrence .sws-p3-property { grid-template-columns:max-content minmax(0,1fr); }
 .sws-p3-recurrence :is(.sws-p3-recurrence-field,.sws-p3-recurrence-week-row)[hidden] { display:none; }
 .sws-p3-task-details .sws-p3-recurrence > button.sws-p3-recurrence-row {
-  width:100%; min-width:0; height:auto; min-height:32px; padding:0 10px 0 0;
+  width:100%; min-width:0; height:auto; min-height:32px; padding:0 10px;
   border:0; border-radius:var(--sws-p3-inspector-control-radius,7px); background:transparent; box-shadow:none;
   text-align:start; font-family:inherit; font-size:var(--sws-task-meta-type,12px); cursor:pointer;
 }
@@ -1599,6 +1599,12 @@ body > .sws-p3-project-options.is-compact .sws-p3-project-option[aria-selected="
   position:absolute; grid-column:1; grid-row:1; top:0; bottom:0;
   inset-inline-end:min(var(--sws-p3-inspector-width,400px),calc(100% - 24px));
   width:24px; z-index:6;
+}
+.sws-p3-product-layout.sws-p3-calendar-mode.is-narrow > .sws-r1-today-layout > .sws-r1-today-side {
+  border-inline-start:0;
+}
+.sws-p3-product-layout.sws-p3-calendar-mode.is-narrow .sws-p3-sidebar-rail::before {
+  content:none;
 }
 .sws-p3-product-layout .sws-p3-calendar-task-navigation { display:flex; align-items:center; gap:8px; }
 .sws-p3-product-layout .sws-p3-calendar-task-back { width:28px; min-width:28px; height:28px; padding:5px; border-radius:7px; }
