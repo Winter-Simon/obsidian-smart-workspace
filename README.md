@@ -8,7 +8,7 @@
 
 ## 全局闪念
 
-按下 `Alt+Q`，写下刚想到的一句话。保存后，它就出现在当天日记的「闪念」段落里。
+按下全局快捷键，写下刚想到的一句话。保存后，它就出现在当天日记的「闪念」段落里。
 
 ![从桌面唤起闪念，保存到当天日记](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/capture.png)
 
@@ -22,7 +22,7 @@
 
 ## 番茄钟与智能专注
 
-设好每轮专注和休息时长，让倒计时以横条、竖条或圆形气泡置顶。启用智能专注后，离开任务允许的范围会中断计时，回来后继续。
+设好专注轮次、时长和休息间隔，选择横条、侧条或圆形气泡置顶。进入禁止的网站时，计时中断，气泡显示触发规则的网站。
 
 ![番茄轮次设置，以及横向、纵向和气泡三种置顶时钟](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/focus.png)
 
@@ -42,11 +42,9 @@
 
 ![待办提醒设置与对应的邮件预览](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/reminders.png)
 
-以上画面来自独立演示库，使用示例数据，包含下一版的界面样式。
-
 ## 安装与备份
 
-在 Windows 桌面版 Obsidian 1.15.1 或更高版本中，打开 **设置 → 第三方插件 → 浏览**，搜索 **Smart WorkSpace**，安装并启用。浏览器网站识别需要另装 Smart Focus 扩展，可在[发行页面](https://github.com/Winter-Simon/smart-workspace-public/releases/latest)下载对应版本。
+在 Windows 桌面版 Obsidian 1.15.1 或更高版本中，打开 **设置 → 第三方插件 → 浏览**，搜索 **Smart WorkSpace**，安装并启用。按网站控制专注时，可从 **番茄钟 → 浏览器配对** 导出 Smart Focus 扩展，在浏览器加载后核对配对码。
 
 备份待办时，先关闭 Obsidian，再同时复制整个库（含配置目录）和 `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`。恢复时使用同一台电脑、同一 Windows 账户和原库路径。
 

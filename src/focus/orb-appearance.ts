@@ -1,7 +1,7 @@
 /** SW-038: device-local Focus Orb appearance. Clock and progress are runtime facts, not settings. */
 export const FOCUS_ORB_MIN_SIZE = 48;
 export const FOCUS_ORB_MAX_SIZE = 120;
-export const FOCUS_ORB_DEFAULT_SIZE = 60;
+export const FOCUS_ORB_DEFAULT_SIZE = 80;
 
 export interface FocusOrbAppearance {
   outerVisible: boolean;
@@ -25,15 +25,15 @@ export interface FocusOrbAppearance {
 }
 
 export const DEFAULT_FOCUS_ORB_APPEARANCE: Readonly<FocusOrbAppearance> = Object.freeze({
-  outerVisible: false,
+  outerVisible: true,
   outerRadius: 28.1,
-  outerStroke: 0.9,
+  outerStroke: 1.8,
   innerRadius: 23,
-  innerStroke: 4.2,
+  innerStroke: 3.8,
   angularGapDegrees: 0,
   unfilledTrackOpacity: 100,
-  fontChoice: "calibri",
-  clockRequestedSize: 17.5,
+  fontChoice: "times",
+  clockRequestedSize: 14.5,
   clockWeight: 700,
   clockVisualCenterY: 36.5,
   iconSize: 11.3,
@@ -67,7 +67,7 @@ export function normalizeFocusOrbAppearance(value: unknown): FocusOrbAppearance 
     innerStroke: bounded(source.innerStroke, d.innerStroke, 1.5, 5.6),
     angularGapDegrees: bounded(source.angularGapDegrees, d.angularGapDegrees, 0, 54),
     unfilledTrackOpacity: bounded(source.unfilledTrackOpacity, d.unfilledTrackOpacity, 0, 100),
-    fontChoice: source.fontChoice === "times" || source.fontChoice === "segoe" ? source.fontChoice : "calibri",
+    fontChoice: source.fontChoice === "calibri" || source.fontChoice === "segoe" ? source.fontChoice : d.fontChoice,
     clockRequestedSize: bounded(source.clockRequestedSize, d.clockRequestedSize, 12, 18),
     clockWeight: Math.round(bounded(source.clockWeight, d.clockWeight, 500, 800) / 50) * 50,
     clockVisualCenterY: bounded(source.clockVisualCenterY, d.clockVisualCenterY, 30, 42),

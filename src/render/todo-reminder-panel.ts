@@ -205,7 +205,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   globalTemplate.rows = 4; globalTemplate.setAttribute('aria-label', '默认邮件正文'); globalTemplate.maxLength = 12000;
   const saveGlobalTemplate = create(body, 'button', '', '保存模板'); saveGlobalTemplate.type = 'button';
   const previewButton = create(body, 'button', '', '预览邮件'); previewButton.type = 'button';
-  const preview = create(body, 'pre', 'sws-p3-reminder-preview');
+  const preview = create(body, 'div', 'sws-p3-reminder-preview');
   const history = create(body, 'div', 'sws-p3-reminder-history');
   const connectionPrimary = create(body, 'div', 'sws-p3-reminder-connection-primary');
   const field = (parent: HTMLElement, label: string, type = 'text') => {

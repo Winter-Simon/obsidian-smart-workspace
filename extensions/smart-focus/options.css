@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  --page: #f6f6fa; --surface: #fff; --ink: #222234; --muted: #636577;
+  --line: #dedee8; --accent: #4338a8; --tint: #eeedfa; --shadow: 0 3px 18px #25234a09;
+  font: 15px/1.6 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  background: var(--page); color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #171721; --surface: #22222f; --ink: #f0eff8; --muted: #b7b6ca; --line: #414153; --accent: #c2baff; --tint: #353149; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: inherit; }
+main { max-width: 640px; margin: clamp(24px,8vh,84px) auto; padding: 0 20px; }
+header,.heading,.actions { display: flex; align-items: center; gap: 14px; }
+header { margin-bottom: 24px; }
+header img { border-radius: 10px; }
+small,label { color: var(--muted); font-size: 13px; }
+h1,h2,p { margin: 0; }
+h1 { font-size: 26px; line-height: 1.25; }
+h2 { font-size: 19px; }
+section,details { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+section { padding: clamp(18px,4vw,28px); }
+.heading { justify-content: space-between; flex-wrap: wrap; }
+#badge { background: var(--tint); color: var(--accent); padding: 2px 10px; border-radius: 20px; font-size: 13px; }
+p { color: var(--muted); margin-block: 12px; }
+label { display: block; font-weight: 600; margin: 18px 0 5px; }
+select,input,button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+select,input { width: 100%; }
+.actions { flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+button,summary { cursor: pointer; }
+button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); font-weight: 600; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+#verification { background: var(--tint); border-radius: 8px; padding: 12px 16px; margin-top: 16px; }
+#verification label,#verification p { margin-block: 0; }
+#code { font: 600 24px/1.7 ui-monospace, monospace; letter-spacing: 2px; }
+#status { margin-bottom: 0; }
+#status:empty { display: none; }
+details { margin-top: 10px; }
+summary { padding: 14px 20px; font-weight: 600; }
+.inside { padding: 0 20px 16px; }
+.inside label { margin-top: 0; }
+.inside button { margin-top: 10px; }
+[hidden] { display: none !important; }

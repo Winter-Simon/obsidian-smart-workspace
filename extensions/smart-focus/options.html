@@ -1,25 +1,26 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
-<title>Smart Focus · 配对</title>
-<style>
-body { font: 15px system-ui, sans-serif; max-width: 560px; margin: 36px auto; padding: 0 20px; line-height: 1.6; }
-label { display: block; margin: 16px 0; }
-input[type=password] { width: 100%; box-sizing: border-box; padding: 8px; }
-button, select { padding: 6px 12px; }
-</style>
-<h2>Smart Focus · 配对</h2>
-<p>仅在本机 Smart WorkSpace 开启智能专注并要求网站追踪时，报告活动 HTTP(S) 域名。不会发送完整网址、网页正文或浏览历史。</p>
-<label>浏览器
-  <select id="app"><option value="">选择当前浏览器</option><option value="chrome">Chrome</option><option value="msedge">Edge</option></select>
-</label>
-<label>配对密钥（从 Smart WorkSpace 设置复制）
-  <input id="key" type="password" autocomplete="off" spellcheck="false">
-</label>
-<label><input type="checkbox" id="enabled"> 启用本机配对</label>
-<button id="save">保存</button>
-<p id="status" role="status"></p>
-<p>ON：域名报告成功；WAIT：浏览器尚未处于有效前台；KEY：配对验证失败；TAB：当前标签不能识别；…：等待主机或连接失败。隐私窗口及非网页标签不识别。</p>
-<p>资源设置中主动获取图标时，可读取指定已打开网站的本地图标缓存，不发送完整网址或浏览记录。</p>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Focus · 浏览器连接</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <header><img src="icon.png" width="42" height="42" alt=""><div><small>Smart WorkSpace</small><h1>浏览器连接</h1></div></header>
+  <section aria-labelledby="pair-title">
+    <div class="heading"><h2 id="pair-title">智能专注</h2><span id="badge">读取中</span></div>
+    <p>按网站判断专注时段。先在工作台的「番茄钟 → 浏览器配对」点击「连接浏览器」。</p>
+    <label for="app">当前浏览器</label>
+    <select id="app"><option value="msedge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select>
+    <div class="actions"><button id="connect" class="primary">请求连接</button><button id="toggle" hidden>暂停识别</button><button id="forget" hidden>解除配对</button></div>
+    <div id="verification" hidden><label>核对短码</label><output id="code"></output><p>返回工作台，确认两边短码相同后点击「允许连接」。</p></div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+  <details><summary>手动配对</summary><div class="inside"><label for="key">工作台配对密钥</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴工作台生成的密钥"><button id="save">保存并启用</button></div></details>
+  <details><summary>网站数据的用途</summary><div class="inside"><p>专注期间或主动测试规则时，扩展仅向配对的本机工作台报告当前普通网页的域名。隐私窗口会跳过。完整网址、正文和浏览历史不会发送到工作台。</p><p>点击「获取网站图标」时，扩展会从浏览器缓存读取指定网站的图标。</p></div></details>
+</main>
 <script src="options.js"></script>
+</body>
 </html>

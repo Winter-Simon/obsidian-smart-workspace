@@ -1,5 +1,6 @@
 import { FOCUS_LAUNCH_FIELDS, FOCUS_MODES } from "./launch-model";
 import { FOCUS_COMPACT_PAUSE_SVG, FOCUS_COMPACT_PLAY_SVG, FOCUS_COMPACT_STOP_SVG, FOCUS_BUDGET_ICON, FOCUS_TITLE_WEIGHT, FOCUS_TITLE_SIZE, FOCUS_TITLE_SMALL_SIZE } from "./compact-control-icons";
+import { FOCUS_RAIL_THICKNESS } from "./timer-window-size";
 import { FOCUS_ORB_RENDER_SCRIPT } from "./orb-appearance";
 
 /** Exact CSS/native geometry for the Focus micro-bead. */
@@ -34,7 +35,18 @@ body.target-reached .actions button{padding-inline:14px}
 @media(prefers-reduced-motion:reduce){.progress span,.compact-progress span,.sidebar-progress span{transition:none}}
 
 /* 0.24.16 confirmed Launcher; active/compact/sidebar projections stay intact. */
-body.launching{--bg:#fafaf8;--surface:#fff;--surface-soft:#f5f5f3;--surface-soft-2:#eeefec;--text:#303030;--muted:#777;--line:#e7e7e3;--accent:#5b4bdb;--accent-soft:#f2f0ff;--launch-selected-border:#ddd7ff}
+body.launching {
+  --bg: #faf9fc;
+  --surface: #fff;
+  --surface-soft: #f6f5f8;
+  --surface-soft-2: #ebe9ef;
+  --text: #302d36;
+  --muted: #68636e;
+  --line: #dedbe3;
+  --accent: #69518f;
+  --accent-soft: #efebf5;
+  --launch-selected-border: #d8cfe5;
+}
 body.launching.dark{--bg:#1d1e21;--surface:#202124;--surface-soft:#292a2d;--surface-soft-2:#333438;--text:#efefed;--muted:#aaa;--line:#414246;--accent:#c5baff;--accent-soft:#302b43;--launch-selected-border:#514762}
 .launching .shell{padding:18px 28px;background:var(--surface)}
 .launching .launcher{gap:8px;overflow-y:auto;overflow-x:hidden;-webkit-app-region:no-drag}
@@ -85,7 +97,7 @@ body.stopwatch-active #compact-pause:focus-visible{outline:2px solid var(--accen
 .is-trace .trace-cell{flex:1;min-width:0;height:100%;border-radius:4px;background:var(--surface-soft-2);overflow:hidden}
 .is-trace .trace-cell i{display:block;height:100%;background:color-mix(in srgb,var(--accent) 68%,transparent);border-radius:4px}
 body.stopwatch-active #sidebar-trace-count{font-size:10px;color:var(--accent)}
-body.reminder-visible #compact{height:62px}
+body.reminder-visible #compact{height:${FOCUS_RAIL_THICKNESS}px}
 body.reminder-visible .shell{height:calc(100% - 112px)}
 #focus-reminder{position:absolute;bottom:0;left:0;width:100%;height:112px;padding:11px 14px;background:var(--surface);border-top:1px solid var(--line);-webkit-app-region:no-drag}
 #focus-reminder strong{display:block;font-size:13px;font-weight:680;color:var(--text)}
@@ -189,6 +201,24 @@ body.launching .footer{flex-shrink:0;margin-top:auto;padding-top:5px;border-top:
 body.launching .footer-actions .btn{min-height:35px;padding:0 15px}
 body.launching .footer-actions .btn.primary{border-radius:9px;box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 17%,transparent);transition:transform 100ms ease,box-shadow 100ms ease}
 body.launching .footer-actions .btn.primary:active{transform:translateY(1px);box-shadow:none}
+body.launching:not(.dark) .subject-wrap { background: var(--surface); }
+body.launching:not(.dark) .mode-tab[aria-pressed=true] {
+  background: var(--accent-soft);
+  border-color: var(--launch-selected-border);
+}
+body.launching:not(.dark) .launch-time-card {
+  background: #f8f6fb;
+  border-color: #e6e0ee;
+}
+body.launching:not(.dark) .launch-time-card .value-box:focus-within {
+  border-color: var(--accent);
+}
+body.launching:not(.dark) .footer-actions .btn.primary {
+  background: var(--accent);
+  color: white;
+  box-shadow: none;
+}
+body.launching:not(.dark) .footer-actions .btn.primary:hover { background: #574178; }
 @media(max-width:480px){
   body.launching .shell{padding:13px 16px}
   body.launching .launch-time-card{grid-template-columns:minmax(120px,.85fr) minmax(160px,1.15fr);gap:4px 8px;padding:8px 10px}
@@ -293,7 +323,14 @@ body.compact-native-hover #sidebar #sidebar-controls{
 #sidebar #sidebar-budget{font-size:10px;gap:3px}
 #compact-info{align-items:center;text-align:center;gap:3px}
 #sidebar-info{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;flex:1 1 0;min-height:0;width:100%;overflow:hidden}
-#sidebar #sidebar-subject.sidebar-subject{flex:0 1 auto;min-height:0}
+#sidebar.sidebar{padding-inline:3px;gap:4px}
+#sidebar #sidebar-subject.sidebar-subject{
+  display:block;align-self:center;writing-mode:vertical-rl;text-orientation:mixed;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;
+  min-height:0;width:auto;font-size:13px;line-height:1.25;letter-spacing:.02em
+}
+#sidebar #sidebar-clock{font-size:15px}
+#sidebar #sidebar-clock.is-long{font-size:10px}
 #sidebar #sidebar-budget,#sidebar #sidebar-clock{margin-top:0}
 #sidebar #sidebar-controls{order:3}
 #compact-state[data-budget=true]{font-family:var(--focus-timer-font);font-variant-numeric:tabular-nums;color:var(--muted)}

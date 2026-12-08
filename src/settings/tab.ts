@@ -522,8 +522,8 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     this.section(parent, "typography", "文字与间距", "调整整个 Smart WorkSpace 的阅读尺寸和留白密度。", (section) => {
       this.addLiveText(section, "标题字体", "填写本机字体名称；多个字体可用英文逗号分隔。", "smartTitleFontFamily");
       this.addLiveText(section, "Smart WorkSpace 字体", "默认 Times New Roman；可填写其他本机字体或字体栈。", "smartWordmarkFontFamily");
-      this.addDropdown(section, "主页字体", "默认采用 Super Productivity 风格的 Roboto 字体栈。中文自动回退至系统黑体；不联网加载字体，品牌标题和专注缩略窗字体独立。", "homepageFontFamily", {
-        sp: "SP 风格（Roboto · 默认）",
+      this.addDropdown(section, "主页字体", "系统无衬线样式在 Windows 上优先使用 Segoe UI，中文使用微软雅黑。也可以选择跟随 Obsidian 或使用文楷。", "homepageFontFamily", {
+        sp: "系统无衬线",
         obsidian: "跟随 Obsidian 界面字体",
         wenkai: "霞鹭文楷"
       }, true);
@@ -923,7 +923,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
           if (await this.persistSettings()) this.plugin.refreshFocusPresentation();
         }));
       });
-      this.createSetting(section, "圆环进度跟随 Obsidian 主题色", "默认开启。关闭后使用高级设置中的独立进度、轨道和底色；自定义颜色会保留。", "focusOrbFollowTheme")
+      this.createSetting(section, "圆环进度跟随 Obsidian 主题色", "开启后跟随主题色。关闭时使用高级设置中的独立进度、轨道和底色；自定义颜色会保留。", "focusOrbFollowTheme")
         .addToggle((toggle) => toggle.setValue(this.plugin.settings.focusOrbFollowTheme).onChange(async (value) => {
           this.plugin.settings.focusOrbFollowTheme = value;
           if (await this.persistSettings()) this.plugin.refreshFocusPresentation();

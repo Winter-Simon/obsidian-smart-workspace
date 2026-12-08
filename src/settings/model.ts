@@ -243,7 +243,7 @@ export interface SmartHomepageSettings {
   viewTitle: string;
   smartTitleFontFamily: string;
   smartWordmarkFontFamily: string;
-  homepageFontFamily: "obsidian" | "wenkai";
+  homepageFontFamily: "sp" | "obsidian" | "wenkai";
   workspaceUiFontFamily?: string;
   homepageFontSize: number;
   closeoutTitleFontSize: number;
@@ -471,7 +471,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   focusOrbSize: FOCUS_ORB_DEFAULT_SIZE,
   focusCompactWidth: FOCUS_TIMER_DIMENSIONS.focusCompactWidth.initial,
   focusSidebarHeight: FOCUS_TIMER_DIMENSIONS.focusSidebarHeight.initial,
-  focusOrbFollowTheme: true,
+  focusOrbFollowTheme: false,
   focusOrbAppearance: { ...DEFAULT_FOCUS_ORB_APPEARANCE },
   focusDisplayGlyph: "🍅",
   focusFontDisplay: '"霞鹭文楷", "LXGW WenKai", "霞鹜文楷", STKaiti, KaiTi, serif',
@@ -1034,7 +1034,7 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
   migrated.focusOrbSize = normalizeFocusOrbSize(migrated.focusOrbSize);
   migrated.focusCompactWidth = normalizeFocusTimerDimension("focusCompactWidth", migrated.focusCompactWidth);
   migrated.focusSidebarHeight = normalizeFocusTimerDimension("focusSidebarHeight", migrated.focusSidebarHeight);
-  migrated.focusOrbFollowTheme = migrated.focusOrbFollowTheme !== false;
+  migrated.focusOrbFollowTheme = migrated.focusOrbFollowTheme === true;
   migrated.focusOrbAppearance = normalizeFocusOrbAppearance(migrated.focusOrbAppearance);
   migrated.focusFontNumeric = normalizeFocusFontFamily(migrated.focusFontNumeric, DEFAULT_FOCUS_NUMERIC_FONT);
   migrated.calendarColors = normalizeCalendarColors(migrated.calendarColors);

@@ -1758,7 +1758,14 @@ body > .sws-p3-project-options.is-compact .sws-p3-project-option[aria-selected="
 .sws-p3-reminder-dialog .sws-p3-reminder-shortcuts { display:flex; gap:8px; }
 .sws-p3-reminder-dialog input,.sws-p3-reminder-dialog textarea { max-width:100%; }
 .sws-p3-reminder-dialog .sws-p3-reminder-row > :is(input, select, textarea, button) { min-width: 0; max-width: 100%; }
-.sws-p3-reminder-dialog .sws-p3-reminder-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sws-p3-reminder-dialog .sws-p3-reminder-preview,
+.sws-p3-reminder-settings .sws-p3-reminder-preview {
+  font-family: inherit;
+  font-size: var(--font-ui-small, 13px);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .sws-p3-reminder-dialog .sws-p3-reminder-record { flex-wrap: wrap; overflow-wrap: anywhere; }
 
 /* SW-023 — Quiet Productivity reminder + opaque popovers.
@@ -2017,6 +2024,11 @@ dialog.sws-p3-reminder-dialog {
   --sws-task-type: max(10.5px, calc(var(--smart-base-font-size, 17px) * .8));
   --sws-task-meta-type: max(10px, calc(var(--smart-base-font-size, 17px) * .72));
 }
+.smart-homepage-root.sws-system-typography .sws-p3-product-layout {
+  --sws-task-type: max(11px, calc(var(--smart-base-font-size, 17px) * .94));
+  --sws-task-meta-type: max(10px, calc(var(--smart-base-font-size, 17px) * .78));
+  --sws-task-title-size: calc(var(--smart-base-font-size, 17px) * 1.18);
+}
 .smart-homepage-root .sws-p3-product-layout .sws-r1-today-list .sws-r1-today-card .sws-r1-card-title,
 .smart-homepage-root .sws-p3-product-layout .sws-p3-child-line label {
   font-size:var(--sws-task-type);
@@ -2145,7 +2157,7 @@ dialog.sws-p3-reminder-dialog {
 }
 .smart-homepage-root .sws-p3-product-layout textarea.sws-p3-inspector-title {
   font-family:var(--sws-font-display, inherit);
-  font-size:var(--smart-base-font-size, 17px);
+  font-size:var(--sws-task-title-size, var(--smart-base-font-size, 17px));
 }
 .smart-homepage-root .sws-p3-product-layout :is(.sws-p3-property,.sws-p3-property button,
   .sws-p3-property select,.sws-p3-reminder-shortcut,.sws-r1-today-group-heading) {

@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Smart WorkSpace · Smart Focus",
-  "version": "0.2.1",
-  "description": "在启用智能专注时，仅向本机 Smart WorkSpace 报告活动网站域名。",
+  "version": "0.3.0",
+  "icons": { "128": "icon.png" },
+  "minimum_chrome_version": "120",
+  "description": "连接本机 Smart WorkSpace，在专注期间按活动网页域名判断网站规则，并支持手动测试规则和获取网站图标。",
   "permissions": ["tabs", "storage", "alarms", "favicon"],
   "host_permissions": ["http://127.0.0.1:47831/*", "http://127.0.0.1:47832/*"],
   "background": { "service_worker": "background.js" },

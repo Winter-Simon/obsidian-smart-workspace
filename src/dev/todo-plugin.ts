@@ -2,6 +2,7 @@ import { InteractionTraceService, readRecentInteractionTrace, type InteractionTr
 import { Component, FileSystemAdapter, ItemView, MarkdownRenderer, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
 import { migrateThoughtMetadata } from '../thoughts/library';
 import { join, resolve } from 'node:path';
+import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
 import { openDesktopTodoEnvironment } from './desktop-todo-environment';
 import { armFocusStartProbe, takeFocusStartProbe, type FocusStartProbe } from '../focus/start-latency-probe';
 import type { TodoWorkspaceRuntime } from '../todo/workspace-runtime';
@@ -633,6 +634,7 @@ export default class IsolatedTodoPlugin extends Plugin {
           const folder = join(this.environmentRoot, this.manifest.dir ?? join(this.app.vault.configDir, 'plugins', this.manifest.id), 'extensions', 'smart-focus');
           const host = window as Window & { require?: (id: "electron") => Pick<typeof import("electron"), "shell"> };
           if (!host.require) throw new Error("浏览器扩展目录需要在桌面版打开。");
+          await prepareBrowserExtension(folder);
           return host.require("electron").shell.openPath(folder);
         },
         resourceTodoReferences: id => this.smartFocusResourceTodoReferences(id),

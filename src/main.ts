@@ -6372,7 +6372,7 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.focusFontLatin = normalizeFocusFontFamily(settings.focusFontLatin, DEFAULT_FOCUS_LATIN_FONT);
     settings.focusFontNumeric = normalizeFocusFontFamily(settings.focusFontNumeric, DEFAULT_FOCUS_NUMERIC_FONT);
     settings.focusOrbSize = normalizeFocusOrbSize(settings.focusOrbSize);
-    settings.focusOrbFollowTheme = settings.focusOrbFollowTheme !== false;
+    settings.focusOrbFollowTheme = settings.focusOrbFollowTheme === true;
     settings.focusOrbAppearance = normalizeFocusOrbAppearance(settings.focusOrbAppearance);
     settings.flashnoteCaptureTitle = String(settings.flashnoteCaptureTitle ?? DEFAULT_SETTINGS.flashnoteCaptureTitle);
     settings.flashnoteCaptureHint = String(settings.flashnoteCaptureHint ?? DEFAULT_SETTINGS.flashnoteCaptureHint);

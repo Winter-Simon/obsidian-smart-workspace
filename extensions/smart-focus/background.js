@@ -11,6 +11,7 @@ const keyPattern = /^[a-f0-9]{64}$/;
 let running = false, pending = false;
 /** @type {number | undefined} */
 let timer;
+let nextDelay = 5000;
 /** @param {CryptoKey} key @param {string} message */
 async function hmac(key, message) {
   return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(message)));
@@ -95,16 +96,25 @@ async function toPngDataUrl(blob){
   if(data.length>12000||data.length<8||data[0]!==137||data[1]!==80||data[2]!==78||data[3]!==71)return undefined;
   return "data:image/png;base64,"+btoa(String.fromCharCode(...data));
 }
-/** @param {CryptoKey} key @param {string} app */
-async function fetchRequestedIcon(key,app){
+/** @param {CryptoKey} key @param {string} app @param {string} settingsKey */
+async function fetchRequestedIcon(key,app,settingsKey){
   if(iconRunning)return;iconRunning=true;let grantedId="";
   try{
     const nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
-    const response=await post("/icon-probe",{app,nonce,proof:await hmac(key,`icon-probe:${app}:${nonce}`)},iconBase);
+    const response=await post("/icon-probe",{app,nonce,version:self.chrome.runtime.getManifest().version,proof:await hmac(key,`icon-probe:${app}:${nonce}`)},iconBase);
     if(!response.ok)return
     const reply = await readReply(response);
     if (!reply) return;
     const {id,host,proof,kind} = reply;
+    if (kind === "site-test" && typeof id === "string" && /^[a-f0-9]{32}$/.test(id)
+        && proof === await hmac(key, `site-test:${app}:${nonce}:${id}`)) {
+      const host = await sample();
+      const current = await self.chrome.storage.local.get(["enabled", "key", "app"]);
+      if (host && current.enabled === true && current.app === app && current.key === settingsKey) {
+        await post("/site-test-result", { app, id, host, proof: await hmac(key, `site-result:${app}:${id}:${host}`) }, iconBase);
+      }
+      return;
+    }
     if(kind==="pairing"){
       if(proof===await hmac(key,`pair-grant:${app}:${nonce}`))iconDiagnostic("pairing-verified");
       return;
@@ -144,17 +154,19 @@ async function sample() {
 async function cycle() {
   if (running) { pending = true; return; }
   running = true;
+  let enabled = false;
   try {
     const settings = await self.chrome.storage.local.get(["enabled", "key", "app"]);
     if (settings.enabled !== true || typeof settings.key !== "string" || !keyPattern.test(settings.key) || (settings.app !== "chrome" && settings.app !== "msedge")) {
-      if (timer) { self.clearInterval(timer); timer = undefined; }
+      if (timer) { self.clearTimeout(timer); timer = undefined; }
       await self.chrome.action.setBadgeText({ text: "" });
       return;
     }
+    enabled = true;
     const app = settings.app;
-    if (!timer) timer = self.setInterval(() => { void cycle(); }, 1000);
+    nextDelay = 5000;
     const key = await crypto.subtle.importKey("raw", bytes(settings.key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    void fetchRequestedIcon(key,app);
+    void fetchRequestedIcon(key,app,settings.key);
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const response = await post("/probe", { app, nonce, proof: await hmac(key, `probe:${app}:${nonce}`) });
     if (!response.ok) {
@@ -165,6 +177,7 @@ async function cycle() {
     const grant = reply?.grant, proof = reply?.proof;
     if (typeof grant !== "string" || !/^[a-f0-9]{32}$/.test(grant) || proof !== await hmac(key, `grant:${app}:${nonce}:${grant}`)) throw Error("Unverified local host");
     // Only after the host proves it is the paired, active Focus session.
+    nextDelay = 1000;
     const host = await sample();
     if(host===undefined){await self.chrome.action.setBadgeText({text:"WAIT"});return}
     const current = await self.chrome.storage.local.get(["enabled", "key", "app"]);
@@ -175,20 +188,32 @@ async function cycle() {
     await self.chrome.action.setBadgeText({ text: "…" });
   } finally {
     running = false;
+    if (timer !== undefined) self.clearTimeout(timer);
+    timer = enabled ? self.setTimeout(() => { timer = undefined; void cycle(); }, nextDelay) : undefined;
     if (pending) { pending = false; void cycle(); }
   }
 }
+async function syncWakeAlarm() {
+  const saved = await self.chrome.storage.local.get("enabled");
+  if (saved.enabled === true) await self.chrome.alarms.create("smart-focus", { periodInMinutes: 0.5 });
+  else await self.chrome.alarms.clear("smart-focus");
+}
 function start() {
-  // Re-establish the wake-up alarm after browser restart or worker eviction.
-  void self.chrome.alarms.create("smart-focus", { periodInMinutes: 0.5 });
+  void syncWakeAlarm().catch(() => iconDiagnostic("alarm-unavailable"));
   void cycle();
 }
 self.chrome.runtime.onInstalled.addListener(start);
 self.chrome.runtime.onStartup.addListener(start);
-self.chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "smart-focus") start(); });
+self.chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === "smart-focus") void cycle(); });
 self.chrome.storage.onChanged.addListener(start);
 self.chrome.tabs.onActivated.addListener(() => { void cycle(); });
-self.chrome.tabs.onUpdated.addListener((_id, change, tab) => { if ((tab.active && (change.url || change.status))||change.favIconUrl) void cycle(); });
+self.chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (!tab.incognito && tab.active && change.status === "complete" && tab.url === iconBase + "/smart-focus/connect") {
+    void self.chrome.tabs.update(tabId, { url: self.chrome.runtime.getURL("options.html#connect") }).catch(() => iconDiagnostic("setup-tab-closed"));
+    return;
+  }
+  if ((tab.active && (change.url || change.status)) || change.favIconUrl) void cycle();
+});
 self.chrome.windows.onFocusChanged.addListener(() => { void cycle(); });
 self.chrome.action.onClicked.addListener(() => { void self.chrome.runtime.openOptionsPage(); });
 start();

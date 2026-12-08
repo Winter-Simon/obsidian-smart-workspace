@@ -1,3 +1,5 @@
+export const FOCUS_RAIL_THICKNESS = 48;
+
 export const FOCUS_TIMER_DIMENSIONS = {
   focusCompactWidth: { min: 200, max: 300, initial: 260 },
   focusSidebarHeight: { min: 176, max: 300, initial: 240 },

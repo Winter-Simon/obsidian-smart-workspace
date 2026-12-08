@@ -35,7 +35,7 @@ const legacyKeys=["smartFocusAllowedApps","smartFocusAllowedSites","smartFocusDe
 function newCatalogId():string {
   return "sf-"+Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
 }
-export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial<SmartHomepageSettings>,host:SmartFocusSettingsHost){
+export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial<SmartHomepageSettings>,host:SmartFocusSettingsHost,connectBrowser?:()=>void){
   sfEl(parent,"style").textContent=STYLE;
   const root=sfEl(parent,"div","sws-sf-catalog");
   let busy=false, editing="", templateEditing="", creating=false, creatingTemplate=false, showArchived=false;
@@ -182,13 +182,14 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
     exe.onchange=()=>{const file=exe.files?.[0];if(file){const app=focusAppFromExeFilename(file.name);if(app){choose(app);void loadIcon(readWindowsFocusExeIcon(file))}else fail("请选择 EXE 文件")}exe.value=""};
     btn(tools,"选择 EXE",()=>exe.click());
     const siteTools=sfEl(form,"div","sws-sf-line");
+    if (connectBrowser && !read().smartFocusBrowserKey) btn(siteTools,"连接浏览器",connectBrowser);
     btn(siteTools,"获取网站图标",()=>{
       const domain=ids.value.split(/[,，;；\n]+/)[0].trim();
       if(!normalizeWebsiteHost(domain)){fail("请先填写有效域名");return}
       const cancel=new AbortController();
       // Start the site fallback concurrently, but give browser cache a chance
       // even when the extension worker is asleep. First real icon wins.
-      const jobs=[Promise.resolve().then(()=>requestBrowserFavicon(read().smartFocusBrowserKey,domain,undefined,2500,undefined,cancel.signal)),readSiteIcon(domain,form.ownerDocument)];
+      const jobs=[Promise.resolve().then(()=>requestBrowserFavicon(read().smartFocusBrowserKey,domain,undefined,8000,undefined,cancel.signal)),readSiteIcon(domain,form.ownerDocument)];
       const icon=new Promise<string|undefined>(resolve=>{
         let remaining=jobs.length,done=false;
         for(const job of jobs)void job.catch(()=>undefined).then(result=>{

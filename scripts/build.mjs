@@ -1,6 +1,7 @@
 import * as esbuild from 'esbuild';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { extensionFiles } from './extension-files.mjs';
 import { obsidianExternals } from './obsidian-externals.mjs';
 
 import { bundledLicenses } from './bundled-licenses.mjs';
@@ -11,10 +12,14 @@ const assets = join(output, 'assets');
 await mkdir(assets, { recursive: true });
 const extension = join('extensions', 'smart-focus');
 await mkdir(join(output, extension), { recursive: true });
-for (const file of ['manifest.json', 'background.js', 'options.html', 'options.js', 'README.md']) {
-  await copyFile(join(extension, file), join(output, extension, file));
+const embeddedExtension = {};
+for (const file of extensionFiles) {
+  const source = file === 'LICENSE' ? file : join(extension, file);
+  const bytes = await readFile(source);
+  await writeFile(join(output, extension, file), bytes);
+  embeddedExtension[file] = file.endsWith('.png')
+    ? { base64: bytes.toString('base64') } : { text: bytes.toString('utf8') };
 }
-await copyFile('LICENSE', join(output, extension, 'LICENSE'));
 const guide = await readFile('README.zh-CN.md', 'utf8');
 const imageFiles = ['obsidian.png', 'smart-workspace-icon.png'];
 const embeddedImages = Object.fromEntries(await Promise.all(imageFiles.map(async name => [
@@ -26,6 +31,7 @@ const main = await esbuild.build({
   bundle: true, minify: true, charset: 'utf8', format: 'cjs', platform: 'node', target: 'es2022',
   external: obsidianExternals,
   define: { __SWS_FOCUS_BRIDGE_ONLY__: 'true', __SWS_FOCUS_START_PROBE__: 'false',
+    __SWS_BUNDLED_EXTENSION__: JSON.stringify(embeddedExtension),
     __SWS_BUNDLED_IMAGES__: JSON.stringify(embeddedImages) },
   plugins: [{ name: 'user-guide', setup(build) {
     build.onLoad({ filter: /[/\\]generated[/\\]user-guide\.ts$/ }, () => ({

@@ -1,7 +1,9 @@
 import type { SmartHomepageSettings } from './model';
 
+export const SYSTEM_UI_FONT_STACK = '"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif';
+
 export const WORKSPACE_FONT_DEFAULTS = {
-  homepageFontFamily: 'obsidian', smartTitleFontFamily: '', smartWordmarkFontFamily: '', progressRingFontFamily: '',
+  homepageFontFamily: 'sp', smartTitleFontFamily: '', smartWordmarkFontFamily: '', progressRingFontFamily: '',
 } as const;
 
 export const WORKSPACE_FONT_FIELDS = [
@@ -13,6 +15,7 @@ export const WORKSPACE_FONT_FIELDS = [
 
 export function workspaceUiFont(settings: Partial<SmartHomepageSettings>): string {
   if (settings.workspaceUiFontFamily !== undefined) return settings.workspaceUiFontFamily;
+  if ((settings.homepageFontFamily ?? WORKSPACE_FONT_DEFAULTS.homepageFontFamily) === 'sp') return SYSTEM_UI_FONT_STACK;
   return settings.homepageFontFamily === 'wenkai' ? '"SmartLXGWWenKai", "LXGW WenKai"' : '';
 }
 
@@ -20,8 +23,10 @@ export function applyWorkspaceTypography(el: HTMLElement, settings: Partial<Smar
   const theme = 'var(--font-interface, system-ui)';
   const body = 'var(--sws-font-body)';
   const family = (value: string | undefined, fallback: string) => value?.trim() ? `${value.trim()}, ${fallback}` : fallback;
+  const uiFont = workspaceUiFont(settings);
+  el.classList.toggle('sws-system-typography', uiFont === SYSTEM_UI_FONT_STACK);
   el.setCssProps({
-    '--sws-font-body': family(workspaceUiFont(settings), theme),
+    '--sws-font-body': family(uiFont, theme),
     '--sws-v1-ui-font': body,
     '--smart-title-font': family(settings.smartTitleFontFamily, body),
     '--sws-font-display': 'var(--smart-title-font)',

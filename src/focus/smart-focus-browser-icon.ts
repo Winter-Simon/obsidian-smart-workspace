@@ -75,13 +75,16 @@ export function requestBrowserFavicon(key:unknown,raw:unknown,port=SMART_FOCUS_I
 
 export type BrowserPairingCheck="connected"|"key-mismatch"|"timeout"|"port-unavailable"|"unpaired";
 /** Explicit pairing probe, independent of focus, no tab or URL access. */
-export function checkBrowserPairing(key:unknown,port=SMART_FOCUS_ICON_PORT,timeout=SMART_FOCUS_ICON_WAIT_MS,req=desktopRequire()):Promise<BrowserPairingCheck>{
+type WebsiteSample = { app: "chrome" | "msedge"; host: string };
+export function checkBrowserPairing(key:unknown,port=SMART_FOCUS_ICON_PORT,timeout=SMART_FOCUS_ICON_WAIT_MS,req=desktopRequire(), onWebsite?: (sample: WebsiteSample) => void,expectedApp?: WebsiteSample["app"], onVerified?: (app: WebsiteSample["app"], version?: string) => void):Promise<BrowserPairingCheck>{
   if(!validBrowserKey(key))return Promise.resolve("unpaired");
   if(!req)return Promise.resolve("port-unavailable");
   let nativeHttp:typeof import("node:http"),nativeCrypto:typeof import("node:crypto");
   try{nativeHttp=req("node:http");nativeCrypto=req("node:crypto")}catch{return Promise.resolve("port-unavailable")}
   return new Promise(resolve=>{
     let done=false,wrongKey=false;
+    const testId=nativeCrypto.randomBytes(16).toString("hex");
+    const issued=new Set<string>();
     const finishCheck=(result:BrowserPairingCheck)=>{if(done)return;done=true;timers.clearTimeout(timer);server.close();server.closeAllConnections();resolve(result)};
     const timer=timers.setTimeout(()=>finishCheck(wrongKey?"key-mismatch":"timeout"),timeout);
     const sign=(message:string)=>nativeCrypto.createHmac("sha256",Buffer.from(key,"hex")).update(message).digest("hex");
@@ -91,7 +94,7 @@ export function checkBrowserPairing(key:unknown,port=SMART_FOCUS_ICON_PORT,timeo
       if(done||req.headers.host!=="127.0.0.1:"+port||origin&&!/^chrome-extension:\/\/[a-p]{32}$/.test(origin)){finish(403);return}
       if(origin){res.setHeader("Access-Control-Allow-Origin",origin);res.setHeader("Vary","Origin")}
       if(req.method==="OPTIONS"&&origin){res.setHeader("Access-Control-Allow-Methods","POST");res.setHeader("Access-Control-Allow-Headers","Content-Type");finish(204);return}
-      if(req.method!=="POST"||req.url!=="/icon-probe"||req.headers["content-type"]!=="application/json"){finish(404);return}
+      if(req.method!=="POST"||(req.url!=="/icon-probe" && !(onWebsite && req.url==="/site-test-result"))||req.headers["content-type"]!=="application/json"){finish(404);return}
       let size=0;const chunks:Buffer[]=[];
       req.on("error",()=>res.destroy());
       req.on("data",(chunk:Buffer)=>{size+=chunk.length;if(size>2048)req.destroy();else chunks.push(chunk)});
@@ -100,8 +103,23 @@ export function checkBrowserPairing(key:unknown,port=SMART_FOCUS_ICON_PORT,timeo
         try{
           const d: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
           if (!isRendererRecord(d)) { finish(400); return; }
+          if (expectedApp && d.app !== expectedApp) { finish(403); return; }
+          if (onWebsite && req.url === "/site-test-result") {
+            const host=normalizeWebsiteHost(d.host);
+            if (!host || host!==d.host || (d.app!=="chrome" && d.app!=="msedge") || !issued.has(d.app)
+                || d.id!==testId || d.proof!==sign(`site-result:${d.app}:${testId}:${host}`)) { finish(403); return; }
+            onWebsite({app:d.app,host});
+            res.once("finish",()=>finishCheck("connected"));finish(200);return;
+          }
           if((d.app !== "chrome" && d.app !== "msedge")||typeof d.nonce!=="string"||!/^[a-f0-9]{32}$/.test(d.nonce)||typeof d.proof!=="string"||!/^[a-f0-9]{64}$/.test(d.proof)){finish(403);return}
           if(!nativeCrypto.timingSafeEqual(Buffer.from(d.proof,"hex"),Buffer.from(sign(`icon-probe:${d.app}:${d.nonce}`),"hex"))){wrongKey=true;finish(403);return}
+          if(onWebsite){
+            issued.add(d.app);
+            finish(200,{kind:"site-test",id:testId,proof:sign(`site-test:${d.app}:${d.nonce}:${testId}`)});
+            return;
+          }
+          const version = typeof d.version === "string" && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(d.version) ? d.version : undefined;
+          onVerified?.(d.app, version);
           const proof=sign(`pair-grant:${d.app}:${d.nonce}`);
           res.once("finish",()=>finishCheck("connected"));finish(200,{kind:"pairing",proof});
         }catch{finish(400)}

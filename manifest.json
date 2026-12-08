@@ -1,9 +1,9 @@
 {
   "id": "smart-workspace-desktop",
   "name": "Smart WorkSpace",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "minAppVersion": "1.15.1",
-  "description": "Plan tasks, manage projects, track habits, and record focus sessions in your vault.",
+  "description": "在日历安排待办，把资料和任务放进同一个项目，用可定制番茄钟和应用、网站规则保持专注。",
   "author": "Smart WorkSpace",
   "isDesktopOnly": true
 }

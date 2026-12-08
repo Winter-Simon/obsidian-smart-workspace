@@ -43,7 +43,7 @@ export interface FloatBridge {
 import { FOCUS_FLOAT_HTML, FOCUS_ORB_SIZE } from "./desktop-view";
 import { normalizeFocusOrbSize, normalizeFocusOrbAppearance, type FocusOrbAppearance } from "./orb-appearance";
 import { FOCUS_ORB_DETAIL_HTML, focusOrbDetailSize } from "./desktop-orb-details";
-import { normalizeFocusTimerDimension } from "./timer-window-size";
+import { FOCUS_RAIL_THICKNESS, normalizeFocusTimerDimension } from "./timer-window-size";
 export { FOCUS_FLOAT_HTML } from "./desktop-view";
 
 export const FOCUS_FLOAT_WINDOW_TITLE = "Smart WorkSpace · 专注";
@@ -150,8 +150,8 @@ interface FocusTimerSizePreferences {
 
 export function focusIslandBounds(density: FocusIsland, preferences: FocusTimerSizePreferences = {}): { width: number; height: number } {
   return density === "compact"
-    ? { width: normalizeFocusTimerDimension("focusCompactWidth", preferences.focusCompactWidth), height: 62 }
-    : { width: 62, height: normalizeFocusTimerDimension("focusSidebarHeight", preferences.focusSidebarHeight) };
+    ? { width: normalizeFocusTimerDimension("focusCompactWidth", preferences.focusCompactWidth), height: FOCUS_RAIL_THICKNESS }
+    : { width: FOCUS_RAIL_THICKNESS, height: normalizeFocusTimerDimension("focusSidebarHeight", preferences.focusSidebarHeight) };
 }
 
 export class FocusDesktopFloat {
@@ -363,7 +363,7 @@ export class FocusDesktopFloat {
       this.nextNativePosition = null;
       const monitor = position ? this.runtime.screen.getDisplayNearestPoint(position).workArea : area;
       const initial = orbWindow ? { width: this.nativeOrbSize, height: this.nativeOrbSize }
-        : !this.focus.active ? focusLauncherBounds(monitor) : { width: 300, height: 62 };
+        : !this.focus.active ? focusLauncherBounds(monitor) : { width: 300, height: FOCUS_RAIL_THICKNESS };
       // Keep existing rectangular views opaque. Only this separate
       // native orb surface needs per-pixel transparency and no Windows chrome/shadow.
       const win = new this.runtime.BrowserWindow({
@@ -517,14 +517,10 @@ export class FocusDesktopFloat {
     if (!current || !Number.isFinite(current.width) || !Number.isFinite(current.height) || Math.abs(current.width - width) > 1 || Math.abs(current.height - height) > 1) {
       setContentSize(width, height);
     }
-    let actual = win.getContentBounds?.();
-    // Windows can round DIP conversion upward by one on a scaled display.
-    if (island && actual && (actual.width > width || actual.height > height)) {
-      setContentSize(width - Math.max(0, actual.width - width), height - Math.max(0, actual.height - height));
-      actual = win.getContentBounds?.();
-    }
-    if (actual && (Math.abs(actual.width - width) > 1 || Math.abs(actual.height - height) > 1)) throw new Error("专注窗口尺寸未正确应用。");
-    const next = clampFloatPosition({ x, y }, area, width, height);
+    // Windows rounds frameless content bounds at fractional display scales.
+    // Position the usable window by its measured size without aborting show().
+    const actual = win.getContentBounds?.();
+    const next = clampFloatPosition({ x, y }, area, actual?.width || width, actual?.height || height);
     if (x !== next.x || y !== next.y) win.setPosition(next.x, next.y);
   }
 

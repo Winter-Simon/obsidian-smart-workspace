@@ -1,3 +1,4 @@
+import { SYSTEM_UI_FONT_STACK } from "../settings/workspace-typography";
 import { renderHeader, renderPrimaryNavigation, type WorkspaceHeaderHost } from "./header";
 
 export function setWorkspacePage(content: HTMLElement, level: string): void {
@@ -49,7 +50,7 @@ export function applyRootAppearance(plugin: Pick<WorkspaceHeaderHost, "settings"
     ? '"SmartLXGWWenKai", "霞鹭文楷", "LXGW WenKai", KaiTi, sans-serif'
     : plugin.settings.homepageFontFamily === "obsidian"
       ? "var(--font-interface)"
-      : '"Roboto", "Helvetica Neue", "Segoe UI", "Microsoft YaHei UI", sans-serif';
+      : SYSTEM_UI_FONT_STACK;
   el.style.setProperty("--sws-font-body", homepageFont);
   el.style.setProperty("--smart-base-font-size", `${plugin.settings.homepageFontSize}px`);
   el.style.setProperty("--sws-closeout-title-size", `${plugin.settings.closeoutTitleFontSize}px`);

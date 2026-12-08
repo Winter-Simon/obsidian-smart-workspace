@@ -520,7 +520,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         });
     }
     let orbSize = normalizeFocusOrbSize(current().focusOrbSize);
-    let followTheme = current().focusOrbFollowTheme !== false;
+    let followTheme = current().focusOrbFollowTheme === true;
     let orbAppearance = normalizeFocusOrbAppearance(current().focusOrbAppearance);
     const previewSection = focusPane.createDiv({ cls: 'sws-focus-orb-preview-section' });
     const previewHeader = previewSection.createDiv({ cls: 'sws-focus-orb-preview-heading' });

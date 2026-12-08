@@ -120,6 +120,13 @@
   .sws-focus-orb-preview-stage { min-height:140px; }
 }
 
+.sws-browser-setup-panel { display: grid; gap: 8px; width: 100%; text-align: start; }
+.sws-browser-setup-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sws-browser-setup-panel [role="status"] { color: var(--text-muted); }
+.sws-browser-setup-advanced { padding: 8px 12px; border-radius: var(--radius-s); background: var(--background-secondary); }
+.sws-browser-setup-advanced summary { cursor: pointer; }
+.sws-browser-setup-advanced p { line-height: 1.5; }
+.sws-browser-setup-advanced .sws-browser-setup-actions { margin-top: 8px; }
 .sws-focus-catalog-setting,
 .sws-focus-pairing-control { flex-wrap: wrap; }
 .sws-focus-catalog-setting > .setting-item-control {
