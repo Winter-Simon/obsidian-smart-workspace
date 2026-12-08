@@ -877,20 +877,18 @@
 }
 .sws-p3-recurrence-fields { display:grid; gap:6px; min-width:0; margin:0; padding:0; border:0; }
 .sws-p3-recurrence-modes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; margin-block-end:3px; }
-.sws-p3-recurrence-modes > label { position:relative; min-width:0; }
+.sws-p3-recurrence-modes > label { position:relative; display:grid; justify-items:center; min-width:0; cursor:pointer; }
 .sws-p3-recurrence-modes input { position:absolute; width:1px; height:1px; margin:0; opacity:0; }
-.sws-p3-recurrence-panel :where(.sws-p3-recurrence-modes label > span,.sws-p3-recurrence-weekdays button) {
-  position:relative; display:grid; place-items:center; min-width:0; min-height:28px; height:auto; padding:3px 0 5px;
-  border:0; border-radius:6px; background:transparent; color:var(--text-muted); box-shadow:none;
-  font:inherit; line-height:1.25; white-space:nowrap; cursor:pointer;
+.sws-p3-recurrence-modes label > span {
+  display:grid; place-items:center; min-height:30px; padding-inline:10px;
+  border-radius:7px; color:var(--text-muted); white-space:nowrap;
 }
-.sws-p3-recurrence-panel :where(.sws-p3-recurrence-modes label > span,.sws-p3-recurrence-weekdays button):hover { color:var(--text-normal); }
-.sws-p3-recurrence-panel :is(.sws-p3-recurrence-modes input:checked + span,.sws-p3-recurrence-weekdays button[aria-pressed="true"]) {
-  color:var(--text-normal); font-weight:600;
+.sws-p3-recurrence-modes label:hover > input:not(:disabled):not(:checked) + span {
+  color:var(--text-normal); background:var(--background-modifier-hover);
 }
-.sws-p3-recurrence-panel :is(.sws-p3-recurrence-modes input:checked + span,.sws-p3-recurrence-weekdays button[aria-pressed="true"])::after {
-  content:""; position:absolute; inset-inline:0; inset-block-end:1px; margin-inline:auto;
-  width:1.35em; height:1px; background:var(--sws-p3-recurrence-accent); pointer-events:none;
+.sws-p3-recurrence-modes input:checked + span {
+  color:var(--sws-p3-recurrence-accent); font-weight:600;
+  background:color-mix(in srgb,var(--interactive-accent) 13%,var(--background-primary));
 }
 .sws-p3-recurrence-panel :is(button,input[type="number"]):focus-visible,
 .sws-p3-recurrence-modes input:focus-visible + span {
@@ -899,12 +897,20 @@
 .sws-p3-recurrence-panel button:disabled, .sws-p3-recurrence-modes input:disabled + span { opacity:.55; cursor:default; }
 .sws-p3-recurrence-week-row { display:grid; gap:4px; padding-block:2px 7px; }
 .sws-p3-recurrence-week-label { color:var(--text-muted); }
-.sws-p3-recurrence-weekdays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:clamp(4px,1.5%,10px); }
-/* Obsidian themes give raw buttons a filled background; use the same quiet
-   label treatment as Inspector metadata rather than seven gray slabs. */
-.sws-p3-recurrence-panel .sws-p3-recurrence-weekdays > button { background:transparent; box-shadow:none; }
-.sws-p3-recurrence-panel .sws-p3-recurrence-weekdays > button:hover {
-  background:color-mix(in srgb,var(--text-normal) 5%,transparent);
+.sws-p3-recurrence-weekdays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); justify-items:center; gap:2px; }
+.sws-p3-recurrence-panel .sws-p3-recurrence-weekdays > button {
+  display:grid; place-items:center; min-width:0; width:min(36px,100%); height:auto; aspect-ratio:1; padding:0;
+  border:0; border-radius:5px; background:transparent; box-shadow:none; color:var(--text-normal); font:inherit; line-height:1;
+}
+.sws-p3-recurrence-panel .sws-p3-recurrence-weekdays > button:not(:disabled):hover {
+  background:var(--background-modifier-hover); box-shadow:none;
+}
+.sws-p3-recurrence-panel .sws-p3-recurrence-weekdays > button[aria-pressed="true"] {
+  color:var(--sws-p3-recurrence-accent); font-weight:600;
+  background:color-mix(in srgb,var(--interactive-accent) 15%,var(--background-primary));
+}
+.sws-p3-recurrence-panel .sws-p3-recurrence-weekdays > button[aria-pressed="true"]:not(:disabled):hover {
+  background:color-mix(in srgb,var(--interactive-accent) 22%,var(--background-primary));
 }
 .sws-p3-recurrence-panel .sws-p3-recurrence-field { min-height:27px; font:inherit; }
 .sws-p3-recurrence-interval { display:flex; align-items:center; justify-content:flex-end; gap:6px; padding-inline-end:6px; }
