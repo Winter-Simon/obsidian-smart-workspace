@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -29,16 +30,33 @@ test('habit check-ins survive an interrupted write and restore from a closed bac
   const backup = join(root, 'backup.json');
   await fs.copyFile(file, backup);
 
-  await fs.writeFile(lock, '', { flag: 'wx' });
-  await fs.writeFile(join(dir, 'pending-interrupted.json'), '{');
-  const reopened = openStore();
-  assert.deepEqual(await reopened.read(), expected);
-  await assert.rejects(reopened.setValue(id, today, null), /写入正被占用/);
-  assert.deepEqual(await fs.readFile(file), await fs.readFile(backup));
-  await fs.access(lock);
-
-  // Only the fixture owns this lock. A live vault must establish that no writer remains.
-  await fs.unlink(lock);
+  // Terminate a separate writer at both sides of the atomic replace. Its finally block never runs.
+  const worker = join(root, 'writer.cjs');
+  await fs.writeFile(worker, `
+    const [bundle, root, id, day, phase] = process.argv.slice(2);
+    const fs = require('node:fs/promises');
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      if (phase === 'before') process.exit(73);
+      await rename(from, to);
+      process.exit(73);
+    };
+    const { HabitFilePersistence, HabitStore } = require(bundle);
+    new HabitStore(new HabitFilePersistence(root), () => day).setValue(id, day, null)
+      .catch(error => { console.error(error); process.exitCode = 1; });
+  `);
+  for (const phase of ['before', 'after']) {
+    const child = spawnSync(process.execPath, [worker, bundle, root, id, today, phase], { encoding: 'utf8', timeout: 15000 });
+    assert.equal(child.status, 73, child.stderr);
+    const reopened = openStore();
+    const observed = await reopened.read();
+    assert.deepEqual(observed, phase === 'before' ? expected : { ...expected, records: [], revision: expected.revision + 1 });
+    await assert.rejects(reopened.setValue(id, today, null), /写入正被占用/);
+    await fs.access(lock);
+    // The child has exited and only this synthetic fixture owns the lock.
+    await fs.unlink(lock);
+    await fs.copyFile(backup, file);
+  }
   await fs.writeFile(file, '{');
   await assert.rejects(openStore().read(), SyntaxError);
   await fs.copyFile(backup, file);

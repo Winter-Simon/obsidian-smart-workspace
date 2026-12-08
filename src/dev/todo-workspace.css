@@ -2410,8 +2410,8 @@ dialog.sws-p3-reminder-dialog {
   color:var(--text-normal);padding-inline:4px;
   background:color-mix(in srgb,var(--interactive-accent) 6%,var(--background-primary));
   border-color:var(--interactive-accent);
-  outline:none !important;
-  box-shadow:none !important;
+  outline:none;
+  box-shadow:none;
   transition-duration:180ms;
 }
 .sws-p3-product-layout .sws-r1-today-card > .sws-p3-inline-quantity input.sws-p3-inline-quantity-input:read-only:focus{color:var(--text-normal)}
@@ -2678,11 +2678,11 @@ dialog.sws-p3-reminder-dialog {
 
 /* The list title is an action surface until the user explicitly starts editing. */
 .sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > button.sws-r1-card-body:hover:not(:focus-visible) {
-  border-color: transparent !important; outline: none !important; box-shadow: none !important;
+  border-color: transparent; outline: none; box-shadow: none;
 }
 .sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > input.sws-p3-inline-name:focus {
-  border: 1px solid var(--interactive-accent) !important; border-radius: 6px;
-  outline: none !important; box-shadow: none !important; padding-inline: 4px;
+  border: 1px solid var(--interactive-accent); border-radius: 6px;
+  outline: none; box-shadow: none; padding-inline: 4px;
 }
 
 /* Right-side task properties share the project picker's quiet pointer feedback. */
@@ -2709,7 +2709,7 @@ dialog.sws-p3-reminder-dialog {
   &:focus:not(:focus-visible), &.sws-p3-date-property:focus-within {
     outline: none;
   }
-  &:focus-visible, &.sws-p3-date-property:has(> button:focus-visible) {
+  &:focus-visible, &.sws-p3-date-property > button:focus-visible {
     outline: 2px solid var(--interactive-accent);
     outline-offset: -2px;
   }

@@ -278,7 +278,7 @@
   .sws-p3-product-layout.sws-p3-calendar-mode .sws-p3-calendar-sidebar .sws-r1-today-list .sws-r1-today-card > :is(.sws-p3-inline-quantity.is-editable,button.sws-r1-card-subcount:not(:disabled))::after {
     inset: 0;
   }
-  .sws-p3-calendar-sidebar .sws-r1-today-card > .sws-r1-card-actions:has(> .sws-r1-task-focus[hidden]:only-child) {
+  .sws-p3-calendar-sidebar .sws-r1-today-card > .sws-r1-card-actions.is-empty {
     display: none;
   }
 }

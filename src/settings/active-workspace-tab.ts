@@ -231,8 +231,13 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       render: setting => {
         setting.settingEl.empty();
         setting.settingEl.addClass("sws-settings-editor-row");
+        const group = setting.settingEl.closest('.setting-items');
+        group?.classList.add('sws-settings-editor-group');
         this.renderEditor(setting.settingEl.createDiv());
-        return () => this.disposeControls();
+        return () => {
+          group?.classList.remove('sws-settings-editor-group');
+          this.disposeControls();
+        };
       },
     }];
   }

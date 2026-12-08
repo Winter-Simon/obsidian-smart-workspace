@@ -60,6 +60,16 @@ jobs:
       attestations: write
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require the maintainer-confirmed Obsidian preview for this release commit
+        env:
+          PREVIEW: ${{ vars.OBSIDIAN_PREVIEW_RESULT }}
+        run: |
+          set -euo pipefail
+          jq -en --argjson preview "$PREVIEW" --arg sha "$(git rev-parse HEAD)" \
+            '$preview == {sha: $sha, errors: 0, warnings: 0}'
       - uses: actions/download-artifact@v4
         with:
           name: plugin-Linux

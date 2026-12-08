@@ -1354,6 +1354,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       } else { count?.remove(); count = null; }
       const displayCompleted = current.completed && !timetable?.preview && !sharedBehavior.holdingCompletion;
       meta.hidden = !meta.children.length; focus.hidden = calendarMode || displayCompleted || waiting;
+      actions.classList.toggle('is-empty', focus.hidden && actions.childElementCount === 1);
       const expandable = !displayCompleted && !timetable?.preview && current.children.length > 0;
       const expandedHere = expandable && expanded.has(current.todoId);
       if (count) {
