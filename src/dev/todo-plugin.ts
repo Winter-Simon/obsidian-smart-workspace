@@ -87,6 +87,11 @@ class IsolatedTodoView extends ItemView {
       presenter: this.host.presenter,
       appearance: {
         ...this.host.visualProfile.appearance,
+        headerKicker: display.headerKicker,
+        titlePrimary: display.titlePrimary,
+        titleSecondary: display.titleSecondary,
+        brandingMode: display.brandingMode,
+        brandingImagePath: display.brandingImagePath,
         calendarHideOtherRecipients: display.calendarHideOtherRecipients,
         calendarColors: display.calendarColors,
         calendarMonthShowKeyEvents: display.calendarMonthShowKeyEvents,
@@ -385,7 +390,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     }
   }
   brandingResourcePath(): string | null {
-    const settings = { ...DEFAULT_SETTINGS, ...this.visualProfile.appearance };
+    const settings = this.workspaceSettings();
     if (settings.brandingMode === 'hidden') return null;
     if (settings.brandingMode === 'custom') {
       const file = isBrandingImagePath(settings.brandingImagePath)
@@ -397,8 +402,8 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
   private brandingWarningPath: string | null = null;
   reportBrandingFailure(): void {
-    const path = this.visualProfile.appearance.brandingImagePath ?? '';
-    if (this.visualProfile.appearance.brandingMode !== 'custom' || this.brandingWarningPath === path) return;
+    const { brandingImagePath: path, brandingMode } = this.workspaceSettings();
+    if (brandingMode !== 'custom' || this.brandingWarningPath === path) return;
     this.brandingWarningPath = path;
     new Notice('题头插图不可用，已回退内置插图。请在外观设置中重新选择库内图片。');
   }
