@@ -1,7 +1,7 @@
 {
   "id": "smart-workspace-desktop",
   "name": "Smart WorkSpace",
-  "version": "2.0.16",
+  "version": "2.0.17",
   "minAppVersion": "1.15.1",
   "description": "Schedule to-do tasks on your calendar, put materials and tasks into one project, and use customizable Pomodoro and apps to stay focused with website rules.",
   "author": "Smart WorkSpace",
