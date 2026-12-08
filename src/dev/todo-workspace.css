@@ -2404,8 +2404,9 @@ dialog.sws-p3-reminder-dialog {
 .sws-p3-product-layout .sws-r1-today-card > .sws-p3-inline-quantity input.sws-p3-inline-quantity-input:read-write:focus{
   color:var(--text-normal);padding-inline:4px;
   background:color-mix(in srgb,var(--interactive-accent) 6%,var(--background-primary));
-  border-color:color-mix(in srgb,var(--interactive-accent) 65%,transparent);
-  box-shadow:0 0 0 3px color-mix(in srgb,var(--interactive-accent) 9%,transparent);
+  border-color:var(--interactive-accent);
+  outline:none !important;
+  box-shadow:none !important;
   transition-duration:180ms;
 }
 .sws-p3-product-layout .sws-r1-today-card > .sws-p3-inline-quantity input.sws-p3-inline-quantity-input:read-only:focus{color:var(--text-normal)}

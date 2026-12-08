@@ -681,7 +681,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         const current = ui.tasks().find(todo => todo.todoId === id);
         if ((calendarMode || projectScoped) && current && !current.completed) {
           popup.addItem(item => item.setTitle(current.important ? '取消重要' : '设为重要').setIcon('flag').onClick(() => toggleImportance(id)));
-          if (options.onFocus && !awaitingOccurrence(id)) popup.addItem(item => item.setTitle('开始专注').setIcon('play').onClick(() => options.onFocus?.(id)));
+          if (!calendarMode && options.onFocus && !awaitingOccurrence(id)) popup.addItem(item => item.setTitle('开始专注').setIcon('play').onClick(() => options.onFocus?.(id)));
         }
         popup.addItem(item => item.setTitle('删除待办').setIcon('trash-2').onClick(() => {
           const task = ui.tasks().find(todo => todo.todoId === id);
@@ -1354,7 +1354,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         count.title = `子待办：已完成 ${completed}/${current.children.length}`;
       } else { count?.remove(); count = null; }
       const displayCompleted = current.completed && !timetable?.preview && !sharedBehavior.holdingCompletion;
-      meta.hidden = !meta.children.length; focus.hidden = displayCompleted || waiting;
+      meta.hidden = !meta.children.length; focus.hidden = calendarMode || displayCompleted || waiting;
       const expandable = !displayCompleted && !timetable?.preview && current.children.length > 0;
       const expandedHere = expandable && expanded.has(current.todoId);
       if (count) {
