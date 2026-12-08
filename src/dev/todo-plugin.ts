@@ -1,3 +1,4 @@
+import type { CalendarDisplayPatch } from '../render/todo-calendar';
 import { InteractionTraceService, readRecentInteractionTrace, type InteractionTraceInput } from '../data/interaction-trace';
 import { Component, FileSystemAdapter, ItemView, MarkdownRenderer, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
 import { migrateThoughtMetadata } from '../thoughts/library';
@@ -26,7 +27,7 @@ import { loadCalendarProjectDeadlinesReadOnly } from '../data/calendar-project-d
 import { DEFAULT_SETTINGS } from '../settings/model';
 import { ActiveWorkspaceSettingsTab, mergeActiveWorkspaceSettings, normalizeActiveWorkspaceSettings, type ActiveWorkspaceSettingsPatch } from '../settings/active-workspace-tab';
 import { readObsidianDiaryFolder } from '../settings/obsidian-diary-folder';
-import { readFocusSettingsFallback } from '../settings/focus-settings-fallback';
+import { cleanWorkspaceCalendarSettings, readFocusSettingsFallback } from '../settings/focus-settings-fallback';
 import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS } from '../settings/workspace-typography';
 import { isBrandingImagePath } from '../data/branding';
 import { createTodoWorkspaceFocusBindings, resolveFocusWorkspacePortFromOwner, resolveLegacyFocusPlugin, type TodoWorkspaceFocusBindings } from '../focus/todo-workspace-adapter';
@@ -68,6 +69,7 @@ class IsolatedTodoView extends ItemView {
     try { await this.host.ensureProjectWorkspaceData(); }
     catch (error) { new Notice(`项目元数据暂不可读取：${error instanceof Error ? error.message : String(error)}。项目页将保持安全降级。`); }
     const calendarSettings = () => this.host.workspaceSettings();
+    const display = calendarSettings();
     const diaryFile = (date: string) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
       const file = this.host.app.vault.getAbstractFileByPath(normalizePath(diaryDatePath(calendarSettings().diaryFolder, date)));
@@ -83,7 +85,14 @@ class IsolatedTodoView extends ItemView {
       patchProjectHeader: () => this.projectSurface?.patchHeader() ?? false,
       initialDrafts: this.host.drafts,
       presenter: this.host.presenter,
-      appearance: this.host.visualProfile.appearance,
+      appearance: {
+        ...this.host.visualProfile.appearance,
+        calendarHideOtherRecipients: display.calendarHideOtherRecipients,
+        calendarColors: display.calendarColors,
+        calendarMonthShowKeyEvents: display.calendarMonthShowKeyEvents,
+        calendarProjectDeadlinesEnabled: display.calendarProjectDeadlinesEnabled,
+        calendarReviewDisplayLayers: display.calendarReviewDisplayLayers,
+      },
       // Resolve the latest binding at action time. A late Focus-host startup must
       // not leave this already-mounted workspace permanently disconnected.
       onFocus: todoId => this.host.runTodoFocusStart(todoId),
@@ -114,6 +123,7 @@ class IsolatedTodoView extends ItemView {
       onUnavailable: message => { new Notice(message); },
       onNavigate: level => this.onWorkspaceNavigate(level),
       externalProjectSurface: true,
+      saveCalendarDisplay: patch => this.host.saveCalendarDisplay(patch),
       readCalendarHistory: date => loadDiaryHistoryForDate(this.host.app, calendarSettings(), date),
       getDiarySource: date => diaryFile(date)?.path ?? null,
       openDiarySource: path => {
@@ -217,6 +227,7 @@ class IsolatedTodoView extends ItemView {
     this.mounted?.updateTypography(appearance);
     if (this.projectSurface) applyWorkspaceTypography(this.projectSurface.root, this.host.workspaceSettings());
   }
+  applyCalendarDisplay(patch: CalendarDisplayPatch): void { this.mounted?.applyCalendarDisplay(patch); }
   async refreshDiarySources(): Promise<void> {
     await this.mounted?.flush();
     await this.mounted?.refreshDiarySources();
@@ -310,10 +321,11 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
   private saveWorkspaceAppearance(patch: ActiveWorkspaceSettingsPatch, refresh = true): Promise<void> {
     const operation = this.pluginDataQueue.then(async () => {
-      const previousDiaryFolder = this.workspaceSettings().diaryFolder;
-      const currentAppearance = patch.focusOrbAppearance && !this.visualProfile.appearance.focusOrbAppearance
-        ? { ...this.visualProfile.appearance, focusOrbAppearance: this.workspaceSettings().focusOrbAppearance }
-        : this.visualProfile.appearance;
+      const effective = this.workspaceSettings();
+      const previousDiaryFolder = effective.diaryFolder;
+      const currentAppearance = { ...this.visualProfile.appearance };
+      if (patch.focusOrbAppearance) currentAppearance.focusOrbAppearance = effective.focusOrbAppearance;
+      if (patch.calendarColors) currentAppearance.calendarColors = effective.calendarColors;
       const appearance = mergeActiveWorkspaceSettings(currentAppearance, patch);
       const next = { ...this.reminderPluginData, activeWorkspaceAppearance: appearance };
       await this.saveData(next);
@@ -330,12 +342,20 @@ export default class IsolatedTodoPlugin extends Plugin {
       for (const leaf of this.app.workspace.getLeavesOfType(viewType)) {
         if (leaf.view instanceof IsolatedTodoView) {
           leaf.view.updateTypography(appearance);
-          if (this.workspaceSettings().diaryFolder !== previousDiaryFolder) await leaf.view.refreshDiarySources();
+          if (this.workspaceSettings().diaryFolder !== previousDiaryFolder || patch.calendarColors || patch.calendarReviewDisplayLayers
+            || patch.calendarMonthShowKeyEvents !== undefined || patch.calendarProjectDeadlinesEnabled !== undefined)
+            await leaf.view.refreshDiarySources();
         }
       }
     });
     this.pluginDataQueue = operation.catch(() => {});
     return operation;
+  }
+  async saveCalendarDisplay(patch: CalendarDisplayPatch): Promise<void> {
+    await this.saveWorkspaceAppearance(patch, false);
+    for (const leaf of this.app.workspace.getLeavesOfType(viewType)) {
+      if (leaf.view instanceof IsolatedTodoView) leaf.view.applyCalendarDisplay(patch);
+    }
   }
   savePlannerQueueCollapsed(collapsed: boolean): Promise<void> {
     return this.saveWorkspaceAppearance({ plannerQueueCollapsed: collapsed }, false);
@@ -551,6 +571,9 @@ export default class IsolatedTodoPlugin extends Plugin {
     // legacy Smart WorkSpace plugin data.json or activate its reminderLoop.
     this.reminderPluginData = saved && typeof saved === 'object' && !Array.isArray(saved)
       ? saved as Record<string, unknown> : {};
+    const appearance = cleanWorkspaceCalendarSettings(this.reminderPluginData.activeWorkspaceAppearance);
+    if (appearance !== this.reminderPluginData.activeWorkspaceAppearance)
+      await this.persistPluginData({ activeWorkspaceAppearance: appearance });
     this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance,
       ...(this.visualProfile.referenceShellOnly ? {} : WORKSPACE_FONT_DEFAULTS),
       ...normalizeActiveWorkspaceSettings(this.reminderPluginData.activeWorkspaceAppearance) } };

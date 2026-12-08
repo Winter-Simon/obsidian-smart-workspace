@@ -1,3 +1,4 @@
+import { Menu, setIcon } from "obsidian";
 import { normalizeSmartFocusCatalog, EMPTY_SMART_FOCUS_CATALOG, changedResourceIdentities, type SmartFocusCatalog, type SmartFocusResource, type SmartFocusTemplate } from "../focus/smart-focus-catalog";
 import { normalizeForegroundApp, normalizeWebsiteHost } from "../focus/smart-focus-rules";
 import { SMART_TAG_STYLE, mountResourceTags, sfEl, sfIcon, renderFocusResourceIcon } from "../render/smart-focus-tags";
@@ -14,7 +15,27 @@ const STYLE=SMART_TAG_STYLE+`
 .sws-sf-catalog .sws-sf-line{display:flex;gap:8px;align-items:center;justify-content:flex-start;flex-wrap:wrap;text-align:left}
 .sws-sf-catalog .sws-sf-grow{flex:1 1 100px;min-width:0;text-align:left}
 .sws-sf-catalog .sws-sf-section{display:grid;gap:8px;min-width:0;padding:12px 0;border-top:1px solid var(--background-modifier-border)}
-.sws-active-settings .sws-sf-catalog .sws-sf-section{padding:10px;border:0;border-radius:7px;background:var(--sws-settings-group);box-shadow:none}
+.sws-active-settings .sws-sf-catalog .sws-sf-section{padding:6px 0;border:0;background:transparent}
+.sws-sf-template-fold>summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;padding:6px 2px;font-weight:600}
+.sws-sf-template-fold>summary::-webkit-details-marker{display:none}
+.sws-sf-fold-chevron{display:flex;color:var(--text-muted)}
+.sws-sf-fold-chevron svg{width:16px;height:16px}
+.sws-sf-template-fold[open] .sws-sf-fold-chevron{transform:rotate(90deg)}
+.sws-sf-template-list{padding-inline-start:10px;border-inline-start:2px solid var(--background-modifier-border);margin:4px 0}
+.sws-sf-template-row,.sws-sf-dialog-actions{display:flex;align-items:center;gap:8px}
+.sws-sf-dialog-actions{justify-content:flex-end;margin-top:6px}
+.sws-sf-catalog button.sws-sf-template-entry,.sws-sf-catalog button.sws-sf-template-create{background:transparent;box-shadow:none;border:0;padding:5px 7px;height:auto;min-height:28px;text-align:start}
+.sws-sf-catalog button.sws-sf-template-entry{flex:1;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.sws-sf-catalog button.sws-sf-template-create{color:var(--text-accent)}
+.sws-sf-catalog button.sws-sf-template-entry:hover,.sws-sf-catalog button.sws-sf-template-create:hover{background:var(--background-modifier-hover)}
+.sws-sf-resource-list{max-height:12rem;overflow:auto;scrollbar-gutter:stable}
+.sws-sf-resource-list .sws-sf-note{margin-inline-start:8px}
+.sws-sf-catalog .sws-sf-resource-list .sws-sf-item{padding:2px 0}
+.sws-sf-catalog .sws-sf-jump{padding:0 2px;border:0;box-shadow:none;background:transparent;color:var(--text-accent)}
+.sws-sf-catalog .sws-sf-resource-dialog{margin:auto;width:min(28rem,90vw);max-height:82vh;overflow:auto;padding:18px;border:1px solid var(--background-modifier-border);border-radius:10px;background:var(--background-primary);color:var(--text-normal)}
+.sws-sf-resource-dialog::backdrop{background:#0004}
+.sws-sf-catalog .sws-sf-resource-dialog .sws-sf-form{padding:6px 0;border:0}
+.sws-sf-catalog .sws-sf-mode-icons button[aria-pressed=true]{color:var(--text-accent);background:var(--background-modifier-hover);font-weight:600}
 .sws-sf-catalog .sws-sf-form{display:grid;gap:6px;padding:8px;border:1px solid var(--background-modifier-border);border-radius:7px}
 .sws-sf-catalog input,.sws-sf-catalog select{min-width:0;max-width:100%;font-size:12px}
 .sws-sf-catalog .sws-sf-item{display:grid;gap:6px;padding:7px 0;border-bottom:1px solid var(--background-modifier-border)}
@@ -38,14 +59,18 @@ function newCatalogId():string {
 export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial<SmartHomepageSettings>,host:SmartFocusSettingsHost,connectBrowser?:()=>void){
   sfEl(parent,"style").textContent=STYLE;
   const root=sfEl(parent,"div","sws-sf-catalog");
-  let busy=false, editing="", templateEditing="", creating=false, creatingTemplate=false, showArchived=false;
+  let busy=false, showArchived=false;
   let catalog=normalizeSmartFocusCatalog(read().smartFocusCatalog??EMPTY_SMART_FOCUS_CATALOG);
   const message=sfEl(root,"div","sws-sf-note");message.setAttribute("role","status");message.hidden=true;
   // All actions in this editor are native form controls. Disable them as a
   // group while deleting without making every catalog element inert.
   const content=sfEl(root,"fieldset","sws-sf-catalog sws-sf-catalog-controls");
   function btn(parent:HTMLElement,label:string,action:()=>void){const b=sfEl(parent,"button","",label);b.type="button";b.disabled=busy;b.onclick=action;return b}
-  function fail(text:string){message.textContent=text;message.hidden=false}
+  let resourceDialog: HTMLDialogElement | undefined;
+  function fail(text:string){
+    const status = resourceDialog?.querySelector<HTMLElement>('[role=alert]') ?? message;
+    status.textContent=text; status.hidden=false;
+  }
   function removeTemplate(template:SmartFocusTemplate){
     if(host.resourceDeletionBlocked?.()){fail("请先结束当前专注，再删除模板。");return}
     const count=host.templateTodoReferences?.(template.id);
@@ -59,7 +84,7 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
     btn(actions,"确认删除",()=>{
       dialog.close();
       if(host.resourceDeletionBlocked?.()||host.templateTodoReferences?.(template.id)!==0){fail("待办引用或专注状态已改变，请重新核查。");return}
-      void save({...catalog,templates:catalog.templates.filter(t=>t.id!==template.id)},{},()=>{templateEditing=""});
+      void save({...catalog,templates:catalog.templates.filter(t=>t.id!==template.id)},{});
     });
     dialog.addEventListener("close",()=>dialog.remove(),{once:true});
     dialog.showModal();
@@ -98,7 +123,7 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
     void (async()=>{
       try{
         const cleaned=await host.deleteResourceReferences!(resource.id,persistCatalog);
-        catalog=nextCatalog;editing="";
+        catalog=nextCatalog;
         fail("已删除资源「"+resource.name+"」"+(cleaned?"，清理 "+cleaned+" 条待办/循环系列引用":"")+
           (removedRules?"，移除 "+removedRules+" 条目录规则":"")+"。");
       }catch(error){
@@ -124,7 +149,7 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
       after?.();
     }catch{
       catalog=readCurrent();
-      if(stale){editing="";templateEditing="";creating=false;creatingTemplate=false}
+      if(stale)resourceDialog?.close();
       fail(stale?"资源目录已更新，已刷新列表，请重试。":"保存失败，原配置已恢复");
     }finally{busy=false;paint()}
   }
@@ -132,7 +157,24 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
     const row=sfEl(parent,"div","sws-sf-line");sfEl(row,"h4","sws-sf-grow",title);if(actionLabel&&action)btn(row,actionLabel,action);return row
   }
   function input(parent:HTMLElement,label:string,value=""){const el=sfEl(parent,"input");el.type="text";el.placeholder=label;el.setAttribute("aria-label",label);el.value=value;return el}
-  function resourceForm(parent:HTMLElement,existing?:SmartFocusResource){
+  function openCatalogDialog(label:string, render:(dialog:HTMLDialogElement)=>void){
+    if(resourceDialog?.open || busy)return;
+    resourceDialog?.remove();
+    const dialog=sfEl(root,"dialog","sws-sf-resource-dialog");
+    resourceDialog=dialog;
+    dialog.setAttribute("aria-label",label);
+    heading(dialog,label);
+    const error=sfEl(dialog,"div","sws-sf-note");
+    error.setAttribute("role","alert");error.hidden=true;
+    dialog.addEventListener("cancel",event=>{if(busy)event.preventDefault()});
+    dialog.addEventListener("close",()=>{dialog.remove();if(resourceDialog===dialog)resourceDialog=undefined},{once:true});
+    render(dialog);
+    dialog.showModal();
+  }
+  function openResourceEditor(existing?:SmartFocusResource){
+    openCatalogDialog(existing?"编辑资源":"注册资源", dialog=>resourceForm(dialog,existing));
+  }
+  function resourceForm(parent:HTMLDialogElement,existing?:SmartFocusResource){
     const form=sfEl(parent,"div","sws-sf-form"),row=sfEl(form,"div","sws-sf-line");
     const kind=sfEl(row,"select");kind.setAttribute("aria-label","资源类型");for(const [v,t] of [["app","应用"],["site","网站"]]){const o=sfEl(kind,"option","",t);o.value=v}
     kind.value=existing?.kind??"app";kind.disabled=!!existing;
@@ -182,7 +224,6 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
     exe.onchange=()=>{const file=exe.files?.[0];if(file){const app=focusAppFromExeFilename(file.name);if(app){choose(app);void loadIcon(readWindowsFocusExeIcon(file))}else fail("请选择 EXE 文件")}exe.value=""};
     btn(tools,"选择 EXE",()=>exe.click());
     const siteTools=sfEl(form,"div","sws-sf-line");
-    if (connectBrowser && !read().smartFocusBrowserKey) btn(siteTools,"连接浏览器",connectBrowser);
     btn(siteTools,"获取网站图标",()=>{
       const domain=ids.value.split(/[,，;；\n]+/)[0].trim();
       if(!normalizeWebsiteHost(domain)){fail("请先填写有效域名");return}
@@ -216,37 +257,68 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
       if(catalog.resources.some(r=>r.id!==existing?.id&&r.kind===k&&r.identities.some(v=>identities.includes(v)))){fail("该标识已被其他资源注册，请编辑原资源");return}
       if(!existing&&catalog.resources.length>=256){fail("资源数量已达上限");return}
       const resource:SmartFocusResource={id:existing?.id??newCatalogId(),kind:k,name:name.value.trim(),identities,...(iconPng?{iconPng}:{}),...(existing?.archived?{archived:true as const}:{})};
-      void save({...catalog,resources:existing?catalog.resources.map(r=>r.id===existing.id?resource:r):[...catalog.resources,resource]}, {},()=>{editing="";creating=false});
+      void save({...catalog,resources:existing?catalog.resources.map(r=>r.id===existing.id?resource:r):[...catalog.resources,resource]}, {},()=>parent.close());
     });
-    btn(actions,"取消",()=>{editing="";creating=false;paint()});
+    btn(actions,"取消",()=>{if(!busy)parent.close()});
   }
   function defaultSelector(parent:HTMLElement,value:"allow"|"deny",change:(v:"allow"|"deny")=>void){
     const row=sfEl(parent,"div","sws-sf-line");sfEl(row,"span","sws-sf-grow sws-sf-note","未指定规则");
-    const controls=sfEl(row,"div","sws-sf-mode-icons");
+    const controls=sfEl(row,"div","sws-sf-mode-icons"); controls.setAttribute("role","group"); controls.setAttribute("aria-label","未匹配规则时");
     for(const v of ["allow","deny"] as const){
-      const b=sfIcon(controls,v==="allow"?"lock-open":"lock",v==="allow"?"宽松 · 默认允许":"严格 · 默认禁止",()=>{
+      const b=btn(controls,v==="allow"?"宽松":"严格",()=>{
         controls.querySelectorAll("button").forEach(el=>el.setAttribute("aria-pressed",String(el===b)));change(v);
       });b.setAttribute("aria-pressed",String(v===value));b.disabled=busy;
     }
     return controls;
   }
-  function templateForm(parent:HTMLElement,existing?:SmartFocusTemplate,onDecisionChange?:(decision:"allow"|"deny")=>void){
-    const form=sfEl(parent,"div","sws-sf-form"),name=input(form,"模板名称",existing?.name);
-    let decision=existing?existing.defaultDecision??"deny":"allow" as "allow"|"deny";
-    defaultSelector(form,decision,v=>{decision=v;onDecisionChange?.(v)});
-    const actions=sfEl(form,"div","sws-sf-line");
-    btn(actions,"保存模板",()=>{
-      if(!name.value.trim()||name.value.trim().length>100){fail("请输入有效模板名称");return}
-      if(!existing&&catalog.templates.length>=256){fail("模板数量已达上限");return}
-      const template:SmartFocusTemplate={id:existing?.id??newCatalogId(),name:name.value.trim(),rules:existing?.rules??[],defaultDecision:decision,...(existing?.archived?{archived:true as const}:{})};
-      void save({...catalog,templates:existing?catalog.templates.map(t=>t.id===existing.id?template:t):[...catalog.templates,template]}, {},()=>{templateEditing=template.id;creatingTemplate=false});
+  function openTemplateEditor(existing?:SmartFocusTemplate){
+    openCatalogDialog(existing?"编辑模板":"新建模板", dialog=>{
+      const form=sfEl(dialog,"div","sws-sf-form");
+      const name=input(form,"模板名称",existing?.name);
+      let decision=existing?(existing.defaultDecision??"deny"):"allow" as "allow"|"deny";
+      let rules=existing?.rules??[];
+      defaultSelector(form,decision,value=>{decision=value;paintRules()});
+      const ruleList=sfEl(form,"div");
+      function paintRules(){
+        ruleList.replaceChildren();
+        mountResourceTags(ruleList,{resources:catalog.resources,rules,defaultDecision:decision,
+          change:next=>{rules=next;paintRules()}});
+      }
+      paintRules();
+      const actions=sfEl(form,"div","sws-sf-dialog-actions");
+      btn(actions,"取消",()=>{if(!busy)dialog.close()});
+      btn(actions,"保存模板",()=>{
+        const title=name.value.trim();
+        if(!title||title.length>100){fail("请输入 1 至 100 个字符的模板名称");name.focus();return}
+        if(!existing&&catalog.templates.length>=256){fail("模板数量已达上限");return}
+        const template:SmartFocusTemplate={...existing,id:existing?.id??newCatalogId(),name:title,rules,defaultDecision:decision};
+        const templates=existing?catalog.templates.map(t=>t.id===existing.id?template:t):[...catalog.templates,template];
+        void save({...catalog,templates},{},()=>dialog.close());
+      }).classList.add("mod-cta");
     });
-    btn(actions,"取消",()=>{templateEditing="";creatingTemplate=false;paint()});
   }
+  let templateOpen = false;
   function paint(){
     content.replaceChildren();
+    const resourceSection=sfEl(content,"section","sws-sf-section");
+    heading(resourceSection,"进程注册表","注册",()=>openResourceEditor());
+    const browserHint=sfEl(resourceSection,"div","sws-sf-line sws-sf-note");
+    sfEl(browserHint,"span","","按进程识别应用；按网站识别需启用浏览器扩展。");
+    if(connectBrowser)btn(browserHint,"浏览器设置",connectBrowser).classList.add("sws-sf-jump");
+    const resourceList=sfEl(resourceSection,"div","sws-sf-resource-list");
+    for(const r of catalog.resources.filter(x=>!x.archived||showArchived)){
+      const item=sfEl(resourceList,"div","sws-sf-item"),row=sfEl(item,"div","sws-sf-line");
+      renderFocusResourceIcon(row,r);
+      const text=sfEl(row,"div","sws-sf-grow");sfEl(text,"span","sws-sf-item-name",r.name+(r.archived?"（已归档）":""));sfEl(text,"span","sws-sf-note",r.identities.join("、"));
+      const actions=sfEl(row,"div","sws-sf-resource-actions");
+      sfIcon(actions,"pencil","编辑",()=>openResourceEditor(r)).disabled=busy;
+      sfIcon(actions,r.archived?"archive-restore":"archive",r.archived?"恢复":"归档",()=>void save({...catalog,resources:catalog.resources.map(x=>x.id!==r.id?x:{...x,archived:x.archived?undefined:true})})).disabled=busy;
+      const remove:HTMLButtonElement=sfIcon(actions,"trash-2","删除",()=>removeResource(r,remove));remove.disabled=busy;remove.dataset.danger="";
+    }
+    if(!catalog.resources.some(r=>!r.archived))sfEl(resourceSection,"div","sws-sf-note","暂无已注册资源");
     const defaultsSection=sfEl(content,"div","sws-sf-section");
-    heading(defaultsSection,"全局默认");
+    heading(defaultsSection,"全局默认规则");
+    sfEl(defaultsSection,"div","sws-sf-note","未匹配规则时，宽松继续计时，严格视为离开。");
     defaultSelector(defaultsSection,catalog.defaultDecision??"deny",v=>void save({...catalog,defaultDecision:v}));
     const legacy=legacyKeys.flatMap((key,i)=>(read()[key]??[]).map(name=>({name,kind:(i%2?"site":"app"),decision:(i<2?"allow":"deny"),remove:()=>void save(catalog,{[key]:(read()[key]??[]).filter(x=>x!==name)})} as const)));
     mountResourceTags(defaultsSection,{resources:catalog.resources,rules:catalog.defaultRules??[],legacy,defaultDecision:catalog.defaultDecision??"deny",change:rules=>{
@@ -259,41 +331,34 @@ export function mountSmartFocusCatalogEditor(parent:HTMLElement,read:()=>Partial
       });
       void save({...catalog,defaultRules:rules},patch);
     }});
-    const templateSection=sfEl(content,"div","sws-sf-section");
-    heading(templateSection,"专注模板","＋ 新建",()=>{creatingTemplate=!creatingTemplate;templateEditing="";paint()});
-    if(creatingTemplate)templateForm(templateSection);
-    for(const t of catalog.templates.filter(x=>!x.archived||showArchived)){
-      const item=sfEl(templateSection,"div","sws-sf-item"),row=sfEl(item,"div","sws-sf-line");
-      sfEl(row,"span","sws-sf-grow sws-sf-item-name",t.name+(t.archived?"（已归档）":""));
-      btn(row,templateEditing===t.id?"收起":"编辑",()=>{templateEditing=templateEditing===t.id?"":t.id;creatingTemplate=false;paint()});
-      btn(row,t.archived?"恢复":"归档",()=>void save({...catalog,templates:catalog.templates.map(x=>x.id!==t.id?x:{...x,archived:x.archived?undefined:true})}));
-      btn(row,"删除",()=>removeTemplate(t));
-      if(templateEditing===t.id){
-        let ruleTags:HTMLElement|null=null;
-        const renderRules=(decision:"allow"|"deny")=>{
-          ruleTags?.remove();
-          ruleTags=mountResourceTags(item,{resources:catalog.resources,rules:t.rules,defaultDecision:decision,change:rules=>void save({...catalog,templates:catalog.templates.map(x=>x.id===t.id?{...x,rules}:x)})});
-        };
-        templateForm(item,t,renderRules);renderRules(t.defaultDecision??"deny");
-      }
-      else sfEl(item,"div","sws-sf-note",(t.defaultDecision==="allow"?"宽松":"严格")+" · "+t.rules.length+" 项规则");
-    }
-    if(!catalog.templates.some(t=>!t.archived))sfEl(templateSection,"div","sws-sf-note","尚无独立模板");
-    const resourceSection=sfEl(content,"div","sws-sf-section");
-    heading(resourceSection,"资源注册中心","＋ 注册",()=>{creating=!creating;editing="";paint()});
-    sfEl(resourceSection,"div","sws-sf-note","注册不自动授权。归档保留引用；结束当前专注后可删除资源，待办、循环系列、全局和模板中的该资源引用也会移除。");
-    if(creating)resourceForm(resourceSection);
-    for(const r of catalog.resources.filter(x=>!x.archived||showArchived)){
-      const item=sfEl(resourceSection,"div","sws-sf-item"),row=sfEl(item,"div","sws-sf-line");
-      renderFocusResourceIcon(row,r);
-      const text=sfEl(row,"div","sws-sf-grow");sfEl(text,"div","sws-sf-item-name",r.name+(r.archived?"（已归档）":""));sfEl(text,"div","sws-sf-note",r.identities.join("、"));
+    const fold=sfEl(content,"details","sws-sf-template-fold");
+    fold.open=templateOpen;
+    fold.ontoggle=()=>{if(fold.isConnected)templateOpen=fold.open};
+    const visibleTemplates=catalog.templates.filter(t=>!t.archived||showArchived);
+    const summary=sfEl(fold,"summary");
+    sfEl(summary,"span","sws-sf-grow","模板");
+    sfEl(summary,"span","sws-sf-note",String(visibleTemplates.length));
+    setIcon(sfEl(summary,"span","sws-sf-fold-chevron"),"chevron-right");
+    const list=sfEl(fold,"div","sws-sf-template-list");
+    for(const t of visibleTemplates){
+      const row=sfEl(list,"div","sws-sf-template-row");
+      const edit=btn(row,"",()=>openTemplateEditor(t));
+      edit.className="sws-sf-template-entry";
+      edit.setAttribute("aria-label","编辑模板 "+t.name);
+      sfEl(edit,"span","sws-sf-item-name",t.name+(t.archived?"（已归档）":""));
+      sfEl(edit,"span","sws-sf-note",(t.defaultDecision==="allow"?"宽松":"严格")+" · "+t.rules.length+" 项规则");
       const actions=sfEl(row,"div","sws-sf-resource-actions");
-      sfIcon(actions,editing===r.id?"chevron-up":"pencil",editing===r.id?"收起":"编辑",()=>{editing=editing===r.id?"":r.id;creating=false;paint()}).disabled=busy;
-      sfIcon(actions,r.archived?"archive-restore":"archive",r.archived?"恢复":"归档",()=>void save({...catalog,resources:catalog.resources.map(x=>x.id!==r.id?x:{...x,archived:x.archived?undefined:true})})).disabled=busy;
-      const remove:HTMLButtonElement=sfIcon(actions,"trash-2","删除",()=>removeResource(r,remove));remove.disabled=busy;remove.dataset.danger="";
-      if(editing===r.id)resourceForm(item,r);
+      const more=sfIcon(actions,"ellipsis","管理模板 "+t.name,()=>{
+        const menu=new Menu();
+        menu.addItem(i=>i.setTitle(t.archived?"恢复模板":"归档模板").setIcon(t.archived?"archive-restore":"archive").onClick(()=>void save({...catalog,templates:catalog.templates.map(x=>x.id!==t.id?x:{...x,archived:x.archived?undefined:true})})));
+        menu.addItem(i=>i.setTitle("删除模板").setIcon("trash-2").onClick(()=>removeTemplate(t)));
+        const bounds=more.getBoundingClientRect();
+        menu.showAtPosition({x:bounds.right,y:bounds.bottom,left:true},more.ownerDocument);
+      });
+      more.disabled=busy;
+      more.setAttribute("aria-haspopup","menu");
     }
-    if(!catalog.resources.some(r=>!r.archived))sfEl(resourceSection,"div","sws-sf-note","暂无已注册资源");
+    btn(list,"＋ 新建模板",()=>openTemplateEditor()).className="sws-sf-template-create";
     if(catalog.resources.some(r=>r.archived)||catalog.templates.some(t=>t.archived))btn(content,showArchived?"隐藏已归档":"显示已归档",()=>{showArchived=!showArchived;paint()});
   }
   paint();

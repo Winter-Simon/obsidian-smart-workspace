@@ -1012,8 +1012,17 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           controls.element.setAttribute('role', 'group');
           const name = controls.titleInput!; name.dataset.todoChildId = child.todoId; name.readOnly = true;
           let currentParent = parentNode, currentChild = child, renaming = false, composingName = false, isRenaming = false;
+          const leaveChildTitle = (event: PointerEvent) => {
+            if (event.composedPath().includes(name)) return;
+            // Chromium can restore a blurred input's selection on the next click.
+            // Collapse it while the input still owns the editing selection.
+            name.setSelectionRange(0, 0);
+            name.blur();
+            finishRename();
+          };
           const beginRename = () => {
-            if (renaming || name.disabled) return;
+            if (renaming || isRenaming || name.disabled) return;
+            doc.addEventListener('pointerdown', leaveChildTitle, true);
             isRenaming = true; name.readOnly = false;
             name.focus({ preventScroll: true }); name.select();
           };
@@ -1098,18 +1107,30 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           } else name.readOnly = true;
           name.addEventListener('input', () => { name.dataset.dirty = 'true'; name.removeAttribute('aria-invalid'); });
           name.addEventListener('compositionstart', () => { composingName = true; });
-          name.addEventListener('compositionend', () => { composingName = false; });
+          name.addEventListener('compositionend', () => {
+            composingName = false;
+            if (doc.activeElement !== name) finishRename();
+          });
           name.addEventListener('keydown', event => {
             if (event.isComposing || event.key === 'Process') return;
-            if (event.key === 'Enter' && isRenaming) { event.preventDefault(); name.blur(); }
+            if (event.key === 'Enter' && isRenaming) {
+              event.preventDefault(); name.setSelectionRange(0, 0); name.blur(); finishRename();
+            }
             if (event.key === 'Escape') {
               event.preventDefault(); event.stopPropagation();
-              name.value = currentChild.title; delete name.dataset.dirty; name.removeAttribute('aria-invalid'); name.blur();
+              name.value = currentChild.title; delete name.dataset.dirty; name.removeAttribute('aria-invalid');
+              name.setSelectionRange(0, 0); name.blur(); finishRename();
             }
           });
-          name.addEventListener('blur', () => {
-            saveName(); isRenaming = false; name.readOnly = true;
-          });
+          const finishRename = () => {
+            if (!isRenaming || composingName) return;
+            isRenaming = false;
+            doc.removeEventListener('pointerdown', leaveChildTitle, true);
+            saveName();
+            name.readOnly = true;
+            name.setSelectionRange(0, 0);
+          };
+          name.addEventListener('blur', finishRename);
           const move = (direction: -1 | 1) => {
             if (legacyNested) return;
             const ids = currentParent.children.map(item => item.todoId);
@@ -1124,7 +1145,10 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           });
           const nested = element('div', box, 'sws-p3-child-list'), nestedRows = childRows(nested, rootId, depth + 1, inList);
           nested.setAttribute('data-sws-no-drag', '');
-          row = { host: box, dispose: () => { childBehavior.dispose(); compactQuantity?.dispose(); quantityEditor?.dispose(); nestedRows.dispose(); }, update(current, parent) {
+          row = { host: box, dispose: () => {
+            doc.removeEventListener('pointerdown', leaveChildTitle, true);
+            childBehavior.dispose(); compactQuantity?.dispose(); quantityEditor?.dispose(); nestedRows.dispose();
+          }, update(current, parent) {
             currentChild = current; currentParent = parent;
             const failedEdit = ui.failures.some(failure => failure.command.request.kind === 'edit-child'
               && failure.command.request.todoId === rootId && failure.command.request.targetId === current.todoId);
@@ -1209,22 +1233,52 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     };
     let badge: HTMLButtonElement | null = null, count: HTMLButtonElement | null = null;
     let editing = false;
-    title.addEventListener('dblclick', event => {
-      event.stopPropagation(); if (editing) return; editing = true;
-      const current = ui.tasks().find(item => item.todoId === todo.todoId)!;
-      const editor = element('input', row, 'sws-p3-inline-name'); editor.type = 'text'; editor.maxLength = 500; body.after(editor); editor.value = current.title; editor.setAttribute('aria-label', '行内任务名称'); body.hidden = true;
-      // The editor sits outside the title's typography container. Copy its
-      // resolved type rules so rename never changes the task's apparent font.
+    let detachOutsideRename: (() => void) | undefined;
+    row.addEventListener('dblclick', event => {
+      if (editing || closing || event.defaultPrevented || event.button !== 0 || root.classList.contains('is-root-dragging')) return;
+      const target = event.target;
+      if (!(target instanceof win.Element)) return;
+      const control = target.closest('button, input, select, textarea, a, [role=button], [contenteditable=true], [data-sws-no-drag]');
+      if ((control && control !== body) || target.closest('.sws-p3-inline-quantity, .sws-r1-card-actions')) return;
+      const current = ui.tasks().find(item => item.todoId === todo.todoId);
+      if (!current) return;
+      event.stopPropagation();
+      editing = true;
+      const doc = title.ownerDocument as Document & { caretRangeFromPoint?(x: number, y: number): Range | null };
+      const caret = title.contains(target) ? doc.caretRangeFromPoint?.(event.clientX, event.clientY) : null;
+      const offset = caret && title.contains(caret.startContainer) ? caret.startOffset : current.title.length;
       const titleStyle = win.getComputedStyle(title);
+      const editor = element('input', row, 'sws-p3-inline-name');
+      editor.type = 'text'; editor.maxLength = 500; editor.value = current.title;
+      editor.setAttribute('aria-label', '行内任务名称');
       editor.style.fontFamily = titleStyle.fontFamily;
       editor.style.fontSize = titleStyle.fontSize;
       editor.style.fontWeight = titleStyle.fontWeight;
+      body.after(editor);
+      body.hidden = true;
       let cancelled = false, finished = false, composingTitle = false;
-      const finish = () => { if (finished) return; finished = true; const value = editor.value.trim(); editor.remove(); editing = false; body.hidden = false; if (!cancelled && value && value !== current.title) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } })); };
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        detachOutsideRename?.();
+        detachOutsideRename = undefined;
+        const value = editor.value.trim();
+        editor.remove();
+        editing = false;
+        body.hidden = false;
+        if (!cancelled && value && value !== current.title) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } }));
+      };
+      const leaveTitle = (event: PointerEvent) => {
+        if (event.composedPath().includes(editor)) return;
+        editor.blur();
+        finish();
+      };
+      doc.addEventListener('pointerdown', leaveTitle, true);
+      detachOutsideRename = () => doc.removeEventListener('pointerdown', leaveTitle, true);
       editor.addEventListener('click', event => event.stopPropagation());
       editor.addEventListener('compositionstart', () => { composingTitle = true; });
       editor.addEventListener('compositionend', () => { composingTitle = false; });
-      editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.key === 'Process') return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.select();
+      editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.key === 'Process') return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.setSelectionRange(offset, offset);
     });
     const focus = button(actions, '开始专注', () => options.onFocus?.(todo.todoId), 'play'); focus.classList.add('sws-r1-task-focus'); focus.disabled = !options.onFocus;
     const projectSchedule = projectScoped ? element('div', host, 'sws-p3-project-row-schedule') : null;
@@ -1236,7 +1290,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       get holdingCompletion() { return sharedBehavior.holdingCompletion; },
       cancelCompletionFeedback: () => sharedBehavior.cancelCompletionFeedback(),
       setSelected(selected: boolean) { row.classList.toggle('is-selected', selected); },
-      dispose: () => { sharedBehavior.dispose(); quantity.dispose(); patchChildren.dispose(); }, update(current: Todo) {
+      dispose: () => { detachOutsideRename?.(); sharedBehavior.dispose(); quantity.dispose(); patchChildren.dispose(); }, update(current: Todo) {
       projected = current;
       const timetable = projectRows.get(current.todoId);
       sharedBehavior.update({

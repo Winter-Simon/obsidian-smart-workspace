@@ -1,7 +1,7 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import type { KeyEventEdit } from "../data/key-events";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
-import { Menu, setIcon } from 'obsidian';
+import { Menu, Notice, setIcon } from 'obsidian';
 import type { Todo } from '../todo/model';
 import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
 import { addDateOnlyDays, parseDateOnly } from '../utils/date';
@@ -21,7 +21,12 @@ import {
 import { openTodoCreateDialog, type TodoDialogHandle } from './todo-create-dialog';
 import { getTodoReminderPanelContext } from './todo-reminder-panel';
 
+export type CalendarDisplayPatch = Partial<Pick<import('../settings/model').SmartHomepageSettings,
+  'calendarMonthShowKeyEvents' | 'calendarProjectDeadlinesEnabled' | 'calendarReviewDisplayLayers' | 'calendarHideOtherRecipients'>>;
+
 interface CalendarOptions {
+  saveDisplay?: (patch: CalendarDisplayPatch) => Promise<void>;
+  hideOtherRecipients?: boolean;
   onToggle?: (rootId: string, targetId: string) => Promise<void>;
   today(): string;
   now?: () => Date;
@@ -131,13 +136,13 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   let inspectorTabs: { items: HTMLButtonElement; diary: HTMLButtonElement; source: HTMLButtonElement } | undefined;
   type CalendarDayScheduleItem = { kind: 'todo'; todo: Todo } | { kind: 'deadline'; deadline: CalendarProjectDeadline };
   type CalendarDayRow = {
-    day: HTMLElement; head: HTMLElement; badges: HTMLElement; events: HTMLElement; record: HTMLElement; rowHeight: number; capacity: number;
+    day: HTMLElement; head: HTMLElement; events: HTMLElement; record: HTMLElement; rowHeight: number; capacity: number;
     nodes: Map<string, HTMLElement>; nodeText: Map<string, string>;
-    paintedOrder: string; paintedBadges: string; paintedRecord: string;
+    paintedOrder: string; paintedRecord: string;
     paintedSelected?: boolean; paintedMajor?: boolean; paintedCount?: number;
     paintedHasEvents?: boolean; paintedEventCapacity?: number;
     keyEvents: DiaryCalendarKeyEvents['keyEvents']; keyEventsLoaded: boolean;
-    keyEventsLoading: boolean; readVersion: number; hasRecord: boolean; closeHover: () => void; more?: HTMLButtonElement;
+    keyEventsLoading: boolean; readVersion: number; closeHover: () => void; more?: HTMLButtonElement;
   };
   const dayRows = new Map<string, CalendarDayRow>();
   const ownerWindow = root.ownerDocument.defaultView!;
@@ -146,7 +151,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   let activeHoverPreview: { close: () => void } | undefined;
   let overflowActionDepth = 0;
   const reminders = getTodoReminderPanelContext()?.service;
-  let hideOtherRecipients = false, recipientFrame = 0;
+  let hideOtherRecipients = options.hideOtherRecipients ?? false, recipientFrame = 0;
   const overviewTasksOn = (date: string) => {
     const tasks = tasksByDate.get(date) ?? [];
     if (!hideOtherRecipients || !reminders) return tasks;
@@ -220,36 +225,48 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     patchRows();
     patchHeader();
   }
+  function applyDisplay(patch: CalendarDisplayPatch): void {
+    if (patch.calendarMonthShowKeyEvents !== undefined) setShowKeyEvents(patch.calendarMonthShowKeyEvents);
+    if (patch.calendarProjectDeadlinesEnabled !== undefined) setShowProjectDeadlines(patch.calendarProjectDeadlinesEnabled);
+    if (patch.calendarReviewDisplayLayers) setReviewLayers(patch.calendarReviewDisplayLayers);
+    if (patch.calendarHideOtherRecipients !== undefined) {
+      hideOtherRecipients = patch.calendarHideOtherRecipients;
+      refreshRecipientProjection();
+    }
+  }
+  function changeDisplay(patch: CalendarDisplayPatch): void {
+    if (!options.saveDisplay) { applyDisplay(patch); return; }
+    void options.saveDisplay(patch).catch(error => {
+      console.error('[Smart WorkSpace] Calendar display settings', error);
+      new Notice('日历显示设置保存失败，请重试。');
+    });
+  }
   function showDisplayMenu(event: MouseEvent): void {
     const menu = new Menu();
     if (perspective === 'review') {
       for (const [preset, label] of [['brief', '精简'], ['standard', '标准'], ['complete', '完整']] as const) {
         const layers = workspaceReviewLayers([...calendarReviewPresetLayers(preset)]);
         const checked = layers.length === reviewLayers.size && layers.every(layer => reviewLayers.has(layer));
-        menu.addItem(item => item.setTitle(label).setChecked(checked).onClick(() => setReviewLayers(layers)));
+        menu.addItem(item => item.setTitle(label).setChecked(checked).onClick(() => changeDisplay({ calendarReviewDisplayLayers: layers })));
       }
       menu.addSeparator();
       ([
-        ['keyEvents', '关键事件'], ['important', '已完成要事'], ['project', '项目推进'],
-        ['completed', '普通已完成待办'], ['unfinished', '未完成事项'],
-        ['record', '有实录']
+        ['keyEvents', '关键事件'], ['important', '已完成要事'], ['project', '已完成项目待办'],
+        ['completed', '普通已完成待办'], ['unfinished', '未完成事项']
       ] as const).forEach(([layer, label]) => menu.addItem(item => item.setTitle(label)
         .setChecked(reviewLayers.has(layer)).onClick(() => {
           const next = new Set(reviewLayers);
           if (next.has(layer)) next.delete(layer); else next.add(layer);
-          setReviewLayers(next);
+          changeDisplay({ calendarReviewDisplayLayers: [...next] });
         })));
     } else {
       if (perspective === 'natural') menu.addItem(item => item.setTitle('关键事件')
-        .setChecked(showKeyEvents).onClick(() => setShowKeyEvents(!showKeyEvents)));
+        .setChecked(showKeyEvents).onClick(() => changeDisplay({ calendarMonthShowKeyEvents: !showKeyEvents })));
       menu.addItem(item => item.setTitle('项目截止').setChecked(showProjectDeadlines)
-        .onClick(() => setShowProjectDeadlines(!showProjectDeadlines)));
+        .onClick(() => changeDisplay({ calendarProjectDeadlinesEnabled: !showProjectDeadlines })));
     }
     if (reminders) menu.addItem(item => item.setTitle('隐藏提醒他人的待办').setChecked(hideOtherRecipients)
-      .onClick(() => {
-        hideOtherRecipients = !hideOtherRecipients;
-        refreshRecipientProjection();
-      }));
+      .onClick(() => changeDisplay({ calendarHideOtherRecipients: !hideOtherRecipients })));
     const anchor = (event.currentTarget as HTMLButtonElement).getBoundingClientRect();
     menu.showAtPosition({ x: anchor.left, y: anchor.bottom }, root.ownerDocument);
   }
@@ -292,7 +309,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   function shouldReadDiarySummary(date: string): boolean {
     if (!options.readCalendarKeyEvents || perspective === 'outlook' || date > options.today()) return false;
     return perspective === 'review'
-      ? reviewLayers.has('keyEvents') || reviewLayers.has('record')
+      ? reviewLayers.has('keyEvents')
       : showKeyEvents;
   }
   function visibleKeyEventsFor(row: CalendarDayRow): DiaryCalendarKeyEvents['keyEvents'] {
@@ -418,10 +435,10 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         const date = row.day.dataset.calendarDate ?? '', parts = parseDateOnly(date);
         heading.createEl('strong', { text: parts ? parts.month + '月' + parts.day + '日' : date, cls: 'sws-calendar-hover-preview-title' });
         const list = preview.createDiv('sws-calendar-key-events-hover-list');
-        events.forEach((item, index) => {
+        events.forEach((title, index) => {
           const entry = list.createDiv('sws-calendar-key-events-hover-item');
           entry.createSpan({ text: String(index + 1).padStart(2, '0'), cls: 'sws-calendar-key-events-hover-index' });
-          entry.createSpan({ text: item.title, cls: 'sws-calendar-key-events-hover-title' });
+          entry.createSpan({ text: title, cls: 'sws-calendar-key-events-hover-title' });
         });
         preview.addEventListener('mouseenter', keepOpen); preview.addEventListener('mouseleave', scheduleClose);
         positionPreview(row.record, preview); activeHoverPreview = { close };
@@ -431,20 +448,13 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     row.record.addEventListener('focus', open); row.record.addEventListener('blur', scheduleClose);
     return close;
   }
-  function renderReviewBadges(row: CalendarDayRow): void {
-    const visible = perspective === 'review' && reviewLayers.has('record') && row.hasRecord;
-    if (row.paintedBadges === String(visible)) return;
-    row.paintedBadges = String(visible);
-    row.badges.empty();
-    if (visible) row.badges.createSpan({ text: '有实录', cls: 'sws-calendar-overview-record-badge' });
-  }
   function renderKeyEvents(row: CalendarDayRow, schedule: readonly CalendarDayScheduleItem[]): void {
     const events = visibleKeyEventsFor(row);
-    // A dense Diary record must not push scheduled tasks or +N beyond the cell.
+    // A long list of key events must not push scheduled tasks or +N beyond the cell.
     // The existing hover/focus preview still exposes every original key event.
     const maxRecordRows = Math.max(1, row.capacity - Number(schedule.length > 0));
     const collapsed = events.length > maxRecordRows;
-    const signature = `${row.capacity}|${schedule.length > 0}|${collapsed}|${events.map(event => event.title).join('\u0001')}`;
+    const signature = `${row.capacity}|${schedule.length > 0}|${collapsed}|${events.join('\u0001')}`;
     if (row.paintedRecord === signature) return;
     row.paintedRecord = signature;
     row.record.empty();
@@ -459,7 +469,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     } else {
       events.forEach(event => {
         const item = row.record.createDiv('sws-calendar-overview-key-event');
-        item.createSpan({ text: event.title, cls: 'sws-calendar-overview-key-event-title' });
+        item.createSpan({ text: event, cls: 'sws-calendar-overview-key-event-title' });
       });
     }
     row.record.setAttribute('role', 'button'); row.record.setAttribute('tabindex', '0');
@@ -473,7 +483,6 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     void reader(date).then(result => {
       if (version !== row.readVersion || disposed || dayRows.get(date) !== row || !row.day.isConnected) return;
       row.keyEvents = result.keyEvents;
-      row.hasRecord = result.hasRecord;
       row.keyEventsLoaded = true; row.keyEventsLoading = false;
       patchDay(date);
     }).catch(() => { if (version === row.readVersion) row.keyEventsLoading = false; });
@@ -566,9 +575,6 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     ensureKeyEvents(date, row);
     const schedule = visibleScheduleFor(date);
     row.capacity = capacityForHeight(row.rowHeight);
-    // Badges and the Diary record are independent projections; each keeps its
-    // own signature so a selection or width change never rebuilds them.
-    renderReviewBadges(row);
     renderKeyEvents(row, schedule);
     const capacity = eventCapacity(row);
     const shown = shownScheduleFor(date, row, schedule);
@@ -600,7 +606,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       row.more.remove(); row.more = undefined;
       row.day.classList.remove('has-calendar-overflow');
     }
-    const hasEvents = schedule.length > 0 || visibleKeyEventsFor(row).length > 0 || row.badges.childElementCount > 0;
+    const hasEvents = schedule.length > 0 || visibleKeyEventsFor(row).length > 0;
     if (row.paintedHasEvents !== hasEvents) { row.day.classList.toggle('has-events', hasEvents); row.paintedHasEvents = hasEvents; }
   }
   /** Keyed strips are reused and reordered only when the visible sequence
@@ -634,10 +640,17 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         ? 'sws-calendar-event-strip sws-calendar-overview-event ' + eventClass(entry.todo, date)
         : 'sws-calendar-project-deadline sws-calendar-event-strip sws-calendar-overview-deadline';
       const text = entry.kind === 'todo' ? entry.todo.title : entry.deadline.projectName;
-      const signature = className + '\u0001' + text;
+      const tone = entry.kind === 'deadline' ? 'projectDeadline' : perspective === 'review'
+        ? !entry.todo.completed ? 'reviewUnfinished' : entry.todo.important ? 'important'
+          : entry.todo.projectId ? 'reviewProject' : 'reviewCompleted'
+        : className.includes('is-important') ? 'important' : className.includes('is-routine') ? 'routine'
+          : className.includes('is-overdue') ? '' : 'normal';
+      const signature = className + '\u0001' + text + '\u0001' + tone;
       if (row.nodeText.get(key) === signature) continue;
       row.nodeText.set(key, signature);
       node.className = className;
+      if (tone) node.style.setProperty('--sws-calendar-event-tone', 'var(--sws-calendar-color-' + tone + ')');
+      else node.style.removeProperty('--sws-calendar-event-tone');
       node.textContent = text;
       node.title = entry.kind === 'todo' ? text : '项目截止 · ' + text + ' · ' + date;
       node.setAttribute('aria-label', node.title);
@@ -662,13 +675,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     for (const date of calendarWeekDates(weekStart)) {
       const parts = parseDateOnly(date)!;
       const { day, head } = createCalendarOverviewDay(week, { date, day: parts.day, month: parts.month, outside: date.slice(0, 7) !== majorMonth, today: date === options.today(), selected: date === selectedDate && Boolean(pane), ariaLabel: `${date} 日详情` });
-      const badges = day.createDiv('sws-calendar-overview-badges');
       const record = day.createDiv('sws-calendar-overview-record'), events = day.createDiv('sws-calendar-overview-events');
       const row: CalendarDayRow = {
-        day, head, badges, events, record, rowHeight, capacity: capacityForHeight(rowHeight),
-        nodes: new Map(), nodeText: new Map(), paintedOrder: '', paintedBadges: '', paintedRecord: '',
+        day, head, events, record, rowHeight, capacity: capacityForHeight(rowHeight),
+        nodes: new Map(), nodeText: new Map(), paintedOrder: '', paintedRecord: '',
         keyEvents: [], keyEventsLoaded: false, keyEventsLoading: false,
-        readVersion: 0, hasRecord: false, closeHover: () => {}
+        readVersion: 0, closeHover: () => {}
       };
       const closeDayPreview = attachDayHoverPreview(row), closeKeyPreview = attachKeyEventHoverPreview(row);
       row.closeHover = () => { closeDayPreview(); closeKeyPreview(); };
@@ -836,7 +848,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     void options.readHistory(date).then(async day => {
       if (generation !== historyGeneration || disposed || !body.isConnected) return;
       if (date <= options.today() && options.saveKeyEvent) renderEventForm(staging, date, day);
-      const markdown = day.markdown ?? '';
+      const markdown = day.markdown;
       if (!markdown.trim()) staging.createDiv({ text: '当天还没有日记正文。', cls: 'smart-homepage-muted' });
       else if (options.renderDiaryMarkdown) {
         const rendered = await options.renderDiaryMarkdown(markdown, staging, date);
@@ -908,7 +920,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       });
       setMode(editing);
     }
-    renderList((day.keyEvents ?? []).map(event => event.title));
+    renderList(day.keyEvents);
     field.onkeydown = event => {
       if (event.isComposing) return;
       if (event.key === 'Escape' && editing) {
@@ -1003,7 +1015,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     options.selectTask(id, sameTaskList);
   }
   return {
-    root, patchHeader, openCurrentDay: () => openDay(selectedDate, 'items'), closeCurrentDay: closeDay,
+    root, patchHeader, applyDisplay, openCurrentDay: () => openDay(selectedDate, 'items'), closeCurrentDay: closeDay,
     openDate(date: string) {
       controller.scrollToDate(date);
       openDay(date, 'items');

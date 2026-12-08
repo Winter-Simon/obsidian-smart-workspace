@@ -1,3 +1,10 @@
+/* The native settings group wraps the entire custom editor in a single row. */
+.setting-group > .setting-items:has(> .sws-settings-editor-row > .sws-active-settings) {
+  background:transparent; border:0; border-radius:0; box-shadow:none;
+}
+.setting-group .setting-item.sws-settings-editor-row:has(> .sws-active-settings) {
+  padding:0; background:transparent; border:0; box-shadow:none;
+}
 .sws-active-settings {
   --sws-settings-group:#f7f6f9;
   --sws-settings-ink:var(--text-normal);
@@ -25,35 +32,18 @@
 .sws-active-settings-nav button.is-current { color:var(--sws-settings-accent); font-weight:650;
   background:color-mix(in srgb,var(--sws-settings-accent) 9%,transparent); }
 .sws-active-settings-nav button:focus-visible { outline:2px solid var(--sws-settings-accent); outline-offset:-2px; }
-.sws-active-settings .sws-settings-with-index { display:block; }
-.sws-setting-fields { min-width:0; }
-.sws-active-settings .sws-settings-with-index > .setting-item.setting-item-heading.sws-active-settings-pane-title { padding-inline-start:54px; min-height:26px; }
-.sws-setting-sections { position:sticky; top:3px; z-index:2; height:0; width:max-content; }
-.sws-section-menu { position:absolute; inset:28px auto auto 0; display:grid; gap:2px;
-  width:max-content; max-width:min(220px,90cqw); max-height:55vh; overflow:auto;
-  padding:4px; border:1px solid var(--background-modifier-border); border-radius:8px;
-  background:var(--sws-settings-group); }
-.sws-setting-fields :is(.setting-item-heading,h4,.sws-focus-orb-preview-heading,summary) { scroll-margin-top:32px; }
-.sws-active-settings .sws-setting-sections button,
-.sws-active-settings .sws-setting-sections button:is(:hover,:focus,:active) {
-  display:block; width:100%; height:auto; white-space:normal; text-align:start; padding:5px 7px;
-  font:inherit; font-size:12px; line-height:1.45; color:var(--text-muted); border:0; border-radius:5px;
-  background:transparent; box-shadow:none; text-decoration:none; }
-.sws-active-settings .sws-setting-sections .sws-section-toggle { width:auto; padding:3px 8px; background:var(--sws-settings-group); }
-.sws-active-settings .sws-setting-sections button:hover { background:var(--background-modifier-hover); }
-.sws-active-settings .sws-setting-sections button[aria-current=location] {
-  color:var(--text-normal); font-weight:620; background:color-mix(in srgb,var(--sws-settings-accent) 6%,var(--background-primary)); }
-.sws-active-settings .sws-setting-sections button:focus-visible { outline:1px solid var(--text-muted); outline-offset:-1px; }
-.sws-active-settings.is-searching .sws-settings-with-index { display:block; }
-.sws-active-settings.is-searching .sws-setting-sections { display:none; }
+.sws-settings-subnav { display:flex; gap:4px; flex-wrap:wrap; padding:0 4px 6px; }
+.sws-settings-subnav button { font:inherit; height:26px; padding:2px 8px; background:transparent; color:var(--text-muted); border:0; box-shadow:none; }
+.sws-settings-subnav button.is-current { color:var(--text-normal); background:var(--background-modifier-hover); }
 .sws-active-settings-content { min-width:0; width:100%; padding:0 4px 20px; }
 .sws-active-settings-no-match { padding:32px 12px; text-align:center; color:var(--sws-settings-muted); }
 .sws-active-settings-pane { display:flex; flex-direction:column; gap:0; min-width:0; }
 .sws-active-settings-pane[hidden] { display:none; }
 .sws-active-settings-pane .setting-item.setting-item-heading.sws-active-settings-pane-title { padding:0; margin:12px 0 2px; font-size:15px; font-weight:670; color:inherit; letter-spacing:-.015em; background:transparent; border:0; }
 .sws-active-settings-pane .setting-item { display:flex; align-items:flex-start; min-width:0; gap:10px;
-  padding:10px 2px; border:0; border-bottom:1px solid color-mix(in srgb,var(--text-normal) 7%,transparent); border-radius:0; background:var(--sws-settings-surface);
+  border:0; border-bottom:1px solid color-mix(in srgb,var(--text-normal) 7%,transparent); border-radius:0; background:transparent;
   box-shadow:none; }
+.sws-active-settings .sws-active-settings-pane .setting-item:not(.setting-item-heading) { padding:8px 2px; }
 .sws-active-settings-pane .setting-item.setting-item-heading { padding:8px 10px; margin:10px 0 3px; border:0; border-radius:7px;
   background:var(--sws-settings-group); box-shadow:none; }
 .sws-active-settings-pane .setting-item .setting-item-info { min-width:0; flex:1 1 auto; }
@@ -90,7 +80,8 @@
 .sws-active-settings-pane :is(.setting-item,.sws-p3-reminder-settings)[hidden] { display:none; }
 @container (max-width:480px) {
   .sws-active-settings .sws-setting-sections button { padding-inline:4px; font-size:11px; }
-  .sws-active-settings-pane .setting-item { flex-wrap:wrap; padding:12px; }
+  .sws-active-settings-pane .setting-item { flex-wrap:wrap; }
+  .sws-active-settings .sws-active-settings-pane .setting-item:not(.setting-item-heading) { gap:6px; }
   .sws-active-settings-pane .setting-item .setting-item-control { flex:1 1 100%; max-width:100%; justify-content:flex-start; }
   .sws-active-settings-pane .sws-p3-reminder-smtp { grid-template-columns:minmax(0,1fr); }
 }
@@ -123,10 +114,16 @@
 .sws-browser-setup-panel { display: grid; gap: 8px; width: 100%; text-align: start; }
 .sws-browser-setup-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .sws-browser-setup-panel [role="status"] { color: var(--text-muted); }
-.sws-browser-setup-advanced { padding: 8px 12px; border-radius: var(--radius-s); background: var(--background-secondary); }
-.sws-browser-setup-advanced summary { cursor: pointer; }
-.sws-browser-setup-advanced p { line-height: 1.5; }
-.sws-browser-setup-advanced .sws-browser-setup-actions { margin-top: 8px; }
+.sws-browser-setup-actions .sws-browser-more { box-shadow:none; background:transparent; color:var(--text-muted); }
+.sws-browser-setup-actions .sws-browser-more:hover { background:var(--background-modifier-hover); }
+.sws-browser-install-dialog { margin:auto; width:min(27rem,90vw); max-height:82vh; overflow:auto;
+  padding:20px; border:1px solid var(--background-modifier-border); border-radius:10px;
+  background:var(--background-primary); color:var(--text-normal); text-align:start; }
+.sws-browser-install-dialog::backdrop { background:#0004; }
+.sws-browser-install-dialog h3 { margin:0 0 12px; font-size:var(--font-ui-medium); }
+.sws-browser-install-dialog ol { margin:0; padding-inline-start:1.4em; line-height:1.6; }
+.sws-browser-install-note { color:var(--text-muted); font-size:var(--font-ui-small); }
+.sws-browser-install-footer { display:flex; justify-content:flex-end; gap:6px; }
 .sws-focus-catalog-setting,
 .sws-focus-pairing-control { flex-wrap: wrap; }
 .sws-focus-catalog-setting > .setting-item-control {
@@ -136,3 +133,20 @@
   text-align: left;
 }
 .sws-focus-orb-preview { display: block; overflow: visible; flex: none; }
+
+.sws-active-settings-pane[data-category=appearance] .setting-item:not(.setting-item-heading) { align-items:center; padding-block:4px; }
+.sws-settings-fold { border-bottom:1px solid var(--background-modifier-border); }
+.sws-settings-fold > summary { cursor:pointer; padding:9px 3px; font-weight:600; }
+.sws-active-settings [data-unavailable=true] { display:none !important; }
+.sws-palette-comparison { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0; }
+.sws-palette-sample > strong { font-size:11px;color:var(--text-muted); }
+.sws-palette-frame { display:flex;background:var(--preview-canvas);border:1px solid var(--background-modifier-border);border-radius:8px;overflow:hidden;color:#222; }
+.sws-palette-rail { padding:8px 5px;background:var(--preview-rail);color:var(--preview-accent); }
+.sws-palette-frame svg { width:13px;height:13px; }
+.sws-palette-card { flex:1;min-width:0;margin:7px;padding:6px;background:var(--preview-card);border:1px solid #8883;border-radius:5px; }
+.sws-palette-card > div { display:flex;gap:4px;align-items:center;padding:3px;background:var(--preview-secondary); }
+.sws-palette-card svg {color:var(--preview-accent);}
+.sws-palette-card small {margin-inline-start:auto;color:var(--preview-zero);}
+@container (max-width:360px) { .sws-palette-comparison {grid-template-columns:1fr;} }
+
+.sws-active-settings-pane[data-category=calendar] .setting-item-control:has(input[type=color]) { justify-content: flex-end; }

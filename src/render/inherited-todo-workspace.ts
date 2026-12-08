@@ -10,7 +10,7 @@ import { setWorkspacePage, ensureHomepageShell, applyRootAppearance } from './wo
 import { patchHeaderBranding, patchHeaderContext, patchWorkspaceNavLevel, type WorkspaceHeaderHost } from './header';
 import { mountTodoWorkspace, type TodoWorkspaceViewOptions } from './todo-workspace';
 import type { TodoWorkspacePort } from './todo-workspace-presenter';
-import { mountTodoCalendar } from './todo-calendar';
+import { mountTodoCalendar, type CalendarDisplayPatch } from './todo-calendar';
 import type { DiaryCalendarKeyEvents, DiaryHistory } from '../data/diary';
 import type { CalendarProjectDeadline } from '../data/calendar-project-deadlines';
 import { formatDate } from '../utils/date';
@@ -25,6 +25,7 @@ export interface InheritedTodoWorkspaceOptions extends TodoWorkspaceViewOptions 
   onNavigate?: (level: WorkspaceHeaderHost['workspaceLevel']) => void;
   /** The caller mounts a separate Project surface and must suppress the internal Project route panel. */
   externalProjectSurface?: boolean;
+  saveCalendarDisplay?: (patch: CalendarDisplayPatch) => Promise<void>;
   readCalendarHistory?: (date: string) => Promise<DiaryHistory>;
   getDiarySource?: (date: string) => string | null;
   openDiarySource?: (path: string) => void;
@@ -223,7 +224,8 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
           readCalendarKeyEvents: options.readCalendarKeyEvents, readProjectDeadlines: options.readProjectDeadlines,
           onSelectProjectDeadline: options.onSelectProjectDeadline,
           showKeyEvents: settings.calendarMonthShowKeyEvents, showProjectDeadlines: settings.calendarProjectDeadlinesEnabled,
-          reviewLayers: settings.calendarReviewDisplayLayers,
+          reviewLayers: settings.calendarReviewDisplayLayers, hideOtherRecipients: settings.calendarHideOtherRecipients,
+          saveDisplay: options.saveCalendarDisplay,
         });
         mounted!.setCalendarMode(true, calendar.openCurrentDay, calendar.closeCurrentDay);
         calendar.update(mounted!.presenter.tasks()); calendar.show();
@@ -500,6 +502,10 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   const current = mounted;
   return { ...current, headerHost: host, openInbox, openHabits() { if (!habitPage) toggleHabitPage(); },
     activeDestination() { return habitPage ? 'habits' as const : isInbox() ? 'inbox' as const : host.workspaceLevel; },
+    applyCalendarDisplay(patch: CalendarDisplayPatch) {
+      Object.assign(settings, patch);
+      calendar?.applyDisplay(patch);
+    },
     async refreshDiarySources() {
     calendar?.dispose();
     calendar = undefined;

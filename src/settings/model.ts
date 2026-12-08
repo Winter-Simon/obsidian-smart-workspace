@@ -39,10 +39,11 @@ export type SmartMainlineBackgroundTextTone = "auto" | "dark" | "light";
 export type SmartTodoReminderChannel = "system" | "email" | "both";
 export type SmartMailProvider = "qq" | "netease163" | "netease126" | "custom";
 export type SmartMailSecurity = "ssl" | "starttls";
-export type CalendarColorKey = "keyEvent" | "normal" | "important" | "projectDeadline" | "routine";
+export type CalendarColorKey = "keyEvent" | "normal" | "important" | "projectDeadline" | "routine" | "reviewProject" | "reviewCompleted" | "reviewUnfinished";
 export type CalendarColorPreferences = Record<CalendarColorKey, string>;
 export const DEFAULT_CALENDAR_COLORS: CalendarColorPreferences = {
-  keyEvent: "#4d7afe", normal: "#8f9399", important: "#dcb732", projectDeadline: "#ff2e2e", routine: "#6d8875"
+  keyEvent: "#4d7afe", normal: "#8f9399", important: "#dcb732", projectDeadline: "#ff2e2e", routine: "#6d8875",
+  reviewProject: "#7b96b4", reviewCompleted: "#8f9399", reviewUnfinished: "#9299a3"
 };
 export function normalizeCalendarColors(value: unknown): CalendarColorPreferences {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -123,6 +124,7 @@ export interface SmartHomepageSettings {
   calendarWeekendEmphasis: number;
   calendarSplitRatio: number;
   calendarMonthShowKeyEvents: boolean;
+  calendarHideOtherRecipients: boolean;
   calendarReviewDisplayLayers: CalendarReviewLayer[];
   calendarMonthShowPastEvents: boolean;
   /** Include completed todos only in visible past Month Overview schedules. */
@@ -397,6 +399,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   calendarWeekendEmphasis: 10,
   calendarSplitRatio: 0.45,
   calendarMonthShowKeyEvents: true,
+  calendarHideOtherRecipients: false,
   calendarReviewDisplayLayers: normalizeCalendarReviewLayers(undefined),
   calendarMonthShowPastEvents: false,
   calendarMonthShowCompletedPastEvents: false,
@@ -433,8 +436,8 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   quickCaptureIdentityMode: "default",
   quickCaptureIdentityImagePath: "",
   quickCaptureOrganizationLabel: "",
-  globalFlashnoteShortcutEnabled: true,
-  globalFlashnoteShortcut: "Alt+Q",
+  globalFlashnoteShortcutEnabled: false,
+  globalFlashnoteShortcut: "",
   globalThoughtShortcutEnabled: true,
   globalThoughtShortcut: "Alt+Shift+W",
   focusDefaultMode: "last",

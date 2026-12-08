@@ -339,7 +339,7 @@
 .sws-p3-isolated .sws-p3-project-title { overflow:hidden; color:var(--text-normal); font-size:13px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
 .sws-p3-isolated .sws-p3-project-summary { color:var(--text-muted); font-size:10px; font-variant-numeric:tabular-nums; }
 .sws-p3-isolated .sws-p3-project-progress { display:block; height:4px; margin:0 0 9px 40px; overflow:hidden; border-radius:999px; background:var(--background-modifier-border); }
-.sws-p3-isolated .sws-p3-project-progress-fill { display:block; height:100%; border-radius:inherit; background:var(--interactive-accent); transition:width 160ms ease; }
+.sws-p3-isolated .sws-p3-project-progress-fill { display:block; height:100%; border-radius:inherit; background:var(--interactive-accent); transition:width var(--sws-feedback-duration,160ms) ease; }
 .sws-p3-isolated .sws-p3-project-task-list { display:flex; flex-direction:column; gap:3px; min-width:0; }
 .sws-p3-isolated .sws-p3-project-card .sws-p3-route-task { display:grid; grid-template-columns:22px minmax(0,1fr) auto auto 14px; gap:4px 6px; min-height:31px; padding:4px 6px; border-radius:6px; }
 .sws-p3-isolated .sws-p3-project-card .sws-p3-route-task:hover { background:var(--background-secondary,#f5f3f7); }
@@ -659,7 +659,7 @@
 /* Readonly task titles are real text visually; double click/right click edits. */
 .sws-p3-product-layout .sws-p3-child input.sws-r1-today-child-inline-title[readonly] {
   border-color:transparent; background:transparent; box-shadow:none;
-  cursor:grab; text-overflow:ellipsis; padding-inline:1px;
+  cursor:grab; caret-color:transparent; text-overflow:ellipsis; padding-inline:1px;
 }
 .sws-p3-product-layout.is-root-dragging .sws-p3-task > .sws-p3-child-list {
   display:none; transition:none;
@@ -1207,7 +1207,7 @@
 .sws-p3-isolated .sws-p3-project-identity { display:flex; flex:1; flex-direction:column; gap:2px; min-width:0; }
 .sws-p3-isolated .sws-p3-project-summary { color:var(--text-muted); font-size:10px; font-variant-numeric:tabular-nums; }
 .sws-p3-isolated .sws-p3-project-progress { display:block; height:4px; margin:0 0 9px 39px; overflow:hidden; border-radius:999px; background:var(--background-modifier-border); }
-.sws-p3-isolated .sws-p3-project-progress-fill { display:block; height:100%; border-radius:inherit; background:var(--interactive-accent); transition:width 150ms ease; }
+.sws-p3-isolated .sws-p3-project-progress-fill { display:block; height:100%; border-radius:inherit; background:var(--interactive-accent); transition:width var(--sws-feedback-duration,150ms) ease; }
 .sws-p3-isolated .sws-p3-project-content { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .sws-p3-isolated .sws-p3-project-card.is-target-project { border-color:var(--interactive-accent); }
 .sws-p3-isolated .sws-calendar-day-inspector .sws-calendar-inspector-header { display:flex; align-items:center; gap:10px; min-width:0; }
@@ -2598,7 +2598,7 @@ dialog.sws-p3-reminder-dialog {
 .sws-header-tool-slot:not(.is-open) .sws-sr-switch,
 .sws-header-tool-slot:not(.is-open) .sws-hb-weekbar > * { pointer-events: auto; }
 .sws-header-tool-slot:not(.is-open) > .sws-page-context > :is(.sws-sr-toolbar,.sws-hb-weekbar) { pointer-events:none; }
-.sws-header-tool-slot:not(.is-open) :is(.sws-header-calendar-navigation,.sws-sr-switch:first-child,.sws-hb-nav,.sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle) {
+.sws-header-tool-slot:not(.is-open) :is(.sws-project-v3-unified-header > .sws-project-v3-identity,.sws-header-calendar-navigation,.sws-sr-switch:first-child,.sws-hb-nav,.sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle) {
   margin-inline-end: calc(var(--sws-picker-width) + 12px);
 }
 .sws-header-page-group > button.sws-header-page-picker { position:relative; z-index:1; }
@@ -2662,4 +2662,49 @@ dialog.sws-p3-reminder-dialog {
 }
 .notice.sws-flashnote-diary-notice button {
   display:block; margin-top:6px; color:var(--text-normal); background:var(--background-secondary);
+}
+
+.smart-homepage-density-comfortable .sws-p3-isolated .sws-p3-project-card { padding:var(--smart-card-padding); }
+@media (prefers-reduced-motion:reduce) { .sws-p3-isolated .sws-p3-project-progress-fill { transition:none; } }
+
+.smart-homepage-root.smart-homepage-density-comfortable .sws-project-card-grid .sws-project-card.is-canonical-summary { padding:var(--smart-card-padding,19px); }
+@media (prefers-reduced-motion:no-preference) { .smart-homepage-root .sws-project-card-progress-fill { transition:width var(--sws-feedback-duration,200ms) ease; } }
+
+/* The list title is an action surface until the user explicitly starts editing. */
+.sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > button.sws-r1-card-body:hover:not(:focus-visible) {
+  border-color: transparent !important; outline: none !important; box-shadow: none !important;
+}
+.sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > input.sws-p3-inline-name:focus {
+  border: 1px solid var(--interactive-accent) !important; border-radius: 6px;
+  outline: none !important; box-shadow: none !important; padding-inline: 4px;
+}
+
+/* Right-side task properties share the project picker's quiet pointer feedback. */
+.sws-p3-isolated.sws-p3-product-layout .sws-p3-task-details :is(
+  .sws-p3-inspector-properties .sws-p3-date-property,
+  .sws-p3-inspector-properties .sws-p3-project-trigger,
+  .sws-p3-recurrence-row, .sws-p3-recurrence-trigger, .sws-p3-reminder-shortcut,
+  .sws-p3-type-toggle, .sws-r1-today-subtask-add, .sws-p3-inspector-importance,
+  .sws-focus-time-heading, .sws-focus-time-estimate button.sws-today-clock-toggle,
+  .sws-smart-focus-toggle, .sws-sf-strategy-trigger
+) {
+  --input-shadow: none;
+  --input-shadow-hover: none;
+  border: 0;
+  border-radius: var(--sws-p3-inspector-control-radius, 7px);
+  box-shadow: none;
+
+  &:not(:hover) { background: transparent; }
+  &.sws-smart-focus-toggle { padding: 6px 10px; }
+  &:hover:not(:disabled, [aria-disabled="true"], .is-readonly) {
+    background: var(--background-modifier-hover);
+    box-shadow: none;
+  }
+  &:focus:not(:focus-visible), &.sws-p3-date-property:focus-within {
+    outline: none;
+  }
+  &:focus-visible, &.sws-p3-date-property:has(> button:focus-visible) {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: -2px;
+  }
 }

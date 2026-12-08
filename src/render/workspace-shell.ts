@@ -41,11 +41,12 @@ export function ensureHomepageShell(plugin: WorkspaceHeaderHost, root: HTMLEleme
 }
 
 export function applyRootAppearance(plugin: Pick<WorkspaceHeaderHost, "settings">, el: HTMLElement): void {
+  el.removeClass("smart-homepage-density-compact", "smart-homepage-density-comfortable");
   el.addClass("smart-homepage-root", `smart-homepage-density-${plugin.settings.interfaceDensity}`);
   el.removeClass("sws-feedback-motion-off", "sws-feedback-motion-subtle", "sws-feedback-motion-moderate");
   const animation = plugin.settings.progressAnimationEnabled ? plugin.settings.feedbackAnimation : "off";
   el.addClass(`sws-feedback-motion-${animation}`);
-  el.style.setProperty("--sws-feedback-duration", `${plugin.settings.progressAnimationDuration}ms`);
+  el.style.setProperty("--sws-feedback-duration", plugin.settings.progressAnimationEnabled ? `${plugin.settings.progressAnimationDuration}ms` : "0ms");
   const homepageFont = plugin.settings.homepageFontFamily === "wenkai"
     ? '"SmartLXGWWenKai", "霞鹭文楷", "LXGW WenKai", KaiTi, sans-serif'
     : plugin.settings.homepageFontFamily === "obsidian"

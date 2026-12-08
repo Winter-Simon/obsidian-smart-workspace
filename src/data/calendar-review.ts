@@ -39,6 +39,8 @@ export function calendarReviewTodoRank(todo: { completed: boolean; important: bo
 }
 
 // The current workbench offers layers backed by its own diary and task projections.
-export function workspaceReviewLayers(value: unknown): CalendarReviewLayer[] {
-  return normalizeCalendarReviewLayers(value).filter(layer => layer !== "dayState" && layer !== "routine");
+export type WorkspaceReviewLayer = "keyEvents" | "important" | "project" | "completed" | "unfinished";
+export function workspaceReviewLayers(value: unknown): WorkspaceReviewLayer[] {
+  return normalizeCalendarReviewLayers(value).filter((layer): layer is WorkspaceReviewLayer =>
+    layer === "keyEvents" || layer === "important" || layer === "project" || layer === "completed" || layer === "unfinished");
 }

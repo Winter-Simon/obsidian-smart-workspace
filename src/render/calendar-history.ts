@@ -1,9 +1,9 @@
-import type { DiaryHistory } from "../data/diary";
+import type { WeekDiaryDay } from "../data/diary";
 import type { SmartHomepageSettings } from "../settings/model";
 import { stripThoughtDisplayOrdinal } from "./calendar-presentation";
 
 /** Original V1 reading presentation; no Todo, source mutation or data loading. */
-export function renderCalendarHistory(staging: HTMLElement, day: DiaryHistory, section: "record" | "reflection", thoughtExpansion: SmartHomepageSettings["calendarThoughtDefaultExpansion"]): void {
+export function renderCalendarHistory(staging: HTMLElement, day: Pick<WeekDiaryDay, "recordRaw" | "thoughts">, section: "record" | "reflection", thoughtExpansion: SmartHomepageSettings["calendarThoughtDefaultExpansion"]): void {
   if (section === "record") {
     const recordText = day.recordRaw.trim();
     const reading = staging.createDiv("sws-calendar-inspector-reading");

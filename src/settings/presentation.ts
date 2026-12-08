@@ -83,6 +83,7 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   calendarThoughtDefaultExpansion: tab("data", "calendar", "calendar"),
   calendarWeekendEmphasis: tab("data", "calendar", "calendar"),
   calendarSplitRatio: managed("appearance", "calendar", "calendar", "workspace-control", "兼容保留旧分隔比例；日详情固定栏使用约 70/30 布局。"),
+  calendarHideOtherRecipients: managed("workspace", "calendar", "calendar", "workspace-control", "在日历显示菜单中过滤提醒他人的待办。"),
   calendarMonthShowKeyEvents: managed("workspace", "calendar", "calendar", "workspace-control", "由月历顶部“显示”过滤条直接切换。"),
   calendarReviewDisplayLayers: managed("workspace", "calendar", "calendar", "workspace-control", "由回顾视角“显示”菜单选择预设和细项。"),
   calendarMonthShowPastEvents: managed("workspace", "calendar", "calendar", "workspace-control", "由月历顶部“显示”过滤条直接切换。"),

@@ -37,7 +37,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     // Measure the leading controls in their original toolbar. Keeping the nodes in
     // place preserves their event handlers, focus and popup anchors across routes.
     const leading = context.querySelector<HTMLElement>(
-      '.sws-header-calendar-navigation, .sws-sr-switch:first-child, .sws-hb-nav, .sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle');
+      '.sws-project-v3-unified-header > .sws-project-v3-identity, .sws-header-calendar-navigation, .sws-sr-switch:first-child, .sws-hb-nav, .sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle');
     const rect = context.getBoundingClientRect();
     const lead = leading?.getBoundingClientRect();
     const picker = trigger.getBoundingClientRect();

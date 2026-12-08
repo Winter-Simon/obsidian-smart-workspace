@@ -1188,24 +1188,17 @@ function findTodoMetaLine(lines: string[], startLine: number, field: string): nu
 
 /** Original diary Owner's narrow non-Todo read port. Does not consult sidecars,
  * load habits, reconcile task identities, create a file or invoke any writer. */
-export type DiaryHistory = Pick<WeekDiaryDay, "recordRaw" | "thoughts"> & { markdown?: string; keyEvents?: KeyEvent[] };
-export interface DiaryCalendarKeyEvents {
-  keyEvents: KeyEvent[];
-  hasRecord: boolean;
-}
+export interface DiaryCalendarKeyEvents { keyEvents: string[] }
+export interface DiaryHistory extends DiaryCalendarKeyEvents { markdown: string }
 
 /** Calendar's narrow month-cell projection. Reads only the Diary Owner's own Markdown;
  * never consults Todo sidecars, project task storage, or any writer. */
 export async function loadDiaryKeyEventsForDate(app: App, settings: SmartHomepageSettings, date: string): Promise<DiaryCalendarKeyEvents> {
   if (!parseDateOnly(date)) throw new Error("Invalid diary key-event date");
   const file = app.vault.getAbstractFileByPath(normalizePath(diaryDatePath(settings.diaryFolder, date)));
-  if (!(file instanceof TFile)) return { keyEvents: [], hasRecord: false };
+  if (!(file instanceof TFile)) return { keyEvents: [] };
   const content = await app.vault.read(file);
-  const hasRecord = extractSectionLines(content, settings.recordHeadings).some(line => line.trim().length > 0);
-  return {
-    keyEvents: parseKeyEvents(content),
-    hasRecord
-  };
+  return { keyEvents: parseKeyEvents(content).map(event => event.title) };
 }
 /** Save at the diary owner and return the committed display order. */
 export async function saveDiaryKeyEvent(app: App, settings: SmartHomepageSettings, date: string, input: string, edit?: KeyEventEdit): Promise<string[]> {
@@ -1254,15 +1247,13 @@ export async function saveDiaryKeyEvent(app: App, settings: SmartHomepageSetting
 export async function loadDiaryHistoryForDate(app: App, settings: SmartHomepageSettings, date: string): Promise<DiaryHistory> {
   if (!parseDateOnly(date)) throw new Error("Invalid diary history date");
   const file = app.vault.getAbstractFileByPath(normalizePath(diaryDatePath(settings.diaryFolder, date)));
-  if (!(file instanceof TFile)) return { recordRaw: "", thoughts: [], markdown: "" };
+  if (!(file instanceof TFile)) return { markdown: "", keyEvents: [] };
   const content = await app.vault.read(file);
   const markdown = removeLegacyTodoSection(content, settings.todoHeading)
     .replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
   return {
-    recordRaw: normalizeEditableSection(extractSectionLines(content, settings.recordHeadings)),
-    thoughts: parseThoughtSections(content, settings.thoughtHeadings),
     markdown,
-    keyEvents: parseKeyEvents(content)
+    keyEvents: parseKeyEvents(content).map(event => event.title)
   };
 }
 

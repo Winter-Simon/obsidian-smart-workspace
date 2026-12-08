@@ -1,8 +1,8 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
-import { PluginSettingTab, type SettingDefinitionItem, Setting, Notice, type App, type Plugin } from 'obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, Setting, Notice, setIcon, type App, type Plugin } from 'obsidian';
 import { DEFAULT_CALENDAR_COLORS, DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, normalizePlannerColumnWidth, type PlannerWeekdayKey, type SmartHomepageSettings, type CalendarColorKey, type LightSurfaceColorKey } from './model';
-import { workspaceReviewLayers, type CalendarReviewLayer } from '../data/calendar-review';
+import { workspaceReviewLayers } from '../data/calendar-review';
 import { mountTodoReminderSettings } from '../render/todo-reminder-panel';
 import type { InteractionTraceEvent } from '../data/interaction-trace';
 import { applyWorkspaceTypography, workspaceUiFont, WORKSPACE_FONT_DEFAULTS, WORKSPACE_FONT_FIELDS } from './workspace-typography';
@@ -49,14 +49,11 @@ const enums = {
 } as const;
 const openModes = { keep: '保留已有标签', 'replace-current': '替换当前标签', 'replace-all': '替换全部标签' } as const;
 const flagKeys = ['flashnoteEnabled', 'interactionTraceEnabled', 'habitAllowBackfill', 'openOnStartup', 'openWhenEmpty', 'hideMainWorkspaceRail', 'workspaceRibbonEnabled', 'workspaceFloatEnabled', 'workspaceFloatPinned', 'progressAnimationEnabled', 'plannerQueueCollapsed',
-  'calendarMonthShowKeyEvents', 'calendarProjectDeadlinesEnabled', 'projectGridAutoColumns'] as const;
-const reviewLabels: Partial<Record<CalendarReviewLayer, string>> = {
-  keyEvents: '关键事件', important: '已完成要事', project: '项目推进', completed: '其他完成事项',
-  unfinished: '未完成事项', record: '有实录',
-};
+  'calendarMonthShowKeyEvents', 'calendarProjectDeadlinesEnabled', 'calendarHideOtherRecipients', 'projectGridAutoColumns'] as const;
 const weekdays: Record<PlannerWeekdayKey, string> = { mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六', sun: '周日' };
 const colorKeys = ['accentColor', 'railFillColor', 'recordZeroColor'] as const;
-const calendarLabels: Record<CalendarColorKey, string> = { keyEvent: '关键事件', normal: '普通待办', important: '重要待办', projectDeadline: '项目截止', routine: '例行事项' };
+const calendarLabels: Record<CalendarColorKey, string> = { keyEvent: '关键事件', normal: '普通待办', important: '重要待办', projectDeadline: '项目截止', routine: '重复待办',
+  reviewProject: '已完成项目待办', reviewCompleted: '普通已完成待办', reviewUnfinished: '未完成事项' };
 const surfaceLabels: Record<LightSurfaceColorKey, string> = { canvas: '画布', surface: '卡片', secondary: '次级背景' };
 
 export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings> {
@@ -141,7 +138,13 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
   return result;
 }
 
-type ActiveSettingsCategory = 'flashnote' | 'navigation' | 'general' | 'appearance' | 'focus' | 'planner' | 'projects' | 'calendar' | 'mail' | 'data';
+type ActiveSettingsCategory = 'flashnote' | 'navigation' | 'general' | 'appearance' | 'focus' | 'planner' | 'projects' | 'calendar' | 'habits' | 'mail' | 'data';
+const settingsGroups: { label: string; pages: ActiveSettingsCategory[] }[] = [
+  { label: '工作台', pages: ['general', 'navigation', 'appearance'] },
+  { label: '任务与项目', pages: ['planner', 'projects', 'calendar', 'habits', 'mail'] },
+  { label: '记录与专注', pages: ['flashnote', 'focus'] },
+  { label: '数据与备份', pages: ['data'] },
+];
 
 const settingsPatchEntries = (value: unknown, prefix = ''): Array<[string, unknown]> => {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -163,6 +166,7 @@ const applySettingsDraft = (target: Record<string, unknown>, path: string, value
 };
 
 const activeSettingsCategories: { id: ActiveSettingsCategory; label: string; description: string }[] = [
+  { id: 'habits', label: '习惯', description: '历史打卡和补记' },
   { id: 'general', label: '通用', description: '控制工作台何时打开，以及如何处理已有标签。' },
   { id: 'navigation', label: '导航页', description: '页面入口和题头菜单顺序。' },
   { id: 'appearance', label: '外观', description: '字体、题头、界面密度、配色和动画反馈。' },
@@ -170,7 +174,7 @@ const activeSettingsCategories: { id: ActiveSettingsCategory; label: string; des
   { id: 'focus', label: '番茄钟', description: '智能专注全局策略、计时器外观与高级参数。' },
   { id: 'planner', label: '规划', description: '调整日期列宽和每日可用容量。' },
   { id: 'projects', label: '项目', description: '卡片布局与执行页正文。' },
-  { id: 'calendar', label: '日历', description: '月历显示、回顾层和事项配色。' },
+  { id: 'calendar', label: '日历', description: '月历与回顾的事项配色。' },
   { id: 'data', label: '数据目录', description: '日记和项目资料目录、完整备份和本地行为记录。' },
   { id: 'mail', label: '提醒', description: '连接邮箱、设置收件人和默认提醒方式。' },
 ];
@@ -178,7 +182,6 @@ const activeSettingsCategories: { id: ActiveSettingsCategory; label: string; des
 export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
   private reminder?: ReturnType<typeof mountTodoReminderSettings>;
   private reminderErrorObserver?: MutationObserver;
-  private indexCleanup: Array<() => void> = [];
   private activeCategory: ActiveSettingsCategory = 'general';
   private searchQuery = '';
   private readonly failedKeys = new Set<string>();
@@ -206,6 +209,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     this.read = read;
     this.save = save;
     this.flashnoteShortcutHost = flashnoteShortcutHost;
+    const previous = app.loadLocalStorage('smart-workspace-desktop.settings-page');
+    if (activeSettingsCategories.some(category => category.id === previous)) this.activeCategory = previous;
   }
   focusDiaryFolder(): void {
     this.containerEl.querySelector<HTMLInputElement>('[aria-label="日记目录"]')?.focus();
@@ -250,17 +255,24 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     this.updateSaveStatus();
     const shell = el.createDiv('sws-active-settings-shell');
     const nav = shell.createEl('nav', { cls: 'sws-active-settings-nav', attr: { 'aria-label': '设置分类' } });
+    const subnav = shell.createEl('nav', { cls: 'sws-settings-subnav', attr: { 'aria-label': '组内设置' } });
+    const choose = (category: ActiveSettingsCategory) => {
+      this.activeCategory = category;
+      this.app.saveLocalStorage('smart-workspace-desktop.settings-page', category);
+      this.searchQuery = search.value = '';
+      updateView();
+    };
+    const groupButtons = settingsGroups.map(group => {
+      const button = nav.createEl('button', { text: group.label, attr: { type: 'button' } });
+      button.onclick = () => choose(group.pages.includes(this.activeCategory) ? this.activeCategory : group.pages[0]);
+      return button;
+    });
     const content = shell.createDiv('sws-active-settings-content');
     const panes = new Map<ActiveSettingsCategory, HTMLElement>();
     const navButtons = new Map<ActiveSettingsCategory, HTMLButtonElement>();
     for (const category of activeSettingsCategories) {
-      const button = nav.createEl('button', { text: category.label, attr: { type: 'button' } });
-      button.addEventListener('click', () => {
-        this.activeCategory = category.id;
-        this.searchQuery = '';
-        search.value = '';
-        updateView();
-      });
+      const button = subnav.createEl('button', { text: category.label, attr: { type: 'button' } });
+      button.onclick = () => choose(category.id);
       navButtons.set(category.id, button);
       const pane = content.createDiv('sws-active-settings-pane');
       pane.dataset.category = category.id;
@@ -268,7 +280,6 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       button.setAttribute('aria-controls', pane.id);
       pane.setAttribute('role', 'region');
       pane.setAttribute('aria-label', category.label);
-      new Setting(pane).setName(category.label).setHeading().setClass('sws-active-settings-pane-title');
       panes.set(category.id, pane);
     }
     const noMatches = content.createDiv({ cls: 'sws-active-settings-no-match',
@@ -296,7 +307,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       let anyVisible = false;
       let connectionMatches = false, templateMatches = false;
       for (const row of Array.from(body.querySelectorAll<HTMLElement>('.sws-p3-reminder-row'))) {
-        row.hidden = !rowMatches(row, query);
+        row.hidden = !!row.closest('[data-unavailable=true]') || !rowMatches(row, query);
         if (!row.hidden) {
           connectionMatches ||= !!row.closest('.sws-p3-reminder-connection-group');
           templateMatches ||= !!row.closest('.sws-p3-reminder-template-settings');
@@ -336,6 +347,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         group.hidden = !headingMatch && !runtimeMatch && !group.querySelector('.sws-p3-reminder-row:not([hidden]),details:not([hidden]),button:not([hidden])');
       }
       for (const child of Array.from(body.children) as HTMLElement[]) {
+        if (child.dataset.unavailable === 'true') continue;
         if (child.matches('.sws-p3-reminder-group,details')) {
           anyVisible ||= !child.hidden;
         } else if (child.matches('.sws-p3-reminder-error,.sws-p3-reminder-status')) {
@@ -352,6 +364,14 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const updateView = () => {
       const query = this.searchQuery.trim().toLocaleLowerCase();
       el.classList.toggle('is-searching', Boolean(query));
+      const activeGroup = settingsGroups.find(group => group.pages.includes(this.activeCategory))!;
+      subnav.hidden = !!query || activeGroup.pages.length === 1;
+      settingsGroups.forEach((group, index) => {
+        const active = group === activeGroup && !query;
+        groupButtons[index].classList.toggle('is-current', active);
+        groupButtons[index].setAttribute('aria-current', active ? 'page' : 'false');
+      });
+      for (const [category, button] of navButtons) button.hidden = !activeGroup.pages.includes(category);
       let matches = 0;
       for (const category of activeSettingsCategories) {
         const pane = panes.get(category.id)!;
@@ -360,9 +380,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         let found = false;
         let group: HTMLElement | undefined;
         let groupMatch = false;
-        const body = pane.querySelector(':scope > .sws-setting-fields') ?? pane;
+        const body = pane;
         for (const child of Array.from(body.children)) {
-          if (child.matches('.sws-active-settings-pane-title,.sws-setting-sections')) continue;
+          if ((child as HTMLElement).dataset.unavailable === 'true') continue;
           if (child.matches('.setting-item-heading')) {
             group = child as HTMLElement;
             groupMatch = !!query && containsQuery(group.textContent ?? '', query);
@@ -460,9 +480,10 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     // SW-040: a transient advanced editor with an actual 60-unit SVG preview.
     // The preview is local to this settings tab; the FocusController never
     // receives simulated progress, and only committed values are persisted.
-    const focusPane = panes.get('focus')!;
-    if (this.smartFocusHost) mountStandaloneSmartFocusSettings(focusPane, current, this.smartFocusHost);
-    if (this.smartFocusHost) new Setting(focusPane).setName('计时器 · 外观与布局').setHeading();
+    const focusPage = panes.get('focus')!;
+    if (this.smartFocusHost) mountStandaloneSmartFocusSettings(focusPage, current, this.smartFocusHost);
+    const focusPane = focusPage.createDiv('sws-focus-appearance');
+    new Setting(focusPane).setName('番茄外观').setHeading();
     let preview = () => {};
     const addFocusFontSetting = (
       key: 'focusFontCjk' | 'focusFontNumeric', label: string, description: string,
@@ -479,7 +500,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         field.addOptions(options).setValue(presets.find(preset => preset.family === family)?.id ?? 'custom');
         field.selectEl.setAttribute('aria-label', label + '预设');
         field.onChange(value => {
-          if (value === 'custom') return;
+          if (customInput) customInput.hidden = value !== 'custom';
+          if (value === 'custom') { customInput?.focus(); return; }
           const preset = presets.find(item => item.id === value);
           if (!preset) return;
           family = preset.family;
@@ -492,6 +514,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         field.inputEl.maxLength = 180;
         field.inputEl.setAttribute('aria-label', label + '自定义字体');
         customInput = field.inputEl;
+        customInput.hidden = setting.controlEl.querySelector('select')?.value !== 'custom';
         field.inputEl.addEventListener('change', () => {
           family = normalizeFocusFontFamily(field.getValue(), fallback);
           field.setValue(family);
@@ -523,6 +546,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     let followTheme = current().focusOrbFollowTheme === true;
     let orbAppearance = normalizeFocusOrbAppearance(current().focusOrbAppearance);
     const previewSection = focusPane.createDiv({ cls: 'sws-focus-orb-preview-section' });
+    focusPane.firstElementChild?.after(previewSection);
     const previewHeader = previewSection.createDiv({ cls: 'sws-focus-orb-preview-heading' });
     previewHeader.createEl('strong', { text: '实时圆环预览' });
     previewHeader.createSpan({ text: '24:17 · 剩余 47% · 不影响真实计时' });
@@ -641,8 +665,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       new Setting(openingPane).setName(label).addDropdown(dropdown => dropdown.addOptions(openModes)
         .setValue(current()[key]).onChange(value => { void save({ [key]: value }); }));
     }
-    new Setting(openingPane).setName('习惯').setHeading();
-    new Setting(openingPane).setName('习惯 · 自由打卡').setDesc('开启后，所有习惯均可补打卡或修改有效计划日内的历史记录。记录保存在本库 .smart-workspace/habits/habits.json，未来日期不可打卡。').addToggle(toggle => toggle.setValue(current().habitAllowBackfill === true).onChange(value => { void save({habitAllowBackfill:value}); }));
+    new Setting(panes.get('habits')!).setName('允许补打卡').setDesc('可补记或修改有效计划日内的历史记录，未来日期不可打卡。').addToggle(toggle => toggle.setValue(current().habitAllowBackfill === true).onChange(value => { void save({habitAllowBackfill:value}); }));
     const navigationPane = panes.get('navigation')!;
     const flashnotePane = panes.get('flashnote')!;
     const appearancePane = panes.get('appearance')!;
@@ -751,18 +774,18 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       } catch { analysis.setDesc('行为记录读取失败，请检查库目录后重试。'); }
       finally { button.setDisabled(false); }
     }));
-    new Setting(appearancePane).setName('工作台题头').setHeading();
-    new Setting(appearancePane).setName('题头小字').addText(field => field
+    new Setting(appearancePane).setName('题头').setHeading();
+    new Setting(appearancePane).setName('副标题').addText(field => field
       .setValue(current().headerKicker).setPlaceholder('工作台').onChange(value => save({ headerKicker: value })));
     const titleText = [current().titlePrimary, current().titleSecondary].map(part => part.trim()).filter(Boolean).join(' ');
-    new Setting(appearancePane).setName('工作台标题').addText(field => {
+    new Setting(appearancePane).setName('标题').addText(field => {
       field.inputEl.maxLength = 161;
       field.setValue(titleText).setPlaceholder('Smart WorkSpace')
         .onChange(value => save({ titlePrimary: value, titleSecondary: '' }));
     });
     let imagePath: HTMLInputElement;
-    new Setting(appearancePane).setName('右侧插图').setDesc('从 Vault 选择已有图片；只保存相对路径。')
-      .addDropdown(field => field.addOptions({ default: '默认插图', custom: 'Vault 图片', hidden: '不显示' })
+    new Setting(appearancePane).setName('插图')
+      .addDropdown(field => field.addOptions({ default: '默认插图', custom: '库内图片', hidden: '不显示' })
         .setValue(current().brandingMode).onChange(value => save({ brandingMode: value as Settings['brandingMode'] })))
       .addText(field => {
         field.setValue(current().brandingImagePath).setPlaceholder('未选择 Vault 图片');
@@ -822,8 +845,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const shortcutStatus = shortcutHost?.globalFlashnoteShortcutStatus()
       ?? { enabled: false, supported: false, registered: false, accelerator: '' };
     const shortcutDescription = !current().flashnoteEnabled ? '闪念已关闭，快捷键暂停使用。' : !shortcutStatus.supported ? 'Focus Host 不可用或当前平台不支持全局快捷键。'
-      : shortcutStatus.registered ? '已由 Focus Host 注册。'
-      : shortcutStatus.enabled ? '已启用，但当前未注册。可以更换组合键或关闭。'
+      : !shortcutStatus.accelerator ? '尚未注册。先录入组合键，再打开右侧开关。'
+      : shortcutStatus.registered ? '此组合键已注册。'
+      : shortcutStatus.enabled ? '当前库未取得此组合键。多库同时打开时，请为每个库选择不同的键位。'
       : '已关闭。';
     const saveShortcut = async (update: () => Promise<boolean>) => {
       try {
@@ -835,19 +859,19 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     };
     const shortcutSetting = new Setting(flashnotePane)
       .setName('全局闪念快捷键')
-      .setDesc(shortcutDescription + ' 点击键位后按下组合键，Esc 取消。');
+      .setDesc(shortcutDescription);
     mountShortcutRecorder(shortcutSetting.controlEl, shortcutStatus.accelerator, current().flashnoteEnabled && !!shortcutHost && shortcutStatus.supported,
       async value => { if (shortcutHost) await saveShortcut(() => shortcutHost.updateGlobalFlashnoteShortcut(value)); });
     shortcutSetting.addToggle(field => {
       field.toggleEl.setAttribute('aria-label', '启用全局闪念快捷键');
-      field.setValue(shortcutStatus.enabled).setDisabled(!current().flashnoteEnabled || !shortcutHost || !shortcutStatus.supported);
+      field.setValue(shortcutStatus.enabled).setDisabled(!shortcutStatus.accelerator || !current().flashnoteEnabled || !shortcutHost || !shortcutStatus.supported);
       field.onChange(value => {
         if (shortcutHost) void saveShortcut(() => shortcutHost.setGlobalFlashnoteShortcutEnabled(value));
       });
     });
-    new Setting(appearancePane).setName('字体').setHeading();
-    for (const [key, label, description] of WORKSPACE_FONT_FIELDS) {
-      new Setting(appearancePane).setName(label).setDesc(description).addText(field => {
+    new Setting(appearancePane).setName('字体').setHeading().setDesc('输入格式："字体一","字体二"。从左到右匹配，留空继承。');
+    for (const [key, label] of WORKSPACE_FONT_FIELDS) {
+      new Setting(appearancePane).setName(label).addText(field => {
         field.setValue(key === 'workspaceUiFontFamily' ? workspaceUiFont(current()) : current()[key]);
         field.setPlaceholder('输入已安装的字体名称');
         field.inputEl.setAttribute('aria-label', label);
@@ -861,31 +885,68 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       field.onChange(value => save({ homepageFontSize: value }));
     });
     new Setting(appearancePane).setName('界面布局').setHeading();
-    new Setting(appearancePane).setName('界面密度').addDropdown(field => field.addOptions(enums.interfaceDensity)
+    new Setting(appearancePane).setName('卡片间距').addDropdown(field => field.addOptions(enums.interfaceDensity)
       .setValue(current().interfaceDensity).onChange(value => save({ interfaceDensity: value as Settings['interfaceDensity'] })));
     new Setting(appearancePane).setName('数量待办图标')
       .addDropdown(field => field.addOptions({ growth: '增长（默认）', ruler: '度量', gauge: '仪表' })
         .setValue(current().quantityTodoIcon)
         .onChange(value => save({ quantityTodoIcon: value as Settings['quantityTodoIcon'] })));
     new Setting(appearancePane).setName('工作台配色').setHeading();
+    const comparisons = appearancePane.createDiv('sws-palette-comparison');
+    const sample = (label: string, settings: Settings) => {
+      const pane = comparisons.createDiv('sws-palette-sample');
+      pane.createEl('strong', { text: label });
+      const frame = pane.createDiv('sws-palette-frame');
+      setIcon(frame.createSpan('sws-palette-rail'), 'calendar-days');
+      const card = frame.createDiv('sws-palette-card');
+      card.createEl('b', { text: '今日待办' });
+      const task = card.createDiv();
+      setIcon(task.createSpan(), 'circle-check');
+      task.createSpan({text: '整理项目资料'});
+      task.createEl('small', { text: '0', attr: { title: '已记录的零值' } });
+      const paint = (values: Settings) => {
+        const props = {canvas: values.lightSurfaceColors.canvas, card: values.lightSurfaceColors.surface,
+          secondary: values.lightSurfaceColors.secondary, accent: values.accentColor || 'var(--interactive-accent)',
+          rail: values.railFillColor || 'var(--background-secondary)', zero: values.recordZeroColor};
+        for (const [name, color] of Object.entries(props)) frame.style.setProperty('--preview-' + name, color);
+      };
+      paint(settings);
+      return paint;
+    };
+    sample('默认配色', DEFAULT_SETTINGS);
+    const repaint = sample('当前配色', current());
+    const saveColor = async (patch: ActiveWorkspaceSettingsPatch) => {
+      const saving = save(patch);
+      repaint(current());
+      await saving;
+      repaint(current());
+    };
     for (const [key, label, fallback] of [['accentColor', '强调色', DEFAULT_SETTINGS.accentColor], ['railFillColor', '导航栏颜色', '#e7e9e8']] as const) {
       new Setting(appearancePane).setName(label).addColorPicker(field => field.setValue(current()[key] || fallback)
-        .onChange(value => save({ [key]: value }))).addButton(field => field.setButtonText('跟随主题')
+        .onChange(value => saveColor({ [key]: value }))).addButton(field => field.setButtonText('跟随主题')
         .onClick(async () => { if (await save({ [key]: '' })) this.update(); }));
     }
     new Setting(appearancePane).setName('项目数据 · 零值标记色').setDesc('仅用于已记录的 0；未填写的日期保持空白。')
-      .addColorPicker(field => field.setValue(current().recordZeroColor || '#ba7832').onChange(value => save({ recordZeroColor: value })))
+      .addColorPicker(field => field.setValue(current().recordZeroColor || '#ba7832').onChange(value => saveColor({ recordZeroColor: value })))
       .addButton(field => field.setButtonText('恢复默认').onClick(async () => { if (await save({ recordZeroColor: '#ba7832' })) this.update(); }));
     for (const key of Object.keys(surfaceLabels) as LightSurfaceColorKey[]) {
-      new Setting(appearancePane).setName('浅色主题 · ' + surfaceLabels[key]).addColorPicker(field => field.setValue(current().lightSurfaceColors[key])
-        .onChange(value => save({ lightSurfaceColors: { [key]: value } })));
+      const row = new Setting(appearancePane).setName('浅色主题 · ' + surfaceLabels[key]);
+      row.addColorPicker(picker => {
+        picker.setValue(current().lightSurfaceColors[key])
+          .onChange(value => saveColor({ lightSurfaceColors: { [key]: value } }));
+        row.addButton(button => button.setButtonText('恢复默认').setTooltip('恢复' + surfaceLabels[key] + '的默认颜色')
+          .onClick(async () => {
+            const value = DEFAULT_SETTINGS.lightSurfaceColors[key];
+            picker.setValue(value);
+            await saveColor({ lightSurfaceColors: { [key]: value } });
+          }));
+      });
     }
     new Setting(appearancePane).setName('动效').setHeading();
-    new Setting(appearancePane).setName('启用反馈动效').addToggle(field => field.setValue(current().progressAnimationEnabled)
-      .onChange(value => save({ progressAnimationEnabled: value })));
-    new Setting(appearancePane).setName('反馈动效强度').addDropdown(field => field.addOptions(enums.feedbackAnimation)
-      .setValue(current().feedbackAnimation).onChange(value => save({ feedbackAnimation: value as Settings['feedbackAnimation'] })));
-    new Setting(appearancePane).setName('反馈动效时长（毫秒）').addSlider(field => {
+    new Setting(appearancePane).setName('启用反馈动效').setDesc('控制项目进度条过渡及完成反馈。').addToggle(field => field.setValue(current().progressAnimationEnabled)
+      .onChange(value => save({ progressAnimationEnabled: value, feedbackAnimation: value && current().feedbackAnimation === 'off' ? 'moderate' : current().feedbackAnimation })));
+
+    new Setting(appearancePane).setName('进度变化时长').addSlider(field => {
       field.setLimits(0, 1500, 10).setValue(current().progressAnimationDuration);
       showSliderValue(field, ' ms');
       field.onChange(value => save({ progressAnimationDuration: value }));
@@ -922,25 +983,17 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .addOptions({ 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' })
       .setValue(String(current().projectGridDensity))
       .onChange(value => save({ projectGridDensity: Number(value) as Settings['projectGridDensity'] })));
-    new Setting(calendarPane).setName('月历显示').setHeading();
-    for (const [key, label] of [['calendarMonthShowKeyEvents', '显示关键事件'], ['calendarProjectDeadlinesEnabled', '显示项目截止']] as const) {
-      new Setting(calendarPane).setName(label)
-        .setDesc(key === 'calendarMonthShowKeyEvents' ? '在月历展示日记中的关键事件。编辑事件时写入对应日期笔记的「关键事件」属性。' : '在月历展示项目的截止日期，日期在项目中修改。')
-        .addToggle(field => field.setValue(current()[key]).onChange(value => save({ [key]: value })));
-    }
-    new Setting(calendarPane).setName('日历回顾显示').setHeading();
-    const layers = new Set(current().calendarReviewDisplayLayers);
-    for (const [key, label] of Object.entries(reviewLabels) as [CalendarReviewLayer, string][]) {
-      new Setting(calendarPane).setName(label).addToggle(field => field.setValue(layers.has(key)).onChange(value => {
-        if (value) layers.add(key);
-        else layers.delete(key);
-        return save({ calendarReviewDisplayLayers: [...layers] });
-      }));
-    }
-    new Setting(calendarPane).setName('日历事项配色').setHeading();
-    for (const key of Object.keys(calendarLabels) as CalendarColorKey[]) {
-      new Setting(calendarPane).setName(calendarLabels[key]).addColorPicker(field => field.setValue(current().calendarColors[key])
-        .onChange(value => save({ calendarColors: { [key]: value } })));
+    const paletteHeader = new Setting(calendarPane).setName('事项').setHeading()
+      .setDesc('在日历顶部的「显示」菜单中选择要展示的事项。');
+    paletteHeader.controlEl.createSpan({ text: '颜色' });
+    for (const key of ['keyEvent', 'projectDeadline', 'normal', 'important', 'routine', 'reviewProject', 'reviewCompleted', 'reviewUnfinished'] as const) {
+      const row = new Setting(calendarPane).setName(calendarLabels[key]);
+      row.addColorPicker(field => {
+        field.setValue(current().calendarColors[key]).onChange(value => save({ calendarColors: { [key]: value } }));
+        const input = row.controlEl.querySelector('input[type=color]');
+        input?.setAttribute('data-color-key', key);
+        input?.setAttribute('aria-label', calendarLabels[key] + '颜色');
+      });
     }
     new Setting(calendarPane).setName('恢复日历默认配色').addButton(field => field.setButtonText('恢复默认').onClick(async () => {
       if (await save({ calendarColors: { ...DEFAULT_CALENDAR_COLORS } })) this.update();
@@ -957,98 +1010,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       panes.get('mail')!.createDiv({ cls: 'sws-active-settings-empty',
         text: '邮件提醒服务尚未初始化；请检查插件加载状态。' });
     }
-    for (const category of ['appearance', 'focus'] as const) {
-      const pane = panes.get(category)!;
-      const selector = ':scope > .setting-item-heading:not(.sws-active-settings-pane-title), .sws-sf-section > .sws-sf-line > h4, .sws-focus-orb-preview-heading > strong, .sws-focus-orb-advanced > summary';
-      const groups = Array.from(pane.querySelectorAll<HTMLElement>(selector));
-      if (groups.length < 2) continue;
-      const title = pane.querySelector('.sws-active-settings-pane-title')!;
-      const fields = pane.createDiv('sws-setting-fields');
-      for (const row of Array.from(pane.children)) {
-        if (row !== title && row !== fields) fields.append(row);
-      }
-      pane.addClass('sws-settings-with-index');
-      const sections = pane.createEl('nav', {cls:'sws-setting-sections', attr:{'aria-label': pane.getAttribute('aria-label') + '分组'}});
-      title.before(sections);
-      const toggle = sections.createEl('button', { text: '目录', cls: 'sws-section-toggle',
-        attr: { type: 'button', 'aria-label': '分组目录', 'aria-expanded': 'false' } });
-      const menu = sections.createDiv('sws-section-menu');
-      menu.hidden = true;
-      const setOpen = (open: boolean) => {
-        menu.hidden = !open;
-        toggle.setAttribute('aria-expanded', String(open));
-      };
-      toggle.onclick = () => setOpen(menu.hidden);
-      sections.onkeydown = event => {
-        if (event.key === 'Escape' && !menu.hidden) {
-          event.preventDefault();
-          event.stopPropagation();
-          setOpen(false);
-          toggle.focus();
-        }
-      };
-      sections.addEventListener('focusout', event => {
-        if (!sections.contains(event.relatedTarget as Node | null)) setOpen(false);
-      });
-      let clickedAnchor: { element: HTMLElement; top: number } | undefined;
-      const entries = groups.map((heading, index) => {
-        const name = heading.textContent.trim();
-        const jump = menu.createEl('button', {text:name, attr:{type:'button','aria-label':'跳到' + name}});
-        // The resource editor rebuilds its headings after a catalog edit.
-        const target = () => heading.isConnected ? heading : Array.from(fields.querySelectorAll<HTMLElement>('.sws-sf-section h4')).find(h => h.textContent === name);
-        jump.onclick = () => {
-          const anchor = target();
-          if (!anchor) return;
-          if (anchor.parentElement?.instanceOf(HTMLDetailsElement)) anchor.parentElement.open = true;
-          setOpen(false);
-          anchor.tabIndex = -1;
-          anchor.focus({preventScroll:true});
-          anchor.scrollIntoView({block:'start', behavior:'instant'});
-          clickedAnchor = { element: anchor, top: anchor.getBoundingClientRect().top };
-          select(jump);
-        };
-        if (index === 0) jump.setAttribute('aria-current','location');
-        return { jump, target };
-      });
-      const select = (button: HTMLElement) => {
-        if (button.hasAttribute('aria-current')) return;
-        sections.querySelector('[aria-current]')?.removeAttribute('aria-current');
-        button.setAttribute('aria-current','location');
-      };
-      // The settings dialog can live in its own Obsidian window.
-      const doc = pane.ownerDocument;
-      let frame = 0;
-      const onScroll = () => {
-        if (pane.hidden || el.classList.contains('is-searching') || frame) return;
-        frame = doc.defaultView!.requestAnimationFrame(() => {
-          frame = 0;
-          // A short last section cannot scroll all the way up to the sticky index.
-          if (clickedAnchor?.element.isConnected && Math.abs(clickedAnchor.element.getBoundingClientRect().top - clickedAnchor.top) < 1) return;
-          clickedAnchor = undefined;
-          const top = sections.getBoundingClientRect().top + 8;
-          let active = entries[0];
-          for (const entry of entries) {
-            const anchor = entry.target();
-            if (anchor && anchor.getBoundingClientRect().top <= top) active = entry;
-          }
-          select(active.jump);
-        });
-      };
-      const closeOutside = (event: PointerEvent) => {
-        if (!menu.hidden && !sections.contains(event.target as Node)) setOpen(false);
-      };
-      doc.addEventListener('pointerdown', closeOutside, true);
-      doc.addEventListener('scroll', onScroll, true);
-      this.indexCleanup.push(() => {
-        doc.removeEventListener('pointerdown', closeOutside, true);
-        doc.removeEventListener('scroll', onScroll, true);
-        if (frame) doc.defaultView!.cancelAnimationFrame(frame);
-      });
-    }
     updateView();
   }
   private disposeControls(): void {
-    for (const dispose of this.indexCleanup.splice(0)) dispose();
     this.reminderErrorObserver?.disconnect();
     this.reminderErrorObserver = undefined;
     this.reminder?.dispose();

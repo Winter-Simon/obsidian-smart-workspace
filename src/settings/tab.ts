@@ -806,7 +806,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.addPhraseEditor(options, "浮记提醒词库", "每次按本地顺序轮换。", "flashnoteReportPhrases", DEFAULT_SETTINGS.flashnoteReportPhrases);
     });
     this.section(parent, "global-flashnote-shortcut", "全局闪念快捷键", "在其他程序前台时直接唤出浮记小窗。", (section) => {
-      const shortcut = this.createSetting(section, "快捷键组合", "使用修饰键与一个主键，例如 Alt+Q 或 Ctrl+Alt+F。", "globalFlashnoteShortcut");
+      const shortcut = this.createSetting(section, "快捷键组合", "首次使用请自行设置组合键并启用，例如 Ctrl+Alt+F。", "globalFlashnoteShortcut");
       let inputValue = this.plugin.settings.globalFlashnoteShortcut;
       shortcut.addText((input) => {
         input.setValue(inputValue);

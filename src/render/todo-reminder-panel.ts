@@ -167,7 +167,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   let globalSubjectDraft = service.snapshot().settings.subjectTemplate ?? DEFAULT_REMINDER_SUBJECT;
   let globalTemplateChanged = false;
   let globalTemplateRevision = 0;
-  const globalRow = line('全局邮件提醒');
+  const globalRow = line('启用 SMTP 邮件提醒');
   const globalEnabled = create(globalRow, 'input'); globalEnabled.type = 'checkbox'; globalEnabled.setAttribute('aria-label', '启用全局邮件提醒');
   const systemGlobalRow = line('全局系统通知');
   const systemGlobalEnabled = create(systemGlobalRow, 'input'); systemGlobalEnabled.type = 'checkbox';
@@ -228,8 +228,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   credential.placeholder = '更换授权码时填写；留空保留已保存的授权码';
   const providerHelp = create(connectionPrimary, 'p', 'sws-p3-reminder-provider-help');
   const connectionMeta = create(connectionPrimary, 'p', 'sws-p3-reminder-connection-meta');
-  connectionPrimary.prepend(connectionMeta, defaultRecipientInput.parentElement!, sender.parentElement!,
-    selfSenderName.parentElement!, otherSenderName.parentElement!);
+  connectionPrimary.prepend(providerRow, sender.parentElement!, credential.parentElement!);
+  sender.placeholder = '例如 name@example.com';
   const connectionActions = create(body, 'div', 'sws-p3-reminder-settings-actions');
   const saveSmtp = create(connectionActions, 'button', 'mod-cta', '保存邮箱配置'); saveSmtp.type = 'button';
   const testConnection = create(connectionActions, 'button', '', '发送测试邮件'); testConnection.type = 'button';
@@ -264,11 +264,11 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     return section;
   };
   disclosure(advanced, '高级 SMTP 参数', 'settings');
-  const connectionGroup = group('邮箱连接', [note, connectionPrimary, advanced, connectionActions, error],
+  const connectionGroup = group('验证发件邮箱', [note, connectionPrimary, advanced, connectionActions, error],
     'sws-p3-reminder-connection-group');
   const runtimeNote = create(body, 'p', 'sws-p3-reminder-runtime-note',
     '提醒在桌面端 Obsidian 运行时发送。退出期间到期的提醒会记为已错过，可从发送记录手动补发。');
-  const channelGroup = group('默认提醒方式', [globalRow, systemGlobalRow, runtimeNote], 'sws-p3-reminder-channels');
+  const channelGroup = group('提醒方式', [globalRow, runtimeNote, systemGlobalRow], 'sws-p3-reminder-channels');
   const contactsFold = create(body, 'details', 'sws-p3-reminder-settings-fold');
   const contactsStatus = disclosure(contactsFold, '联系人管理', 'users');
   const contactsContent = create(contactsFold, 'div', 'sws-p3-reminder-settings-fold-content');
@@ -289,9 +289,14 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const option = create(scenario, 'option', '', label); option.value = value;
   }
   references.append(preview);
-  const settingsGroups = [connectionGroup, channelGroup, contactsFold, templatesFold];
+  const deliveryGroup = group('发件设置', [defaultRecipientInput.parentElement!, selfSenderName.parentElement!, otherSenderName.parentElement!]);
+  const saveDelivery = create(deliveryGroup, 'button', '', '保存发件设置');
+  saveDelivery.type = 'button';
+  saveDelivery.onclick = () => saveSmtp.click();
+  const settingsGroups = [channelGroup, connectionGroup, deliveryGroup, contactsFold, templatesFold];
   const stopDisclosureMotion: (() => void)[] = [];
   if (settingsOnly) {
+    body.append(...settingsGroups);
     for (const node of [dateRow, timeRow, saveDate, clearDate, systemRow, taskRow,
       contactRow, subjectRow, templateRow, saveTemplate, previewButton, history]) detached.append(node);
   } else {
@@ -559,6 +564,12 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const canTest = connection.state === 'needs-test' || connection.state === 'connected';
     testConnection.disabled = smtpDirty || configurationSaving || connectionTesting || !canTest;
     saveSmtp.disabled = configurationSaving || (!smtpDirty && !namesDirty);
+    if (settingsOnly) {
+      connectionGroup.dataset.unavailable = String(!data.settings.enabled);
+      for (const section of [deliveryGroup, contactsFold, templatesFold])
+        section.dataset.unavailable = String(!data.settings.enabled || connection.state !== 'connected');
+      saveDelivery.disabled = saveSmtp.disabled;
+    }
     globalEnabled.checked = data.settings.enabled;
     systemGlobalEnabled.checked = data.settings.systemNotificationsEnabled;
     if (!enabledChanged) enabledDraft = override?.enabled ?? true;

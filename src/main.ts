@@ -608,6 +608,8 @@ export default class SmartHomepagePlugin extends Plugin {
       : null;
     this.globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(shortcutRuntime);
     this.globalFocusShortcut = new GlobalFlashnoteShortcutController(shortcutRuntime);
+    // A renderer reload can bypass the plugin unload hook while Electron retains the OS registration.
+    this.registerDomEvent(window, "pagehide", () => this.globalFlashnoteShortcut.disable());
     this.registerGlobalFlashnoteShortcut();
     this.registerGlobalFocusShortcut();
     this.runBackground("focus-host-flashnote-prewarm", async active => {
@@ -857,6 +859,8 @@ export default class SmartHomepagePlugin extends Plugin {
       Platform.isWin ? resolveElectronGlobalShortcut() : null
     );
     this.globalThoughtShortcut = new GlobalFlashnoteShortcutController(this.thoughtDesktop ? resolveElectronGlobalShortcut() : null);
+    // A renderer reload can bypass the plugin unload hook while Electron retains the OS registration.
+    this.registerDomEvent(window, "pagehide", () => this.globalFlashnoteShortcut.disable());
     this.registerGlobalFlashnoteShortcut();
     this.registerGlobalFocusShortcut();
     this.registerGlobalThoughtShortcut();
@@ -3526,12 +3530,12 @@ export default class SmartHomepagePlugin extends Plugin {
     // A manual recovery may carry a non-flashnote target. Never route that
     // draft into the flashnote modal, which would silently write it to the
     // wrong canonical owner. Keep the pending target on disk and let the next
-    // Alt+Q retry reopen the Quick Capture selector.
+    // retry via the configured shortcut reopen the Quick Capture selector.
     if (target === "flashnote") {
       new Notice(errorMessage || "⚠ 浮记小窗不可用，已打开安全回退输入框。", 7000);
       this.openFlashnoteModal(undefined, initialValue, pendingToken, source);
     } else {
-      new Notice(`⚠ ${target === "todo" ? "待办" : "实录"}小窗不可用，原文已保留；重新按 Alt+Q 可继续。`, 8000);
+      new Notice(`⚠ ${target === "todo" ? "待办" : "实录"}小窗不可用，原文已保留。重新打开闪念即可继续。`, 8000);
     }
   }
 
@@ -3549,7 +3553,7 @@ export default class SmartHomepagePlugin extends Plugin {
       new Notice("⚠ 输入窗口异常退出，原文已保留并打开安全回退输入框。", 8000);
       this.openFlashnoteModal(undefined, draft.value, draft.token, "recovery");
     } else {
-      new Notice(`⚠ 输入窗口异常退出，${draft.target === "todo" ? "待办" : "实录"}原文已保留；重新按 Alt+Q 可继续。`, 8000);
+      new Notice(`⚠ 输入窗口异常退出，${draft.target === "todo" ? "待办" : "实录"}原文已保留。重新打开闪念即可继续。`, 8000);
     }
   }
 
@@ -6324,8 +6328,8 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.mailSmtpPort = this.clampSetting(settings.mailSmtpPort, 1, 65535, DEFAULT_SETTINGS.mailSmtpPort);
     settings.mailSmtpSecurity = settings.mailSmtpSecurity === "starttls" ? "starttls" : "ssl";
     settings.mailSmtpUsername = String(settings.mailSmtpUsername ?? "").trim();
-    settings.globalFlashnoteShortcutEnabled = settings.globalFlashnoteShortcutEnabled !== false;
-    settings.globalFlashnoteShortcut = normalizeGlobalShortcut(String(settings.globalFlashnoteShortcut ?? "")) ?? DEFAULT_SETTINGS.globalFlashnoteShortcut;
+    settings.globalFlashnoteShortcut = normalizeGlobalShortcut(String(settings.globalFlashnoteShortcut ?? "")) ?? "";
+    settings.globalFlashnoteShortcutEnabled = settings.globalFlashnoteShortcutEnabled === true && !!settings.globalFlashnoteShortcut;
     settings.globalThoughtShortcutEnabled = settings.globalThoughtShortcutEnabled !== false;
     settings.globalThoughtShortcut = normalizeGlobalShortcut(String(settings.globalThoughtShortcut ?? "")) ?? DEFAULT_SETTINGS.globalThoughtShortcut;
     settings.focusDefaultMode = (["classic", "pomodoro", "stopwatch", "last"].includes(String(settings.focusDefaultMode)) ? settings.focusDefaultMode : DEFAULT_SETTINGS.focusDefaultMode);
@@ -6518,9 +6522,16 @@ export default class SmartHomepagePlugin extends Plugin {
 
   private registerModalOpacity(): void {
     const workspace = this.app.workspace;
-    this.modalDocuments.add(workspace.rootSplit.doc);
-    workspace.iterateAllLeaves(leaf => { this.modalDocuments.add(leaf.getContainer().doc); });
+    this.modalDocuments.add(workspace.containerEl.ownerDocument);
     this.applyModalOpacity();
+    workspace.onLayoutReady(() => {
+      if (!this.backgroundTasks.active) return;
+      workspace.iterateAllLeaves(leaf => {
+        const doc = leaf.getContainer()?.doc;
+        if (doc) this.modalDocuments.add(doc);
+      });
+      this.applyModalOpacity();
+    });
     this.registerEvent(workspace.on("window-open", win => {
       this.modalDocuments.add(win.doc);
       win.doc.body.style.setProperty("--sws-modal-opacity", `${this.settings.modalOpacity}%`);
