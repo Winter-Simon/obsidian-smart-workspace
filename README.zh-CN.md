@@ -4,9 +4,34 @@
 
 Smart WorkSpace 是 Windows 版 Obsidian 里的个人工作台。把一项待办拖进本周的安排，到那天从「今日」打开它，点任务旁的播放键开始专注。项目资料、习惯打卡和随手记下的想法，也都能在这个工作台里找到。
 
-![今日工作台，左侧是「整理读书会提纲」，右侧显示讨论问题、计划日期和专注时长](docs/images/today.png)
+![今日待办、项目进度和悬浮番茄钟](docs/images/showcase/overview.webp)
 
-*「今日」页面的示例数据。选中任务可查看子待办、计划日期和专注记录。*
+*新版字体预览，画面来自独立演示库。*
+
+<details>
+<summary>桌面工作台功能图集</summary>
+
+### 全局闪念
+
+![全局闪念](docs/images/showcase/capture.webp)
+
+### 日历待办
+
+![日历待办](docs/images/showcase/calendar.webp)
+
+### 邮件提醒
+
+![邮件提醒](docs/images/showcase/reminders.webp)
+
+### 番茄钟与智能专注
+
+![番茄钟与智能专注](docs/images/showcase/focus.webp)
+
+### 项目管理
+
+![项目管理](docs/images/showcase/projects.webp)
+
+</details>
 
 ## 从本周计划到完成一项任务
 

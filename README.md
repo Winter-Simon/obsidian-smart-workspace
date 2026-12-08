@@ -4,9 +4,44 @@
 
 A personal workspace for Obsidian on Windows. Drag an unscheduled task onto your week, open it in **Today** when it is time to work, and start a focus session from the task itself. Projects, habits and daily notes share the same workspace.
 
-![Today view with a reading group outline on the left and its discussion questions, planned date and focus time on the right](docs/images/today.png)
+![Today’s task list, project progress and floating Pomodoro timer](docs/images/showcase/overview.webp)
 
-*Today view with example data. The play button starts a focus session for the selected task.*
+*Preview of the upcoming typography with fictional data from a demo vault.*
+
+<details>
+<summary>Desktop feature gallery</summary>
+
+### Global quick capture
+
+![Global quick capture](docs/images/showcase/capture.webp)
+
+Press Alt+Q to capture a thought and append it to your daily note.
+
+### Calendar tasks
+
+![Calendar tasks](docs/images/showcase/calendar.webp)
+
+Scan the month, then open a date to see its tasks and linked projects.
+
+### Email reminders
+
+![Email reminders](docs/images/showcase/reminders.webp)
+
+Choose when to be reminded and preview the email before sending through your configured SMTP account.
+
+### Pomodoro and Smart Focus
+
+![Pomodoro and Smart Focus](docs/images/showcase/focus.webp)
+
+Start a focus timer from a task and choose the focus policy for that task.
+
+### Project management
+
+![Project management](docs/images/showcase/projects.webp)
+
+Compare deadlines and progress, then open a project to work through its tasks.
+
+</details>
 
 ## From a weekly plan to a finished task
 
