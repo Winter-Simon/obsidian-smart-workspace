@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-const sandbox = await fs.mkdtemp(join(tmpdir(), 'sws-reinstall-'));
+const sandbox = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'sws-reinstall-'));
 const profile = process.env.LOCALAPPDATA;
 try {
   const bundle = join(sandbox, 'environment.cjs');

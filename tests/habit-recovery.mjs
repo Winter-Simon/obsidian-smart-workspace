@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 test('habit check-ins survive an interrupted write and restore from a closed backup', async t => {
-  const root = await fs.mkdtemp(join(tmpdir(), 'sws-habit-recovery-'));
+  const root = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'sws-habit-recovery-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const bundle = join(root, 'habits.cjs');
   const compiled = await build({
