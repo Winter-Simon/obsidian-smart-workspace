@@ -36,8 +36,9 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
     return button;
   };
   const root = create(parent, 'div', 'sws-p3-recurrence');
-  const toggle = makeButton(root, 'sws-p3-property sws-p3-recurrence-row');
-  fillInspectorHeading(create(toggle, 'span'), '重复', 'repeat');
+  const row = create(root, 'div', 'sws-p3-property sws-p3-recurrence-row');
+  fillInspectorHeading(create(row, 'span'), '重复', 'repeat');
+  const toggle = makeButton(row, 'sws-p3-recurrence-trigger');
   const toggleLabel = create(toggle, 'span', 'sws-p3-recurrence-value');
   const status = create(root, 'span', 'sws-p3-recurrence-status');
   status.setAttribute('role', 'status');

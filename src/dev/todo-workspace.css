@@ -856,14 +856,7 @@
 .sws-p3-recurrence { min-width:0; }
 .sws-p3-recurrence .sws-p3-property { grid-template-columns:max-content minmax(0,1fr); }
 .sws-p3-recurrence :is(.sws-p3-recurrence-field,.sws-p3-recurrence-week-row)[hidden] { display:none; }
-.sws-p3-task-details .sws-p3-recurrence > button.sws-p3-recurrence-row {
-  width:100%; min-width:0; height:auto; min-height:32px; padding:0 10px;
-  border:0; border-radius:var(--sws-p3-inspector-control-radius,7px); background:transparent; box-shadow:none;
-  text-align:start; font-family:inherit; font-size:var(--sws-task-meta-type,12px); cursor:pointer;
-}
-.sws-p3-recurrence-row:hover:not([aria-disabled="true"]) .sws-p3-recurrence-value { color:var(--text-normal); }
-.sws-p3-recurrence-row:focus-visible { outline:2px solid var(--interactive-accent); outline-offset:-2px; }
-.sws-p3-recurrence-row[aria-disabled="true"] { cursor:progress; }
+.sws-p3-recurrence-row > .sws-p3-recurrence-trigger[aria-disabled="true"] { cursor:progress; }
 .sws-p3-recurrence-status { position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; }
 .sws-p3-recurrence-reveal { display:grid; grid-template-rows:1fr; }
 .sws-p3-recurrence-reveal[data-open="false"] { grid-template-rows:0fr; opacity:0; visibility:hidden; }
@@ -2690,7 +2683,7 @@ dialog.sws-p3-reminder-dialog {
 .sws-p3-isolated.sws-p3-product-layout .sws-p3-task-details :is(
   .sws-p3-inspector-properties .sws-p3-date-property,
   .sws-p3-inspector-properties .sws-p3-project-trigger,
-  .sws-p3-recurrence-row, .sws-p3-recurrence-trigger, .sws-p3-reminder-shortcut,
+  .sws-p3-recurrence-trigger, .sws-p3-reminder-shortcut,
   .sws-p3-type-toggle, .sws-r1-today-subtask-add, .sws-p3-inspector-importance,
   .sws-focus-time-heading, .sws-focus-time-estimate button.sws-today-clock-toggle,
   .sws-smart-focus-toggle, .sws-sf-strategy-trigger
