@@ -22,7 +22,7 @@ export async function closeProject(app: App, settings: SmartHomepageSettings, pr
   if (!Number.isFinite(dateOnlyOrdinal(date))) throw new Error("结项日期无效。");
   if (fenced && !sharedMachineJournalEnabled(app.vault.adapter)) throw new Error("Project close requires shared Journal");
   if (fenced && ["invalid-sidecar", "sidecar-conflict"].includes(project.legacyReadOnly?.reason ?? "")) throw new Error("Project owner requires review before closing");
-  if (!fenced && (!project.completionEligible || project.completed || project.abolished || project.lifecycleState === "establishing")) throw new Error("项目结项条件已变化，请重新检查。");
+  if (!fenced && (!project.completionEligible || project.completed || project.abolished)) throw new Error("项目结项条件已变化，请重新检查。");
   const read = async (rawPath: string): Promise<{ path: string; content: string | null }> => {
     const path = normalizePath(rawPath.trim());
     if (!path || !path.endsWith(".md")) throw new Error("结项目标必须是 Markdown 文件。");
@@ -40,8 +40,8 @@ export async function closeProject(app: App, settings: SmartHomepageSettings, pr
   const retry = fenced && frontmatter['完成情况'] === true && frontmatter['状态'] === '已完成' && Number.isFinite(dateOnlyOrdinal(completedDate));
   const hasPlanConditions = project.sidecar?.progressPlan?.members.some(member => member.requiredForCompletion);
   const completionEligible = project.completionEligible || Boolean(checkProgressPlan && hasPlanConditions && project.completionConditionTotal === 0);
-  if (!retry && (frontmatter["完成情况"] === true || ["已完成", "废止", "立项中"].includes(String(frontmatter["状态"])))) throw new Error("项目状态已变化，请重新打开后结项。");
-  if (fenced && !retry && ((!completionEligible && !phaseOneEvaluation) || project.completed || project.abolished || project.lifecycleState === 'establishing')) throw new Error('项目结项条件已变化，请重新检查。');
+  if (!retry && (frontmatter["完成情况"] === true || ["已完成", "废止"].includes(String(frontmatter["状态"])))) throw new Error("项目状态已变化，请重新打开后结项。");
+  if (fenced && !retry && ((!completionEligible && !phaseOneEvaluation) || project.completed || project.abolished)) throw new Error('项目结项条件已变化，请重新检查。');
   if (retry) date = completedDate;
   if (fenced && project.hasPersistentId && frontmatter['项目ID'] !== project.stableId) throw new Error('Project identity changed before close');
   if (retry && !frontmatter['项目ID']) throw new Error('Completed Project identity requires historical review');

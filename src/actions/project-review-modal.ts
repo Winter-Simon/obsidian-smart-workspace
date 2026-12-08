@@ -7,8 +7,6 @@ import type { ProjectItem } from "../data/projects";
 import { cumulativeQuotaRecommendation, incompleteChecklistCandidates, type ProjectReviewSelection } from "../data/project-review";
 import { addModalActions, createButton, createModalHeader, createModalSection } from "../ui/primitives";
 
-export interface ProjectEstablishmentResult { metrics: NumericMetricDefinition[]; checklistTitles: string[]; }
-
 export class ProjectReviewModal extends Modal {
   private selected = new Set<string>();
   private adHocTitle = "";
@@ -289,60 +287,6 @@ export class ProjectMetricEditModal extends Modal {
         cls: "smart-workspace-modal-error"
       });
     }
-  }
-}
-
-export class ProjectEstablishmentModal extends Modal {
-  private metrics: NumericMetricDefinition[];
-  private selectedMetricId = "";
-  private checklistTitles: string[];
-  private submitted = false;
-  constructor(app: App, private project: ProjectItem, private onSubmit: (value: ProjectEstablishmentResult) => Promise<void> | void) {
-    super(app); this.metrics = project.metrics.map((metric) => ({ ...metric, window: { ...metric.window } })); this.selectedMetricId = this.metrics[0]?.id ?? ""; this.checklistTitles = project.projectTodos.filter((task) => task.completionCondition).map((task) => task.text);
-  }
-  onOpen(): void { this.modalEl.addClass("smart-workspace-modal", "sws-project-review-modal", "sws-project-establishment-modal"); this.render(); }
-  private render(): void {
-    this.contentEl.empty(); createModalHeader(this.contentEl, { title: "立项审议", meta: this.project.name, description: "至少设置一个必要数值指标或一个结项清单项，方可完成立项。" });
-    const selector = new Setting(this.contentEl).setName("指标");
-    selector.addDropdown((dropdown) => {
-      if (!this.metrics.length) dropdown.addOption("", "尚未添加指标");
-      for (const metric of this.metrics) {
-        dropdown.addOption(metric.id, metric.name || "未命名指标");
-      }
-      dropdown.setValue(this.selectedMetricId).onChange((value) => { this.selectedMetricId = value; this.render(); });
-    }).addButton((button) => button.setButtonText("＋ 新建指标").onClick(() => {
-      const metric = defaultMetric(); this.metrics.push(metric); this.selectedMetricId = metric.id; this.render();
-    }));
-    const selected = this.metrics.find((metric) => metric.id === this.selectedMetricId);
-    if (selected) {
-      const card = this.contentEl.createDiv("sws-project-review-metric");
-      renderMetricEditorForm(card, selected, () => this.render());
-      createButton(card, { text: "移除当前指标", onClick: () => {
-        const index = this.metrics.findIndex((metric) => metric.id === selected.id);
-        this.metrics.splice(index, 1);
-        this.selectedMetricId = this.metrics[Math.min(index, this.metrics.length - 1)]?.id ?? "";
-        this.render();
-      } });
-    }
-    this.contentEl.createEl("h3", { text: "结项清单" });
-    this.checklistTitles.forEach((title, index) => {
-      new Setting(this.contentEl)
-        .addText((text) => text.setValue(title).onChange((value) => { this.checklistTitles[index] = value; }))
-        .addExtraButton((button) => button.setIcon("trash-2").onClick(() => {
-          this.checklistTitles.splice(index, 1);
-          this.render();
-        }));
-    });
-    new Setting(this.contentEl).addButton((button) => button.setButtonText("新增清单项").onClick(() => { this.checklistTitles.push(""); this.render(); }));
-    renderMetricModalFooter(this.contentEl, [
-      { text: "稍后继续", onClick: () => this.close() },
-      { text: "完成立项审议", cta: true, onClick: () => void this.submit() }
-    ]);
-  }
-  private async submit(): Promise<void> {
-    const metrics = this.metrics.filter((metric) => metric.name.trim()); const checklistTitles = this.checklistTitles.map((title) => title.trim()).filter(Boolean);
-    if (!metrics.every(validMetric) || (!metrics.some((metric) => metric.required) && checklistTitles.length === 0)) { this.contentEl.createDiv({ text: "立项门槛未满足：需要至少一个必要数值指标或一个结项清单项。", cls: "smart-workspace-modal-error" }); return; }
-    if (this.submitted) return; this.submitted = true; await this.onSubmit({ metrics, checklistTitles }); this.close();
   }
 }
 

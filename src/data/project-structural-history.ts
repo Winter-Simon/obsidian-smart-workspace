@@ -1,15 +1,5 @@
 import type { ProjectMachineEvent } from "./project-storage";
 
-export function projectEstablishedEvent(projectId: string, date: string): ProjectMachineEvent {
-  return {
-    id: `project-established:${projectId}`,
-    date,
-    kind: "established",
-    title: "完成立项审议",
-    summary: "项目进入正式执行阶段。"
-  };
-}
-
 export function projectDeadlineChangedEvent(
   projectId: string,
   eventDate: string,

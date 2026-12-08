@@ -9,7 +9,7 @@ import { createProjectStableId, normalizeProjectSourcePath, resolveProjectSource
 import { currentMetricPercent, metricIsMaintenance, requiredProjectMetricsSatisfied } from "./project-metrics";
 import { projectTodoItemSatisfied, projectTodoProgress } from "./project-progress";
 
-export type ProjectLifecycleState = "establishing" | "running" | "pending" | "completed" | "abolished";
+export type ProjectLifecycleState = "running" | "pending" | "completed" | "abolished";
 
 export interface ProjectRelationGraph {
   roots: ProjectItem[];
@@ -125,14 +125,11 @@ export function applyProjectLifecycle(projects: ProjectItem[], events: JourneyEv
       ? "abolished"
       : project.completed
         ? "completed"
-        : project.status === "立项中" || project.lifecycleState === "establishing"
-          ? "establishing"
         : project.completionEligible
           ? "pending"
           : "running";
     project.status = project.lifecycleState === "completed" ? "已完成"
       : project.lifecycleState === "pending" ? "条件已达成 · 待结项"
-        : project.lifecycleState === "establishing" ? "立项中"
         : project.abolished ? "废止"
           : maintenanceWaiting ? "维持中" : "进行中";
     if (project.completed && !project.completedAt && project.historicalCompletionDate) project.completedAt = project.historicalCompletionDate;
@@ -145,7 +142,6 @@ export function applyProjectLifecycle(projects: ProjectItem[], events: JourneyEv
 
 export function projectSemanticSummary(project: ProjectItem, asOf = formatDate(new Date())): string {
   if (project.completed) return `已结项${project.completedAt ? ` · ${project.completedAt}` : ""}`;
-  if (project.lifecycleState === "establishing") return "立项中 · 待完成立项审议";
   if (!projectMaintenanceCompletionGateSatisfied(project, asOf) && project.dueDate
     && project.completionConditionTotal > 0
     && project.completionConditionCompleted === project.completionConditionTotal) {

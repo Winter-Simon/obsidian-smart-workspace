@@ -35,7 +35,7 @@ export function buildProjectCreateFrontmatter(value: ProjectCreateDraft): Record
     "起始日期": value.startDate,
     "计划日期": value.dueDate,
     "完成情况": false,
-    "状态": "立项中"
+    "状态": "进行中"
   };
 
   if (value.parent) frontmatter["项目联系"] = `[[${value.parent}]]`;

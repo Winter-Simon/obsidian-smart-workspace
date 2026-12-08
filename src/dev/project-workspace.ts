@@ -411,7 +411,7 @@ export function mountProjectWorkspace(
         button.createSpan({ text });
         return button;
       };
-      if (canChangeProject && retained && !project.completed && !project.abolished && project.lifecycleState !== 'establishing') {
+      if (canChangeProject && retained && !project.completed && !project.abolished) {
         const blockers = () => {
           try { return readEvaluation(project).blockers; }
           catch { return ['当前项目评价暂不可计算']; }

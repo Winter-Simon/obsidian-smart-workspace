@@ -40,7 +40,7 @@ import { OpinionCreateModal, OpinionReviewModal } from "./actions/opinion-modals
 import { DiaryRelayModal } from "./actions/diary-capture-modal";
 import { DailyGapHistoryModal, type DailyGapResponseAction, type DailyGapProjectResponseAction } from "./actions/daily-gap-history-modal";
 import { DailySyncReviewModal } from "./actions/daily-sync-review-modal";
-import { NumericMetricRecordModal, ProjectEstablishmentModal, ProjectMetricEditModal, ProjectReviewModal, type ProjectEstablishmentResult } from "./actions/project-review-modal";
+import { NumericMetricRecordModal, ProjectMetricEditModal, ProjectReviewModal } from "./actions/project-review-modal";
 import { ThoughtDraftPickerModal, ThoughtTitleModal } from "./actions/thought-title-modal";
 import { ThoughtDesktopWindows, resolveThoughtDesktopRuntime } from "./thoughts/desktop";
 import { readThoughtTheme } from "./thoughts/theme";
@@ -152,7 +152,7 @@ import { createThoughtLibraryFile, isThoughtLibraryPath } from "./thoughts/libra
 import { CyberbossBridgeInbox, createBridgeExecutor, createFlashnoteInspector, resolveLocalBridgeFolder } from "./integrations/cyberboss-bridge";
 import { CyberbossFocusSnapshotPublisher, focusBridgeSnapshot } from "./integrations/cyberboss-focus-snapshot";
 import { trashProjectStorage, updateProjectStoragePaths, upsertProjectMachineEvent } from "./data/project-storage";
-import { editProjectDetails, establishProject, saveProjectWeights, saveProjectMetrics, saveProjectProgressPlan, updateProjectReview, writeProjectMetric, updateProjectPresentation, deleteProjectMetric } from "./data/project-non-todo";
+import { editProjectDetails, saveProjectWeights, saveProjectMetrics, saveProjectProgressPlan, updateProjectReview, writeProjectMetric, updateProjectPresentation, deleteProjectMetric } from "./data/project-non-todo";
 import { legacyDailyTodoFenceEnabled } from "./data/daily-todo-fence";
 import { prepareLegacyTodoCutover, restoreLegacyTodoCutoverFence } from "./data/legacy-todo-cutover";
 import type { LegacyExternalWriterSafety } from "./data/legacy-external-writer-audit";
@@ -2234,10 +2234,6 @@ export default class SmartHomepagePlugin extends Plugin {
 
   confirmProjectCompletion(project: ProjectItem): void {
     if (project.completed || project.abolished) return;
-    if (project.lifecycleState === "establishing") {
-      new Notice("项目仍在立项中，请先完成立项审议。", 6000);
-      return;
-    }
     if (!project.completionEligible) {
       new Notice("项目尚有未满足的必需指标、结项清单或有效子项目。", 6000);
       return;
@@ -3952,18 +3948,6 @@ export default class SmartHomepagePlugin extends Plugin {
     }).open();
   }
 
-  openProjectEstablishment(project: ProjectItem): void {
-    new ProjectEstablishmentModal(this.app, project, async (value) => this.saveProjectEstablishment(project, value)).open();
-  }
-
-  private async saveProjectEstablishment(project: ProjectItem, value: ProjectEstablishmentResult): Promise<void> {
-    const establishedAt = todayDateOnly();
-    this.beginManagedWrite(project.file.path);
-    await establishProject(this.app, project, value.metrics, value.checklistTitles, establishedAt);
-    new Notice(`${project.name} 已完成立项审议。`);
-    await this.refreshHomepage();
-  }
-
   openTodayProjectDispatch(project: ProjectItem): void {
     this.recordInteractionTrace({ event: "modal-open", surface: "workspace:dispatch", category: "execution", action: "project-dispatch", target: "project" });
     void currentProjectDispatchSnapshot(this.app, project).then((current) => {
@@ -4204,10 +4188,7 @@ export default class SmartHomepagePlugin extends Plugin {
     }
     new Notice(`项目「${file.basename}」已创建。`);
     await this.refreshHomepage();
-    const project = this.lastProjectWorkspaceData?.projects.find((item) => item.file.path === file.path)
-      ?? this.lastDispatchData?.projects.find((item) => item.file.path === file.path);
-    if (project) this.openProjectEstablishment(project);
-    else await this.openDossier("项目", file);
+    await this.openDossier("项目", file);
   }
 
 
@@ -5449,7 +5430,7 @@ export default class SmartHomepagePlugin extends Plugin {
       return [{
         id: `project:${project.stableId}`,
         title,
-        meta: project.lifecycleState === "establishing" ? "立项中" : "进行中项目",
+        meta: "进行中项目",
         source: { kind: "project" as const, projectId: project.stableId, metricId: linkedMetricIds.get(project.stableId), projectNameSnapshot: project.name },
         subject: title
       }];

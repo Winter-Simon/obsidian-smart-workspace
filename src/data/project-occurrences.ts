@@ -110,7 +110,7 @@ export function upsertProjectOccurrence(content: string, record: ProjectTaskOccu
 
 /** Pending-close is the existing `pending` state. No new pause state is invented. */
 export function projectRecurringEligibleOn(project: ProjectRecurringWindow, date: string): boolean {
-  if (!parseDateOnly(date) || project.lifecycleState === "establishing") return false;
+  if (!parseDateOnly(date)) return false;
   const start = project.recurringActiveFrom || (project.startDate ? formatDate(project.startDate) : "");
   if (start && date < start) return false;
   if (project.lifecycleState === "completed") return Boolean(project.completedAt && date <= project.completedAt);

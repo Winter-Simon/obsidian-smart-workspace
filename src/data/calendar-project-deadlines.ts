@@ -53,7 +53,7 @@ export async function loadCalendarProjectDeadlinesReadOnly(
       name: file.basename,
       dueDate: parseDate(frontmatter["计划日期"]),
       file,
-      lifecycleState: abolished ? "abolished" : completed ? "completed" : status === "立项中" ? "establishing" : "running",
+      lifecycleState: abolished ? "abolished" : completed ? "completed" : "running",
       abolished
     });
   }

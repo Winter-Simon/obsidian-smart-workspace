@@ -81,7 +81,6 @@ export async function renderDossier(
     projectActions = actions;
     createIconButton(actions, { icon: "file-text", label: "打开正文", className: "smart-homepage-icon-button", onClick: handleAsyncAction(() => plugin.openFile(target.file)) });
     createIconButton(actions, { icon: "pencil", label: "编辑项目", className: "smart-homepage-icon-button", onClick: () => plugin.openProjectEditModal(data.project) });
-    if (data.project.lifecycleState === "establishing") createButton(actions, { text: "立项审议", className: "smart-dossier-secondary-action", onClick: () => plugin.openProjectEstablishment(data.project) });
     if (data.project.lifecycleState === "pending") createButton(actions, { text: "确认结项", className: "smart-dossier-secondary-action", onClick: () => plugin.confirmProjectCompletion(data.project) });
   }
 
@@ -1744,7 +1743,7 @@ function dossierMetric(parent: HTMLElement, label: string, value: string): void 
 }
 
 function dossierStatus(data: DossierData): string {
-  if (data.type === "project") return data.project.abolished ? "废止" : data.project.completed ? "已结项" : data.project.lifecycleState === "establishing" ? "立项中" : data.project.lifecycleState === "pending" ? "条件已达成 · 待结项" : "进行中";
+  if (data.type === "project") return data.project.abolished ? "废止" : data.project.completed ? "已结项" : data.project.lifecycleState === "pending" ? "条件已达成 · 待结项" : "进行中";
   if (data.type === "decision") return data.decision?.status ?? data.reviews[0]?.conclusion ?? "在案";
   return data.day.exists ? "在卷" : "缺失";
 }

@@ -3,11 +3,11 @@ import { canonical } from "../todo/model";
 import { parseYaml, normalizePath, type App } from 'obsidian';
 import type { ProjectItem, ProjectRetention } from './projects';
 import { parseProjectMetricRecords, serializeProjectMetricDefinitions, upsertProjectMetricRecord, type NumericMetricDefinition } from './project-metrics';
-import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled } from './daily-todo-fence';
+import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
 import { preserveLegacyProjectTaskContent } from './project-todo-fence';
 import { markdownCacheFor } from './markdown-cache';
 import { dateOnlyOrdinal, formatDate } from '../utils/date';
-import { projectEstablishedEvent, projectDeadlineChangedEvent } from './project-structural-history';
+import { projectDeadlineChangedEvent } from './project-structural-history';
 import { sharedMachineJournalEnabled } from './machine-sync-store';
 import { buildProjectUpdateFrontmatter, type ProjectCreateDraft } from './project-create';
 import { updateProjectProperties } from './projects';
@@ -166,28 +166,6 @@ function upsertBodyEvent(fields: Record<string, unknown>, event: storage.Project
   const events = storage.legacyProjectEvents(fields);
   if (raw !== undefined && (!Array.isArray(raw) || events.length !== raw.length)) throw new Error('Project event history requires review');
   fields['项目事件'] = [event, ...events.filter(item => item.id !== event.id)].sort((a, b) => b.date.localeCompare(a.date));
-}
-export async function establishProject(app: App, project: ProjectItem, metrics: NumericMetricDefinition[], titles: string[], date: string): Promise<void> {
-  if (!Number.isFinite(dateOnlyOrdinal(date))) throw new Error('Invalid Project establishment date');
-  // Reject the old Todo intent before metrics, status, Review or events can be saved.
-  if (titles.some(title => title.trim())) assertLegacyTodoWriteAllowed(app.vault.adapter);
-  const event = projectEstablishedEvent(project.stableId, date);
-  if (await bodyOwner(app, project)) {
-    await patchBodyMetadata(app, project, fields => {
-      const fresh = serializeProjectMetricDefinitions(storage.legacyProjectMetricDefinitions(fields));
-      const requested = serializeProjectMetricDefinitions(metrics);
-      if (JSON.stringify(fresh) !== JSON.stringify(serializeProjectMetricDefinitions(project.metrics)) && JSON.stringify(fresh) !== JSON.stringify(requested))
-        throw new Error('Project metric definitions changed; reload before establishing');
-      fields['项目指标'] = requested; fields['项目展示指标'] = metrics.slice(0, 2).map(metric => metric.id);
-      fields['状态'] = '进行中'; fields['项目上次审议日期'] = date; upsertBodyEvent(fields, event);
-    });
-    return;
-  }
-  await saveProjectMetrics(app, project, metrics, metrics.slice(0, 2).map(metric => metric.id));
-  await storage.appendProjectTodoTitles(app, project.taskPath, titles);
-  await updateProjectProperties(app, project.file, { '状态': '进行中' });
-  await updateProjectReview(app, project, { lastReviewedDate: date });
-  await upsertProjectEvent(app, project, event);
 }
 export async function saveProjectWeights(app: App, project: ProjectItem, weights: storage.ProjectSidecar['weights']): Promise<storage.ProjectSidecar['weights']> {
   if (!Number.isFinite(weights.metrics) || !Number.isFinite(weights.todos)) throw new Error('Invalid Project weights');

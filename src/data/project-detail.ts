@@ -12,7 +12,6 @@ export function projectRemainingTimeLabel(remainingDays: number | null): string 
 
 export function projectHeaderStatusLine(data: Pick<ProjectDossierData, "project">): string {
   const project = data.project;
-  if (project.lifecycleState === "establishing") return "立项中 · 待完成立项审议";
   if (project.lifecycleState === "pending") return "条件已达成 · 待结项";
   if (project.lifecycleState === "completed") return `已结项${project.completedAt ? ` · ${project.completedAt}` : ""}`;
   if (project.lifecycleState === "abolished") return "废止";

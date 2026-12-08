@@ -218,7 +218,7 @@ export async function loadProjects(app: App, settings: SmartHomepageSettings, cr
       historicalCompletionDate: "",
       lastEvaluationSnapshot: lastProjectEvaluation(frontmatter["项目结项评价"]),
       effectiveProgress: null,
-      lifecycleState: abolished ? "abolished" : completed ? "completed" : normalizedStatus === "立项中" ? "establishing" : "running",
+      lifecycleState: abolished ? "abolished" : completed ? "completed" : "running",
       completionConditionCompleted: 0,
       completionConditionTotal: 0,
       abolished,

@@ -1189,7 +1189,7 @@ function normalizeReminderInput(value: string): string | null {
   return `${formatDate(date)} ${formatTime(date)}`;
 }
 
-/** 快捷立项只收基本属性；结构性完成条件在立项审议中设置。 */
+/** 创建项目时填写基本属性。 */
 export class ProjectCreateModal extends Modal {
   private value: ProjectCreateValue;
   private submitted = false;
