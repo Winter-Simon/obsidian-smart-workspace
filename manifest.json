@@ -3,7 +3,7 @@
   "name": "Smart WorkSpace",
   "version": "2.0.14",
   "minAppVersion": "1.15.1",
-  "description": "在日历安排待办，把资料和任务放进同一个项目，用可定制番茄钟和应用、网站规则保持专注。",
+  "description": "Schedule to-do tasks on your calendar, put materials and tasks into one project, and use customizable Pomodoro and apps to stay focused with website rules.",
   "author": "Smart WorkSpace",
   "isDesktopOnly": true
 }
