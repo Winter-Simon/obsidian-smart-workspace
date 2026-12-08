@@ -4,13 +4,13 @@
 
 Smart WorkSpace 把待办、周规划、项目和专注放在同一个 Obsidian 工作台里。你可以先记下一项任务，拖到本周某一天，填写预计用时，完成后在统计里回看。
 
-[下载 Windows 桌面版 2.0.12](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.12) · [查看 2.x 源码](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
+[下载 Windows 桌面版 2.0.13](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.13) · [查看 2.x 源码](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
 
 ## 安装到自己的库
 
 适用于 **Windows 桌面版 Obsidian**，本发行版支持 Obsidian 1.15.1 及以上。每个库独立安装，同一份 ZIP 可以重复使用。
 
-1. 下载 `smart-workspace-desktop-2.0.12.zip`。打开目标库的配置目录，默认是库根目录里的 `.obsidian`。如果设置过自定义配置目录，请使用自己的目录。
+1. 下载 `smart-workspace-desktop-2.0.13.zip`。打开目标库的配置目录，默认是库根目录里的 `.obsidian`。如果设置过自定义配置目录，请使用自己的目录。
 2. 把 ZIP 里的整个 `smart-workspace-desktop` 文件夹解压到配置目录下的 `plugins`。检查最终路径为 `plugins/smart-workspace-desktop/manifest.json`，同级应有 `main.js`、`styles.css` 和 `assets`。
 3. 在 Obsidian 的「设置 → 第三方插件」中允许使用第三方插件，刷新插件列表，启用 **Smart WorkSpace**。
 4. 用命令面板运行 **打开 Smart WorkSpace**。首次启用时插件会为当前库初始化本机待办存储。
@@ -36,7 +36,7 @@ Smart WorkSpace 把待办、周规划、项目和专注放在同一个 Obsidian 
 
 需要按网站控制专注时，在「设置 → Smart WorkSpace → 番茄钟 → 浏览器配对」点击「打开扩展目录」。在 Edge 或 Chrome 的扩展管理页开启开发者模式，选择「加载已解压的扩展程序」，选中刚才打开的文件夹。回到插件点击「生成并复制」，在扩展选项中选择浏览器、粘贴密钥并启用，最后在插件点击「检测连接」。升级后在浏览器扩展管理页重新加载扩展。
 
-插件 ZIP 已包含扩展。单独安装时，可解压同版本的 `smart-workspace-browser-extension-2.0.12.zip` 后加载其中的 `smart-focus` 文件夹。网站识别在本机完成，扩展会在有效专注期间向插件报告当前标签的域名。使用普通计时器无需安装扩展。
+插件 ZIP 已包含扩展。单独安装时，可解压同版本的 `smart-workspace-browser-extension-2.0.13.zip` 后加载其中的 `smart-focus` 文件夹。网站识别在本机完成，扩展会在有效专注期间向插件报告当前标签的域名。使用普通计时器无需安装扩展。
 
 ## 本地行为分析
 

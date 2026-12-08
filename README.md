@@ -6,11 +6,11 @@ Smart WorkSpace brings tasks, weekly planning, projects, habits and focus sessio
 
 **Windows desktop · Obsidian 1.15.1 or later**
 
-[Download 2.0.12](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.12) · [Browse the 2.x source](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
+[Download 2.0.13](https://github.com/Winter-Simon/smart-workspace-public/releases/tag/2.0.13) · [Browse the 2.x source](https://github.com/Winter-Simon/smart-workspace-public/tree/main)
 
 ## Install
 
-1. Download `smart-workspace-desktop-2.0.12.zip` from the release page.
+1. Download `smart-workspace-desktop-2.0.13.zip` from the release page.
 2. Extract the entire `smart-workspace-desktop` folder into the vault configuration folder under `plugins`. With the default configuration, the manifest should be at `.obsidian/plugins/smart-workspace-desktop/manifest.json`, alongside `main.js`, `styles.css`, `assets/` and `extensions/`.
 3. In **Settings → Community plugins**, allow community plugins, refresh the list and enable **Smart WorkSpace**. Open the workspace from the command palette using **打开 Smart WorkSpace**.
 
