@@ -6,7 +6,12 @@ import { obsidianExternals } from './obsidian-externals.mjs';
 
 import { bundledLicenses } from './bundled-licenses.mjs';
 
-const manifest = JSON.parse(await readFile('manifest.json', 'utf8'));
+async function readText(file) {
+  return (await readFile(file, 'utf8')).replace(/\r\n/g, '\n');
+}
+
+const manifestText = await readText('manifest.json');
+const manifest = JSON.parse(manifestText);
 const output = join('build', manifest.id);
 const assets = join(output, 'assets');
 await mkdir(assets, { recursive: true });
@@ -15,12 +20,12 @@ await mkdir(join(output, extension), { recursive: true });
 const embeddedExtension = {};
 for (const file of extensionFiles) {
   const source = file === 'LICENSE' ? file : join(extension, file);
-  const bytes = await readFile(source);
+  const bytes = file.endsWith('.png') ? await readFile(source) : Buffer.from(await readText(source));
   await writeFile(join(output, extension, file), bytes);
   embeddedExtension[file] = file.endsWith('.png')
     ? { base64: bytes.toString('base64') } : { text: bytes.toString('utf8') };
 }
-const guide = await readFile('README.zh-CN.md', 'utf8');
+const guide = await readText('README.zh-CN.md');
 const imageFiles = ['obsidian.png', 'smart-workspace-icon.png'];
 const embeddedImages = Object.fromEntries(await Promise.all(imageFiles.map(async name => [
   name, (await readFile(join('assets', name))).toString('base64'),
@@ -43,11 +48,11 @@ for (const file of imageFiles) {
   await copyFile(join('assets', file), join(assets, file));
 }
 const css = ['src/base.css', 'src/habits/dashboard-style.css', 'src/settings/active-workspace-settings-style.css', ...['todo-workspace', 'planner-workspace', 'sw022-calendar-project', 'statistics-review'].map(name => 'src/dev/' + name + '.css')];
-await writeFile(join(output, 'styles.css'), (await Promise.all(css.map(file => readFile(file, 'utf8')))).join('\n'));
-await copyFile('manifest.json', join(output, 'manifest.json'));
+await writeFile(join(output, 'styles.css'), (await Promise.all(css.map(readText))).join('\n'));
+await writeFile(join(output, 'manifest.json'), manifestText);
 await copyFile('LICENSE', join(output, 'LICENSE'));
 
 const notices = await bundledLicenses([main]);
 await writeFile(join(output, 'THIRD-PARTY-NOTICES.txt'), notices);
-const license = await readFile('LICENSE', 'utf8');
+const license = await readText('LICENSE');
 await writeFile(join(output, 'main.js'), '\n/*!\n' + (license + '\n' + notices).replaceAll('*/', '* /') + '\n*/\n', { flag: 'a' });

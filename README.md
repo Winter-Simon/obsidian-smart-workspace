@@ -8,6 +8,12 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![今日工作台里的待办列表与任务详情](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/overview.png)
 
+## Installation and quick start
+
+Smart WorkSpace brings tasks, projects, daily notes and focus sessions into one Obsidian workspace. For manual installation, download `main.js`, `styles.css` and `manifest.json` from the latest release. Place all three files in `.obsidian/plugins/smart-workspace-desktop/` inside your vault, reload Obsidian, then enable Smart WorkSpace under **Settings → Community plugins**.
+
+Open Smart WorkSpace from the command palette. In **Today**, create a task, select its planned date, then open **Calendar** to find it on that day.
+
 ## 全局闪念
 
 按下全局快捷键，浮窗打开后就能直接输入。保存后，浮窗收起，焦点回到刚才的窗口。这条记录会写入当天日记的「闪念」段落，段落标题和时间格式都可以调整。

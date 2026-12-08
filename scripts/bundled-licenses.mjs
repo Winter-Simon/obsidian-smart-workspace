@@ -13,7 +13,7 @@ export async function bundledLicenses(results) {
     const folder = 'node_modules/' + name + '/';
     const { version } = JSON.parse(await readFile(folder + 'package.json', 'utf8'));
     const license = await readFile(folder + 'LICENSE', 'utf8');
-    sections.push(name + ' ' + version + '\n\n' + license.trim());
+    sections.push(name + ' ' + version + '\n\n' + license.replace(/\r\n/g, '\n').trim());
   }
   return sections.join('\n\n-----\n\n') + '\n';
 }

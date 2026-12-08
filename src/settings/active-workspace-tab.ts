@@ -209,8 +209,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     this.read = read;
     this.save = save;
     this.flashnoteShortcutHost = flashnoteShortcutHost;
-    const previous = app.loadLocalStorage('smart-workspace-desktop.settings-page');
-    if (activeSettingsCategories.some(category => category.id === previous)) this.activeCategory = previous;
+    const previous: unknown = app.loadLocalStorage('smart-workspace-desktop.settings-page');
+    const savedCategory = activeSettingsCategories.find(category => category.id === previous);
+    if (savedCategory) this.activeCategory = savedCategory.id;
   }
   focusDiaryFolder(): void {
     this.containerEl.querySelector<HTMLInputElement>('[aria-label="日记目录"]')?.focus();
@@ -988,6 +989,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     paletteHeader.controlEl.createSpan({ text: '颜色' });
     for (const key of ['keyEvent', 'projectDeadline', 'normal', 'important', 'routine', 'reviewProject', 'reviewCompleted', 'reviewUnfinished'] as const) {
       const row = new Setting(calendarPane).setName(calendarLabels[key]);
+      row.controlEl.addClass("sws-calendar-color-control");
       row.addColorPicker(field => {
         field.setValue(current().calendarColors[key]).onChange(value => save({ calendarColors: { [key]: value } }));
         const input = row.controlEl.querySelector('input[type=color]');

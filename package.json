@@ -5,6 +5,7 @@
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.mjs",
     "typecheck": "tsc --noEmit",
     "package": "npm run build && node scripts/package.mjs"
   },

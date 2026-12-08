@@ -1244,9 +1244,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (!current) return;
       event.stopPropagation();
       editing = true;
-      const doc = title.ownerDocument as Document & { caretRangeFromPoint?(x: number, y: number): Range | null };
-      const caret = title.contains(target) ? doc.caretRangeFromPoint?.(event.clientX, event.clientY) : null;
-      const offset = caret && title.contains(caret.startContainer) ? caret.startOffset : current.title.length;
+      const caret = title.contains(target) ? title.ownerDocument.caretPositionFromPoint?.(event.clientX, event.clientY) : null;
+      const offset = caret && title.contains(caret.offsetNode) ? caret.offset : current.title.length;
       const titleStyle = win.getComputedStyle(title);
       const editor = element('input', row, 'sws-p3-inline-name');
       editor.type = 'text'; editor.maxLength = 500; editor.value = current.title;
