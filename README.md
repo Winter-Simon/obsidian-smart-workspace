@@ -1,53 +1,64 @@
 # Smart WorkSpace
 
-Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里。工作时闪过的念头可以随手记进日记；排进日历的待办，到了当天就能从任务旁启动番茄钟。当你回到项目时，资料、下一步要做的事和最近的进度都在眼前。
+Smart WorkSpace brings daily notes, tasks, and projects together in Obsidian. Capture a thought while you work, schedule a task on your calendar, and start a Pomodoro from the task when the day comes. When you return to a project, your reference material, next steps, and recent progress are all in view.
 
-适用于 Windows 桌面版 Obsidian 1.15.1 或更高版本。新插件多有生疏，如有建议欢迎大家多开issues。
+And I'm new to software development, so this project may have some rough edges or things I've overlooked. If you encounter any issues, feedback and contributions are always welcome. Feel free to open an issue!
+Requires Obsidian 1.15.1 or later on Windows.
 
-[安装插件](https://community.obsidian.md/plugins/smart-workspace-desktop) · [使用指南](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.zh-CN.md) · [English](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.en.md)
+[Install the plugin](https://community.obsidian.md/plugins/smart-workspace-desktop) · [User guide (Chinese)](https://github.com/Winter-Simon/smart-workspace/blob/main/README.zh-CN.md) · [简体中文](docs/overview.zh-CN.md)
 
-![今日工作台里的待办列表与任务详情](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/overview.png)
+## Installation
 
-## 全局闪念
+1. Open **Settings → Community plugins → Browse** in Obsidian on Windows.
+2. Search for **Smart WorkSpace**, select **Install**, then **Enable**.
+3. For manual installation, copy `main.js`, `styles.css`, and `manifest.json` from the release into `.obsidian/plugins/smart-workspace-desktop/` in your vault. Reload Obsidian and enable the plugin.
 
-按下全局快捷键，浮窗打开后就能直接输入。保存后，浮窗收起，焦点回到刚才的窗口。这条记录会写入当天日记的「闪念」段落，段落标题和时间格式都可以调整。
+## Usage
 
-![从桌面唤起闪念，保存到当天日记](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/capture.png)
+Open the command palette and choose Smart WorkSpace's **Today** command. Create a task and set its planned date. Open **Calendar** and select that date to find your task in the sidebar. Use the play button in **Today** to start a focus session.
 
-## 日历待办
+![The Today workspace with its task list and task details](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/overview.png)
 
-在月历上选一天，右侧就会列出当天的待办和所属项目。点过去的日期可以回看当时的安排，点未来的日期可以查看计划，也可以为待办设置提醒。
+## Quick capture
 
-![从完整月历放大到有安排的日期与当天待办](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/calendar.gif)
+Press your global shortcut and start typing in the floating window. When you save, the window closes and focus returns to the app you were using. Your entry appears under the quick capture heading in today’s daily note. You can customize the heading and timestamp format.
 
-[查看静态月历](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/calendar.png)
+![A thought captured from the desktop and saved to the daily note](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/capture.png)
 
-## 番茄钟与智能专注
+## Calendar
 
-点待办旁的播放键开始专注。你可以设定轮数、每轮时长和休息间隔，选择横条、竖条或圆形气泡作为桌面置顶时钟。切到禁止的应用或网站时，计时会中断，气泡会显示触发原因。应用规则可直接配置；网站规则需要配对 Smart Focus 浏览器扩展。
+Select a day in the monthly calendar to see its tasks and their projects in the sidebar. Pick a past date to revisit what you had planned, or a future date to see what’s coming up. You can set a reminder for a task from there.
 
-![番茄轮次设置，以及横向、纵向和气泡三种置顶时钟](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/focus.png)
+![The calendar zooms in on a scheduled day and shows its tasks in the sidebar](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/calendar.gif)
 
-## 项目与进度
+[View the still calendar image](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/calendar.png)
 
-项目待办页左侧可以放参考资料、工作笔记和上次做到哪一步，右侧是待办和任务详情。只想处理任务时，可以收起左栏。项目总览按你选定的待办和数值指标计算进度。
+## Pomodoro and Smart Focus
 
-![项目总览，以及项目资料、待办与详情并排的工作区](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/projects.png)
+Press the play button beside a task to start a focus session. Set the number of rounds, the length of each round, and the breaks between them. Choose a horizontal bar, a vertical bar, or a circular bubble for the always-on-top timer. If you switch to an app or website on your blocklist, timing pauses and the bubble shows what triggered the interruption. Configure app rules in the plugin and pair the Smart Focus browser extension to use website rules.
 
-回看近 30 天的项目数据时，热力图标出哪些天有记录，柱形图方便比较每天的记录量，趋势图则显示这段时间的累计变化。
+![Pomodoro round settings and the three floating timer layouts](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/focus.png)
 
-![同一演示项目近 30 天的热力图、记录柱形图和累计趋势](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/project-data.png)
+## Projects and progress
 
-## 邮件提醒
+Keep reference material, working notes, and a reminder of where you left off in the left pane. Your tasks and their details sit on the right. Collapse the left pane when you want to work through the list. The project overview calculates progress from the tasks and numeric metrics you choose.
 
-给待办选好提醒时间和收件人，发送前可以预览邮件主题和正文。邮件通过你配置的 SMTP 账户发送。要按时发出提醒，请保持 Obsidian 和当前库打开；已过期的提醒不会自动补发。
+![Project overview and a workspace showing reference notes, tasks, and task details side by side](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/projects.png)
 
-![待办提醒设置与对应的邮件预览](https://raw.githubusercontent.com/Winter-Simon/smart-workspace-public/main/docs/images/showcase/reminders.png)
+Review the past 30 days in the project data view. The heatmap highlights days with entries, the bars compare how much you recorded each day, and the trend chart shows how the total changed over time.
 
-## 安装与备份
+![Thirty days of project activity shown as a heatmap, daily bars, and a cumulative trend](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/project-data.png)
 
-打开 **设置 → 第三方插件 → 浏览**，搜索 **Smart WorkSpace**，安装并启用。要配置网站规则，请从 **番茄钟 → 浏览器配对** 导出 Smart Focus 扩展，在浏览器中加载后核对配对码。
+## Email reminders
 
-备份待办时，先关闭 Obsidian，再同时复制整个库（含配置目录）和 `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`。恢复时使用同一台电脑、同一 Windows 账户和原库路径。
+Choose a reminder time and a recipient, then preview the subject and message before sending. Reminders use your configured SMTP account. Keep Obsidian and the vault open for reminders to go out on time. Expired reminders are not resent automatically.
 
-[使用与恢复指南](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.zh-CN.md) · [版本记录](https://github.com/Winter-Simon/smart-workspace-public/releases) · [开发计划](https://github.com/Winter-Simon/smart-workspace-public/issues/1) · [反馈问题](https://github.com/Winter-Simon/smart-workspace-public/issues) · [MIT 许可证](https://github.com/Winter-Simon/smart-workspace-public/blob/main/LICENSE)
+![Task reminder settings alongside the email preview](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/reminders.png)
+
+## Installation and backups
+
+Open **Settings → Community plugins → Browse**, search for **Smart WorkSpace**, then install and enable it. To use website rules, export the Smart Focus extension from the Pomodoro browser pairing settings, load it in your browser, and confirm the pairing code.
+
+To back up your tasks, close Obsidian and copy both your entire vault (including its configuration folder) and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore both copies on the same computer, under the same Windows account, with the vault at its original path.
+
+[Usage and recovery guide (Chinese)](https://github.com/Winter-Simon/smart-workspace/blob/main/README.zh-CN.md) · [Release notes](https://github.com/Winter-Simon/smart-workspace/releases) · [Roadmap](https://github.com/Winter-Simon/smart-workspace/issues/1) · [Report an issue](https://github.com/Winter-Simon/smart-workspace/issues) · [MIT license](https://github.com/Winter-Simon/smart-workspace/blob/main/LICENSE)
