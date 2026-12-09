@@ -506,7 +506,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       const file = upload.files?.[0]; upload.value = '';
       if (!file) return;
       try {
-        const image = await importTimerImage(file, upload.ownerDocument);
+        const image = await importTimerImage(file);
         if (await save({ focusIconImage: image })) this.update();
       } catch (error) { new Notice(error instanceof Error ? error.message : '读取图标失败。'); }
     };

@@ -3,13 +3,13 @@ export function normalizeTimerImage(value: unknown): string {
     /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value) ? value : '';
 }
 
-export async function importTimerImage(file: File, doc: Document): Promise<string> {
+export async function importTimerImage(file: File): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024)
     throw new Error('请选择 5 MB 以内的 PNG、JPEG 或 WebP 图片。');
   const bitmap = await createImageBitmap(file);
   try {
     const size = 64;
-    const canvas = doc.createDocumentFragment().createEl('canvas');
+    const canvas = createFragment().createEl('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('无法处理图片，请重试。');
