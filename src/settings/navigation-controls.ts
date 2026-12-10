@@ -1,22 +1,23 @@
+import { t } from '../i18n/messages';
 import { normalizeGlobalShortcut } from '../actions/global-flashnote-shortcut';
 import { orderedWorkspacePages, type WorkspaceDestination } from '../render/primary-ribbon-navigation';
 
 export function mountShortcutRecorder(parent: HTMLElement, accelerator: string, supported: boolean,
   commit: (value: string) => Promise<void>): void {
-  const button = parent.createEl('button', { text: accelerator || '录入快捷键',
-    attr: { type: 'button', 'aria-label': '录入全局闪念快捷键' } });
+  const button = parent.createEl('button', { text: accelerator || t('settings.recordShortcut'),
+    attr: { type: 'button', 'aria-label': t('settings.recordCaptureShortcut') } });
   button.disabled = !supported;
   let recording = false;
   function stop() {
     recording = false;
-    button.textContent = accelerator || '录入快捷键';
+    button.textContent = accelerator || t('settings.recordShortcut');
     button.setAttribute('aria-pressed', 'false');
   }
   stop();
   button.onclick = () => {
     if (recording) { stop(); return; }
     recording = true;
-    button.textContent = '请按组合键…';
+    button.textContent = t('settings.pressShortcut');
     button.setAttribute('aria-pressed', 'true');
     button.focus();
   };
@@ -31,7 +32,7 @@ export function mountShortcutRecorder(parent: HTMLElement, accelerator: string, 
     const mods = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', event.metaKey && 'Super'].filter(Boolean);
     const key = /^Digit\d$/.test(event.code) ? event.code.slice(5) : event.key === ' ' ? 'Space' : event.key.replace(/^Arrow/, '');
     const value = normalizeGlobalShortcut([...mods, key].join('+'));
-    if (!value) { button.textContent = '请按修饰键和主键'; return; }
+    if (!value) { button.textContent = t('settings.invalidShortcut'); return; }
     stop();
     button.disabled = true;
     void commit(value).finally(() => { button.disabled = !supported; });
@@ -40,8 +41,8 @@ export function mountShortcutRecorder(parent: HTMLElement, accelerator: string, 
 
 export function mountPageOrder(parent: HTMLElement, read: () => string[], save: (ids: string[]) => Promise<boolean>): void {
   const defaults = orderedWorkspacePages([]).map(page => page.id);
-  const list = parent.createEl('ol', { cls: 'sws-page-order', attr: { 'aria-label': '题头菜单页面顺序' } });
-  const reset = parent.createEl('button', { text: '恢复默认', attr: { type: 'button' } });
+  const list = parent.createEl('ol', { cls: 'sws-page-order', attr: { 'aria-label': t('settings.pageOrderAria') } });
+  const reset = parent.createEl('button', { text: t('settings.reset'), attr: { type: 'button' } });
   let dragging: WorkspaceDestination | undefined;
   function clearDrag() {
     dragging = undefined;
@@ -70,7 +71,7 @@ export function mountPageOrder(parent: HTMLElement, read: () => string[], save: 
       row.dataset.page = page.id;
       row.createSpan({ cls: 'sws-order-grip', text: '⠿', attr: { 'aria-hidden':'true' } });
       row.createSpan({ text: page.label });
-      for (const [delta, label, icon] of [[-1, '上移', '↑'], [1, '下移', '↓']] as const) {
+      for (const [delta, label, icon] of [[-1, t('settings.moveUp'), '↑'], [1, t('settings.moveDown'), '↓']] as const) {
         const button = row.createEl('button', { text: icon, attr: { type: 'button', title: label, 'aria-label': label + page.label } });
         button.disabled = index + delta < 0 || index + delta >= pages.length;
         button.onclick = () => {

@@ -1,3 +1,4 @@
+import { localizeDefaultText, t } from "./i18n/messages";
 import { propertyText } from "./utils/property-text";
 import { assertFrontmatter } from "./utils/frontmatter";
 import { flashnotePath } from "./settings/flashnote-rule";
@@ -648,7 +649,7 @@ export default class SmartHomepagePlugin extends Plugin {
     this.addCommand({ id: "end-focus", name: "结束专注", callback: () => void this.endFocusSession() });
     this.addCommand({
       id: 'new-flashnote',
-      name: "新建闪念",
+      name: t("flashnote.defaultName"),
       callback: () => void this.openFocusedFlashnoteCapture("", createFlashnotePendingToken(), "command"),
     });
   }
@@ -3474,19 +3475,19 @@ export default class SmartHomepagePlugin extends Plugin {
 
   private flashnoteUnavailable(): string | undefined {
     if (this.settings.flashnoteEnabled === false) {
-      new Notice("闪念已关闭，可在工作台设置中重新开启。");
-      return "闪念已关闭";
+      new Notice(t("settings.quickCaptureOff"));
+      return t("flashnote.disabled");
     }
     if (this.hasFlashnoteDiary()) return;
     const message = createFragment();
-    message.append("闪念需要绑定日记，才能保存记录。 ");
+    message.append(t("settings.journalNotSet") + " ");
     const button = createEl("button");
-    button.textContent = "设置日记目录";
+    button.textContent = t("settings.configureJournal");
     message.append(button);
     const notice = new Notice(message, 10000);
     (button.closest(".notice") ?? notice.containerEl).classList.add("sws-flashnote-diary-notice");
     button.onclick = () => { notice.hide(); this.openFlashnoteDiarySettings(); };
-    return "尚未绑定日记目录";
+    return t("settings.journalNotSet");
   }
 
   async showFlashnoteCaptureWindow(
@@ -3503,10 +3504,10 @@ export default class SmartHomepagePlugin extends Plugin {
     const identity = await this.flashnoteCaptureIdentityPaths();
     const result = await this.flashnoteCaptureWindow.show({
       mode,
-      displayName: this.settings.flashnoteDisplayName,
-      title: this.settings.flashnoteCaptureTitle,
+      displayName: localizeDefaultText("flashnote.defaultName", this.settings.flashnoteDisplayName || DEFAULT_SETTINGS.flashnoteDisplayName),
+      title: localizeDefaultText("flashnote.defaultTitle", this.settings.flashnoteCaptureTitle),
       body,
-      hint: this.settings.flashnoteCaptureHint,
+      hint: localizeDefaultText("flashnote.defaultHint", this.settings.flashnoteCaptureHint),
       imagePath: identity.primaryPath,
       fallbackImagePath: identity.fallbackPath,
       identityMode: identity.mode,
@@ -3533,7 +3534,7 @@ export default class SmartHomepagePlugin extends Plugin {
     // wrong canonical owner. Keep the pending target on disk and let the next
     // retry via the configured shortcut reopen the Quick Capture selector.
     if (target === "flashnote") {
-      new Notice(errorMessage || "⚠ 浮记小窗不可用，已打开安全回退输入框。", 7000);
+      new Notice(errorMessage || t("flashnote.fallback"), 7000);
       this.openFlashnoteModal(undefined, initialValue, pendingToken, source);
     } else {
       new Notice(`⚠ ${target === "todo" ? "待办" : "实录"}小窗不可用，原文已保留。重新打开闪念即可继续。`, 8000);
@@ -3582,7 +3583,7 @@ export default class SmartHomepagePlugin extends Plugin {
       else savedPath = (await this.addFlashnote(value, { pendingToken: event.token, source: event.source })).file.path;
       await this.flashnotePendingStore.remove(event.token);
       this.completedQuickCaptureTokens.add(event.token);
-      this.flashnoteCaptureWindow.showSuccess(event.token, target === "todo" ? "✓ 已创建待办" : target === "record" ? "✓ 已写入实录" : `✓ 已写入 ${savedPath}`);
+      this.flashnoteCaptureWindow.showSuccess(event.token, "✓ " + (target === "todo" ? t("flashnote.taskCreated") : target === "record" ? t("flashnote.recordWritten") : t("flashnote.written", { path: savedPath })));
       // A render failure after a canonical write must not invite a duplicate retry.
       if (target !== "flashnote") void this.refreshHomepageModules(["today-todos"]).catch((error) => console.error("[Smart WorkSpace] quick capture refresh failed", error));
     } catch (error) {
@@ -3728,7 +3729,7 @@ export default class SmartHomepagePlugin extends Plugin {
   async testNotification(): Promise<void> {
     await this.showFlashnoteCaptureWindow(
       "reminder",
-      "系统提醒测试：浮记输入框会居中出现并直接取得输入焦点，完成后恢复原窗口与光标位置。",
+      t("flashnote.reminderTest"),
       createFlashnotePendingToken(),
       "notification"
     );
@@ -3748,12 +3749,12 @@ export default class SmartHomepagePlugin extends Plugin {
     try {
       new TextInputModal(
         this.app,
-        "闪念提醒",
-        "",
+        localizeDefaultText("flashnote.defaultTitle", this.settings.flashnoteCaptureTitle),
+        localizeDefaultText("flashnote.defaultHint", this.settings.flashnoteCaptureHint),
         true,
         async (value) => {
           const result = await this.addFlashnote(value, { pendingToken, source });
-          new Notice(`已写入 ${result.file.path}`);
+          new Notice(t("flashnote.written", { path: result.file.path }));
         },
         (submitted) => {
           this.flashnoteModalGuard.release();
@@ -3765,7 +3766,8 @@ export default class SmartHomepagePlugin extends Plugin {
           className: "sws-flashnote-modal",
           initialValue,
           keepOpenOnError: true,
-          errorMessage: "⚠ 浮记未写入，原文仍保留，可重试。"
+          errorMessage: t("flashnote.writeFailed"),
+          submitLabel: t("flashnote.save")
         }
       ).open();
     } catch (error) {
@@ -5860,10 +5862,10 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private addCommands(): void {
-    this.addCommand({id:"start-focus",name:"开始专注",callback:()=>this.openGenericFocusLauncher()});
+    this.addCommand({id:"start-focus",name:t("focus.launch"),callback:()=>this.openGenericFocusLauncher()});
     this.addCommand({id:"start-free-focus",name:"开始自由专注",callback:()=>this.openFocusLauncher()});
     this.addCommand({id:"open-thought-desktop",name:"打开思论桌面草稿本",callback:()=>void this.openThoughtTitleModal()});
-    this.addCommand({id:"end-focus",name:"结束专注",callback:()=>void this.endFocusSession()});
+    this.addCommand({id:"end-focus",name:t("focus.endFocus"),callback:()=>void this.endFocusSession()});
     this.addCommand({
       id: "refresh-smart-homepage",
       name: "刷新工作台",
@@ -5872,7 +5874,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
     this.addCommand({
       id: "new-flashnote",
-      name: "新建闪念",
+      name: t("flashnote.defaultName"),
       callback: () => void this.openFocusedFlashnoteCapture("", createFlashnotePendingToken(), "command")
     });
 

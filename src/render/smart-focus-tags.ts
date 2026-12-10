@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from "obsidian";
 import type { SmartFocusDecision } from "../focus/smart-focus-rules";
@@ -57,7 +58,7 @@ export function mountResourceTags(host: HTMLElement, options:{
   function open(decision:SmartFocusDecision){
     if(active===decision){close();return}close();active=decision;
     picker=sfEl(root,"div","sws-sf-picker");
-    const search=sfEl(picker,"input");search.placeholder="搜索应用或网站";search.setAttribute("aria-label",decision==="allow"?"搜索允许资源":"搜索禁止资源");
+    const search=sfEl(picker,"input");search.placeholder=t('smartFocus.searchResources');search.setAttribute("aria-label",decision==="allow"?t('smartFocus.searchAllowed'):t('smartFocus.searchBlocked'));
     const list=sfEl(picker,"div","sws-sf-picker-list");
     const paint=()=>{
       list.replaceChildren();
@@ -76,7 +77,7 @@ export function mountResourceTags(host: HTMLElement, options:{
     const inherited=(options.inherited??[]).filter(r=>r.decision===decision&&!options.rules.some(x=>x.resourceId===r.resourceId));
     if(secondary)continue;
     const owner=root;
-    const row=sfEl(owner,"div","sws-sf-tag-row");sfEl(row,"span","sws-sf-tag-label",decision==="allow"?"允许":"禁止");
+    const row=sfEl(owner,"div","sws-sf-tag-row");sfEl(row,"span","sws-sf-tag-label",decision==="allow"?t('smartFocus.allow'):t('smartFocus.deny'));
     const tags=sfEl(row,"div","sws-sf-tag-list");
     const tag=(name:string,kind:"app"|"site"|undefined,remove:()=>void,explanation?:string,resource?:SmartFocusResource)=>{
       const el=sfEl(tags,"span","sws-sf-tag");renderFocusResourceIcon(el,resource,kind);
@@ -92,10 +93,10 @@ export function mountResourceTags(host: HTMLElement, options:{
     }
     for(const r of options.rules.filter(r=>r.decision===decision)){
       const resource=index.get(r.resourceId);
-      tag(resource?resource.name+(resource.archived?"（已归档）":""):"缺失资源 "+r.resourceId,resource?.kind,()=>options.change(options.rules.filter(x=>x.resourceId!==r.resourceId)),resource?options.explanation?.(resource,decision):"资源不存在，请修复引用",resource);
+      tag(resource?resource.name+(resource.archived?"（已归档）":""):"缺失资源 "+r.resourceId,resource?.kind,()=>options.change(options.rules.filter(x=>x.resourceId!==r.resourceId)),resource?options.explanation?.(resource,decision):t('smartFocus.fixReference'),resource);
     }
     for(const r of options.legacy??[])if(r.decision===decision)tag(r.name,r.kind,()=>r.remove(),"旧规则，直接按原进程名或域名匹配");
-    sfIcon(tags,"plus",decision==="allow"?"添加允许":"添加禁止",()=>open(decision)).disabled=!!options.pending;
+    sfIcon(tags,"plus",decision==="allow"?t('smartFocus.addAllowed'):t('smartFocus.addBlocked'),()=>open(decision)).disabled=!!options.pending;
   }
   return root;
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { ChangeSet, EditorState } from '@codemirror/state';
 import { EditorView, placeholder, keymap } from '@codemirror/view';
@@ -55,13 +56,13 @@ export function bindContextEditor(o:Options){
     // Typing in B need not wait for A. Only the write is queued; B's CAS
     // snapshot advances exclusively from A's confirmed result, never a reread.
     queue=queue.then(async()=>{
-      if(failed)throw Error('上一段未确认保存。');
+      if(failed)throw Error(t('projectNotes.previousNotSaved'));
       const next=await o.save({file:o.file,path:o.path,projectPath:o.projectPath,raw,from:b.from,to:b.to},changes);
       const delta=next.length-raw.length;
       for(const peer of blocks.values())if(peer!==b && peer.from>=b.to){peer.from+=delta;peer.to+=delta;}
       b.to+=delta;raw=next;
       forgetContextDraft(app,id,token);
-    }).catch(e=>{failed=true;exposeContextDraft(app,id,token);new Notice('未确认保存，可取回草稿。'+String(e));})
+    }).catch(e=>{failed=true;exposeContextDraft(app,id,token);new Notice(t('projectNotes.saveError',{error:String(e)}));})
       .finally(()=>{pending--;idle();});
   }
   function finish(){
@@ -92,8 +93,8 @@ export function bindContextEditor(o:Options){
     mount.style.marginBlock=style.marginBlock;
     block.el.before(mount);block.el.hidden=true;
     const view=new EditorView({parent:mount,state:EditorState.create({doc:block.source.replace(/\r\n/g,'\n'),selection:{anchor,head},
-      extensions:[...(focus?[]:[placeholder("点击开始写。")]),history(),keymap.of([...defaultKeymap,...historyKeymap]),EditorView.lineWrapping,
-        EditorView.contentAttributes.of({'aria-label':'编辑上下文正文'}),thoughtMarkdownExtensions('line',focus),
+      extensions:[...(focus?[]:[placeholder(t('projectNotes.startWriting'))]),history(),keymap.of([...defaultKeymap,...historyKeymap]),EditorView.lineWrapping,
+        EditorView.contentAttributes.of({'aria-label':t('projectNotes.editBody')}),thoughtMarkdownExtensions('line',focus),
         EditorView.updateListener.of(update=>{
           const s=sessions.get(block);
           if(s && update.docChanged)s.edits=s.edits.compose(update.changes);

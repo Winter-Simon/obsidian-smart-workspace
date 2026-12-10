@@ -15,9 +15,10 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   const doc = header.ownerDocument;
   const trigger = group.createEl('button', { cls: 'sws-header-page-picker',
     attr: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } });
-  const glyph = trigger.createSpan({ cls: 'sws-picker-glyph', attr: { 'aria-hidden': 'true' } });
-  const name = trigger.createSpan();
-  setIcon(trigger.createSpan({ cls: 'sws-picker-chevron', attr: { 'aria-hidden': 'true' } }), 'chevron-down');
+  const pill = trigger.createSpan({ cls: 'sws-picker-pill' });
+  const glyph = pill.createSpan({ cls: 'sws-picker-glyph', attr: { 'aria-hidden': 'true' } });
+  const name = pill.createSpan({ cls: 'sws-picker-name' });
+  setIcon(pill.createSpan({ cls: 'sws-picker-chevron', attr: { 'aria-hidden': 'true' } }), 'chevron-down');
   const more = group.createEl('button', {cls: 'sws-header-tools-toggle', attr: {
     type: 'button', 'aria-label': t('navigation.showTools'), 'aria-expanded': 'false',
   }});
@@ -33,19 +34,33 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     more.setAttribute('aria-expanded', 'false');
     tools.inert = group.classList.contains('is-tools-folded');
   }
+  function positionTools() {
+    const bounds = more.getBoundingClientRect();
+    const viewport = doc.documentElement.clientWidth;
+    tools.style.left = Math.max(6, Math.min(bounds.left, viewport - tools.getBoundingClientRect().width - 6)) + 'px';
+    tools.style.top = bounds.bottom + 3 + 'px';
+  }
   function fitTools() {
-    if (tools.classList.contains('is-open')) return;
+    if (tools.classList.contains('is-open')) { positionTools(); return; }
     // Measure the leading controls in their original toolbar. Keeping the nodes in
     // place preserves their event handlers, focus and popup anchors across routes.
     const leading = context.querySelector<HTMLElement>(
       '.sws-project-v3-unified-header > .sws-project-v3-identity, .sws-header-calendar-navigation, .sws-sr-switch:first-child, .sws-hb-nav, .sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle');
-    const rect = context.getBoundingClientRect();
-    const lead = leading?.getBoundingClientRect();
     const picker = trigger.getBoundingClientRect();
-    const start = lead ? picker.left - 6 - (lead.right - rect.left) : picker.right + 6;
-    const offset = (start - picker.left) + 'px';
     const masthead = brand.querySelector('.sws-masthead-brand')?.getBoundingClientRect();
     const brandEnd = Math.min(brand.getBoundingClientRect().right, masthead?.right ?? 0);
+    const projectTitle = context.querySelector<HTMLElement>('.sws-project-title-stack');
+    if (leading?.contains(projectTitle ?? null) && projectTitle) {
+      const reserved = leading.getBoundingClientRect().right - context.getBoundingClientRect().left
+        - projectTitle.getBoundingClientRect().width;
+      const limit = Math.max(80, Math.floor(picker.left - brandEnd - reserved - 12)) + 'px';
+      if (context.style.getPropertyValue('--sws-project-title-limit') !== limit)
+        context.style.setProperty('--sws-project-title-limit', limit);
+    }
+    const rect = context.getBoundingClientRect();
+    const lead = leading?.getBoundingClientRect();
+    const start = lead ? picker.left - 6 - (lead.right - rect.left) : picker.right + 6;
+    const offset = (start - picker.left) + 'px';
     const folded = rect.width > 0 &&
       (start < brandEnd + 4 || start + rect.width > actions.getBoundingClientRect().left - 4);
     if (group.style.getPropertyValue('--sws-tools-offset') !== offset) group.style.setProperty('--sws-tools-offset', offset);
@@ -54,7 +69,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     tools.inert = folded;
   }
   const observer = new ResizeObserver(fitTools);
-  for (const element of [header, context, actions, trigger]) observer.observe(element);
+  for (const element of [header, context, actions, trigger, brand]) observer.observe(element);
   function syncContext() {
     context.classList.toggle('sws-empty-tools', !context.querySelector(':scope > :not(.sws-page-context-glyph,.sws-page-context-title):not(:empty)'));
     context.classList.toggle('sws-project-heading', !!context.querySelector(':scope > .sws-project-masthead-identity'));
@@ -65,11 +80,9 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   changes.observe(context, {childList: true, subtree: true, characterData: true});
   more.onclick = () => {
     if (tools.classList.contains('is-open')) { closeTools(); return; }
-    const bounds = more.getBoundingClientRect();
     tools.classList.add('is-open');
     tools.inert = false;
-    tools.style.left = Math.max(4, Math.min(bounds.left, doc.documentElement.clientWidth - tools.offsetWidth - 6)) + 'px';
-    tools.style.top = bounds.bottom + 3 + 'px';
+    positionTools();
     more.setAttribute('aria-expanded', 'true');
   };
   const outside = (event: PointerEvent) => {
@@ -131,6 +144,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     doc.removeEventListener('pointerdown', outside); doc.removeEventListener('keydown', escape);
     header.classList.remove('sws-has-page-picker');
     context.classList.remove('sws-empty-tools', 'sws-project-heading');
+    context.style.removeProperty('--sws-project-title-limit');
     header.insertBefore(context, group); group.remove();
   } };
 }

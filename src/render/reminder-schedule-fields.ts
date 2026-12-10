@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { formatDate, formatTime } from '../utils/date';
@@ -11,11 +12,11 @@ export function mountReminderScheduleFields(parent: HTMLElement, options: {
     const label = createDetachedEl(doc, 'label'); label.className = 'sws-p3-reminder-row';
     const text = createDetachedEl(doc, 'span'); text.textContent = title; label.append(text); parent.append(label); return label;
   };
-  const dateRow = row('提醒日期'), date = createDetachedEl(doc, 'button');
-  date.type = 'button'; date.setAttribute('aria-label', '选择提醒日期');
+  const dateRow = row(t('reminder.date')), date = createDetachedEl(doc, 'button');
+  date.type = 'button'; date.setAttribute('aria-label', t('reminder.chooseDate'));
   date.textContent = options.date() ?? '选择日期'; dateRow.append(date);
-  const timeRow = row('提醒时间'), time = createDetachedEl(doc, 'input');
-  time.type = 'time'; time.step = '60'; time.value = options.time; time.setAttribute('aria-label', '提醒时间'); timeRow.append(time);
+  const timeRow = row(t('reminder.time')), time = createDetachedEl(doc, 'input');
+  time.type = 'time'; time.step = '60'; time.value = options.time; time.setAttribute('aria-label', t('reminder.time')); timeRow.append(time);
   const updateMinimum = () => {
     const now = options.now();
     const earliest = new Date(now.getTime());

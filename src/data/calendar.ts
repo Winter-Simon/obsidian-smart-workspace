@@ -1,3 +1,5 @@
+import { uiDate, uiLanguage } from "../i18n/language";
+import { t } from "../i18n/messages";
 import { addDateOnlyDays, compareDateOnly, dateOnlyOrdinal, formatDateOnly, parseDateOnly, startOfDateOnlyWeek, todayDateOnly } from "../utils/date";
 import { normalizeHeadingSubject } from "../utils/markdown";
 import type { TodayTodo, TodoSource } from "./todo-types";
@@ -204,12 +206,16 @@ export function shiftCalendarMonth(value: string, delta: number): string {
 /** Human-readable context for the shared Calendar period control. */
 export function calendarPeriodLabel(anchor: string, view: CalendarView): string {
   const parts = parseDateOnly(anchor) ?? parseDateOnly(todayDateOnly())!;
-  if (view === "month") return `${parts.year}年${parts.month}月`;
-  if (view === "list") return "清单";
+  if (view === "month") return uiDate(new Date(parts.year, parts.month - 1, 1), { year: "numeric", month: "long" });
+  if (view === "list") return t("calendar.list");
   const start = startOfDateOnlyWeek(anchor) ?? anchor;
   const end = addDateOnlyDays(start, 6) ?? start;
   const first = parseDateOnly(start)!;
   const last = parseDateOnly(end)!;
+  if (uiLanguage() === "en") {
+    return new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" })
+      .formatRange(new Date(first.year, first.month - 1, first.day), new Date(last.year, last.month - 1, last.day));
+  }
   if (first.year !== last.year) return `${first.year}年${first.month}月${first.day}日—${last.year}年${last.month}月${last.day}日`;
   if (first.month !== last.month) return `${first.year}年${first.month}月${first.day}日—${last.month}月${last.day}日`;
   return `${first.year}年${first.month}月${first.day}日—${last.day}日`;
@@ -221,6 +227,10 @@ export function calendarWeekHeadingLabel(anchor: string): string {
   const end = addDateOnlyDays(start, 6) ?? start;
   const first = parseDateOnly(start)!;
   const last = parseDateOnly(end)!;
+  if (uiLanguage() === "en") {
+    return new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" })
+      .formatRange(new Date(first.year, first.month - 1, first.day), new Date(last.year, last.month - 1, last.day));
+  }
   if (first.year !== last.year) return `${first.year}年${first.month}月${first.day}日—${last.year}年${last.month}月${last.day}日`;
   return `${first.year}年${first.month}月${first.day}日—${last.month}月${last.day}日`;
 }

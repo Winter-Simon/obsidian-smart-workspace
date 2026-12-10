@@ -1,4 +1,5 @@
 import { setIcon } from "obsidian";
+import { localizeDefaultText, t } from "../i18n/messages";
 import type SmartHomepagePlugin from "../main";
 import { loadBrandingImage } from "./branding-image";
 import { createButton } from "../ui/primitives";
@@ -143,7 +144,12 @@ export function patchHeaderContext(root: HTMLElement, label: string, text: strin
   context.removeClass("is-calendar-context");
   const name = label.trim();
   const detail = text.trim();
-  const routeIcons: Record<string, string> = { "今日": "sun", "待办箱": "inbox", "习惯": "sprout", "规划表": "calendar-range", "项目": "folder-kanban", "统计": "chart-no-axes-combined", "历程": "award" };
+  const routeIcons: Record<string, string> = {
+    "今日": "sun", "Today": "sun", "待办箱": "inbox", "Tasks": "inbox",
+    "习惯": "sprout", "Habits": "sprout", "规划表": "calendar-range", "Planner": "calendar-range",
+    "项目": "folder-kanban", "Projects": "folder-kanban", "统计": "chart-no-axes-combined",
+    "Statistics": "chart-no-axes-combined", "历程": "award", "Achievements": "award",
+  };
   // These pages share one center grid cell; Calendar retains its own toolbar.
   context.toggleClass("is-page-identity", Boolean(routeIcons[name]));
   if (routeIcons[name]) {
@@ -174,7 +180,7 @@ export function patchHeaderContext(root: HTMLElement, label: string, text: strin
 function renderHeaderActions(plugin: WorkspaceHeaderHost, parent: HTMLElement): void {
   const actions = parent.createDiv({
     cls: "smart-homepage-actions sws-header-actions",
-    attr: { role: "group", "aria-label": "常驻操作" }
+    attr: { role: "group", "aria-label": t("workspace.quickActions") }
   });
   const addAction = (id: string, icon: string, label: string, run: () => void): void => {
     const button = createButton(actions, {
@@ -187,12 +193,12 @@ function renderHeaderActions(plugin: WorkspaceHeaderHost, parent: HTMLElement): 
     button.empty();
     setIcon(button, icon);
   };
-  addAction("focus", "timer", "开始专注", () => plugin.openGenericFocusLauncher());
-  if (!plugin.openWorkspaceFlashnote && plugin.openHabitDashboard) addAction("habits", "sprout", "习惯", () => plugin.openHabitDashboard?.());
-  addAction("project", "folder-plus", "新建项目", () => plugin.openProjectCreateModal());
+  addAction("focus", "timer", t("focus.start"), () => plugin.openGenericFocusLauncher());
+  if (!plugin.openWorkspaceFlashnote && plugin.openHabitDashboard) addAction("habits", "sprout", t("navigation.habits"), () => plugin.openHabitDashboard?.());
+  addAction("project", "folder-plus", t("projects.create"), () => plugin.openProjectCreateModal());
 
-  if (plugin.openWorkspaceFlashnote) addAction("flashnote", "notebook-pen", plugin.settings.flashnoteDisplayName || "闪念", plugin.openWorkspaceFlashnote);
-  addAction("refresh", "refresh-cw", "刷新工作区", () => void plugin.refreshHomepage());
+  if (plugin.openWorkspaceFlashnote) addAction("flashnote", "notebook-pen", localizeDefaultText("flashnote.defaultName", plugin.settings.flashnoteDisplayName || "闪念"), plugin.openWorkspaceFlashnote);
+  addAction("refresh", "refresh-cw", t("workspace.refresh"), () => void plugin.refreshHomepage());
 }
 
 export function renderPrimaryNavigation(plugin: WorkspaceHeaderHost, parent: HTMLElement): HTMLElement {

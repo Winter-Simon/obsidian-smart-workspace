@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 /** Shared Task estimate control. UI state only; TodoStore remains the single fact owner. */
 export interface TaskEstimatePickerOptions {
@@ -182,7 +183,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   let unit: "min" | "h" = minutes !== null && minutes >= 60 && minutes % 30 === 0 ? "h" : "min";
   const anchor = createDetachedEl(doc, 'div'); anchor.className = 'sws-today-clock-anchor'; parent.append(anchor);
   const toggle = createDetachedEl(doc, 'button'); toggle.type = 'button'; toggle.className = 'sws-today-clock-toggle';
-  toggle.setAttribute('aria-label', '预计时间'); toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-label', t('estimate.time')); toggle.setAttribute('aria-expanded', 'false');
   anchor.append(toggle);
   const svgNS = 'http://www.w3.org/2000/svg';
   const symbol = doc.createElementNS(svgNS, 'svg');
@@ -203,7 +204,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   chevron.append(chevronPath); toggle.append(symbol, label, chevron);
   const popup = createDetachedEl(doc, 'div'); popup.className = 'sws-today-clock-picker';
   popup.classList.toggle('is-compact', compact);
-  popup.setAttribute('role', 'dialog'); popup.setAttribute('aria-label', '预计用时选择器');
+  popup.setAttribute('role', 'dialog'); popup.setAttribute('aria-label', t('estimate.picker'));
   toggle.setAttribute('aria-haspopup', 'dialog');
   popup.hidden = true; doc.body.append(popup);
   const head = createDetachedEl(doc, 'div'); head.className = 'sws-today-clock-head';
@@ -224,15 +225,15 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
     if (dismiss) options.onDismiss?.();
   };
   const headingActions = createDetachedEl(doc, 'span'); headingActions.className = 'sws-today-clock-head-actions';
-  const unitGroup=createDetachedEl(doc, 'div'); unitGroup.className='sws-today-clock-units'; unitGroup.setAttribute('role','group'); unitGroup.setAttribute('aria-label','估时单位'); head.append(unitGroup);
+  const unitGroup=createDetachedEl(doc, 'div'); unitGroup.className='sws-today-clock-units'; unitGroup.setAttribute('role','group'); unitGroup.setAttribute('aria-label',t('estimate.unit')); head.append(unitGroup);
   const selectUnit = (next: 'min'|'h') => {
     if (unit===next) return;
-    if ((input.value !== '' || input.validity.badInput) && draft === null) { input.setCustomValidity('请输入有效估时'); input.reportValidity(); return; }
+    if ((input.value !== '' || input.validity.badInput) && draft === null) { input.setCustomValidity(t('estimate.invalid')); input.reportValidity(); return; }
     unit = next;
     renderUnits(); renderDraft(); position();
   };
-  const minuteButton=makeButton(unitGroup,'sws-today-clock-unit','min','切换为分钟',()=>selectUnit('min'));
-  const hourButton=makeButton(unitGroup,'sws-today-clock-unit','h','切换为小时',()=>selectUnit('h'));
+  const minuteButton=makeButton(unitGroup,'sws-today-clock-unit','min',t('estimate.switchMinutes'),()=>selectUnit('min'));
+  const hourButton=makeButton(unitGroup,'sws-today-clock-unit','h',t('estimate.switchHours'),()=>selectUnit('h'));
   head.append(headingActions);
   const shortcuts = createDetachedEl(doc, 'div'); shortcuts.className = 'sws-today-clock-shortcuts';
   const presets = new Map<number, HTMLButtonElement>();
@@ -241,15 +242,15 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   const customLabel = createDetachedEl(doc, 'label'); customLabel.className = 'sws-today-clock-custom-label';
   customLabel.textContent = 'or';
   const input = createDetachedEl(doc, 'input'); input.type = 'number'; input.min = '1'; input.max = '10080'; input.step = '1';
-  input.setAttribute('aria-label','自定义分钟数');
-  if (!compact) input.placeholder = '分钟';
+  input.setAttribute('aria-label',t('estimate.customMinutes'));
+  if (!compact) input.placeholder = t('estimate.minutes');
   customLabel.htmlFor = 'sws-estimate-'+Math.random().toString(36).slice(2); input.id = customLabel.htmlFor;
   const apply = createDetachedEl(doc, 'button'); apply.type = 'submit'; apply.className = 'sws-today-clock-apply';
-  apply.setAttribute('aria-label', '确认预计用时'); apply.title = '确认估时';
+  apply.setAttribute('aria-label', t('estimate.confirm')); apply.title = t('estimate.confirmShort');
   custom.append(customLabel,input,apply);
   const footer = createDetachedEl(doc, 'div'); footer.className = 'sws-today-clock-footer';
-  const clear = makeButton(headingActions, 'sws-today-clock-clear', '', '清除估时', () => commit(null));
-  clear.title = '清除估时';
+  const clear = makeButton(headingActions, 'sws-today-clock-clear', '', t('estimate.clear'), () => commit(null));
+  clear.title = t('estimate.clear');
   const glyph = (button: HTMLButtonElement, paths: string[]) => {
     const svg=doc.createElementNS(svgNS,'svg');
     for(const [k,v] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,v);
@@ -268,16 +269,16 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   function renderUnits() {
     for(const [button,value] of [[minuteButton,'min'],[hourButton,'h']] as const){button.classList.toggle('is-selected',unit===value);button.setAttribute('aria-pressed',String(unit===value));}
     input.min=unit==='min'?'1':String(1/60); input.max=unit==='min'?'10080':'168'; input.step=unit==='min'?'1':'any';
-    input.setAttribute('aria-label',unit==='min'?'自定义分钟数':'自定义小时数'); input.placeholder=unit;
+    input.setAttribute('aria-label',unit==='min'?t('estimate.customMinutes'):t('estimate.customHours')); input.placeholder=unit;
     input.value=draft===null?'':String(unit==='min'?draft:draft/60);input.setCustomValidity('');
     shortcuts.replaceChildren(); presets.clear();
     for(const n of unit==='min'?[20,30,45,60,90]:[1,1.5,2,2.5,3]){
       const value=unit==='min'?n:n*60;
-      presets.set(value,makeButton(shortcuts,'',String(n),'快捷设置 '+n+(unit==='min'?' 分钟':' 小时'),()=>commit(value)));
+      presets.set(value,makeButton(shortcuts,'',String(n),t(unit === 'min' ? 'estimate.presetMinutes' : 'estimate.presetHours', { count: n }),()=>commit(value)));
     }
   }
   function renderDraft() {
-    if (!compact) status.textContent = draft === null ? '单击预设值即可设置' : '已设置 '+draft+' 分钟';
+    if (!compact) status.textContent = draft === null ? t('estimate.presetHelp') : t('estimate.current', { count: draft });
     clear.hidden = minutes === null;
     for (const [n,button] of presets) {
       button.classList.toggle('is-selected',draft === n);
@@ -285,7 +286,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
     }
   }
   function updateText() {
-    label.textContent = options.formatTriggerLabel?.(minutes) ?? (minutes === null ? '未估时' : minutes+'min');
+    label.textContent = options.formatTriggerLabel?.(minutes) ?? (minutes === null ? t('planner.noEstimate') : minutes+'min');
     toggle.classList.toggle('is-unset',minutes===null);
     if (!opened) draft = minutes;
     renderDraft();
@@ -351,7 +352,7 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
     event.preventDefault(); if (!opened) return;
     const next = parseDraft();
     if (next === null) {
-      input.setCustomValidity(unit==='min'?'请输入 1 至 10080 的整数分钟':'请输入可换算为整分钟的小时数（不超过 168 小时）'); input.reportValidity(); return;
+      input.setCustomValidity(unit==='min'?t('planner.invalidEstimate'):t('estimate.invalidHours')); input.reportValidity(); return;
     }
     input.setCustomValidity(''); commit(next);
   });

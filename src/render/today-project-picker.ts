@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 
@@ -23,14 +24,14 @@ export function mountTodayProjectPicker(host: HTMLElement, options: TodayProject
   const container = createDetachedEl(doc, 'div'); container.className = 'sws-p3-project-picker';
   host.append(container);
   const trigger = createDetachedEl(doc, 'button'); trigger.type = 'button';
-  trigger.className = 'sws-p3-project-trigger'; trigger.setAttribute('aria-label', '所属项目');
+  trigger.className = 'sws-p3-project-trigger'; trigger.setAttribute('aria-label', t('tasks.project'));
   trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
   const projectIcon = createDetachedEl(doc, 'span'); projectIcon.className = 'sws-r1-card-project-icon'; trigger.append(projectIcon);
   const label = createDetachedEl(doc, 'span'); label.className = 'sws-p3-project-label'; trigger.append(label);
   const list = createDetachedEl(doc, 'div'); list.className = 'sws-p3-project-options';
   list.classList.toggle('is-compact', options.compact === true);
   list.id = 'sws-project-options-' + (++nextProjectPickerId);
-  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '选择所属项目');
+  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', t('tasks.chooseProject'));
   trigger.setAttribute('aria-controls', list.id); list.hidden = true;
   container.append(trigger);
   doc.body.append(list); // Portal prevents Inspector overflow clipping.
@@ -56,7 +57,7 @@ export function mountTodayProjectPicker(host: HTMLElement, options: TodayProject
     else list.style.font = win.getComputedStyle(host).font;
   };
   const items = () => {
-    const available: TodayProjectOption[] = [{ id: '', name: '无项目' }, ...options.projects];
+    const available: TodayProjectOption[] = [{ id: '', name: t('tasks.noProject') }, ...options.projects];
     if (current && !available.some(item => item.id === current)) available.push({ id: current, name: current });
     return available;
   };
@@ -72,7 +73,7 @@ export function mountTodayProjectPicker(host: HTMLElement, options: TodayProject
   const update = (value: string | null) => {
     current = value;
     const item = items().find(item => item.id === (current ?? ''));
-    label.textContent = item?.name ?? '无项目';
+    label.textContent = item?.name ?? t('tasks.noProject');
     trigger.title = label.textContent;
     const info = options.projects.find(item => item.id === current);
     setIcon(projectIcon, info?.icon ?? 'folder-kanban');

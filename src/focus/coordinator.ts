@@ -1,3 +1,4 @@
+import { t } from "../i18n/messages";
 import { resolveDesktopRuntime } from "../utils/desktop-runtime";
 import type { FocusStartProbe } from "./start-latency-probe";
 import { FocusCheckpointModal } from "../actions/focus-checkpoint";
@@ -936,8 +937,9 @@ export class FocusCoordinator {
     const active = this.controller.active;
     const clock = this.controller.clock;
     const visual = focusVisualState(active,this.smartTrackingPresentation());
-    const status = visual.smartLabel ? visual.label : "专注";
-    this.statusEl.setText(active ? (clock ? `${status} ${clock}` : status) : "开始专注");
-    this.statusEl.setAttribute("aria-label", active ? `${status}：${active.session.subject}${clock ? `，${clock}` : ""}` : "开始专注");
+    const status = visual.smartLabel ? visual.label : t("stats.focus");
+    const start = t("focus.launch");
+    this.statusEl.setText(active ? (clock ? `${status} ${clock}` : status) : start);
+    this.statusEl.setAttribute("aria-label", active ? [status, active.session.subject, clock].filter(Boolean).join(" · ") : start);
   }
 }

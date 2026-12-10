@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import SmartHomepagePlugin from '../main';
 import IsolatedTodoPlugin from './todo-plugin';
 import type { ProjectCreateDraft } from '../data/project-create';
@@ -84,10 +85,10 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
       try {
         await includeCreatedProject(this.app, this.projectSettings, data, file);
         this.notifyProjectViews();
-        new Notice('项目已创建：' + file.basename);
+        new Notice(t('projects.created', { name: file.basename }));
       } catch (error) {
         // Creation is verified. Do not treat a refresh failure as a retryable save.
-        new Notice('项目已保存，但列表刷新失败，请重载工作台：' + file.path);
+        new Notice(t('projects.createRefreshFailed', { path: file.path }));
         console.error('[Smart WorkSpace] project projection failed', error);
       }
     };

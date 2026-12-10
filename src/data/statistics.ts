@@ -2,6 +2,7 @@ import type { WeekDiaryDay } from "./diary";
 import { addDateOnlyDays, formatDate, startOfDateOnlyWeek, todayDateOnly } from "../utils/date";
 import { isHabitDueOn, type HabitDayStatus, type HabitDefinition, type HabitExecution } from "./habits";
 import type { WeeklyPlan } from "./weekly-focus";
+import { t } from "../i18n/messages";
 
 export interface ExecutionRatio { key: string; label: string; current: number | null; previous: number | null; delta: number | null; }
 export interface ExecutionSummary {
@@ -52,11 +53,11 @@ export function executionSummary(days: WeekDiaryDay[], today = formatDate(new Da
 
 export function executionComparison(current: WeekDiaryDay[], previous: WeekDiaryDay[]): ExecutionRatio[] {
   const metrics: Array<[string, string, (day: WeekDiaryDay) => number, (day: WeekDiaryDay) => number]> = [
-    ["important", "要事兑现率", (day) => day.importantCompletedCount, (day) => day.importantTotalCount],
-    ["projects", "项目推进率", (day) => day.projectCompletedCount, (day) => day.projectTotalCount],
-    ["todos", "待办处理率", (day) => day.todoCompletedCount, (day) => day.todoTotalCount],
-    ["habits", "习惯履约率", (day) => day.habitCompletedCount, (day) => day.habitTotalCount],
-    ["record-close", "记录与收卷率", (day) => day.closed && (day.journalComplete ?? day.recordQualified) ? 1 : 0, (day) => hasRecordedHistory(day) ? 1 : 0]
+    ["important", t("stats.factor.important"), (day) => day.importantCompletedCount, (day) => day.importantTotalCount],
+    ["projects", t("stats.factor.projects"), (day) => day.projectCompletedCount, (day) => day.projectTotalCount],
+    ["todos", t("stats.factor.tasks"), (day) => day.todoCompletedCount, (day) => day.todoTotalCount],
+    ["habits", t("stats.factor.habits"), (day) => day.habitCompletedCount, (day) => day.habitTotalCount],
+    ["record-close", t("stats.factor.recordClose"), (day) => day.closed && (day.journalComplete ?? day.recordQualified) ? 1 : 0, (day) => hasRecordedHistory(day) ? 1 : 0]
   ];
   return metrics.map(([key, label, complete, total]) => {
     const now = aggregateRatio(current, complete, total);
@@ -246,40 +247,40 @@ export function shiftHabitYear(current: number, delta: number, latestYear = new 
 }
 
 export function calendarTooltipLines(day: WeekDiaryDay, future = day.date > formatDate(new Date())): string[] {
-  if (future) return [day.date, "未来日期"];
+  if (future) return [day.date, t("stats.futureDate")];
   return [
     day.date,
-    hasRecordedHistory(day) ? `完成度：${Math.round(day.progress)}%` : "无日记数据",
-    ...(!day.exists && day.hasFrozenHistory ? ['冻结记录 · 日记源暂不可用'] : []),
-    `等级：${day.grade ?? "—"}`,
-    `实录：${day.recordQualified ? "已形成" : "未形成"}`,
-    `待办：${day.todoCompletedCount}/${day.todoTotalCount}`
+    hasRecordedHistory(day) ? `${t("stats.completion")} ${Math.round(day.progress)}%` : t("stats.noJournalData"),
+    ...(!day.exists && day.hasFrozenHistory ? [t("stats.frozenHistory")] : []),
+    `${t("stats.grade")} ${day.grade ?? "—"}`,
+    `${t("stats.record")} ${t(day.recordQualified ? "stats.yes" : "stats.no")}`,
+    `${t("stats.todos")} ${day.todoCompletedCount}/${day.todoTotalCount}`
   ];
 }
 
 export function yearTooltipLines(day: WeekDiaryDay, future = day.date > formatDate(new Date())): string[] {
-  if (future) return [day.date, "未来日期"];
+  if (future) return [day.date, t("stats.futureDate")];
   return [
     day.date,
-    hasRecordedHistory(day) ? `完成度：${Math.round(day.progress)}%` : "无日记数据",
-    ...(!day.exists && day.hasFrozenHistory ? ['冻结记录 · 日记源暂不可用'] : []),
-    `等级：${day.grade ?? "—"}`,
-    `待办：${day.todoCompletedCount}/${day.todoTotalCount}`,
-    `收卷：${day.closed ? "是" : "否"}`,
-    ...(day.perfectClose ? ["圆满收卷：是"] : [])
+    hasRecordedHistory(day) ? `${t("stats.completion")} ${Math.round(day.progress)}%` : t("stats.noJournalData"),
+    ...(!day.exists && day.hasFrozenHistory ? [t("stats.frozenHistory")] : []),
+    `${t("stats.grade")} ${day.grade ?? "—"}`,
+    `${t("stats.todos")} ${day.todoCompletedCount}/${day.todoTotalCount}`,
+    `${t("stats.closed")} ${t(day.closed ? "stats.yes" : "stats.no")}`,
+    ...(day.perfectClose ? [`${t("stats.perfectClose")} ${t("stats.yes")}`] : [])
   ];
 }
 
 export function habitTooltipLines(date: string, name: string, status: HabitDayStatus): string[] {
   const statusText: Record<HabitDayStatus, string> = {
-    completed: "已完成",
-    missed: "未完成",
-    pending: "今日待完成",
-    future: "未来",
-    inactive: "当日未启用",
-    "not-due": "当日无需执行"
+      completed: t("stats.habitCompleted"),
+      missed: t("stats.habitMissed"),
+      pending: t("stats.habitPending"),
+      future: t("stats.habitFuture"),
+      inactive: t("stats.habitInactive"),
+      "not-due": t("stats.habitNotDue")
   };
-  return [date, name, `状态：${statusText[status]}`];
+  return [date, name, `${t("stats.status")} ${statusText[status]}`];
 }
 
 export function applyHabitLifecycleStatistics(

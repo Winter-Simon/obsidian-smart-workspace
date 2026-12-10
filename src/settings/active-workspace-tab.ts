@@ -17,13 +17,13 @@ import { normalizeDiaryFolder } from './diary-folder';
 import { flashnoteEntry, flashnotePath, validDiaryHeading, validFlashnoteFilename } from './flashnote-rule';
 import { readObsidianDiaryFolder } from './obsidian-diary-folder';
 import { DEFAULT_FOCUS_ORB_APPEARANCE, normalizeFocusOrbAppearance, normalizeFocusOrbSize, type FocusOrbAppearance } from '../focus/orb-appearance';
-import { DEFAULT_FOCUS_CJK_FONT, DEFAULT_FOCUS_NUMERIC_FONT, FOCUS_BODY_FONT_PRESETS, FOCUS_NUMERIC_FONT_PRESETS, normalizeFocusFontFamily, type FocusSingleFontPreset } from '../focus/display';
+import { DEFAULT_FOCUS_CJK_FONT, DEFAULT_FOCUS_NUMERIC_FONT, FOCUS_BODY_FONT_PRESETS, FOCUS_NUMERIC_FONT_PRESETS, normalizeFocusFontFamily, focusFontPresetLabel, type FocusSingleFontPreset } from '../focus/display';
 import { importTimerImage, normalizeTimerImage } from '../focus/timer-icon';
 import { renderFocusOrbPreview } from './focus-orb-preview';
 import { FOCUS_TIMER_DIMENSIONS, normalizeFocusTimerDimension } from '../focus/timer-window-size';
 import { mountStandaloneSmartFocusSettings, type SmartFocusSettingsHost } from './smart-focus-settings';
 import { isUiLanguage, UI_LANGUAGES, uiLanguage } from '../i18n/language';
-import { t } from '../i18n/messages';
+import { t, type MessageKey } from '../i18n/messages';
 
 type Settings = SmartHomepageSettings;
 type NestedSetting = 'calendarColors' | 'lightSurfaceColors' | 'plannerCapacityByWeekday' | 'focusOrbAppearance';
@@ -47,17 +47,23 @@ export function mergeActiveWorkspaceSettings(current: Partial<Settings>, patch: 
 }
 const enums = {
   homepageFontFamily: { sp: '默认无衬线', obsidian: '跟随 Obsidian', wenkai: '文楷' },
-  interfaceDensity: { compact: '紧凑', comfortable: '舒适' },
+  interfaceDensity: { compact: 'settings.compactDensity', comfortable: 'settings.comfortableDensity' },
   feedbackAnimation: { off: '关闭', subtle: '轻微', moderate: '适中' },
 } as const;
-const openModes = { keep: '保留已有标签', 'replace-current': '替换当前标签', 'replace-all': '替换全部标签' } as const;
+const openModes = { keep: 'settings.keepTabs', 'replace-current': 'settings.replaceCurrent', 'replace-all': 'settings.replaceAll' } as const;
 const flagKeys = ['flashnoteEnabled', 'interactionTraceEnabled', 'habitAllowBackfill', 'openOnStartup', 'openWhenEmpty', 'hideMainWorkspaceRail', 'workspaceRibbonEnabled', 'workspaceFloatEnabled', 'workspaceFloatPinned', 'progressAnimationEnabled', 'plannerQueueCollapsed',
   'calendarMonthShowKeyEvents', 'calendarProjectDeadlinesEnabled', 'calendarHideOtherRecipients', 'projectGridAutoColumns'] as const;
-const weekdays: Record<PlannerWeekdayKey, string> = { mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六', sun: '周日' };
+const weekdays = {
+  mon: 'planner.monday', tue: 'planner.tuesday', wed: 'planner.wednesday',
+  thu: 'planner.thursday', fri: 'planner.friday', sat: 'planner.saturday', sun: 'planner.sunday',
+} as const satisfies Record<PlannerWeekdayKey, MessageKey>;
 const colorKeys = ['accentColor', 'railFillColor', 'recordZeroColor'] as const;
-const calendarLabels: Record<CalendarColorKey, string> = { keyEvent: '关键事件', normal: '普通待办', important: '重要待办', projectDeadline: '项目截止', routine: '重复待办',
-  reviewProject: '已完成项目待办', reviewCompleted: '普通已完成待办', reviewUnfinished: '未完成事项' };
-const surfaceLabels: Record<LightSurfaceColorKey, string> = { canvas: '画布', surface: '卡片', secondary: '次级背景' };
+const calendarLabels = {
+  keyEvent: 'calendar.keyEvents', normal: 'settings.calendarNormalTask', important: 'settings.calendarImportantTask',
+  projectDeadline: 'calendar.projectDeadline', routine: 'settings.calendarRecurringTask', reviewProject: 'calendar.completedProjectTasks',
+  reviewCompleted: 'calendar.completedRegular', reviewUnfinished: 'calendar.openTasks',
+} as const satisfies Record<CalendarColorKey, MessageKey>;
+const surfaceLabels: Record<LightSurfaceColorKey, MessageKey> = { canvas: 'settings.canvasColor', surface: 'settings.cardColor', secondary: 'settings.secondaryColor' };
 
 export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings> {
   const data = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
@@ -100,7 +106,7 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
     if (typeof value === 'string' && !/[{}\r\n]/.test(value)) result[key] = value.trim().slice(0, key === 'titlePrimary' ? 161 : 80);
   }
   if (typeof data.flashnoteDisplayName === 'string')
-    result.flashnoteDisplayName = data.flashnoteDisplayName.trim().slice(0, 32) || '闪念';
+    result.flashnoteDisplayName = data.flashnoteDisplayName.trim().slice(0, 32) || DEFAULT_SETTINGS.flashnoteDisplayName;
   if (data.quickCaptureIdentityMode === 'default' || data.quickCaptureIdentityMode === 'custom' || data.quickCaptureIdentityMode === 'hidden')
     result.quickCaptureIdentityMode = data.quickCaptureIdentityMode;
   if (typeof data.quickCaptureIdentityImagePath === 'string' && isBrandingImagePath(data.quickCaptureIdentityImagePath))
@@ -145,11 +151,11 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
 }
 
 type ActiveSettingsCategory = 'flashnote' | 'navigation' | 'general' | 'appearance' | 'focus' | 'planner' | 'projects' | 'calendar' | 'habits' | 'mail' | 'data';
-const settingsGroups: { label: string; pages: ActiveSettingsCategory[] }[] = [
-  { label: '工作台', pages: ['general', 'navigation', 'appearance'] },
-  { label: '任务与项目', pages: ['planner', 'projects', 'calendar', 'habits', 'mail'] },
-  { label: '记录与专注', pages: ['flashnote', 'focus'] },
-  { label: '数据与备份', pages: ['data'] },
+const settingsGroups: { label: MessageKey; pages: ActiveSettingsCategory[] }[] = [
+  { label: 'settings.workspaceGroup', pages: ['general', 'navigation', 'appearance'] },
+  { label: 'settings.tasksGroup', pages: ['planner', 'projects', 'calendar', 'habits', 'mail'] },
+  { label: 'settings.focusGroup', pages: ['flashnote', 'focus'] },
+  { label: 'settings.dataGroup', pages: ['data'] },
 ];
 
 const settingsPatchEntries = (value: unknown, prefix = ''): Array<[string, unknown]> => {
@@ -171,18 +177,18 @@ const applySettingsDraft = (target: Record<string, unknown>, path: string, value
   cursor[parts[parts.length - 1]] = value;
 };
 
-const activeSettingsCategories: { id: ActiveSettingsCategory; label: string; description: string }[] = [
-  { id: 'habits', label: '习惯', description: '历史打卡和补记' },
-  { id: 'general', label: '通用', description: '控制工作台何时打开，以及如何处理已有标签。' },
-  { id: 'navigation', label: '导航页', description: '页面入口和题头菜单顺序。' },
-  { id: 'appearance', label: '外观', description: '字体、题头、界面密度、配色和动画反馈。' },
-  { id: 'flashnote', label: '闪念', description: '快速记录、写入位置、日记规则、小窗图标和系统快捷键。' },
-  { id: 'focus', label: '番茄钟', description: '智能专注全局策略、计时器外观与高级参数。' },
-  { id: 'planner', label: '规划', description: '调整日期列宽和每日可用容量。' },
-  { id: 'projects', label: '项目', description: '卡片布局与执行页正文。' },
-  { id: 'calendar', label: '日历', description: '月历与回顾的事项配色。' },
-  { id: 'data', label: '数据目录', description: '日记和项目资料目录、完整备份和本地行为记录。' },
-  { id: 'mail', label: '提醒', description: '连接邮箱、设置收件人和默认提醒方式。' },
+const activeSettingsCategories: { id: ActiveSettingsCategory; label: MessageKey; description: MessageKey }[] = [
+  { id: 'habits', label: 'navigation.habits', description: 'settings.habitsHelp' },
+  { id: 'general', label: 'settings.general', description: 'settings.generalHelp' },
+  { id: 'navigation', label: 'settings.navigationTab', description: 'settings.navigationHelp' },
+  { id: 'appearance', label: 'settings.appearance', description: 'settings.appearanceHelp' },
+  { id: 'flashnote', label: 'settings.quickCapture', description: 'settings.captureHelp' },
+  { id: 'focus', label: 'settings.pomodoro', description: 'settings.focusHelp' },
+  { id: 'planner', label: 'navigation.planner', description: 'settings.plannerHelp' },
+  { id: 'projects', label: 'navigation.projects', description: 'settings.projectsHelp' },
+  { id: 'calendar', label: 'navigation.calendar', description: 'settings.calendarHelp' },
+  { id: 'data', label: 'settings.dataTab', description: 'settings.dataHelp' },
+  { id: 'mail', label: 'settings.reminders', description: 'settings.mailHelp' },
 ];
 
 export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
@@ -200,8 +206,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
   private updateSaveStatus(): void {
     const status = this.saveStatusEl;
     if (!status?.isConnected) return;
-    status.textContent = this.failedKeys.size ? '部分设置保存失败，请重试' :
-      this.pendingSaves ? '正在保存…' : '已保存';
+    status.textContent = this.failedKeys.size ? t('settings.saveFailed') :
+      this.pendingSaves ? t('settings.saving') : t('settings.saved');
   }
   private readonly read: () => Partial<Settings>;
   private readonly save: (patch: ActiveWorkspaceSettingsPatch) => Promise<void>;
@@ -220,7 +226,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     if (savedCategory) this.activeCategory = savedCategory.id;
   }
   focusDiaryFolder(): void {
-    this.containerEl.querySelector<HTMLInputElement>('[aria-label="日记目录"]')?.focus();
+    this.containerEl.querySelector<HTMLInputElement>('[data-sws-journal-folder]')?.focus();
   }
   selectCategory(category: ActiveSettingsCategory): void {
     this.activeCategory = category;
@@ -230,7 +236,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [{
       name: t('settings.workspace'),
-      aliases: activeSettingsCategories.flatMap(category => [category.label, category.description]),
+      aliases: activeSettingsCategories.flatMap(category => [t(category.label), t(category.description)]),
       render: setting => {
         setting.settingEl.empty();
         setting.settingEl.addClass("sws-settings-editor-row");
@@ -261,13 +267,13 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const search = toolbar.createEl('input', { type: 'search', cls: 'sws-active-settings-search',
       placeholder: t('settings.search'), attr: { 'aria-label': t('settings.search') } });
     search.value = this.searchQuery;
-    const status = toolbar.createSpan({ cls: 'sws-active-settings-status', text: '修改自动保存',
+    const status = toolbar.createSpan({ cls: 'sws-active-settings-status', text: t('settings.autosave'),
       attr: { role: 'status', 'aria-live': 'polite' } });
     this.saveStatusEl = status;
     this.updateSaveStatus();
     const shell = el.createDiv('sws-active-settings-shell');
-    const nav = shell.createEl('nav', { cls: 'sws-active-settings-nav', attr: { 'aria-label': '设置分类' } });
-    const subnav = shell.createEl('nav', { cls: 'sws-settings-subnav', attr: { 'aria-label': '组内设置' } });
+    const nav = shell.createEl('nav', { cls: 'sws-active-settings-nav', attr: { 'aria-label': t('settings.groupsAria') } });
+    const subnav = shell.createEl('nav', { cls: 'sws-settings-subnav', attr: { 'aria-label': t('settings.pagesAria') } });
     const choose = (category: ActiveSettingsCategory) => {
       this.activeCategory = category;
       this.app.saveLocalStorage('smart-workspace-desktop.settings-page', category);
@@ -275,7 +281,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       updateView();
     };
     const groupButtons = settingsGroups.map(group => {
-      const button = nav.createEl('button', { text: group.label, attr: { type: 'button' } });
+      const button = nav.createEl('button', { text: t(group.label), attr: { type: 'button' } });
       button.onclick = () => choose(group.pages.includes(this.activeCategory) ? this.activeCategory : group.pages[0]);
       return button;
     });
@@ -283,7 +289,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const panes = new Map<ActiveSettingsCategory, HTMLElement>();
     const navButtons = new Map<ActiveSettingsCategory, HTMLButtonElement>();
     for (const category of activeSettingsCategories) {
-      const categoryLabel = category.id === 'general' ? t('settings.general') : category.label;
+      const categoryLabel = t(category.label);
       const button = subnav.createEl('button', { text: categoryLabel, attr: { type: 'button' } });
       button.onclick = () => choose(category.id);
       navButtons.set(category.id, button);
@@ -296,7 +302,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       panes.set(category.id, pane);
     }
     const noMatches = content.createDiv({ cls: 'sws-active-settings-no-match',
-      text: '没有找到匹配设置，请尝试其他关键词。' });
+      text: t('settings.noMatches') });
     const containsQuery = (value: string, query: string) => value.toLocaleLowerCase().includes(query);
     const controlMatches = (node: HTMLElement, query: string) => [
       node.getAttribute('aria-label') ?? '', node.getAttribute('placeholder') ?? '',
@@ -340,7 +346,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       for (const action of Array.from(body.querySelectorAll('button')) as HTMLElement[]) {
         if (action.closest('.sws-p3-reminder-shortcuts')) continue;
         const label = action.textContent?.trim();
-        const related = label === '保存邮箱配置' ? connectionMatches : label === '保存模板' && templateMatches;
+        const related = label === t('reminder.saveSmtp') ? connectionMatches : label === t('reminder.saveTemplate') && templateMatches;
         action.hidden = !(controlMatches(action, query) || related);
       }
       for (const details of Array.from(body.querySelectorAll<HTMLDetailsElement>('details'))) {
@@ -388,7 +394,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       let matches = 0;
       for (const category of activeSettingsCategories) {
         const pane = panes.get(category.id)!;
-        const categoryMatch = !!query && [category.label, category.description]
+        const categoryMatch = !!query && [t(category.label), t(category.description)]
           .some(value => value.toLocaleLowerCase().includes(query));
         let found = false;
         let group: HTMLElement | undefined;
@@ -483,7 +489,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
           this.failedKeys.add(key);
           isLatestFailure = true;
         }
-        if (isLatestFailure) new Notice('未能保存设置，已保留当前输入。');
+        if (isLatestFailure) new Notice(t('settings.inputKept'));
         return false;
       } finally {
         this.pendingSaves--;
@@ -496,13 +502,13 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const focusPage = panes.get('focus')!;
     if (this.smartFocusHost) mountStandaloneSmartFocusSettings(focusPage, current, this.smartFocusHost);
     const focusPane = focusPage.createDiv('sws-focus-appearance');
-    new Setting(focusPane).setName('番茄外观').setHeading();
+    new Setting(focusPane).setName(t('settings.timerAppearance')).setHeading();
     let preview = () => {};
-    new Setting(focusPane).setName('计时图标').setDesc('项目优先时，无项目图标的专注使用默认图标。')
-      .addDropdown(field => field.addOptions({ project: '优先使用项目图标', default: '始终使用默认图标' })
+    new Setting(focusPane).setName(t('settings.timerIcon')).setDesc(t('settings.timerIconHelp'))
+      .addDropdown(field => field.addOptions({ project: t('settings.preferProjectIcon'), default: t('settings.alwaysDefaultIcon') })
         .setValue(current().focusIconMode ?? 'project')
         .onChange(value => save({ focusIconMode: value === 'default' ? 'default' : 'project' })));
-    const imageRow = new Setting(focusPane).setName('默认图标').setDesc('PNG、JPEG 或 WebP，最多 5 MB。');
+    const imageRow = new Setting(focusPane).setName(t('settings.defaultIcon')).setDesc(t('settings.iconFormats'));
     const upload = imageRow.controlEl.createEl('input', { type: 'file' });
     upload.hidden = true;
     upload.accept = 'image/png,image/jpeg,image/webp';
@@ -512,10 +518,10 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       try {
         const image = await importTimerImage(file);
         if (await save({ focusIconImage: image })) this.update();
-      } catch (error) { new Notice(error instanceof Error ? error.message : '读取图标失败。'); }
+      } catch (error) { new Notice(error instanceof Error ? error.message : t('settings.iconReadFailed')); }
     };
-    imageRow.addButton(button => button.setButtonText('上传图片').onClick(() => upload.click()));
-    if (current().focusIconImage) imageRow.addButton(button => button.setButtonText('恢复默认').onClick(async () => {
+    imageRow.addButton(button => button.setButtonText(t('settings.uploadImage')).onClick(() => upload.click()));
+    if (current().focusIconImage) imageRow.addButton(button => button.setButtonText(t('settings.reset')).onClick(async () => {
       if (await save({ focusIconImage: '' })) this.update();
     }));
     const addFocusFontSetting = (
@@ -528,10 +534,10 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       let customInput: HTMLInputElement | undefined;
       setting.addDropdown(field => {
         const options: Record<string, string> = {};
-        for (const preset of presets) options[preset.id] = preset.label;
-        options.custom = '自定义';
+        for (const preset of presets) options[preset.id] = focusFontPresetLabel(preset);
+        options.custom = t('settings.custom');
         field.addOptions(options).setValue(presets.find(preset => preset.family === family)?.id ?? 'custom');
-        field.selectEl.setAttribute('aria-label', label + '预设');
+        field.selectEl.setAttribute('aria-label', t('settings.fontPresetLabel', { label }));
         field.onChange(value => {
           if (customInput) customInput.hidden = value !== 'custom';
           if (value === 'custom') { customInput?.focus(); return; }
@@ -543,9 +549,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         });
       });
       setting.addText(field => {
-        field.setValue(family).setPlaceholder('字体名称或 CSS 字体栈');
+        field.setValue(family).setPlaceholder(t('settings.fontStack'));
         field.inputEl.maxLength = 180;
-        field.inputEl.setAttribute('aria-label', label + '自定义字体');
+        field.inputEl.setAttribute('aria-label', t('settings.customFontLabel', { label }));
         customInput = field.inputEl;
         customInput.hidden = setting.controlEl.querySelector('select')?.value !== 'custom';
         field.inputEl.addEventListener('change', () => {
@@ -557,18 +563,18 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         });
       });
     };
-    addFocusFontSetting('focusFontCjk', '正文字体',
-      '统一应用于启动窗、计时窗和结算窗的标题、任务名、说明、按钮与备注。',
+    addFocusFontSetting('focusFontCjk', t('settings.bodyFont'),
+      t("settings.focusTextFontHelp"),
       FOCUS_BODY_FONT_PRESETS, DEFAULT_FOCUS_CJK_FONT);
-    addFocusFontSetting('focusFontNumeric', '数字字体',
-      '统一应用于计时、时长参数、累计时长与圆环数字；数字保持等宽对齐。',
+    addFocusFontSetting('focusFontNumeric', t('settings.numberFont'),
+      t("settings.focusNumberFontHelp"),
       FOCUS_NUMERIC_FONT_PRESETS, DEFAULT_FOCUS_NUMERIC_FONT);
     for (const [key, label] of [
-      ['focusCompactWidth', '横向计时窗长度'],
-      ['focusSidebarHeight', '纵向计时窗高度'],
+      ['focusCompactWidth', t('settings.timerWidth')],
+      ['focusSidebarHeight', t('settings.timerHeight')],
     ] as const) {
       const { min, max, initial } = FOCUS_TIMER_DIMENSIONS[key];
-      new Setting(focusPane).setName(label).setDesc(`${min}–${max} px，默认 ${initial} px。`)
+      new Setting(focusPane).setName(label).setDesc(t("settings.fontSizeRange", { min, max, initial }))
         .addSlider(field => {
           field.setLimits(min, max, 1).setValue(normalizeFocusTimerDimension(key, current()[key]));
           showSliderValue(field, ' px');
@@ -581,14 +587,14 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const previewSection = focusPane.createDiv({ cls: 'sws-focus-orb-preview-section' });
     focusPane.firstElementChild?.after(previewSection);
     const previewHeader = previewSection.createDiv({ cls: 'sws-focus-orb-preview-heading' });
-    previewHeader.createEl('strong', { text: '实时圆环预览' });
-    previewHeader.createSpan({ text: '24:17 · 剩余 47% · 不影响真实计时' });
+    previewHeader.createEl('strong', { text: t('settings.ringPreview') });
+    previewHeader.createSpan({ text: t('settings.ringPreviewDemo') });
     const previewStages = previewSection.createDiv({ cls: 'sws-focus-orb-preview-stages' });
     const makeStage = (dark: boolean): HTMLElement => {
       const shell = previewStages.createDiv({
         cls: 'sws-focus-orb-preview-stage ' + (dark ? 'is-dark' : 'is-light'),
       });
-      shell.createSpan({ cls: 'sws-focus-orb-preview-stage-caption', text: dark ? '深色背景' : '浅色背景' });
+      shell.createSpan({ cls: 'sws-focus-orb-preview-stage-caption', text: dark ? t('settings.darkBackground') : t('settings.lightBackground') });
       return shell.createDiv({ cls: 'sws-focus-orb-preview-svg' });
     };
     const darkStage = makeStage(true), lightStage = makeStage(false);
@@ -599,8 +605,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       renderFocusOrbPreview(lightStage, model, false);
     };
     preview();
-    const sizeSetting = new Setting(focusPane).setName('圆环大小')
-      .setDesc('普通设置 · 48–120px，默认 60px。拖动时先实时预览，松开后保存并调整悬浮窗。');
+    const sizeSetting = new Setting(focusPane).setName(t('settings.ringSize'))
+      .setDesc(t('settings.ringSizeHelp'));
     sizeSetting.addSlider(field => {
       field.setLimits(48, 120, 2).setValue(orbSize);
       const output = sizeSetting.controlEl.createSpan({ cls: 'sws-focus-orb-preview-value', text: orbSize + ' px' });
@@ -611,15 +617,15 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       });
       field.sliderEl.addEventListener('change', () => { void save({ focusOrbSize: orbSize }); });
     });
-    new Setting(focusPane).setName('跟随 Obsidian 主题色')
-      .setDesc('默认开启。关闭后使用下方自定义颜色；切回主题时不会丢失颜色。')
+    new Setting(focusPane).setName(t('settings.useThemeColor'))
+      .setDesc(t('settings.themeColorHelp'))
       .addToggle(field => field.setValue(followTheme).onChange(value => {
         followTheme = value; preview(); void save({ focusOrbFollowTheme: value });
       }));
     const advanced = focusPane.createEl('details', { cls: 'sws-focus-orb-advanced' });
-    advanced.createEl('summary', { text: '高级外观参数（实验性）' });
+    advanced.createEl('summary', { text: t('settings.advancedAppearance') });
     advanced.createDiv({ cls: 'sws-focus-orb-advanced-description',
-      text: '实时修改圆环几何、数字尺寸、位置及颜色；展开状态是临时的，关闭设置后自动收起。' });
+      text: t('settings.advancedAppearanceHelp') });
     const setAppearance = <K extends keyof FocusOrbAppearance>(key: K, value: FocusOrbAppearance[K]) => {
       orbAppearance = normalizeFocusOrbAppearance({ ...orbAppearance, [key]: value });
       preview();
@@ -627,7 +633,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const saveAppearance = <K extends keyof FocusOrbAppearance>(key: K) => {
       void save({ focusOrbAppearance: { [key]: orbAppearance[key] } });
     };
-    new Setting(advanced).setName('显示外轨').setDesc('默认关闭；关闭后彻底不绘制外轨线条。')
+    new Setting(advanced).setName(t('settings.showOuterTrack')).setDesc(t('settings.outerTrackHelp'))
       .addToggle(field => field.setValue(orbAppearance.outerVisible).onChange(value => {
         setAppearance('outerVisible', value); saveAppearance('outerVisible');
       }));
@@ -650,23 +656,23 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         field.sliderEl.addEventListener('change', () => saveAppearance(key));
       });
     };
-    numericField('innerRadius', '内环半径', 21, 26.2, .1, ' px');
-    numericField('innerStroke', '内环线宽', 1.5, 5.6, .1, ' px');
-    numericField('angularGapDegrees', '顶部缺口', 0, 54, 1, '°');
-    numericField('unfilledTrackOpacity', '空轨不透明度', 0, 100, 5, '%');
-    numericField('outerRadius', '外轨半径（启用时）', 26.8, 28.8, .1, ' px');
-    numericField('outerStroke', '外轨线宽（启用时）', .4, 2.8, .1, ' px');
-    numericField('clockRequestedSize', '数字字号', 12, 18, .5, ' px');
-    numericField('clockWeight', '数字字重', 500, 800, 50, '');
-    numericField('clockVisualCenterY', '数字视觉中心 Y', 30, 42, .5, ' px');
-    numericField('iconSize', '番茄尺寸', 8, 16, .5, ' px');
-    numericField('iconTop', '番茄顶部 Y', 10, 22, .5, ' px');
-    numericField('bubbleTailSize', '气泡根大小', 6, 18, 1, ' px');
+    numericField('innerRadius', t('settings.innerRadius'), 21, 26.2, .1, ' px');
+    numericField('innerStroke', t('settings.innerStroke'), 1.5, 5.6, .1, ' px');
+    numericField('angularGapDegrees', t('settings.angularGap'), 0, 54, 1, '°');
+    numericField('unfilledTrackOpacity', t('settings.trackOpacity'), 0, 100, 5, '%');
+    numericField('outerRadius', t('settings.outerRadius'), 26.8, 28.8, .1, ' px');
+    numericField('outerStroke', t('settings.outerStroke'), .4, 2.8, .1, ' px');
+    numericField('clockRequestedSize', t('settings.clockSize'), 12, 18, .5, ' px');
+    numericField('clockWeight', t('settings.clockWeight'), 500, 800, 50, '');
+    numericField('clockVisualCenterY', t('settings.clockY'), 30, 42, .5, ' px');
+    numericField('iconSize', t('settings.iconSize'), 8, 16, .5, ' px');
+    numericField('iconTop', t('settings.iconY'), 10, 22, .5, ' px');
+    numericField('bubbleTailSize', t('settings.bubbleTail'), 6, 18, 1, ' px');
     for (const [key, title] of [
-      ['progressColor', '进度弧颜色'],
-      ['trackColor', '空轨颜色'],
-      ['outerColor', '外轨颜色'],
-      ['faceColor', '圆面颜色'],
+      ['progressColor', t('settings.progressColor')],
+      ['trackColor', t('settings.trackColor')],
+      ['outerColor', t('settings.outerColor')],
+      ['faceColor', t('settings.faceColor')],
     ] as const) {
       const setting = new Setting(advanced).setName(title);
       setting.addColorPicker(field => {
@@ -677,9 +683,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         });
       });
     }
-    new Setting(advanced).setName('恢复推荐外观')
-      .setDesc('恢复已确认的 60px 无外轨方案；不会修改当前计时。')
-      .addButton(field => field.setButtonText('恢复外观').onClick(async () => {
+    new Setting(advanced).setName(t('settings.recommendedAppearance'))
+      .setDesc(t('settings.resetAppearanceHelp'))
+      .addButton(field => field.setButtonText(t('settings.resetAppearance')).onClick(async () => {
         orbAppearance = normalizeFocusOrbAppearance(DEFAULT_FOCUS_ORB_APPEARANCE);
         preview();
         if (await save({ focusOrbAppearance: { ...orbAppearance } })) this.update();
@@ -698,33 +704,33 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         await save({ uiLanguage: value });
         updateLanguageDescription();
       }));
-    new Setting(openingPane).setName('启动与标签').setHeading();
+    new Setting(openingPane).setName(t('settings.startupAndTabs')).setHeading();
     for (const [key, label, description] of [
-      ['openOnStartup', '启动时打开', 'Obsidian 启动后自动打开工作台。'],
-      ['openWhenEmpty', '空标签时打开', '主窗口只剩一个空标签时自动打开工作台。'],
+      ['openOnStartup', t('settings.openOnStartup'), t('settings.openOnStartupHelp')],
+      ['openWhenEmpty', t('settings.openWhenEmpty'), t('settings.openWhenEmptyHelp')],
     ] as const) {
       new Setting(openingPane).setName(label).setDesc(description).addToggle(toggle => toggle
         .setValue(current()[key]).onChange(value => { void save({ [key]: value }); }));
     }
-    for (const [key, label] of [['startupOpenMode', '启动打开方式'], ['manualOpenMode', '手动打开方式']] as const) {
-      new Setting(openingPane).setName(label).addDropdown(dropdown => dropdown.addOptions(openModes)
+    for (const [key, label] of [['startupOpenMode', t('settings.startupMode')], ['manualOpenMode', t('settings.manualMode')]] as const) {
+      new Setting(openingPane).setName(label).addDropdown(dropdown => dropdown.addOptions(Object.fromEntries(Object.entries(openModes).map(([key, label]) => [key, t(label)])))
         .setValue(current()[key]).onChange(value => { void save({ [key]: value }); }));
     }
-    new Setting(panes.get('habits')!).setName('允许补打卡').setDesc('可补记或修改有效计划日内的历史记录，未来日期不可打卡。').addToggle(toggle => toggle.setValue(current().habitAllowBackfill === true).onChange(value => { void save({habitAllowBackfill:value}); }));
+    new Setting(panes.get('habits')!).setName(t('settings.habitBackfill')).setDesc(t('settings.habitBackfillHelp')).addToggle(toggle => toggle.setValue(current().habitAllowBackfill === true).onChange(value => { void save({habitAllowBackfill:value}); }));
     const navigationPane = panes.get('navigation')!;
     const flashnotePane = panes.get('flashnote')!;
     const appearancePane = panes.get('appearance')!;
     const projectPane = panes.get('projects')!;
     const plannerPane = panes.get('planner')!;
     const calendarPane = panes.get('calendar')!;
-    new Setting(navigationPane).setName('页面入口').setHeading();
-    new Setting(navigationPane).setName('左侧导航图标').setDesc('在 Obsidian 左侧显示工作台各页面的入口。图标顺序由 Obsidian 管理。')
+    new Setting(navigationPane).setName(t('settings.pageShortcuts')).setHeading();
+    new Setting(navigationPane).setName(t('settings.ribbonIcons')).setDesc(t('settings.ribbonHelp'))
       .addToggle(field => field.setValue(current().workspaceRibbonEnabled).onChange(value => save({ workspaceRibbonEnabled: value })));
-    const orderSetting = new Setting(navigationPane).setName('题头菜单顺序').setDesc('拖动页面，或用箭头调整顺序。');
+    const orderSetting = new Setting(navigationPane).setName(t('settings.pageOrder')).setDesc(t('settings.reorderPages'));
     orderSetting.settingEl.addClass('sws-stacked-setting');
     mountPageOrder(orderSetting.controlEl, () => current().workspacePageOrder, ids => save({ workspacePageOrder: ids }));
     const dataPane = panes.get('data')!;
-    new Setting(dataPane).setName('资料目录').setHeading();
+    new Setting(dataPane).setName(t('settings.contentFolders')).setHeading();
     const folders = header.createEl('datalist');
     folders.id = 'sws-settings-vault-folders';
     const suggestFolders = (input: HTMLInputElement) => {
@@ -747,66 +753,67 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         }));
       });
     };
-    const diarySetting = new Setting(dataPane).setName('日记目录').setDesc('闪念、专注日记和日历共用此目录。输入库内路径，或明确选择库根目录。')
+    const diarySetting = new Setting(dataPane).setName(t('settings.journalFolder')).setDesc(t('settings.journalFolderHelp'))
       .addText(field => {
         suggestFolders(field.inputEl);
-        field.inputEl.setAttribute('aria-label', '日记目录');
-        field.setValue(current().diaryFolder).setPlaceholder('例如 日记/每日');
+        field.inputEl.setAttribute('aria-label', t('settings.journalFolder'));
+        field.inputEl.dataset.swsJournalFolder = '';
+        field.setValue(current().diaryFolder).setPlaceholder(t('settings.journalFolderExample'));
         field.inputEl.addEventListener('change', () => {
           const value = field.getValue();
           if (normalizeActiveWorkspaceSettings({ diaryFolder: value }).diaryFolder === undefined) {
-            new Notice('请输入库内的相对目录。');
+            new Notice(t('settings.invalidJournalFolder'));
             return;
           }
           void save({ diaryFolder: value }).then(ok => { if (ok) this.update(); });
         });
       })
-      .addButton(button => button.setButtonText('使用库根目录').onClick(async () => {
+      .addButton(button => button.setButtonText(t('settings.useVaultRoot')).onClick(async () => {
         if (await save({ diaryFolder: '' })) this.update();
       }))
-      .addButton(button => button.setButtonText('使用 Obsidian 日记目录').onClick(async () => {
+      .addButton(button => button.setButtonText(t('settings.useObsidianJournal')).onClick(async () => {
         try {
           const folder = await readObsidianDiaryFolder(this.app.vault.adapter, this.app.vault.configDir, true);
-          if (folder === undefined) throw new Error('Obsidian 日记目录格式无效');
+          if (folder === undefined) throw new Error(t("settings.invalidDailyFolder"));
           if (await save({ diaryFolder: folder })) this.update();
         } catch {
-          new Notice('未找到有效的 Obsidian 日记配置。请选择库内目录或点击「使用库根目录」。');
+          new Notice(t("settings.dailyFolderMissing"));
         }
       }));
     diarySetting.settingEl.addClass('sws-stacked-setting');
-    ruleText(dataPane, '新建日记模板', '填写库内 Markdown 模板路径。留空或找不到模板时，只初始化日期属性，所需段落在写入时创建。',
+    ruleText(dataPane, t('settings.newJournalTemplate'), t("settings.journalTemplateHelp"),
       current().diaryTemplatePath, input => {
         const path = normalizeActiveWorkspaceSettings({diaryTemplatePath: input}).diaryTemplatePath;
         return path !== undefined && (!path || this.app.vault.getMarkdownFiles().some(f => f.path === path)) ? { diaryTemplatePath: path } : undefined;
-      }, '请选择库内已有的 .md 文件，或留空使用最简日记。');
-    new Setting(dataPane).setName('项目文件夹')
-      .setDesc('新建项目会在此目录下创建项目文件夹、同名项目笔记和上下文笔记。改目录后重开 Obsidian 生效，已有笔记需另行移动。')
+      }, t("settings.journalTemplateValidation"));
+    new Setting(dataPane).setName(t('settings.projectFolder'))
+      .setDesc(t("settings.projectFolderHelp"))
       .addText(field => {
         field.setValue(current().projectFolder).setPlaceholder(DEFAULT_SETTINGS.projectFolder);
         suggestFolders(field.inputEl);
-        field.inputEl.setAttribute('aria-label', '项目文件夹');
+        field.inputEl.setAttribute('aria-label', t('settings.projectFolder'));
         field.inputEl.addEventListener('change', handleAsyncAction(async () => {
           const input = field.getValue();
           const projectFolder = normalizeActiveWorkspaceSettings({ projectFolder: input }).projectFolder;
           if (!projectFolder) {
             field.setValue(current().projectFolder);
-            new Notice('请输入有效的库内项目文件夹路径。');
+            new Notice(t("settings.projectFolderInvalid"));
             return;
           }
           if (await save({ projectFolder }) && field.getValue() === input) field.setValue(projectFolder);
         }));
       });
-    new Setting(dataPane).setName('备份与恢复').setHeading();
-    new Setting(dataPane).setName('工作台数据').setDesc('待办、习惯、专注等数据位于库根目录的 .smart-workspace。日记和项目笔记使用各自的资料目录。');
-    new Setting(dataPane).setName('完整备份').setDesc('关闭 Obsidian 后，一起备份整个库（含隐藏目录和插件配置）以及 %LOCALAPPDATA%\\SmartWorkSpace\\SingleMachineTodo 下的待办确认记录。恢复时使用同一 Windows 用户和原库路径。');
-    new Setting(dataPane).setName('行为分析').setHeading();
-    new Setting(dataPane).setName('本地行为记录')
-      .setDesc('记录工作台页面访问及停留时间、待办操作类型和专注事件，按月写入 .smart-workspace/telemetry。关闭后历史保留。')
+    new Setting(dataPane).setName(t('settings.backupRestore')).setHeading();
+    new Setting(dataPane).setName(t('settings.workspaceData')).setDesc(t("settings.workspaceStorageHelp"));
+    new Setting(dataPane).setName(t('settings.fullBackup')).setDesc(t('settings.fullBackupHelp'));
+    new Setting(dataPane).setName(t('settings.activity')).setHeading();
+    new Setting(dataPane).setName(t('settings.localActivity'))
+      .setDesc(t("settings.telemetryStorageHelp"))
       .addToggle(toggle => toggle.setValue(current().interactionTraceEnabled === true)
         .onChange(value => { void save({ interactionTraceEnabled: value }); }));
-    const analysis = new Setting(dataPane).setName('最近 30 天的行为')
-      .setDesc('按需汇总本库的行为记录。每条原始记录也可从本地 JSONL 文件读取。');
-    analysis.addButton(button => button.setButtonText('查看统计').setDisabled(!this.readActivity).onClick(async () => {
+    const analysis = new Setting(dataPane).setName(t('settings.recentActivity'))
+      .setDesc(t("settings.telemetrySummaryHelp"));
+    analysis.addButton(button => button.setButtonText(t('settings.viewStatistics')).setDisabled(!this.readActivity).onClick(async () => {
       button.setDisabled(true);
       try {
         const events = await this.readActivity!();
@@ -815,128 +822,133 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
           total + (event.event === 'surface-close' ? event.durationMs ?? 0 : 0), 0) / 60000);
         const actions = events.filter(event => event.category === 'execution').length;
         const latest = events.at(-1);
-        analysis.setDesc(latest ? `页面访问 ${opens} 次，停留 ${minutes} 分钟，执行事件 ${actions} 条。最后记录于 ${new Date(latest.timestamp).toLocaleString()}。` : '最近 30 天没有行为记录。');
-      } catch { analysis.setDesc('行为记录读取失败，请检查库目录后重试。'); }
+        analysis.setDesc(latest ? t('settings.activitySummary', { opens, minutes, actions, date: new Date(latest.timestamp).toLocaleString(uiLanguage()) }) : t("settings.noRecentActivity"));
+      } catch { analysis.setDesc(t("settings.activityReadFailed")); }
       finally { button.setDisabled(false); }
     }));
-    new Setting(appearancePane).setName('题头').setHeading();
-    new Setting(appearancePane).setName('副标题').addText(field => field
-      .setValue(current().headerKicker).setPlaceholder('工作台').onChange(value => save({ headerKicker: value })));
+    new Setting(appearancePane).setName(t('settings.header')).setHeading();
+    new Setting(appearancePane).setName(t('settings.subtitle')).addText(field => field
+      .setValue(current().headerKicker).setPlaceholder(t('settings.workspaceGroup')).onChange(value => save({ headerKicker: value })));
     const titleText = [current().titlePrimary, current().titleSecondary].map(part => part.trim()).filter(Boolean).join(' ');
-    new Setting(appearancePane).setName('标题').addText(field => {
+    new Setting(appearancePane).setName(t('settings.title')).addText(field => {
       field.inputEl.maxLength = 161;
       field.setValue(titleText).setPlaceholder('Smart WorkSpace')
         .onChange(value => save({ titlePrimary: value, titleSecondary: '' }));
     });
     let imagePath: HTMLInputElement;
-    new Setting(appearancePane).setName('插图')
-      .addDropdown(field => field.addOptions({ default: '默认插图', custom: '库内图片', hidden: '不显示' })
+    new Setting(appearancePane).setName(t('settings.illustration'))
+      .addDropdown(field => field.addOptions({ default: t('settings.defaultIllustration'), custom: t('settings.vaultImage'), hidden: t('settings.hide') })
         .setValue(current().brandingMode).onChange(value => save({ brandingMode: value as Settings['brandingMode'] })))
       .addText(field => {
-        field.setValue(current().brandingImagePath).setPlaceholder('未选择 Vault 图片');
-        imagePath = field.inputEl; imagePath.readOnly = true; imagePath.setAttribute('aria-label', '右侧插图路径');
+        field.setValue(current().brandingImagePath).setPlaceholder(t('settings.noVaultImage'));
+        imagePath = field.inputEl; imagePath.readOnly = true; imagePath.setAttribute('aria-label', t('settings.illustrationPath'));
       })
-      .addButton(button => button.setButtonText('选择图片').onClick(() => {
+      .addButton(button => button.setButtonText(t('settings.chooseImage')).onClick(() => {
         new VaultImagePicker(this.app, file => {
           imagePath.value = file.path;
           void save({ brandingMode: 'custom', brandingImagePath: file.path }).then(() => this.update());
         }).open();
       }));
-    new Setting(flashnotePane).setName('记录与写入').setHeading();
-    new Setting(flashnotePane).setName('启用闪念')
-      .setDesc('随手记录想法，按提交时间追加到当天日记。关闭后暂停闪念小窗和系统快捷键，已保存的笔记仍可阅读。')
+    new Setting(flashnotePane).setName(t('settings.journalCapture')).setHeading();
+    new Setting(flashnotePane).setName(t('settings.enableCapture'))
+      .setDesc(t('settings.enableCaptureHelp'))
       .addToggle(toggle => toggle.setValue(current().flashnoteEnabled).onChange(async value => {
         if (await save({ flashnoteEnabled: value })) this.update();
       }));
-    ruleText(flashnotePane, '闪念文件名', '用 {date} 表示提交日期。默认 {date}.md 写入日记；例如 闪念-{date}.md 会单独建档，日历和专注仍使用原日记。',
+    ruleText(flashnotePane, t('settings.captureFilename'), t("settings.captureFilenameHelp", { date: "{date}" }),
       current().flashnoteFilename, input => validFlashnoteFilename(input) ? {flashnoteFilename: input} : undefined,
-      '请输入含一个 {date} 的 Markdown 文件名，例如 闪念-{date}.md。');
-    ruleText(flashnotePane, '写入段落', '输入 Markdown 标题，例如 ## 灵感。修改后用于新闪念和专注日记摘要，已有记录保留原位。',
+      t("settings.captureFilenameInvalid", { date: "{date}" }));
+    ruleText(flashnotePane, t('settings.captureHeading'), t("settings.captureHeadingHelp"),
       current().flashnoteHeadings[0], input => validDiaryHeading(input) && !headingSubjectEquals(input, current().todoHeading.replace(/^#+\s*/, ''))
         ? {flashnoteHeadings: [input, ...current().flashnoteHeadings.filter(h => h !== input)]} : undefined,
-      '请输入一行 Markdown 标题，例如 ## 灵感，并避开旧版待办专用标题。');
-    new Setting(flashnotePane).setName('闪念时间格式').addDropdown(field => field
-      .addOptions({bold: '加粗时间', plain: '普通时间', none: '只写正文'}).setValue(current().flashnoteTimeStyle)
+      t("settings.captureHeadingInvalid"));
+    new Setting(flashnotePane).setName(t('settings.captureTimeFormat')).addDropdown(field => field
+      .addOptions({bold: t('settings.boldTime'), plain: t('settings.plainTime'), none: t('settings.noTime')}).setValue(current().flashnoteTimeStyle)
       .onChange(async value => { if (await save({flashnoteTimeStyle: value as Settings['flashnoteTimeStyle']})) this.update(); }));
     const bound = this.hasDiaryBinding?.() ?? current().diaryFolder !== undefined;
-    new Setting(flashnotePane).setName('闪念写入位置')
-      .setDesc(bound ? `今天写入 ${flashnotePath(current(), new Date())}，段落为「${current().flashnoteHeadings[0] ?? '# 2 浮记'}」。示例：${flashnoteEntry(current(), "我的想法", new Date())}。`
-        : '尚未绑定日记目录。选择目录后即可保存闪念。')
-      .addButton(button => button.setButtonText('设置日记目录').onClick(() => {
+    const captureDate = new Date();
+    new Setting(flashnotePane).setName(t('settings.captureDestination'))
+      .setDesc(bound ? t('settings.captureDestinationExample', {
+        path: flashnotePath(current(), captureDate),
+        heading: current().flashnoteHeadings[0] ?? DEFAULT_SETTINGS.flashnoteHeadings[0],
+        entry: flashnoteEntry(current(), t('settings.captureExampleThought'), captureDate),
+      })
+        : t('settings.journalNotSet'))
+      .addButton(button => button.setButtonText(t('settings.configureJournal')).onClick(() => {
         this.selectCategory('data');
         this.focusDiaryFolder();
       }));
-    new Setting(flashnotePane).setName('小窗外观').setHeading();
-    new Setting(flashnotePane).setName('闪念名称').addText(field => {
-      field.setValue(current().flashnoteDisplayName).setPlaceholder('闪念');
+    new Setting(flashnotePane).setName(t('settings.captureAppearance')).setHeading();
+    new Setting(flashnotePane).setName(t('settings.captureName')).addText(field => {
+      field.setValue(current().flashnoteDisplayName).setPlaceholder(t('settings.quickCapture'));
       field.inputEl.maxLength = 32;
       field.inputEl.addEventListener('change', () => {
-        const name = field.getValue().trim() || '闪念';
+        const name = field.getValue().trim() || DEFAULT_SETTINGS.flashnoteDisplayName;
         field.setValue(name);
         void save({ flashnoteDisplayName: name });
       });
     });
-    new Setting(flashnotePane).setName('闪念图标')
-      .setDesc(current().quickCaptureIdentityMode === 'custom' ? current().quickCaptureIdentityImagePath : '默认使用 Obsidian 的紫色图标。')
-      .addButton(button => button.setButtonText('选择库内图片').onClick(() => {
+    new Setting(flashnotePane).setName(t('settings.captureIcon'))
+      .setDesc(current().quickCaptureIdentityMode === 'custom' ? current().quickCaptureIdentityImagePath : t('settings.captureDefaultIconHelp'))
+      .addButton(button => button.setButtonText(t('settings.chooseVaultImage')).onClick(() => {
         new VaultImagePicker(this.app, file => {
           void save({ quickCaptureIdentityMode: 'custom', quickCaptureIdentityImagePath: file.path }).then(() => this.update());
         }, file => /\.(png|jpe?g|gif|ico)$/i.test(file.path)).open();
       }))
-      .addButton(button => button.setButtonText('使用默认图标').onClick(() =>
+      .addButton(button => button.setButtonText(t('settings.useDefaultIcon')).onClick(() =>
         void save({ quickCaptureIdentityMode: 'default' }).then(() => this.update())));
-    new Setting(flashnotePane).setName('快捷键').setHeading();
+    new Setting(flashnotePane).setName(t('settings.shortcuts')).setHeading();
     const shortcutHost = this.flashnoteShortcutHost;
     const shortcutStatus = shortcutHost?.globalFlashnoteShortcutStatus()
       ?? { enabled: false, supported: false, registered: false, accelerator: '' };
-    const shortcutDescription = !current().flashnoteEnabled ? '闪念已关闭，快捷键暂停使用。' : !shortcutStatus.supported ? 'Focus Host 不可用或当前平台不支持全局快捷键。'
-      : !shortcutStatus.accelerator ? '尚未注册。先录入组合键，再打开右侧开关。'
-      : shortcutStatus.registered ? '此组合键已注册。'
-      : shortcutStatus.enabled ? '当前库未取得此组合键。多库同时打开时，请为每个库选择不同的键位。'
-      : '已关闭。';
+    const shortcutDescription = !current().flashnoteEnabled ? t("settings.quickCaptureOff") : !shortcutStatus.supported ? t("settings.shortcutUnavailable")
+      : !shortcutStatus.accelerator ? t("settings.shortcutUnregistered")
+      : shortcutStatus.registered ? t("settings.shortcutRegistered")
+      : shortcutStatus.enabled ? t("settings.shortcutConflict")
+      : t("settings.shortcutOff");
     const saveShortcut = async (update: () => Promise<boolean>) => {
       try {
-        if (!await update()) new Notice('闪念快捷键未保存，请检查组合键是否有效或已被占用。');
+        if (!await update()) new Notice(t("settings.shortcutSaveError"));
       } catch (error) {
-        new Notice(`闪念快捷键保存失败：${error instanceof Error ? error.message : String(error)}`);
+        new Notice(t('settings.captureShortcutError', { error: error instanceof Error ? error.message : String(error) }));
       }
       this.update();
     };
     const shortcutSetting = new Setting(flashnotePane)
-      .setName('全局闪念快捷键')
+      .setName(t('settings.globalCaptureShortcut'))
       .setDesc(shortcutDescription);
     mountShortcutRecorder(shortcutSetting.controlEl, shortcutStatus.accelerator, current().flashnoteEnabled && !!shortcutHost && shortcutStatus.supported,
       async value => { if (shortcutHost) await saveShortcut(() => shortcutHost.updateGlobalFlashnoteShortcut(value)); });
     shortcutSetting.addToggle(field => {
-      field.toggleEl.setAttribute('aria-label', '启用全局闪念快捷键');
+      field.toggleEl.setAttribute('aria-label', t('settings.enableGlobalCaptureShortcut'));
       field.setValue(shortcutStatus.enabled).setDisabled(!shortcutStatus.accelerator || !current().flashnoteEnabled || !shortcutHost || !shortcutStatus.supported);
       field.onChange(value => {
         if (shortcutHost) void saveShortcut(() => shortcutHost.setGlobalFlashnoteShortcutEnabled(value));
       });
     });
-    new Setting(appearancePane).setName('字体').setHeading().setDesc('输入格式："字体一","字体二"。从左到右匹配，留空继承。');
+    new Setting(appearancePane).setName(t('settings.fonts')).setHeading().setDesc(t('settings.fontStackHelp'));
     for (const [key, label] of WORKSPACE_FONT_FIELDS) {
       new Setting(appearancePane).setName(label).addText(field => {
         field.setValue(key === 'workspaceUiFontFamily' ? workspaceUiFont(current()) : current()[key]);
-        field.setPlaceholder('输入已安装的字体名称');
+        field.setPlaceholder(t('settings.installedFont'));
         field.inputEl.setAttribute('aria-label', label);
         field.inputEl.maxLength = 200;
         field.inputEl.addEventListener('change', () => { void save({ [key]: field.getValue() }); });
       });
     }
-    new Setting(appearancePane).setName('工作台字号').addSlider(field => {
+    new Setting(appearancePane).setName(t('settings.fontSize')).addSlider(field => {
       field.setLimits(11, 24, 1).setValue(current().homepageFontSize);
       showSliderValue(field, ' px');
       field.onChange(value => save({ homepageFontSize: value }));
     });
-    new Setting(appearancePane).setName('界面布局').setHeading();
-    new Setting(appearancePane).setName('卡片间距').addDropdown(field => field.addOptions(enums.interfaceDensity)
+    new Setting(appearancePane).setName(t('settings.layout')).setHeading();
+    new Setting(appearancePane).setName(t('settings.cardSpacing')).addDropdown(field => field.addOptions(Object.fromEntries(Object.entries(enums.interfaceDensity).map(([key, label]) => [key, t(label)])))
       .setValue(current().interfaceDensity).onChange(value => save({ interfaceDensity: value as Settings['interfaceDensity'] })));
-    new Setting(appearancePane).setName('数量待办图标')
-      .addDropdown(field => field.addOptions({ growth: '增长（默认）', ruler: '度量', gauge: '仪表' })
+    new Setting(appearancePane).setName(t('settings.quantityIcon'))
+      .addDropdown(field => field.addOptions({ growth: t('settings.growthIcon'), ruler: t('settings.rulerIcon'), gauge: t('settings.gaugeIcon') })
         .setValue(current().quantityTodoIcon)
         .onChange(value => save({ quantityTodoIcon: value as Settings['quantityTodoIcon'] })));
-    new Setting(appearancePane).setName('工作台配色').setHeading();
+    new Setting(appearancePane).setName(t('settings.workspaceColors')).setHeading();
     const comparisons = appearancePane.createDiv('sws-palette-comparison');
     const sample = (label: string, settings: Settings) => {
       const pane = comparisons.createDiv('sws-palette-sample');
@@ -944,11 +956,11 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       const frame = pane.createDiv('sws-palette-frame');
       setIcon(frame.createSpan('sws-palette-rail'), 'calendar-days');
       const card = frame.createDiv('sws-palette-card');
-      card.createEl('b', { text: '今日待办' });
+      card.createEl('b', { text: t('focus.todayTasks') });
       const task = card.createDiv();
       setIcon(task.createSpan(), 'circle-check');
-      task.createSpan({text: '整理项目资料'});
-      task.createEl('small', { text: '0', attr: { title: '已记录的零值' } });
+      task.createSpan({text: t('settings.sampleTask')});
+      task.createEl('small', { text: '0', attr: { title: t('settings.recordedZero') } });
       const paint = (values: Settings) => {
         const props = {canvas: values.lightSurfaceColors.canvas, card: values.lightSurfaceColors.surface,
           secondary: values.lightSurfaceColors.secondary, accent: values.accentColor || 'var(--interactive-accent)',
@@ -958,28 +970,28 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       paint(settings);
       return paint;
     };
-    sample('默认配色', DEFAULT_SETTINGS);
-    const repaint = sample('当前配色', current());
+    sample(t('settings.defaultColors'), DEFAULT_SETTINGS);
+    const repaint = sample(t('settings.currentColors'), current());
     const saveColor = async (patch: ActiveWorkspaceSettingsPatch) => {
       const saving = save(patch);
       repaint(current());
       await saving;
       repaint(current());
     };
-    for (const [key, label, fallback] of [['accentColor', '强调色', DEFAULT_SETTINGS.accentColor], ['railFillColor', '导航栏颜色', '#e7e9e8']] as const) {
+    for (const [key, label, fallback] of [['accentColor', t('settings.accentColor'), DEFAULT_SETTINGS.accentColor], ['railFillColor', t('settings.railColor'), '#e7e9e8']] as const) {
       new Setting(appearancePane).setName(label).addColorPicker(field => field.setValue(current()[key] || fallback)
-        .onChange(value => saveColor({ [key]: value }))).addButton(field => field.setButtonText('跟随主题')
+        .onChange(value => saveColor({ [key]: value }))).addButton(field => field.setButtonText(t('settings.followTheme'))
         .onClick(async () => { if (await save({ [key]: '' })) this.update(); }));
     }
-    new Setting(appearancePane).setName('项目数据 · 零值标记色').setDesc('仅用于已记录的 0；未填写的日期保持空白。')
+    new Setting(appearancePane).setName(t('settings.zeroColor')).setDesc(t('settings.zeroColorHelp'))
       .addColorPicker(field => field.setValue(current().recordZeroColor || '#ba7832').onChange(value => saveColor({ recordZeroColor: value })))
-      .addButton(field => field.setButtonText('恢复默认').onClick(async () => { if (await save({ recordZeroColor: '#ba7832' })) this.update(); }));
+      .addButton(field => field.setButtonText(t('settings.reset')).onClick(async () => { if (await save({ recordZeroColor: '#ba7832' })) this.update(); }));
     for (const key of Object.keys(surfaceLabels) as LightSurfaceColorKey[]) {
-      const row = new Setting(appearancePane).setName('浅色主题 · ' + surfaceLabels[key]);
+      const row = new Setting(appearancePane).setName(t('settings.lightSurface', { surface: t(surfaceLabels[key]) }));
       row.addColorPicker(picker => {
         picker.setValue(current().lightSurfaceColors[key])
           .onChange(value => saveColor({ lightSurfaceColors: { [key]: value } }));
-        row.addButton(button => button.setButtonText('恢复默认').setTooltip('恢复' + surfaceLabels[key] + '的默认颜色')
+        row.addButton(button => button.setButtonText(t('settings.reset')).setTooltip(t('settings.resetSurface', { surface: t(surfaceLabels[key]) }))
           .onClick(async () => {
             const value = DEFAULT_SETTINGS.lightSurfaceColors[key];
             picker.setValue(value);
@@ -987,61 +999,61 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
           }));
       });
     }
-    new Setting(appearancePane).setName('动效').setHeading();
-    new Setting(appearancePane).setName('启用反馈动效').setDesc('控制项目进度条过渡及完成反馈。').addToggle(field => field.setValue(current().progressAnimationEnabled)
+    new Setting(appearancePane).setName(t('settings.animations')).setHeading();
+    new Setting(appearancePane).setName(t('settings.animateFeedback')).setDesc(t('settings.animateFeedbackHelp')).addToggle(field => field.setValue(current().progressAnimationEnabled)
       .onChange(value => save({ progressAnimationEnabled: value, feedbackAnimation: value && current().feedbackAnimation === 'off' ? 'moderate' : current().feedbackAnimation })));
 
-    new Setting(appearancePane).setName('进度变化时长').addSlider(field => {
+    new Setting(appearancePane).setName(t('settings.progressAnimationDuration')).addSlider(field => {
       field.setLimits(0, 1500, 10).setValue(current().progressAnimationDuration);
       showSliderValue(field, ' ms');
       field.onChange(value => save({ progressAnimationDuration: value }));
     });
 
-    new Setting(plannerPane).setName('规划表布局').setHeading();
-    new Setting(plannerPane).setName('日期列宽').setDesc('列越宽，单行能显示的任务标题越长。').addDropdown(field => field
-      .addOptions(Object.fromEntries(PLANNER_COLUMN_WIDTHS.map(width => [String(width), width ? width + ' px' : '自适应'])))
+    new Setting(plannerPane).setName(t('settings.plannerLayout')).setHeading();
+    new Setting(plannerPane).setName(t('settings.dateWidth')).setDesc(t('settings.dateWidthHelp')).addDropdown(field => field
+      .addOptions(Object.fromEntries(PLANNER_COLUMN_WIDTHS.map(width => [String(width), width ? width + ' px' : t('settings.autoFit')])))
       .setValue(String(current().plannerColumnWidth))
       .onChange(value => save({ plannerColumnWidth: normalizePlannerColumnWidth(Number(value)) })));
-    new Setting(plannerPane).setName('规划表每日容量').setHeading();
+    new Setting(plannerPane).setName(t('settings.plannerCapacity')).setHeading();
     for (const key of Object.keys(weekdays) as PlannerWeekdayKey[]) {
-      new Setting(plannerPane).setName(weekdays[key] + '（分钟）').addSlider(field => {
+      new Setting(plannerPane).setName(t("settings.plannerWeekdayMinutes", { day: t(weekdays[key]) })).addSlider(field => {
         field.setLimits(0, 1440, 15).setValue(current().plannerCapacityByWeekday[key]);
         showSliderValue(field, ' min');
         field.onChange(value => save({ plannerCapacityByWeekday: { [key]: value } }));
       });
     }
-    new Setting(projectPane).setName('项目卡片与执行页').setHeading();
-    ruleText(projectPane, '项目封面目录', '封面选择器从此目录及子目录列出已有图片。选择后，项目笔记保存图片引用。',
+    new Setting(projectPane).setName(t('settings.projectLayout')).setHeading();
+    ruleText(projectPane, t('settings.projectCoverFolder'), t("settings.projectCoverHelp"),
       current().projectCoverImageFolder, input => {
         const path = normalizeActiveWorkspaceSettings({projectCoverImageFolder: input}).projectCoverImageFolder;
         return path ? {projectCoverImageFolder: path} : undefined;
-      }, '请输入有效的库内目录。');
-    new Setting(projectPane).setName('项目上下文字号').setDesc('调整执行页左栏的正文，阅读和编辑共用。').addSlider(field => {
+      }, t("settings.invalidVaultFolder"));
+    new Setting(projectPane).setName(t('settings.projectFontSize')).setDesc(t('settings.projectFontSizeHelp')).addSlider(field => {
       field.setLimits(11, 24, 1).setValue(current().projectContextFontSize);
-      field.sliderEl.setAttribute('aria-label','项目上下文字号');
+      field.sliderEl.setAttribute('aria-label',t('settings.projectFontSize'));
       showSliderValue(field, ' px');
       field.onChange(value => save({ projectContextFontSize: value }));
     });
-    new Setting(projectPane).setName('自动调整项目卡片列数').addToggle(field => field
+    new Setting(projectPane).setName(t('settings.autoProjectColumns')).addToggle(field => field
       .setValue(current().projectGridAutoColumns).onChange(value => save({ projectGridAutoColumns: value })));
-    new Setting(projectPane).setName('固定项目列数').addDropdown(field => field
+    new Setting(projectPane).setName(t('settings.projectColumns')).addDropdown(field => field
       .addOptions({ 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' })
       .setValue(String(current().projectGridDensity))
       .onChange(value => save({ projectGridDensity: Number(value) as Settings['projectGridDensity'] })));
-    const paletteHeader = new Setting(calendarPane).setName('事项').setHeading()
-      .setDesc('在日历顶部的「显示」菜单中选择要展示的事项。');
-    paletteHeader.controlEl.createSpan({ text: '颜色' });
+    const paletteHeader = new Setting(calendarPane).setName(t('settings.calendarItems')).setHeading()
+      .setDesc(t('settings.calendarItemsHelp'));
+    paletteHeader.controlEl.createSpan({ text: t('settings.color') });
     for (const key of ['keyEvent', 'projectDeadline', 'normal', 'important', 'routine', 'reviewProject', 'reviewCompleted', 'reviewUnfinished'] as const) {
-      const row = new Setting(calendarPane).setName(calendarLabels[key]);
+      const row = new Setting(calendarPane).setName(t(calendarLabels[key]));
       row.controlEl.addClass("sws-calendar-color-control");
       row.addColorPicker(field => {
         field.setValue(current().calendarColors[key]).onChange(value => save({ calendarColors: { [key]: value } }));
         const input = row.controlEl.querySelector('input[type=color]');
         input?.setAttribute('data-color-key', key);
-        input?.setAttribute('aria-label', calendarLabels[key] + '颜色');
+        input?.setAttribute('aria-label', t("settings.calendarColor", { label: t(calendarLabels[key]) }));
       });
     }
-    new Setting(calendarPane).setName('恢复日历默认配色').addButton(field => field.setButtonText('恢复默认').onClick(async () => {
+    new Setting(calendarPane).setName(t('settings.resetCalendarColors')).addButton(field => field.setButtonText(t('settings.reset')).onClick(async () => {
       if (await save({ calendarColors: { ...DEFAULT_CALENDAR_COLORS } })) this.update();
     }));
     this.reminder = mountTodoReminderSettings(panes.get('mail')!);
@@ -1054,7 +1066,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     }
     if (!panes.get('mail')!.querySelector('.sws-p3-reminder')) {
       panes.get('mail')!.createDiv({ cls: 'sws-active-settings-empty',
-        text: '邮件提醒服务尚未初始化；请检查插件加载状态。' });
+        text: t('settings.mailUnavailable') });
     }
     updateView();
   }

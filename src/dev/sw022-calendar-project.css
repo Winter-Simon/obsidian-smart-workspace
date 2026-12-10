@@ -387,7 +387,19 @@
 .smart-homepage-root .is-project-header .sws-project-v3-unified-header > .sws-project-v8-back {width:27px;height:27px;min-height:0;flex:0 0 27px;}
 .smart-homepage-root .is-project-header .sws-project-v3-identity {flex:0 1 auto;flex-wrap:nowrap;min-width:0;gap:6px;}
 .smart-homepage-root .is-project-header .sws-project-v3-identity .sws-project-dossier-cover {width:20px;height:20px;flex:none;}
-.smart-homepage-root .is-project-header .sws-project-v3-identity h2 {font-family:var(--sws-font-display,var(--sws-font-body,var(--font-interface)));font-size:14px;line-height:1.25;font-weight:600;letter-spacing:normal;}
+.smart-homepage-root .is-project-header .sws-project-v3-identity h2 {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--sws-font-display,var(--sws-font-body,var(--font-interface)));font-size:14px;line-height:1.25;font-weight:600;letter-spacing:normal;}
+.smart-homepage-root .is-project-header .sws-project-title-stack {
+ min-inline-size:0; max-inline-size:min(360px, var(--sws-project-title-limit, 360px));
+}
+.smart-homepage-root .is-project-header .sws-header-tool-slot.is-open > .sws-page-context {
+ max-inline-size:100%;
+}
+.smart-homepage-root .is-project-header .sws-header-tool-slot.is-open .sws-project-v3-unified-header {
+ width:100%; max-inline-size:100%; flex-wrap:wrap; justify-content:start;
+}
+.smart-homepage-root .is-project-header .sws-header-tool-slot.is-open .sws-project-title-stack {
+ max-inline-size:min(360px, max(80px, calc(100vw - 100px)));
+}
 .smart-homepage-root .is-project-header .sws-project-v4-tabs {flex:none;width:auto;}
 .smart-homepage-root .is-project-header .sws-project-segmented-tabs.sws-workspace-tabs {display:inline-flex;flex-wrap:nowrap;align-items:center;gap:2px;width:auto;margin:0;padding:0;border:0;background:transparent;box-shadow:none;}
 .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab {
@@ -403,13 +415,11 @@
  .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab {min-width:36px;padding-inline:5px;}
  .smart-homepage-root .is-project-header .sws-page-context[data-sw022-project-context] {justify-content:start;overflow-x:auto;scrollbar-width:none;}
  .smart-homepage-root .is-project-header .sws-project-v3-unified-header {flex:none;width:max-content;max-width:none;justify-content:start;}
- .smart-homepage-root .is-project-header .sws-project-v3-identity h2 {max-width:90px;}
 }
 @media (max-width:720px) {
  .smart-homepage-root .is-project-header .sws-homepage-inline-brand {display:none;}
  .smart-homepage-root .is-project-header .sws-page-context[data-sw022-project-context] {justify-content:start;overflow-x:auto;scrollbar-width:none;}
  .smart-homepage-root .is-project-header .sws-project-v3-unified-header {flex:none;width:max-content;max-width:none;justify-content:start;}
- .smart-homepage-root .is-project-header .sws-project-v3-identity h2 {max-width:90px;}
  .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab {min-width:36px;padding-inline:5px;}
 }
 .sws-project-desk-tools :is(.sws-project-data-tool,.sws-project-more > summary) {display:inline-grid;place-items:center;width:32px;height:32px;min-height:0;padding:0;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--text-muted);}

@@ -13,6 +13,7 @@ import type { PlannerSources } from './todo-workspace-routes';
 import { openTodoCreateDialog, openTodoReminderDialog, type TodoDialogHandle } from './todo-create-dialog';
 import type { PlannerColumnWidth } from '../settings/model';
 import { t } from '../i18n/messages';
+import { uiDate } from '../i18n/language';
 
 interface BoardOptions {
   onToggle?: (rootId: string, targetId: string) => Promise<void>;
@@ -131,18 +132,21 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       calendarMonth = date.toISOString().slice(0, 7);
       paintCalendar();
     };
-    button(header, '上个月', () => changeMonth(-1), 'chevron-left');
+    button(header, t('planner.previousMonth'), () => changeMonth(-1), 'chevron-left');
     node('span', header, 'sws-p3-planner-calendar-month', calendarMonth.replace('-', ' / '));
-    button(header, '下个月', () => changeMonth(1), 'chevron-right');
+    button(header, t('planner.nextMonth'), () => changeMonth(1), 'chevron-right');
     const days = node('div', calendar, 'sws-p3-planner-calendar-grid');
-    for (const weekday of ['一','二','三','四','五','六','日']) node('span', days, 'is-weekday', weekday);
+    for (let weekday = 0; weekday < 7; weekday++) {
+      const date = new Date(Date.UTC(2024, 0, 1 + weekday));
+      node('span', days, 'is-weekday', uiDate(date, { weekday: 'short', timeZone: 'UTC' }));
+    }
     const first = new Date(calendarMonth + '-01T00:00:00Z');
     const offset = (first.getUTCDay() + 6) % 7;
     const size = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
     for (let i = 0; i < offset; i++) node('span', days);
     for (let day = 1; day <= size; day++) {
       const date = calendarMonth + '-' + String(day).padStart(2, '0');
-      const target = button(days, '跳转到' + date, () => { closeCalendar(); goTo(date); jump.focus(); }, undefined, String(day));
+      const target = button(days, t('planner.jumpToDate', { date }), () => { closeCalendar(); goTo(date); jump.focus(); }, undefined, String(day));
       target.className = date === today() ? 'is-today' : '';
       if (date < today()) target.classList.add('is-past');
     }
@@ -162,9 +166,9 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       currentBlock: ui.runtime.query.timeBlock(item.request.todoId),
     }));
     const saving = arrangements.length - failures.length;
-    const unresolved = failures.length ? `有 ${failures.length} 项排期待处理` : '';
+    const unresolved = failures.length ? t('planner.arrangementsPending', { count: failures.length }) : '';
     if (saving || unresolved) arrangementNotice = '';
-    const status = saving ? `正在确认 ${saving} 项排期…${unresolved}` : unresolved || arrangementNotice;
+    const status = saving ? t('planner.arrangementsSaving', { count: saving, pending: unresolved ? ` ${unresolved}` : '' }) : unresolved || arrangementNotice;
     if (arrangementStatus.textContent !== status) arrangementStatus.textContent = status;
     arrangementStatus.classList.toggle('is-saving', saving > 0 && !unresolved);
     arrangementStatus.hidden = !status;
@@ -175,18 +179,18 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     arrangementList.replaceChildren();
     arrangementList.hidden = failures.length === 0;
     const placement = (date: string | null, block: Pick<TimeBlock, 'startMinute' | 'endMinute'> | null) =>
-      date ? date + (block ? ` ${clock(block.startMinute)}–${clock(block.endMinute)}` : '（仅日期）') : '未排期';
+      date ? date + (block ? ` ${clock(block.startMinute)}–${clock(block.endMinute)}` : t('planner.dateOnly')) : t('planner.unscheduled');
     for (const { commandId, state, request, error, todo, currentBlock } of failures) {
       const row = node('li', arrangementList);
-      node('span', row, 'sws-p3-planner-recovery-title', todo?.title ?? '原任务已不存在');
-      node('div', row, '', `当前 ${todo ? placement(todo.scheduledDate, currentBlock) : '无任务'}，目标 ${placement(request.date, request.block)}`);
-      const guidance = state === 'blocked' ? '前序操作尚未确认。请先处理列表中的前序排期，或到今日查看其他未保存操作。'
-        : state === 'review' ? '原排期未写入。请核对当前排期和目标。'
-        : state === 'resume' ? '前序操作已确认，可以继续这项排期。'
-        : '写入结果尚未确认。请用原操作重试确认。';
+      node('span', row, 'sws-p3-planner-recovery-title', todo?.title ?? t('planner.missingTask'));
+      node('div', row, '', t('planner.currentTarget', { current: todo ? placement(todo.scheduledDate, currentBlock) : t('planner.noTask'), target: placement(request.date, request.block) }));
+      const guidance = state === 'blocked' ? t('planner.blockedHelp')
+        : state === 'review' ? t('planner.reviewHelp')
+        : state === 'resume' ? t('planner.resumeHelp')
+        : t('planner.retryHelp');
       node('div', row, '', guidance);
       node('div', row, 'sws-p3-planner-error', error.replace(/^Error: /, ''));
-      const retryText = state === 'review' ? '确认重新安排' : state === 'resume' ? '继续排期' : '重试确认';
+      const retryText = state === 'review' ? t('planner.confirmReschedule') : state === 'resume' ? t('planner.continueSchedule') : t('planner.retryConfirm');
       if (state !== 'blocked' && (state !== 'review' || todo)) {
         button(row, retryText, () => {
           arrangementNotice = '';
@@ -206,12 +210,12 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
           });
         }, undefined, retryText);
       }
-      if (state !== 'retry') button(row, '放弃此次排期', () => {
+      if (state !== 'retry') button(row, t('planner.abandonSchedule'), () => {
         arrangementNotice = '';
         const placement = [...railPlacements].find(item => item.commandId === commandId);
         if (placement) railPlacements.delete(placement);
         ui.discard(commandId);
-      }, undefined, '放弃排期');
+      }, undefined, t('planner.discardSchedule'));
     }
   }
 
@@ -219,7 +223,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   // the right. The rail projects two business entities without merging them.
   const layout = node('div', root, 'sws-p3-planner-layout');
   const rail = node('aside', layout, 'sws-p3-planner-rail');
-  rail.setAttribute('aria-label', '待安排任务');
+  rail.setAttribute('aria-label', t('planner.queue'));
   const railHead = node('div', rail, 'sws-p3-planner-rail-head');
   const railWidthKey = 'sws-planner-rail-width:' + options.preferenceKey;
   const railMinimum = 172;
@@ -228,7 +232,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   railSplitter.tabIndex = 0;
   railSplitter.setAttribute('role', 'separator');
   railSplitter.setAttribute('aria-orientation', 'vertical');
-  railSplitter.setAttribute('aria-label', '调整待安排宽度');
+  railSplitter.setAttribute('aria-label', t('planner.resizeQueue'));
   railSplitter.setAttribute('aria-valuemin', String(railMinimum));
   railSplitter.setAttribute('aria-valuemax', '560');
   const setRailWidth = (value: number, persist = false) => {
@@ -251,7 +255,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       railError.textContent = '';
       void options.planner.saveQueueCollapsed(collapsed).then(() => {
         options.planner!.queueCollapsed = collapsed;
-      }).catch(error => { applyRailCollapsed(!collapsed); railError.textContent = `布局未保存：${String(error)}`; })
+      }).catch(error => { applyRailCollapsed(!collapsed); railError.textContent = t('planner.saveLayoutError', { error: String(error) }); })
         .finally(() => { collapse.disabled = false; });
       return;
     }
@@ -397,7 +401,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     }
     paintRail(latest);
   }
-  viewport.tabIndex = 0; viewport.setAttribute('aria-label', '从今天向未来的连续日期规划板，可横向滚动');
+  viewport.tabIndex = 0; viewport.setAttribute('aria-label', t('planner.calendarLabel'));
   const dateColumns = node('div', viewport, 'sws-p3-planner-overview');
   const columns = new Map<string, DayColumn>();
   const dayErrors = new Map<string, string>();
@@ -919,7 +923,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       catch (error) {
         day.signature = '';
         paintDays(ui.tasks());
-        saveError(error, day.error, '排序失败');
+        saveError(error, day.error, t('planner.sortFailed'));
       }
       return;
     }
@@ -927,7 +931,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     await schedule(todoId, date, day?.error ?? railError, placement);
   }
   /* --------------------------------------------------------------- editing */
-  function saveError(error: unknown, target: HTMLElement, prefix = '保存失败'): void {
+  function saveError(error: unknown, target: HTMLElement, prefix = t('planner.saveFailed')): void {
     const message = prefix + '：' + (error instanceof Error ? error.message : String(error));
     target.textContent = message;
     const date = target.closest<HTMLElement>('.sws-p3-planner-day-card')?.dataset.date;
@@ -958,9 +962,9 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     let submitted = false;
     try {
       if (ui.failures.some(item => 'todoId' in item.command.request && item.command.request.todoId === todoId))
-        throw Error('该任务有尚未确认的写入，请先等待或处理失败操作，未执行新的排期');
+        throw Error(t('planner.pendingWriteError'));
       const task = latest.find(todo => todo.todoId === todoId);
-      if (!task || task.deleted) throw Error('原任务已不存在，不能重新安排');
+      if (!task || task.deleted) throw Error(t('planner.taskMissingError'));
       const original = ui.timeBlockFor(todoId);
       const intent = planPlannerArrangement(task, original, date, null, () => new Date().toISOString(), placement);
       if (intent.kind === 'blocked') throw Error(intent.reason);
@@ -971,7 +975,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       await writing;
       arrangementNotice = '';
     } catch (error) {
-      if (!submitted) saveError(error, feedback, '安排失败');
+      if (!submitted) saveError(error, feedback, t('planner.scheduleError'));
       throw error;
     } finally {
       paintArrangementFeedback();
@@ -991,7 +995,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     if (!current) return;
     const input = createDetachedEl(doc, 'input');
     input.className = 'sws-p3-planner-title-editor'; input.value = current.title;
-    input.setAttribute('aria-label', '编辑任务标题'); title.after(input); title.hidden = true;
+    input.setAttribute('aria-label', t('planner.editTitle')); title.after(input); title.hidden = true;
     let finished = false;
     const finish = (commit: boolean) => {
       if (finished) return; finished = true;
@@ -1046,13 +1050,13 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     }, todo.completed ? 'check-square' : 'square');
     check.className = 'sws-p3-planner-task-check'; check.setAttribute('aria-pressed', String(todo.completed));
     const content = node('div', row, 'sws-p3-planner-task-content');
-    const title = button(content, '编辑标题：' + todo.title,
+    const title = button(content, t('planner.editTitleAction', { title: todo.title }),
       () => editTitle(todo.todoId, title, feedback), undefined, todo.title);
     title.className = 'sws-p3-planner-task-title';
     if (todo.projectId) {
       const sub = node('div', content, 'sws-p3-planner-task-sub');
       const project = options.projects?.find(item => item.id === todo.projectId);
-      const badge = button(sub, '修改所属项目', () => editProject(todo.todoId, badge, feedback), project?.icon ?? 'folder-kanban',
+      const badge = button(sub, t('planner.project'), () => editProject(todo.todoId, badge, feedback), project?.icon ?? 'folder-kanban',
         project?.name ?? todo.projectId);
       badge.className = 'sws-p3-planner-project'; badge.dataset.tone = project?.tone ?? 'violet';
     }
@@ -1061,8 +1065,8 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     estimate.type = 'text';
     estimate.inputMode = 'numeric';
     estimate.placeholder = t('planner.noEstimate');
-    estimate.title = '输入预计分钟数，留空清除';
-    estimate.setAttribute('aria-label', '编辑预计用时（分钟）：' + todo.title);
+    estimate.title = t('planner.estimatePlaceholder');
+    estimate.setAttribute('aria-label', t('planner.estimateAria') + todo.title);
     const display = todo.estimatedMinutes === null ? '' : minutes(todo.estimatedMinutes);
     estimate.value = display;
     estimate.addEventListener('focus', () => {
@@ -1081,7 +1085,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       const draft = estimate.value.trim();
       return !draft || (/^\d+$/.test(draft) && Number(draft) >= 1 && Number(draft) <= 10080);
     };
-    const invalidMessage = '预计用时请输入 1 至 10080 的整数分钟';
+      const invalidMessage = t('planner.invalidEstimate');
     estimate.addEventListener('input', () => {
       estimate.style.removeProperty('min-inline-size');
       estimate.setCustomValidity('');
@@ -1148,7 +1152,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
         });
       });
       const { projectId } = current;
-      if (projectId && options.onOpenProject) action('打开所属项目', () => options.onOpenProject?.(projectId));
+      if (projectId && options.onOpenProject) action(t('planner.openProject'), () => options.onOpenProject?.(projectId));
       context.hidden = false;
       const rowRect = row.getBoundingClientRect();
       context.showPopover();
@@ -1249,11 +1253,15 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       const known = daily.reduce((sum, todo) => sum + (todo.estimatedMinutes ?? 0), 0);
       const unknown = daily.filter(todo => todo.estimatedMinutes === null).length;
       const remaining = capacity - known;
-      const capacityLabel = '已排 ' + minutes(known) + ' / 可用 ' + minutes(capacity) + (unknown ? ' · ' + unknown + ' 未估' : '');
+      const capacityLabel = t('planner.capacityKnown', { known: minutes(known), capacity: minutes(capacity) })
+        + (unknown ? t('planner.capacityUnknown', { count: unknown }) : '');
       if (day.capacity.textContent !== capacityLabel) day.capacity.textContent = capacityLabel;
-      const description = '已计划 ' + minutes(known) + ' / 可用 ' + minutes(capacity)
-        + ' · ' + (remaining < 0 ? '超额 ' + minutes(-remaining) : '剩余 ' + minutes(remaining))
-        + (unknown ? ' · ' + unknown + ' 项未估时' : '');
+      const description = t('planner.capacityDescription', {
+        known: minutes(known),
+        capacity: minutes(capacity),
+        balance: remaining < 0 ? t('planner.overCapacity', { minutes: minutes(-remaining) }) : t('planner.remaining', { minutes: minutes(remaining) }),
+        unknown: unknown ? t('planner.unestimatedCount', { count: unknown }) : '',
+      });
       day.capacity.title = description;
       day.capacity.setAttribute('aria-label', description);
       day.capacity.classList.toggle('is-over', remaining < 0);

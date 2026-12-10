@@ -14,6 +14,8 @@ import type { WeeklyPlan } from "../data/weekly-focus";
 import type { FocusSession } from "../focus/types";
 import { buildFocusStatisticsSummary, type FocusMainlineIdentity } from "../focus/statistics";
 import { createButton, createToolbar, createWorkspaceHeader, createWorkspaceTabs } from "../ui/primitives";
+import { uiLanguage } from "../i18n/language";
+import { t } from "../i18n/messages";
 
 const statisticsTooltipControllers = new WeakMap<Element, StatisticsTooltipController>();
 
@@ -32,8 +34,8 @@ export interface StatisticsData {
 export function renderStatistics(plugin: SmartHomepagePlugin, parent: HTMLElement, data: StatisticsData): void {
   const shell = parent.createDiv("sws-statistics-workspace sws-statistics-013");
   const heading = createWorkspaceHeader(shell, {
-    title: "统计",
-    description: "以真实记录观察执行、专注与习惯变化",
+    title: t("stats.title"),
+    description: t("stats.description"),
     className: "sws-statistics-heading"
   });
   const titleLine = heading.copy.createDiv("sws-editorial-title-line");
@@ -42,14 +44,14 @@ export function renderStatistics(plugin: SmartHomepagePlugin, parent: HTMLElemen
   if (plugin.statisticsTab === "month") plugin.statisticsTab = "trend";
   if (!(["trend", "focus", "year", "habits"] as StatisticsTab[]).includes(plugin.statisticsTab)) plugin.statisticsTab = "trend";
   const tabs = createWorkspaceTabs(shell, {
-    label: "统计视图",
+    label: t("stats.tabs"),
     className: "sws-statistics-tabs sws-editorial-tabs",
     active: plugin.statisticsTab,
     items: [
-      { id: "trend", label: "执行" },
-      { id: "focus", label: "专注" },
-      { id: "year", label: "年" },
-      { id: "habits", label: "旧习惯档案" }
+      { id: "trend", label: t("stats.execution") },
+      { id: "focus", label: t("stats.focus") },
+      { id: "year", label: t("stats.year") },
+      { id: "habits", label: t("stats.habitsArchive") }
     ] satisfies Array<{ id: StatisticsTab; label: string }>,
     onChange: (id) => plugin.setStatisticsTab(id)
   });
@@ -72,7 +74,7 @@ export function renderStatisticsLoading(parent: HTMLElement): void {
   const loading = parent.createDiv("sws-statistics-loading smart-homepage-empty");
   loading.setAttr("role", "status");
   loading.setAttr("aria-live", "polite");
-  loading.setText("正在加载当前统计切片…");
+  loading.setText(t("stats.loading"));
 }
 
 function renderTrend(plugin: SmartHomepagePlugin, parent: HTMLElement, days: WeekDiaryDay[]): void {
@@ -86,8 +88,8 @@ function renderTrend(plugin: SmartHomepagePlugin, parent: HTMLElement, days: Wee
   const trends = report.createDiv("sws-statistics-module sws-execution-trends");
   const trendHeader = trends.createDiv("sws-execution-trend-header");
   const titleCopy = trendHeader.createDiv("sws-execution-trend-title");
-  titleCopy.createEl("h3", { text: "执行趋势" });
-  titleCopy.createDiv({ text: "短周期看节奏，长周期看方向。", cls: "smart-homepage-muted" });
+  titleCopy.createEl("h3", { text: t("stats.executionTrend") });
+  titleCopy.createDiv({ text: t("stats.executionDescription"), cls: "smart-homepage-muted" });
   const selector = trendHeader.createDiv("sws-statistics-metric-selector");
   const trendGrid = trends.createDiv("sws-execution-trend-grid");
   const shortTrend = trendGrid.createDiv("sws-execution-trend-short");
@@ -98,7 +100,8 @@ function renderTrend(plugin: SmartHomepagePlugin, parent: HTMLElement, days: Wee
     const visible = selectTrendDays(allDays, range, today);
     renderGapStatistics(gapPanel, gapStatisticsSummary(visible, today), range);
     selector.empty();
-    trendMetricOptions.forEach(([metric, label]) => {
+    trendMetricOptions.forEach(([metric]) => {
+      const label = trendMetricLabel(metric);
       createButton(selector, {
         text: label,
         className: selectedMetric === metric ? "is-active" : undefined,
@@ -112,7 +115,7 @@ function renderTrend(plugin: SmartHomepagePlugin, parent: HTMLElement, days: Wee
 
     shortTrend.empty();
     const shortHeading = shortTrend.createDiv("sws-execution-subheading");
-    shortHeading.createEl("h4", { text: "近 7 日" });
+    shortHeading.createEl("h4", { text: t("stats.last7Days") });
     shortHeading.createSpan({ text: trendMetricLabel(selectedMetric), cls: "smart-homepage-muted" });
     const daysByDate = new Map(buildMetricTrend(allDays, selectedMetric, today).map(day => [day.date, day]));
     const rhythm = shortTrend.createDiv("sws-execution-rhythm");
@@ -125,17 +128,17 @@ function renderTrend(plugin: SmartHomepagePlugin, parent: HTMLElement, days: Wee
       const stem = item.createDiv("sws-focus-week-bar");
       stem.style.setProperty("--sws-focus-day-ratio", `${value ?? 0}%`);
       stem.setAttr("role", "img");
-      stem.setAttr("aria-label", `${date} · ${trendMetricLabel(selectedMetric)} · ${value === null ? "暂无记录" : percent(value)}`);
+      stem.setAttr("aria-label", `${date} · ${trendMetricLabel(selectedMetric)} · ${value === null ? t("stats.noRecord") : percent(value)}`);
       item.createSpan({ text: date.slice(5), cls: "sws-focus-week-date" });
     }
 
     longTrend.empty();
     const longHeading = longTrend.createDiv("sws-execution-subheading sws-execution-long-heading");
     const longTitle = longHeading.createDiv();
-    longTitle.createEl("h4", { text: range === "year" ? "本年趋势" : `近 ${range} 日趋势` });
+    longTitle.createEl("h4", { text: range === "year" ? t("stats.thisYearTrend") : t("stats.recentDaysTrend", { count: range }) });
     longTitle.createSpan({ text: trendMetricLabel(selectedMetric), cls: "smart-homepage-muted" });
     const rangeControls = longHeading.createDiv("sws-statistics-trend-ranges");
-    ([["30", "30日"], ["90", "90日"], ["year", "本年"]] as Array<[StatisticsTrendRange, string]>).forEach(([value, label]) => {
+    ([["30", t("stats.days30")], ["90", t("stats.days90")], ["year", t("stats.year")]] as Array<[StatisticsTrendRange, string]>).forEach(([value, label]) => {
       createButton(rangeControls, {
         text: label,
         className: range === value ? "is-active" : undefined,
@@ -161,13 +164,13 @@ function renderGapStatistics(parent: HTMLElement, summary: GapStatisticsSummary,
   parent.empty();
   const head = parent.createDiv("sws-gap-statistics-head");
   const copy = head.createDiv();
-  copy.createEl("h3", { text: "缺口观察" });
-  copy.createDiv({ text: "只统计已经结束并留下 Gap 快照的日期。", cls: "smart-homepage-muted" });
-  head.createSpan({ text: summary.sampleDays ? `${summary.sampleDays} 个有效日` : "暂无样本", cls: "sws-gap-statistics-sample" });
+  copy.createEl("h3", { text: t("stats.gapReview") });
+  copy.createDiv({ text: t("stats.gapDescription"), cls: "smart-homepage-muted" });
+  head.createSpan({ text: summary.sampleDays ? t("stats.validDays", { count: summary.sampleDays }) : t("stats.noSamples"), cls: "sws-gap-statistics-sample" });
   const metrics = parent.createDiv("sws-gap-statistics-metrics");
-  gapStatisticMetric(metrics, summary.fulfillment === null ? "—" : `${Math.round(summary.fulfillment)}%`, "兑现率", summary.commitmentTotal ? `${summary.completed}/${summary.commitmentTotal} 项完成` : "暂无承诺样本");
-  gapStatisticMetric(metrics, summary.unresolvedRate === null ? "—" : `${Math.round(summary.unresolvedRate)}%`, "未回应率", summary.commitmentTotal ? `${summary.unresolved}/${summary.commitmentTotal} 项未回应` : "暂无承诺样本");
-  gapStatisticMetric(metrics, `${summary.noProgressStreak} 日`, "连续无推进", summary.noProgressStreak ? "按最近存在推进预期的日期计算" : "最近没有连续无推进");
+  gapStatisticMetric(metrics, summary.fulfillment === null ? "—" : `${Math.round(summary.fulfillment)}%`, t("stats.fulfillment"), summary.commitmentTotal ? t("stats.completedCommitments", { completed: summary.completed, total: summary.commitmentTotal }) : t("stats.noCommitmentSamples"));
+  gapStatisticMetric(metrics, summary.unresolvedRate === null ? "—" : `${Math.round(summary.unresolvedRate)}%`, t("stats.unresolvedRate"), summary.commitmentTotal ? t("stats.unresolvedCommitments", { count: summary.unresolved, total: summary.commitmentTotal }) : t("stats.noCommitmentSamples"));
+  gapStatisticMetric(metrics, t("stats.days", { count: summary.noProgressStreak }), t("stats.noProgressStreak"), summary.noProgressStreak ? t("stats.noProgressBasis") : t("stats.noProgressNone"));
   parent.dataset.range = range;
 }
 
@@ -183,25 +186,25 @@ function renderFocusStatistics(parent: HTMLElement, sessions: FocusSession[], ma
   const section = parent.createDiv("sws-focus-investment sws-focus-module-grid");
   const overview = section.createDiv("sws-focus-module sws-focus-overview");
   const headline = overview.createDiv("sws-focus-headline");
-  focusSectionHeading(headline, "今日有效专注", "timer");
+  focusSectionHeading(headline, t("stats.todayFocus"), "timer");
   headline.createEl("strong", { text: formatFocusDuration(stats.today.effectiveSeconds) });
   const summary = overview.createDiv("sws-focus-investment-summary");
   [
-    [`${stats.today.pomodoroRounds}轮`, "今日轮次"],
-    [`${stats.today.sessionCount}次`, "今日 Session"],
-    [formatFocusDuration(stats.today.longestContinuousSeconds), "最长连续专注"],
-    [formatFocusDuration(stats.week.effectiveSeconds), "本周有效专注"],
-    [`${stats.week.pomodoroRounds}轮`, "本周轮次"]
+    [t("stats.rounds", { count: stats.today.pomodoroRounds }), t("stats.todayRounds")],
+    [t("stats.sessions", { count: stats.today.sessionCount }), t("stats.todaySessions")],
+    [formatFocusDuration(stats.today.longestContinuousSeconds), t("stats.longestFocus")],
+    [formatFocusDuration(stats.week.effectiveSeconds), t("stats.weekFocus")],
+    [t("stats.rounds", { count: stats.week.pomodoroRounds }), t("stats.weekRounds")]
   ].forEach(([value, label]) => summaryMetric(summary, value, label));
 
   const trend = section.createDiv("sws-focus-module sws-focus-week-trend");
-  focusSectionHeading(trend, "近 7 日节奏", "chart-no-axes-column");
+  focusSectionHeading(trend, t("stats.focusRhythm"), "chart-no-axes-column");
   renderFocusBars(trend, stats.last7Days, formatDate(new Date()));
 
   const distribution = section.createDiv("sws-focus-module sws-focus-project-distribution");
-  focusSectionHeading(distribution, "本周投入去向", "folder");
+  focusSectionHeading(distribution, t("stats.focusDistribution"), "folder");
   if (!stats.weekSources.length) {
-    distribution.createDiv({ text: "本周暂无已保存专注。", cls: "smart-homepage-muted" });
+    distribution.createDiv({ text: t("stats.noFocusThisWeek"), cls: "smart-homepage-muted" });
   } else {
     stats.weekSources.slice(0, 8).forEach((item) => {
       const row = distribution.createDiv("sws-focus-project-row");
@@ -216,40 +219,40 @@ function renderFocusStatistics(parent: HTMLElement, sessions: FocusSession[], ma
   }
 
   const deep = section.createDiv("sws-focus-module sws-focus-deep-work");
-  focusSectionHeading(deep, "深度工作诊断", "activity");
+  focusSectionHeading(deep, t("stats.deepWork"), "activity");
   const diagnosticGroups = deep.createDiv("sws-focus-diagnostic-groups");
   const depth = diagnosticGroups.createDiv("sws-focus-diagnostic-group");
-  depth.createEl("h5", { text: "深度" });
+  depth.createEl("h5", { text: t("stats.depth") });
   const depthSummary = depth.createDiv("sws-focus-investment-summary sws-focus-deep-summary");
   [
-    [`${stats.deepWork.deep60Count}块`, "60min+ 深度块"],
-    [`${stats.deepWork.deep90Count}块`, "90min+ 深度块"]
+    [t("stats.blocks", { count: stats.deepWork.deep60Count }), t("stats.deep60")],
+    [t("stats.blocks", { count: stats.deepWork.deep90Count }), t("stats.deep90")]
   ].forEach(([value, label]) => summaryMetric(depthSummary, value, label));
   const continuity = diagnosticGroups.createDiv("sws-focus-diagnostic-group");
-  continuity.createEl("h5", { text: "连续性" });
+  continuity.createEl("h5", { text: t("stats.continuity") });
   const continuitySummary = continuity.createDiv("sws-focus-investment-summary sws-focus-deep-summary");
   [
-    [stats.deepWork.mainlineShare === null ? "—" : `${Math.round(stats.deepWork.mainlineShare * 100)}%`, "主线专注占比"],
-    [`${stats.deepWork.themeSwitchCount}次`, "主题切换"],
-    [formatFocusDuration(stats.deepWork.longestSameThemeSeconds), "最长同主题投入"]
+    [stats.deepWork.mainlineShare === null ? "—" : `${Math.round(stats.deepWork.mainlineShare * 100)}%`, t("stats.mainlineShare")],
+    [t("stats.switches", { count: stats.deepWork.themeSwitchCount }), t("stats.themeSwitches")],
+    [formatFocusDuration(stats.deepWork.longestSameThemeSeconds), t("stats.longestTheme")]
   ].forEach(([value, label]) => summaryMetric(continuitySummary, value, label));
   if (stats.deepWork.longestSameThemeLabel) {
-    continuity.createDiv({ text: `最长连续主题 · ${stats.deepWork.longestSameThemeLabel}`, cls: "smart-homepage-muted sws-focus-deep-caption" });
+    continuity.createDiv({ text: t("stats.longestThemeLabel", { theme: stats.deepWork.longestSameThemeLabel }), cls: "smart-homepage-muted sws-focus-deep-caption" });
   }
 
   const timeline = section.createDiv("sws-focus-module sws-focus-today-timeline");
-  focusSectionHeading(timeline, "今日 Focus 时间轴", "clock");
+  focusSectionHeading(timeline, t("stats.todayTimeline"), "clock");
   const timelineItems = focusTimeline(sessions, formatDate(new Date()));
   renderFocusTimeline(timeline, timelineItems.slice(0, 5));
   if (timelineItems.length > 5) {
     const more = timeline.createEl("details", { cls: "sws-statistics-more-records" });
-    more.createEl("summary", { text: `更早 ${timelineItems.length - 5} 次` });
+    more.createEl("summary", { text: t("stats.earlierSessions", { count: timelineItems.length - 5 }) });
     renderFocusTimeline(more, timelineItems.slice(5));
   }
 }
 
 function focusSourceKindLabel(kind: "project" | "todo" | "weekly-focus" | "free"): string {
-  return kind === "project" ? "项目" : kind === "todo" ? "待办" : kind === "weekly-focus" ? "本周" : "自由";
+  return t(kind === "project" ? "stats.project" : kind === "todo" ? "stats.task" : kind === "weekly-focus" ? "stats.thisWeek" : "stats.freeFocus");
 }
 
 function formatFocusDuration(seconds: number): string {
@@ -260,7 +263,7 @@ function formatFocusDuration(seconds: number): string {
 function percent(value: number | null): string { return value === null ? "—" : `${Math.round(value)}%`; }
 
 function renderExecutionComparison(section: HTMLElement, items: ReturnType<typeof executionComparison>): void {
-  section.createEl("h3", { text: "关键因子" });
+  section.createEl("h3", { text: t("stats.keyFactors") });
   const tracks = section.createDiv("sws-statistics-comparison-tracks");
   items.forEach((item) => {
     const row = tracks.createDiv("sws-statistics-comparison-track");
@@ -271,17 +274,17 @@ function renderExecutionComparison(section: HTMLElement, items: ReturnType<typeo
       const previous = bars.createDiv("is-previous");
       previous.style.setProperty("--sws-comparison-value", `${item.previous}%`);
     }
-    row.createDiv({ text: item.delta === null ? "无可比样本" : `${percent(item.current)} · ${item.delta >= 0 ? "+" : ""}${Math.round(item.delta)}%`, cls: `sws-statistics-comparison-value${item.delta !== null && item.delta < -5 ? " is-negative" : item.delta !== null && item.delta > 5 ? " is-positive" : ""}` });
+    row.createDiv({ text: item.delta === null ? t("stats.noComparableSample") : `${percent(item.current)} · ${item.delta >= 0 ? "+" : ""}${Math.round(item.delta)}%`, cls: `sws-statistics-comparison-value${item.delta !== null && item.delta < -5 ? " is-negative" : item.delta !== null && item.delta > 5 ? " is-positive" : ""}` });
   });
   const declines = items.filter((item) => item.delta !== null && item.delta < -5).sort((a, b) => a.delta! - b.delta!);
   const gains = items.filter((item) => item.delta !== null && item.delta > 5).sort((a, b) => b.delta! - a.delta!);
-  const insight = [declines[0] ? `最大下降：${declines[0].label} ${Math.round(declines[0].delta!)}%。` : "没有超过 5% 的下降项。", gains[0] ? `积极变化：${gains[0].label} +${Math.round(gains[0].delta!)}%。` : "没有超过 5% 的积极变化。"].join(" ");
+  const insight = [declines[0] ? t("stats.largestDecline", { label: declines[0].label, percent: Math.round(declines[0].delta!) }) : t("stats.noLargeDecline"), gains[0] ? t("stats.positiveChange", { label: gains[0].label, percent: Math.round(gains[0].delta!) }) : t("stats.noLargeGain")].join(" ");
   section.createDiv({ text: insight, cls: "sws-statistics-diagnostic" });
 }
 
 type TrendMetric = "completion" | "important" | "projects" | "todos" | "habits" | "closure";
-const trendMetricOptions: Array<[TrendMetric, string]> = [["completion", "综合"], ["important", "要事"], ["projects", "项目"], ["todos", "待办"], ["habits", "习惯"], ["closure", "收卷"]];
-function trendMetricLabel(metric: TrendMetric): string { return trendMetricOptions.find(([key]) => key === metric)![1]; }
+const trendMetricOptions: Array<[TrendMetric, string]> = [["completion", t("stats.metricOverall")], ["important", t("stats.metricImportant")], ["projects", t("stats.metricProjects")], ["todos", t("stats.metricTasks")], ["habits", t("stats.metricHabits")], ["closure", t("stats.metricClosure")]];
+function trendMetricLabel(metric: TrendMetric): string { return t((({completion:"stats.metricOverall",important:"stats.metricImportant",projects:"stats.metricProjects",todos:"stats.metricTasks",habits:"stats.metricHabits",closure:"stats.metricClosure"}) as const)[metric]); }
 function buildMetricTrend(days: WeekDiaryDay[], metric: TrendMetric, today: string): MonthTrendPoint[] {
   if (metric === "completion") return buildMonthTrend(days, today);
   const ratio = (done: number, total: number): number | null => total > 0 ? (done / total) * 100 : null;
@@ -317,7 +320,7 @@ function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today:
   const viewWidth = 900;
   svg.setAttribute("viewBox", `0 0 ${viewWidth} ${TREND_VIEW_HEIGHT}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `每日${metricLabel}趋势`);
+  svg.setAttribute("aria-label", t("stats.dailyTrend", { metric: metricLabel }));
   svg.classList.add("sws-statistics-trend-svg");
   const plotLeft = 54;
   const plotRight = 846;
@@ -355,7 +358,7 @@ function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today:
     stem.classList.add("sws-statistics-trend-raw-stem"); svg.appendChild(stem);
     const hit = createDetachedSvg(doc, "circle");
     hit.setAttribute("cx", String(xFor(index))); hit.setAttribute("cy", String(trendPlotY(point.progress))); hit.setAttribute("r", "9"); hit.classList.add("sws-statistics-trend-raw-hit"); hit.setAttribute("tabindex", "0"); hit.setAttribute("role", "button");
-    const tooltip = `${point.date}；${metricLabel} ${Math.round(point.progress)}%${average === null ? "" : `；7日均值 ${Math.round(average)}%`}`;
+    const tooltip = t("stats.chartPoint", { date: point.date, metric: metricLabel, value: Math.round(point.progress), average: average === null ? "" : t("stats.chartAverage", { average: Math.round(average) }) });
     hit.setAttribute("aria-label", tooltip);
     hit.addEventListener("click", () => void plugin.openCalendarDiary(point.date));
     hit.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); void plugin.openCalendarDiary(point.date); } });
@@ -370,7 +373,8 @@ function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today:
     const label = createDetachedSvg(doc, "text");
     label.setAttribute("x", String(xFor(index))); label.setAttribute("y", String(TREND_PLOT_TOP + TREND_PLOT_HEIGHT + 25));
     label.setAttribute("text-anchor", index === 0 ? "start" : index === points.length - 1 ? "end" : "middle");
-    const [, month, day] = points[index].date.split("-"); label.textContent = `${Number(month)}/${Number(day)}`; label.classList.add("sws-statistics-trend-x-label");
+    const date = new Date(points[index].date + "T12:00:00");
+    label.textContent = new Intl.DateTimeFormat(uiLanguage(), { month: "numeric", day: "numeric" }).format(date); label.classList.add("sws-statistics-trend-x-label");
     if (tickIndex > 0 && tickIndex < dateTickIndices.length - 1) label.classList.add("is-intermediate");
     if (tickIndex % 2 === 1) label.classList.add("is-secondary");
     svg.appendChild(label);
@@ -385,12 +389,12 @@ function renderTrendChart(parent: HTMLElement, points: MonthTrendPoint[], today:
 
 function renderYear(plugin: SmartHomepagePlugin, parent: HTMLElement, days: WeekDiaryDay[]): void {
   const today = formatDate(new Date());
-  const toolbar = createToolbar(parent, { label: "年统计导航", className: "sws-statistics-period" });
-  createButton(toolbar, { text: "‹", label: "上一年", onClick: () => plugin.shiftStatisticsHabitYear(-1) });
-  toolbar.createEl("strong", { text: `${plugin.statisticsHabitYear} 年` });
+  const toolbar = createToolbar(parent, { label: t("stats.yearNavigation"), className: "sws-statistics-period" });
+  createButton(toolbar, { text: "‹", label: t("stats.previousYear"), onClick: () => plugin.shiftStatisticsHabitYear(-1) });
+  toolbar.createEl("strong", { text: String(plugin.statisticsHabitYear) });
   createButton(toolbar, {
     text: "›",
-    label: "下一年",
+    label: t("stats.nextYear"),
     disabled: plugin.statisticsHabitYear >= new Date().getFullYear(),
     onClick: () => plugin.shiftStatisticsHabitYear(1)
   });
@@ -409,14 +413,14 @@ function renderYear(plugin: SmartHomepagePlugin, parent: HTMLElement, days: Week
 
 function renderHabits(plugin: SmartHomepagePlugin, parent: HTMLElement, data: Required<Pick<StatisticsData, "habits" | "habitExecutions">>): void {
   const habits = data.habits.filter((habit) => habit.definition.status === "active");
-  if (!habits.length) { parent.createDiv({ text: "尚未建立习惯。", cls: "smart-homepage-empty" }); return; }
+  if (!habits.length) { parent.createDiv({ text: t("stats.noHabits"), cls: "smart-homepage-empty" }); return; }
   const grid = parent.createDiv("sws-statistics-habit-grid");
   habits.forEach((habit) => {
     const card = grid.createEl("article", { cls: "sws-statistics-habit-card" });
     const head = card.createDiv("sws-statistics-habit-head");
     head.createEl("strong", { text: habit.definition.currentName });
     const executions = data.habitExecutions.filter((item) => item.taskId === habit.definition.taskId);
-    head.createSpan({ text: `连续 ${calculateHabitStreak(habit.definition, executions)} ${habitStreakUnit(habit.definition)} · 最佳 ${calculateBestHabitStreak(habit.definition, executions)}`, cls: "smart-homepage-muted" });
+    head.createSpan({ text: t("stats.habitStreak", { current: calculateHabitStreak(habit.definition, executions), unit: t(habitStreakUnit(habit.definition) === "日" ? "stats.dayUnit" : "stats.occurrenceUnit"), best: calculateBestHabitStreak(habit.definition, executions) }), cls: "smart-homepage-muted" });
     const strip = card.createDiv("sws-statistics-habit-strip");
     Array.from({ length: 35 }, (_, index) => addDays(new Date(), index - 34)).forEach((date) => {
       const dateOnly = formatDate(date);
@@ -428,9 +432,9 @@ function renderHabits(plugin: SmartHomepagePlugin, parent: HTMLElement, data: Re
 
 function renderSummary(parent: HTMLElement, diaryDays: number, progress: number | null, closedDays: number): void {
   const summary = parent.createDiv("sws-statistics-summary");
-  summaryValue(summary, "日记天数", String(diaryDays));
-  summaryValue(summary, "平均完成度", progress === null ? "—" : `${Math.round(progress)}%`);
-  summaryValue(summary, "收卷天数", String(closedDays));
+  summaryValue(summary, t("stats.journalDays"), String(diaryDays));
+  summaryValue(summary, t("stats.averageCompletion"), progress === null ? "—" : `${Math.round(progress)}%`);
+  summaryValue(summary, t("stats.closedDays"), String(closedDays));
 }
 
 function summaryValue(parent: HTMLElement, label: string, value: string): void {

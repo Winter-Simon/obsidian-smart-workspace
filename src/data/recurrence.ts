@@ -1,3 +1,5 @@
+import { uiLanguage } from '../i18n/language';
+import { t } from '../i18n/messages';
 import { addDateOnlyDays, dateOnlyOrdinal, differenceInCalendarDays, parseDateOnly, startOfDateOnlyWeek } from "../utils/date";
 
 export type DateOnly = string;
@@ -139,10 +141,16 @@ export function serializeRecurrenceMetadata(schedule: RecurrenceSchedule): strin
 export function stripRecurrenceMetadata(text: string): string { return text.replace(MARKER, "").trimEnd(); }
 
 export function recurrenceSummary(rule: RecurrenceRule | null | undefined): string {
-  if (!rule || rule.kind === "daily") return "每天";
-  if (rule.kind === "interval-days") return `每隔 ${rule.interval} 天`;
-  if (rule.kind === "workdays") return "工作日（周一至周五）";
-  return `${rule.interval === 1 ? "每周" : `每 ${rule.interval} 周`}${rule.weekdays.map((day) => ["", "一", "二", "三", "四", "五", "六", "日"][day]).join("、")}`;
+  if (!rule || rule.kind === "daily") return t('recurrence.daily');
+  if (rule.kind === "interval-days") return t(rule.interval === 1 ? 'recurrence.everyDay' : 'recurrence.everyDays', { count: rule.interval });
+  if (rule.kind === "workdays") return t('recurrence.workdays');
+  const weekdayNames = uiLanguage() === 'en'
+    ? ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    : ['', '一', '二', '三', '四', '五', '六', '日'];
+  const days = rule.weekdays.map(day => weekdayNames[day]);
+  return t(rule.interval === 1 ? 'recurrence.weeklyOn' : 'recurrence.everyWeeks', {
+    count: rule.interval, days: new Intl.ListFormat(uiLanguage()).format(days),
+  });
 }
 
 export type OccurrenceStatus = "pending" | "future" | "completed" | "skipped" | "missed" | "carried";

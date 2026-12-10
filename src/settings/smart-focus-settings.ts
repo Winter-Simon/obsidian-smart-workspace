@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { handleAsyncAction } from "../ui/async-action";
 import { ButtonComponent, Menu, Notice, Setting, setIcon } from "obsidian";
 import type { SmartHomepageSettings } from "./model";
@@ -76,16 +77,16 @@ export function mountSmartFocusSettings(
       input.setValue(String(normalizeSmartGraceMs(read().smartFocusGraceMs) / 1000));
     }));
   });
-  rows.smartFocusGraceMs.controlEl.createSpan({ text: "秒" });
+  rows.smartFocusGraceMs.controlEl.createSpan({ text: t('settings.secondsUnit') });
   const pairing = rows.smartFocusBrowserKey;
   pairing.settingEl.classList.add("sws-stacked-setting");
   pairing.controlEl.classList.add("sws-focus-pairing-control");
   const panel = pairing.controlEl.createDiv({ cls: "sws-browser-setup-panel" });
   const state = panel.createSpan();
   const actions = panel.createDiv({ cls: "sws-browser-setup-actions" });
-  const more = actions.createEl("button", { cls: "clickable-icon sws-browser-more", attr: { "aria-label": "更多操作", "aria-haspopup": "menu", title: "更多操作" } });
+  const more = actions.createEl("button", { cls: "clickable-icon sws-browser-more", attr: { "aria-label": t('settings.browserMore'), "aria-haspopup": "menu", title: t('settings.browserMore') } });
   setIcon(more, "ellipsis");
-  const offline = panel.createEl("dialog", { cls: "sws-browser-install-dialog", attr: { "aria-label": "离线安装扩展" } });
+  const offline = panel.createEl("dialog", { cls: "sws-browser-install-dialog", attr: { "aria-label": t('settings.offlineInstall') } });
   // Add each verified listing independently when its store approves the extension.
   const stores: ReadonlyArray<{ name: string; url: string }> = [];
   if (stores.length || host.openExtensionFolder) {
@@ -98,7 +99,7 @@ export function mountSmartFocusSettings(
         catch { state.textContent = "无法打开扩展商店，请在更多操作中选择离线安装扩展。"; }
       });
     }
-    const install = new ButtonComponent(actions).setButtonText("安装浏览器扩展");
+    const install = new ButtonComponent(actions).setButtonText(t('settings.installExtension'));
     if (stores.length) install.buttonEl.setAttribute("aria-expanded", "false");
     install.onClick(() => {
       if (stores.length) {
@@ -111,25 +112,25 @@ export function mountSmartFocusSettings(
     });
   }
   if (host.openExtensionFolder) {
-    offline.createEl("h3", { text: "离线安装扩展" });
+    offline.createEl("h3", { text: t('settings.offlineInstall') });
     const steps = offline.createEl("ol");
-    steps.createEl("li", { text: "点击「导出扩展」，打开 smart-focus 文件夹。" });
-    steps.createEl("li", { text: "打开 Edge 或 Chrome 的扩展管理页，开启「开发者模式」。" });
-    steps.createEl("li", { text: "选择「加载解压缩的扩展」，选中刚打开的文件夹。" });
-    offline.createEl("p", { cls: "sws-browser-install-note", text: "更新时重新导出并在浏览器点「重新加载」。移动库后，从新位置加载并检查配对。" });
+    steps.createEl("li", { text: t('settings.exportStep') });
+    steps.createEl("li", { text: t('settings.devModeStep') });
+    steps.createEl("li", { text: t('settings.unpackedStep') });
+    offline.createEl("p", { cls: "sws-browser-install-note", text: t('settings.updateExtensionHelp') });
   }
   state.setAttribute("role", "status");
   const refresh = () => {
     const settings = read(), status = host.status();
-    state.textContent = !validBrowserKey(settings.smartFocusBrowserKey) ? "未配对"
-      : status === "connected" ? "已连接" : status === "unavailable" ? "端口不可用"
-      : status === "waiting" ? "等待扩展／已失联" : "密钥已保存 · 等待专注";
+    state.textContent = !validBrowserKey(settings.smartFocusBrowserKey) ? t('settings.notPaired')
+      : status === "connected" ? t('settings.connected') : status === "unavailable" ? t('settings.portUnavailable')
+      : status === "waiting" ? t('settings.awaitingExtension') : t('settings.waitingForFocus');
   };
   refresh();
   if (host.openExtensionFolder) {
     const footer = offline.createDiv({ cls: "sws-browser-install-footer" });
-    new ButtonComponent(footer).setButtonText("关闭").onClick(() => offline.close());
-    const button = new ButtonComponent(footer).setButtonText("导出扩展").setCta();
+    new ButtonComponent(footer).setButtonText(t('settings.close')).onClick(() => offline.close());
+    const button = new ButtonComponent(footer).setButtonText(t('settings.exportExtension')).setCta();
     button.onClick(async () => {
       button.setDisabled(true);
       try {
@@ -151,9 +152,9 @@ export function mountSmartFocusSettings(
   const recordVersion = (app: "chrome" | "msedge", version?: string) => {
     verifiedBrowser = (app === "msedge" ? "Edge" : "Chrome") + (version ? " · Smart Focus " + version : " · 扩展未提供版本号");
   };
-  const connect = actions.createEl("button", { text: "连接浏览器" });
-  const approve = actions.createEl("button", { text: "短码一致，允许连接" });
-  const cancel = actions.createEl("button", { text: "取消" });
+  const connect = actions.createEl("button", { text: t('settings.connectBrowser') });
+  const approve = actions.createEl("button", { text: t('settings.approvePairing') });
+  const cancel = actions.createEl("button", { text: t('create.cancel') });
   approve.hidden = cancel.hidden = true;
   cancel.onclick = () => setup?.cancel();
   connect.onclick = handleAsyncAction(async () => {
@@ -206,7 +207,7 @@ export function mountSmartFocusSettings(
     if (busy) return;
     await persist({ smartFocusBrowserKey: "" }); refresh();
   };
-  const test = new ButtonComponent(actions).setButtonText("测试连接");
+  const test = new ButtonComponent(actions).setButtonText(t('settings.testConnection'));
   test.onClick(async () => {
     if (busy) return;
     const key=read().smartFocusBrowserKey;
@@ -242,17 +243,17 @@ export function mountSmartFocusSettings(
   more.onclick = () => {
     const menu = new Menu();
     if (host.openExtensionFolder) {
-      menu.addItem(i => i.setTitle("离线安装扩展").setIcon("download").onClick(() => offline.showModal()));
+      menu.addItem(i => i.setTitle(t('settings.offlineInstall')).setIcon("download").onClick(() => offline.showModal()));
     }
-    menu.addItem(i => i.setTitle("测试网站规则").setIcon("list-checks").setDisabled(busy).onClick(testRules));
-    menu.addItem(i => i.setTitle("手动复制密钥").setIcon("key-round").setDisabled(busy).onClick(copyKey));
+    menu.addItem(i => i.setTitle(t('settings.testWebsiteRules')).setIcon("list-checks").setDisabled(busy).onClick(testRules));
+    menu.addItem(i => i.setTitle(t('settings.copyPairingKey')).setIcon("key-round").setDisabled(busy).onClick(copyKey));
     menu.addSeparator();
-    menu.addItem(i => i.setTitle("解除配对").setIcon("unlink").setDisabled(busy || !validBrowserKey(read().smartFocusBrowserKey)).onClick(unpair));
+    menu.addItem(i => i.setTitle(t('settings.unpair')).setIcon("unlink").setDisabled(busy || !validBrowserKey(read().smartFocusBrowserKey)).onClick(unpair));
     const bounds = more.getBoundingClientRect();
     menu.showAtPosition({ x: bounds.right, y: bounds.bottom, left: true }, more.ownerDocument);
   };
   rows.focusJournalMode.addDropdown(dropdown => dropdown
-    .addOptions({ off: "不记录", simple: "简洁", segmented: "分段（默认）", detailed: "详细" })
+    .addOptions({ off: t('settings.journalOff'), simple: t('settings.journalSimple'), segmented: t('settings.journalSegmented'), detailed: t('settings.journalDetailed') })
     .setValue(read().focusJournalMode ?? "segmented").onChange(async value => {
       await persist({ focusJournalMode: value as SmartHomepageSettings["focusJournalMode"] });
       dropdown.setValue(read().focusJournalMode ?? "segmented");
@@ -260,12 +261,12 @@ export function mountSmartFocusSettings(
 }
 
 export function mountStandaloneSmartFocusSettings(parent: HTMLElement, read: () => Partial<SmartHomepageSettings>, host: SmartFocusSettingsHost): void {
-  const enabled = new Setting(parent).setName("启用 Smart Focus").setDesc("按应用和网站规则判断专注。单个待办可覆盖全局策略。");
-  const journal = new Setting(parent).setName("专注日记").setDesc("结束时写入当天日记。");
+  const enabled = new Setting(parent).setName(t('settings.enableSmartFocus')).setDesc(t('settings.enableSmartFocusHelp'));
+  const journal = new Setting(parent).setName(t('settings.focusJournal')).setDesc(t('settings.focusJournalHelp'));
   const catalog = new Setting(parent);
   catalog.infoEl.hidden = true;
-  const grace = new Setting(parent).setName("容忍设置").setDesc("短暂离开可继续计时；超过时限，从离开时刻起扣除。");
-  const pair = new Setting(parent).setName("浏览器设置").setDesc("安装并连接扩展后，可按当前网站判断专注。");
+  const grace = new Setting(parent).setName(t('settings.gracePeriod')).setDesc(t('settings.gracePeriodHelp'));
+  const pair = new Setting(parent).setName(t('settings.browserSettings')).setDesc(t('settings.browserSettingsHelp'));
   const sync = () => {
     const off = read().smartFocusEnabled !== true;
     for (const row of [catalog, grace, pair]) row.settingEl.dataset.unavailable = String(off);

@@ -3,6 +3,7 @@ import { setIcon } from "obsidian";
 import type { FocusDaySummary } from "../focus/statistics";
 import { focusSourceIdentity } from "../focus/statistics";
 import { focusTimeline } from "../focus/report";
+import { t } from "../i18n/messages";
 
 export function focusDuration(seconds: number): string {
   const minutes = Math.max(0, Math.round(seconds / 60));
@@ -30,7 +31,7 @@ export function renderFocusBars(parent: HTMLElement, days: FocusDaySummary[], to
 }
 export function renderFocusTimeline(parent: HTMLElement, items: ReturnType<typeof focusTimeline>): void {
   const list = parent.createDiv("sws-focus-timeline");
-  if (!items.length) list.createDiv({ text: "暂无已保存专注。", cls: "smart-homepage-muted" });
+  if (!items.length) list.createDiv({ text: t("stats.noSavedFocus"), cls: "smart-homepage-muted" });
   for (const { session, seconds } of items) {
     const row = list.createEl("details", { cls: "sws-focus-timeline-row" });
     const head = row.createEl("summary");
@@ -40,7 +41,7 @@ export function renderFocusTimeline(parent: HTMLElement, items: ReturnType<typeo
     head.createSpan({ text: session.subject, cls: "sws-focus-timeline-subject" });
     head.createEl("strong", { text: focusDuration(seconds) });
     const source = focusSourceIdentity(session);
-    row.createDiv({ text: `${new Date(session.startedAt).toLocaleDateString()} · ${source.kind === "free" ? "自由专注" : source.kind === "todo" ? "待办" : source.kind === "weekly-focus" ? "本周推进" : "项目"} · ${source.label}`, cls: "smart-homepage-muted" });
-    row.createDiv({ text: session.note || "未填写产出", cls: "sws-focus-timeline-note" });
+    row.createDiv({ text: `${new Date(session.startedAt).toLocaleDateString()} · ${t(source.kind === "free" ? "stats.freeFocus" : source.kind === "todo" ? "stats.task" : source.kind === "weekly-focus" ? "stats.thisWeek" : "stats.project")} · ${source.label}`, cls: "smart-homepage-muted" });
+    row.createDiv({ text: session.note || t("stats.noOutputRecorded"), cls: "sws-focus-timeline-note" });
   }
 }

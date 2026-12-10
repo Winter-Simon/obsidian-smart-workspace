@@ -1,6 +1,6 @@
 # Smart WorkSpace 使用指南
 
-[中文首页](docs/overview.zh-CN.md)
+[中文首页](https://github.com/Winter-Simon/smart-workspace-public/blob/main/README.md)
 
 ## 从本周计划到完成一项任务
 
@@ -25,8 +25,8 @@
 
 可在 Obsidian 的「设置 → 第三方插件 → 浏览」中搜索 Smart WorkSpace，安装并启用。手动安装步骤如下。
 
-1. 在[发行页面](https://github.com/Winter-Simon/smart-workspace-public/releases/latest)的 Assets 中下载同一版本的 `main.js`、`styles.css` 和 `manifest.json`。
-2. 把这三个文件放进库配置目录下的 `plugins/smart-workspace-desktop/`，重新加载 Obsidian。默认配置下，最终应能找到 `.obsidian/plugins/smart-workspace-desktop/manifest.json`。
+1. 在[发行页面](https://github.com/Winter-Simon/smart-workspace-public/releases/latest)的 Assets 中下载 `smart-workspace-desktop-<版本号>.zip`。
+2. 将压缩包里的整个 `smart-workspace-desktop` 文件夹解压到库配置目录下的 `plugins`。默认配置下，最终应能找到 `.obsidian/plugins/smart-workspace-desktop/manifest.json`。
 3. 在 **设置 → 第三方插件** 启用 **Smart WorkSpace**，然后从命令面板运行 **打开 Smart WorkSpace**。
 
 更新同一 ID 的插件时，先停用插件，再覆盖安装包中的文件，保留 `data.json` 和 `environment.json`。如果以前使用的是其他 ID 的内部版，请先在单独的库试用。当前发行版不会导入旧版待办存储。

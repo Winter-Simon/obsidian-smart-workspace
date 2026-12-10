@@ -1,12 +1,13 @@
 import { Notice, type TFile } from 'obsidian';
+import { t } from '../i18n/messages';
 
-/** The filename is the only title owner. Keep the rail chrome independent of
+/** Renaming still edits the actual linked note filename. Keep the rail chrome independent of
  * native body rendering, including when a body save is still in flight. */
 export function bindContextTitle(heading:HTMLElement, bound:()=>TFile|undefined, writable:()=>boolean,
-  rename:(file:TFile,path:string,name:string)=>Promise<void>) {
+  rename:(file:TFile,path:string,name:string)=>Promise<void>, defaultName:()=>string, displayName:(file:TFile)=>string = file => file.basename) {
   const label=heading.createSpan();
   const button=heading.createEl('button',{attr:{type:'button','data-sw065':'context-title'}});
-  const field=heading.createEl('input',{attr:{type:'text','aria-label':'笔记名称','data-sw065':'context-title-input'}});
+  const field=heading.createEl('input',{attr:{type:'text','aria-label':t('projectNotes.name'),'data-sw065':'context-title-input'}});
   let editing:{file:TFile;path:string}|undefined, saving=false, disposed=false;
   function sync(){
     if(disposed)return;
@@ -14,9 +15,10 @@ export function bindContextTitle(heading:HTMLElement, bound:()=>TFile|undefined,
     // External rename, deletion, or ambiguity supersedes the draft filename.
     // Clear the session before hiding its field so blur cannot submit it.
     if(editing && (editing.file!==file || editing.path!==file?.path || !enabled))editing=undefined;
-    const name=file?.basename ?? '上下文';
-    label.setText(name); label.hidden=enabled;
-    button.setText(name); button.setAttribute('aria-label','重命名笔记 '+name);
+    const name=file ? displayName(file) : defaultName();
+    label.setText(name); label.title = name; label.hidden=enabled;
+    button.setText(name); button.title = name;
+    button.setAttribute('aria-label',t('projectNotes.rename',{name:file?.basename ?? name}));
     button.hidden=!enabled || !!editing; button.disabled=saving;
     field.hidden=!editing;
   }

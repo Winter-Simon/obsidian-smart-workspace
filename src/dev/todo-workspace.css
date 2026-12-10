@@ -2297,17 +2297,17 @@ dialog.sws-p3-reminder-dialog {
 /* SW-045 Focus time: no nested card, compact numeric hierarchy. */
 .sws-p3-task-details .sws-focus-time-section{display:block;min-width:0;margin-block-start:3px}
 .sws-p3-task-details button.sws-focus-time-heading{
-  display:flex; align-items:center; gap:8px; width:100%; min-width:0; min-height:32px;
-  padding:0 4px; border:0; box-shadow:none; background:transparent; color:var(--text-normal);
+  display:flex; align-items:center; gap:8px; min-width:0; min-height:32px;
+  box-sizing:border-box; width:calc(100% + 12px); margin-inline:-6px; padding:0 6px;
+  border:0; box-shadow:none; background:transparent; color:var(--text-normal);
   text-align:start; cursor:pointer;
 }
 .sws-p3-task-details button.sws-focus-time-heading:hover{background:var(--background-modifier-hover)}
-.sws-focus-time-heading-label{display:flex;align-items:center;gap:8px;margin-inline-end:auto;font-size:var(--sws-task-type,13px);font-weight:550}
+.sws-focus-time-heading-label{display:flex;align-items:center;gap:8px;margin-inline-end:auto;font-size:var(--sws-task-type,13px)}
 .sws-focus-time-summary{color:var(--text-muted);font-size:var(--sws-task-meta-type,11px);font-variant-numeric:tabular-nums;white-space:nowrap}
 .sws-focus-time-summary[hidden]{display:none}
 .sws-focus-time-main{display:flex;align-items:center;gap:8px;min-height:40px;min-width:0}
-.sws-focus-time-icon{flex:none;color:var(--text-muted);display:grid;place-items:center}
-.sws-focus-time-icon svg,.sws-focus-time-chevron svg{width:15px;height:15px;stroke-width:1.8}
+.sws-focus-time-chevron svg{width:15px;height:15px;stroke-width:1.8}
 .sws-p3-task-details .sws-focus-time-amount{display:flex;align-items:baseline;gap:3px;line-height:1.2;padding:0;font-variant-numeric:tabular-nums;color:var(--text-normal)}
 .sws-focus-time-number{font-family:var(--sws-font-numeric,Calibri,Arial,sans-serif);font-size:28px;font-weight:650;letter-spacing:-.035em}
 .sws-focus-time-unit{font-size:11px;color:var(--text-muted);margin-right:3px}
@@ -2586,13 +2586,15 @@ dialog.sws-p3-reminder-dialog {
   grid-column: 3; grid-row: 1; justify-self: end;
 }
 .sws-header-page-group {
-  --sws-picker-width: 84px;
+  /* Reserve the same space for both locales. The highlight fits the active label. */
+  --sws-picker-width: 128px;
   grid-column: 2; grid-row: 1; position: relative; width: var(--sws-picker-width);
   display: flex; align-items: center; min-width: 0;
 }
 .sws-header-page-group > button.sws-header-page-picker {
-  display: grid; grid-template-columns: 18px 1fr 12px; align-items: center;
-  width: 100%; gap: 4px; padding: 4px 8px; height: 32px; white-space: nowrap;
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 32px; padding: 0;
+  --input-shadow: none; --input-shadow-hover: none;
   color: var(--text-normal); font-size: 14px; font-weight: 600;
   border: 0; background: transparent; box-shadow: none; border-radius: 7px;
 }
@@ -2607,8 +2609,17 @@ dialog.sws-p3-reminder-dialog {
 .sws-header-tool-slot:not(.is-open) :is(.sws-project-v3-unified-header > .sws-project-v3-identity,.sws-header-calendar-navigation,.sws-sr-switch:first-child,.sws-hb-nav,.sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle) {
   margin-inline-end: calc(var(--sws-picker-width) + 12px);
 }
-.sws-header-page-group > button.sws-header-page-picker { position:relative; z-index:1; }
-.sws-header-page-group > .sws-header-page-picker:is(:hover,[aria-expanded=true]) { background: var(--background-modifier-hover); }
+.sws-header-page-group > button.sws-header-page-picker:is(:hover, :active, :focus-visible, [aria-expanded=true]) {
+  background: transparent; box-shadow: none;
+}
+.sws-picker-pill {
+  box-sizing: border-box; display: inline-grid; grid-template-columns: 18px minmax(0, max-content) 12px;
+  align-items: center; max-width: 100%; height: 100%; gap: 5px; padding-inline: 9px; border-radius: 7px;
+}
+.sws-picker-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sws-header-page-picker:is(:hover, :focus-visible, [aria-expanded=true]) > .sws-picker-pill {
+  background: var(--background-modifier-hover);
+}
 .sws-header-page-picker .sws-picker-glyph,.sws-header-page-picker .sws-picker-chevron { display: inline-flex; }
 .sws-header-page-picker .sws-picker-glyph svg { color:var(--interactive-accent); width:18px; height:18px; }
 .sws-header-page-picker .sws-picker-chevron svg { color:var(--text-muted); width:12px; height:12px; }

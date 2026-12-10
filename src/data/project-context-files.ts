@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { isC0 } from "../utils/ascii-controls";
 import type { App, FileSystemAdapter, TFile } from 'obsidian';
 
@@ -9,7 +10,7 @@ function safeSegment(part: string): boolean {
     !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part);
 }
 export function validateNotePath(path: string): void {
-  if (!path.split('/').every(safeSegment)) throw Error('名称或路径不安全：' + path);
+  if (!path.split('/').every(safeSegment)) throw Error(t('projectNotes.unsafePath', { path }));
 }
 // Only the desktop file boundary needs Node. Metadata-only surfaces (including
 // browser readers) must be loadable without resolving native modules.
@@ -35,9 +36,9 @@ export async function checkFolders(app: App, path: string, create = false): Prom
   for (const segment of path.split('/')) {
     folder = folder ? folder + '/' + segment : segment;
     const stat = await inspect(base(app) + '/' + folder);
-    if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw Error('目录不可穿过链接或文件：' + folder);
+    if (stat && (!stat.isDirectory() || stat.isSymbolicLink())) throw Error(t('projectNotes.unsafeFolder', { folder }));
     if (!stat) {
-      if (!create) throw Error('目录不存在：' + folder);
+      if (!create) throw Error(t('projectNotes.folderMissing', { folder }));
       await app.vault.createFolder(folder);
     }
   }
@@ -48,18 +49,18 @@ export async function checkTarget(app: App, path: string, existing = false): Pro
   const absolute = base(app) + '/' + path;
   const stat = await inspect(absolute);
   if (existing ? (!stat || !stat.isFile() || stat.isSymbolicLink()) : (stat || app.vault.getAbstractFileByPath(path)))
-    throw Error(existing ? '笔记不存在或不安全：' + path : '同名路径已存在，未覆盖：' + path);
+    throw Error(existing ? t('projectNotes.noteMissing', { path }) : t('projectNotes.duplicatePath', { path }));
   return absolute;
 }
 export async function createVerifiedNote(app: App, path: string, raw: string): Promise<TFile> {
   await checkTarget(app,path);
   const file = await app.vault.create(path,raw);
-  if (await app.vault.read(file) !== raw) throw Error('文件已创建，但回读不一致：' + path);
+  if (await app.vault.read(file) !== raw) throw Error(t('projectNotes.createNotVerified', { path }));
   return file;
 }
 export function contextFilename(projectName: string): string { return projectName === '上下文' ? '上下文-续接.md' : '上下文.md'; }
 export function contextMarkdown(id: string): string {
-  if (!/^[\w.-]{1,200}$/.test(id)) throw Error('无效项目 ID');
+  if (!/^[\w.-]{1,200}$/.test(id)) throw Error(t('projectNotes.invalidProjectId'));
   return '---\n' + CONTEXT_KEY + ': "' + id + '"\n---\n\n';
 }
 /** Card previews and cold classification never fetch a multi-MB note for a short excerpt. */

@@ -1,3 +1,5 @@
+import { localizeDefaultText } from "../i18n/messages";
+import { uiLanguage } from "../i18n/language";
 import type { App } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import type { SmartNotificationAction } from "../data/notification-toast";
@@ -202,13 +204,17 @@ async function maybeTodoReminder(plugin: ReminderHost, now: Date, active: () => 
 }
 
 export function composeReport(plugin: ReminderHost, kind: ReportKind, detail: string): string {
-  const cleanAddress = (plugin.settings.reportAddress || "你好").trim();
+  const address = (plugin.settings.reportAddress || "你好").trim();
+  const cleanAddress = kind === "flashnote" ? localizeDefaultText("flashnote.reminderGreeting", address) : address;
   const phrases = getPhraseBank(plugin, kind);
   const index = plugin.reminderState.reportPhraseIndex[kind] ?? 0;
-  const phrase = phrases[index % phrases.length];
+  const source = phrases[index % phrases.length];
+  const phrase = kind === "flashnote" ? localizeDefaultText("flashnote.reminderPhrase", source) : source;
   plugin.reminderState.reportPhraseIndex[kind] = index + 1;
-  const cleanDetail = detail.trim();
-  return cleanDetail ? `${cleanAddress}，${phrase}\n${cleanDetail}` : `${cleanAddress}，${phrase}`;
+  const cleanDetail = kind === "flashnote" ? localizeDefaultText("flashnote.reminderDefault", detail.trim()) : detail.trim();
+  const separator = kind === "flashnote" && uiLanguage() === "en" ? ", " : "，";
+  const message = cleanAddress + separator + phrase;
+  return cleanDetail ? `${message}\n${cleanDetail}` : message;
 }
 
 function getPhraseBank(plugin: ReminderHost, kind: ReportKind): string[] {

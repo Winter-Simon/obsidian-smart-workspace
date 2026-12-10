@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from "obsidian";
 import { matchSmartFocusRule, normalizeForegroundApp, normalizeSmartFocusOverride, normalizeWebsiteHost, smartFocusEnabled,
@@ -92,7 +93,7 @@ export function inheritedRuleExplanation(rule: SmartFocusRule, defaults: Foregro
     text: (rule.decision==="allow"?"例外允许":"例外禁止") + " · 覆盖" + label + (inherited.decision==="allow"?"白名单":"黑名单"), exception:true
   };
   if (inherited.source==="default") return {text:scope==="todo"?"此待办独有规则":"本次专注独有规则",exception:false};
-  return {text:label+(inherited.decision==="allow"?"允许":"禁止")+" · 独立指定",exception:false};
+  return {text:label+(inherited.decision==="allow"?t('smartFocus.allow'):t('smartFocus.deny'))+" · 独立指定",exception:false};
 }
 
 /** One editor for durable task rules and ephemeral active-session rules. */
@@ -104,7 +105,7 @@ export function mountSmartFocusRuleEditor(host: HTMLElement, options: {
   const style=element(host,"style");style.textContent=STYLE;
   const root=element(host,"div","sws-smart-focus-editor");
   const modeRow=element(root,"label","sws-smart-focus-mode","智能专注策略");
-  const mode=select(modeRow,[["inherit","继承"],["on","启用"],["off","关闭"]],"智能专注策略");
+  const mode=select(modeRow,[["inherit","继承"],["on","启用"],["off",t('focus.off')]],"智能专注策略");
   const rules=element(root,"div","sws-smart-focus-rules");
   const manual=element(root,"details");
   element(manual,"summary","sws-sf-note","手动添加进程名或域名");
@@ -112,7 +113,7 @@ export function mountSmartFocusRuleEditor(host: HTMLElement, options: {
   const kind=select(add,[["app","应用"],["site","网站"]],"规则类型");
   const input=element(add,"input");input.type="text";input.placeholder="选择或输入规则";input.setAttribute("aria-label","应用进程或网站域名");
   const suggestions=element(root,"datalist");suggestions.id="sws-smart-focus-suggestions-"+(++nextEditorId);input.setAttribute("list",suggestions.id);
-  const addDecision=select(add,[["allow","允许"],["deny","禁止"]],"新规则行为");
+  const addDecision=select(add,[["allow",t('smartFocus.allow')],["deny",t('smartFocus.deny')]],"新规则行为");
   const addButton=element(add,"button","","添加");addButton.type="button";
   const message=element(root,"div","sws-smart-focus-note");
   const error=element(root,"div","sws-smart-focus-error");error.setAttribute("role","status");error.hidden=true;
@@ -156,7 +157,7 @@ export function mountSmartFocusRuleEditor(host: HTMLElement, options: {
     if(pending||disposed)return;
     const before=value;value=normalizeSmartFocusOverride(next);pending=true;error.hidden=true;paint();
     try { await options.save(value); }
-    catch { value=before; if(!disposed){error.textContent="保存失败，请重试";error.hidden=false;} }
+    catch { value=before; if(!disposed){error.textContent=t('focus.saveFailed');error.hidden=false;} }
     finally { pending=false;if(!disposed)paint(); }
   };
   const addRule=()=>{
@@ -182,22 +183,26 @@ export function mountSmartFocusRuleEditor(host: HTMLElement, options: {
   };
 }
 
+function archivedTemplateName(name: string): string {
+  return t('smartFocus.archivedTemplate', { name });
+}
+
 function mountTodoStrategyEditor(host:HTMLElement,options:{
   readDefaults():SmartFocusDefaults;save(value:SmartFocusOverride):Promise<void>;onSummary(text:string):void;
 }){
   const style=element(host,"style");style.textContent=STYLE;
   const root=element(host,"div","sws-smart-focus-editor");
-  const modeRow=element(root,"div","sws-smart-focus-mode","专注策略");
+  const modeRow=element(root,"div","sws-smart-focus-mode",t('smartFocus.strategy'));
   const picker=element(modeRow,"div","sws-sf-strategy-picker");
   const trigger=element(picker,"button","sws-sf-strategy-trigger");trigger.type="button";
-  trigger.setAttribute("role","combobox");trigger.setAttribute("aria-label","专注策略");
+  trigger.setAttribute("role","combobox");trigger.setAttribute("aria-label",t('smartFocus.strategy'));
   trigger.setAttribute("aria-haspopup","listbox");trigger.setAttribute("aria-expanded","false");
   const triggerLabel=element(trigger,"span","sws-sf-strategy-label");
   element(trigger,"span","sws-sf-strategy-chevron");
   const doc=host.ownerDocument,win=doc.defaultView;
   const menu=element(doc.body,"div","sws-sf-strategy-menu");
   menu.id="sws-smart-focus-strategy-"+(++nextEditorId);
-  menu.setAttribute("role","listbox");menu.setAttribute("aria-label","选择专注策略");
+  menu.setAttribute("role","listbox");menu.setAttribute("aria-label",t('smartFocus.chooseStrategy'));
   menu.hidden=true;menu.inert=true;menu.setAttribute("aria-hidden","true");
   trigger.setAttribute("aria-controls",menu.id);
   const tags=element(root,"div");
@@ -207,9 +212,9 @@ function mountTodoStrategyEditor(host:HTMLElement,options:{
   let queued:SmartFocusOverride|undefined;
   let lastCatalog:SmartFocusCatalog|undefined,catalogSignature="",defaultsSignature="",repaintAfterSave=false;
   const modeButtons=new Map<SmartFocusDecision,HTMLButtonElement>();
-  modeIcons.setAttribute("role","group");modeIcons.setAttribute("aria-label","规则默认行为");
+  modeIcons.setAttribute("role","group");modeIcons.setAttribute("aria-label",t('smartFocus.defaultBehavior'));
   for(const decision of ["allow","deny"] as const){
-    const b=sfIcon(modeIcons,decision==="allow"?"lock-open":"lock",decision==="allow"?"宽松 · 默认允许":"严格 · 默认禁止",()=>requestDecision(decision));
+    const b=sfIcon(modeIcons,decision==="allow"?"lock-open":"lock",decision==="allow"?t('smartFocus.defaultAllow'):t('smartFocus.defaultDeny'),()=>requestDecision(decision));
     modeButtons.set(decision,b);
   }
   function renderDecision(decision:SmartFocusDecision){
@@ -309,10 +314,10 @@ function mountTodoStrategyEditor(host:HTMLElement,options:{
     tags.classList.toggle("sws-sf-tags-static",!animateTags);
     const d=options.readDefaults(),catalog=d.smartFocusCatalog??EMPTY_SMART_FOCUS_CATALOG,s=strategy();
     const selected=s.kind==="template"?"template:"+s.templateId:s.kind==="default"&&value.mode==="on"?"legacy-on":s.kind;
-    const entries:[string,string][]=[["off","关闭"],["default","全局默认"],...catalog.templates.filter(t=>!t.archived||t.id===s.templateId).map(t=>["template:"+t.id,t.name+(t.archived?"（已归档）":"")] as [string,string]),["custom","自定义"]];
-    if(selected==="legacy-on")entries.push(["legacy-on","独立开启（旧配置）"]);
-    if(s.kind==="template"&&!catalog.templates.some(t=>t.id===s.templateId))entries.push([selected,"模板缺失"]);
-    triggerLabel.textContent=entries.find(entry=>entry[0]===selected)?.[1]??"全局默认";
+    const entries:[string,string][]=[["off",t('focus.off')],["default",t('smartFocus.globalDefault')],...catalog.templates.filter(t=>!t.archived||t.id===s.templateId).map(t=>["template:"+t.id,t.archived ? archivedTemplateName(t.name) : t.name] as [string,string]),["custom",t('smartFocus.custom')]];
+    if(selected==="legacy-on")entries.push(["legacy-on",t('smartFocus.legacyOn')]);
+    if(s.kind==="template"&&!catalog.templates.some(t=>t.id===s.templateId))entries.push([selected,t('smartFocus.missingTemplate')]);
+    triggerLabel.textContent=entries.find(entry=>entry[0]===selected)?.[1]??t('smartFocus.globalDefault');
     trigger.disabled=pending;trigger.setAttribute("aria-expanded",String(strategyMenuOpen));
     const focusedValue=(doc.activeElement as HTMLElement|null)?.dataset?.value;
     menu.replaceChildren();
@@ -323,7 +328,7 @@ function mountTodoStrategyEditor(host:HTMLElement,options:{
     }
     const off=s.kind==="off",custom=s.kind==="custom";
     modeIcons.hidden=off;tags.hidden=off;tags.replaceChildren();
-    options.onSummary((entries.find(e=>e[0]===selected)?.[1]??"全局默认")+(selected==="default"&&!d.smartFocusEnabled?" · 关闭":""));
+    options.onSummary((entries.find(e=>e[0]===selected)?.[1]??t('smartFocus.globalDefault'))+(selected==="default"&&!d.smartFocusEnabled? ' · ' + t('focus.off') : ''));
     if(strategyMenuOpen){
       positionMenu();
       const target=optionButtons().find(option=>option.dataset.value===(focusedValue??selected))??optionButtons()[0];
@@ -348,7 +353,7 @@ function mountTodoStrategyEditor(host:HTMLElement,options:{
       },
       legacy:custom?[]:value.rules.map(r=>({name:r.value,kind:r.kind,decision:r.decision,remove:()=>void persist({...value,rules:value.rules.filter(x=>x.kind!==r.kind||x.value!==r.value)})}))
     });
-    if(base.missingTemplate)element(tags,"div","sws-sf-note","模板缺失：请重新选择");
+    if(base.missingTemplate)element(tags,"div","sws-sf-note",t('smartFocus.chooseAnotherTemplate'));
   }
   async function persist(next:SmartFocusOverride){
     if(disposed)return;
@@ -371,7 +376,7 @@ function mountTodoStrategyEditor(host:HTMLElement,options:{
     }catch{
       // A dependent draft cannot be written over a failed earlier mutation.
       value=confirmed;
-      if(!disposed){error.textContent="保存失败，请重试";error.hidden=false;repaintAfterSave=true}
+      if(!disposed){error.textContent=t('focus.saveFailed');error.hidden=false;repaintAfterSave=true}
     }finally{
       queued=undefined;pending=false;
       if(!disposed){
@@ -413,7 +418,7 @@ export function mountInspectorSmartFocus(host: HTMLElement, options: {
 }) {
   const section=element(host,"section","sws-smart-focus-nested");section.dataset.expanded="false";
   const toggle=element(section,"button","sws-smart-focus-toggle");toggle.type="button";
-  setIcon(element(toggle,"span","sws-smart-focus-heading-icon"),"scan-eye");element(toggle,"span","","智能专注");
+  setIcon(element(toggle,"span","sws-smart-focus-heading-icon"),"scan-eye");element(toggle,"span","",t('smartFocus.heading'));
   const summary=element(toggle,"span","sws-smart-focus-summary");
   setIcon(element(toggle,"span","sws-smart-focus-chevron"),"chevron-right");
   const reveal=element(section,"div","sws-smart-focus-collapse"),inner=element(reveal,"div","sws-smart-focus-inner");

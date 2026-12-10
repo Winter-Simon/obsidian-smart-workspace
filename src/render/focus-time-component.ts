@@ -1,5 +1,7 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
+import { fillInspectorHeading } from './today-inspector-elements';
 import { formatFocusDuration, taskFocusTimeline } from '../focus/time-projection';
 import type { FocusSession } from '../focus/types';
 import type { TodoActualTimeProjection } from './todo-actual-time';
@@ -19,10 +21,7 @@ export function mountInspectorFocusTime(host: HTMLElement) {
   const toggle = make('button', host, 'sws-focus-time-heading');
   toggle.type = 'button';
   const label = make('span', toggle, 'sws-focus-time-heading-label');
-  const icon = make('span', label, 'sws-focus-time-icon');
-  icon.setAttribute('aria-hidden', 'true');
-  setIcon(icon, 'clock');
-  make('span', label, '', '专注');
+  fillInspectorHeading(label, t('taskFocus.heading'), 'clock');
   const compactAmount = make('span', toggle, 'sws-focus-time-summary');
   const chevron = make('span', toggle, 'sws-focus-time-chevron');
   chevron.setAttribute('aria-hidden', 'true');
@@ -63,13 +62,13 @@ export function mountInspectorFocusTime(host: HTMLElement) {
     update(projection: TodoActualTimeProjection, sessions: readonly FocusSession[] | null, now: Date) {
       const hasTime = projection.kind === 'focus' || projection.kind === 'manual';
       const text = hasTime ? formatFocusDuration(projection.minutes * 60)
-        : projection.kind === 'loading' ? '读取中…' : projection.kind === 'error' ? '暂不可用' : '0m';
+        : projection.kind === 'loading' ? t('taskFocus.loading') : projection.kind === 'error' ? t('taskFocus.unavailable') : '0m';
       const data = projection.kind === 'focus' && sessions ? taskFocusTimeline(sessions, now) : null;
       const next = JSON.stringify([text, projection, data]);
       if (next === signature) return;
       signature = next;
 
-      compactAmount.textContent = projection.kind === 'manual' ? `${text} 手动` : text;
+      compactAmount.textContent = projection.kind === 'manual' ? `${text} ${t('taskFocus.manual')}` : text;
       amount.replaceChildren();
       if (hasTime || projection.kind === 'unrecorded') {
         for (const [, number, unit] of text.matchAll(/(\d+)([hm])/g)) {
@@ -77,20 +76,20 @@ export function mountInspectorFocusTime(host: HTMLElement) {
           make('span', amount, 'sws-focus-time-unit', unit);
         }
       } else amount.textContent = text;
-      if (projection.kind === 'manual') make('span', amount, 'sws-focus-time-unit', '手动');
-      amount.title = projection.kind === 'manual' ? '手动记录的实际用时（非 Focus）'
+      if (projection.kind === 'manual') make('span', amount, 'sws-focus-time-unit', t('taskFocus.manual'));
+      amount.title = projection.kind === 'manual' ? t('taskFocus.manualHelp')
         : projection.kind === 'error' ? projection.message
-        : projection.kind === 'focus' ? `${projection.sessionCount} 次已确认专注会话` : '尚无专注记录';
+        : projection.kind === 'focus' ? t('taskFocus.confirmedCount', { count: projection.sessionCount }) : t('taskFocus.noSessions');
       compactAmount.title = amount.title;
       amount.dataset.kind = projection.kind;
 
       context.hidden = rail.hidden = ticks.hidden = !data;
       empty.hidden = Boolean(data);
-      empty.textContent = projection.kind === 'loading' ? '正在读取专注记录…'
-        : projection.kind === 'error' ? '专注记录暂不可用' : '尚无可展示的专注记录';
+      empty.textContent = projection.kind === 'loading' ? t('taskFocus.loadingHistory')
+        : projection.kind === 'error' ? t('taskFocus.unavailableHistory') : t('taskFocus.emptyHistory');
       date.hidden = !data?.latestDay;
       date.textContent = data?.latestDay ? data.day : '';
-      count.textContent = projection.kind === 'focus' ? `${projection.sessionCount} 次` : '';
+      count.textContent = projection.kind === 'focus' ? t('taskFocus.count', { count: projection.sessionCount }) : '';
       rail.replaceChildren();
       ticks.replaceChildren();
       if (data) {

@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { serializeOwnerWrite } from '../utils/serialized-write';
 import { parseYaml, type App, TFile } from 'obsidian';
@@ -7,7 +8,7 @@ import { CONTEXT_KEY, checkTarget, contextExcerpt, contextFilename, contextMarkd
 
 function parseFields(source: string): Record<string, unknown> {
   const value: unknown = parseYaml(source) ?? {};
-  if (!isRendererRecord(value)) throw Error('笔记属性应为键值表，未修改笔记。');
+  if (!isRendererRecord(value)) throw Error(t('projectNotes.invalidProperties'));
   return value;
 }
 
@@ -15,12 +16,12 @@ export function attachContextMarker(raw:string,id:string):string {
   const marker = contextMarkdown(id).split('\n')[1];
   if (!/^---(?:\r?\n|$)/.test(raw)) return contextMarkdown(id)+raw;
   const header=/^---(\r?\n)([\s\S]*?)(?:^---\s*$)/m.exec(raw);
-  if (!header) throw Error('属性区不完整，未修改笔记。');
+  if (!header) throw Error(t('projectNotes.incompleteProperties'));
   // Prepending a block key to a flow-style YAML mapping would invalidate it.
-  if (/^\s*[{[]/.test(header[2])) throw Error('属性区不是块映射，未修改笔记。');
+  if (/^\s*[{[]/.test(header[2])) throw Error(t('projectNotes.invalidPropertyBlock'));
   const fm = parseFields(header[2]);
   if (CONTEXT_KEY in fm || '项目类型' in fm || '项目ID' in fm)
-    throw Error('笔记已有关联或是项目源文件，未修改。');
+    throw Error(t('projectNotes.alreadyLinked'));
   const at=3+header[1].length;
   return raw.slice(0,at)+marker+header[1]+raw.slice(at);
 }
@@ -34,7 +35,7 @@ function patchBlock(old:string,changes:readonly ContextChange[],fallback:string)
   let pos=0,parts:string[]=[];
   for(const c of changes){
     if(!Number.isInteger(c.from)||!Number.isInteger(c.to)||c.from<pos||c.to<c.from||c.to>=offsets.length)
-      throw Error('段内修改范围无效。');
+      throw Error(t('projectNotes.invalidSelection'));
     const from=offsets[c.from];
     const nl=old.indexOf('\n',from);
     const eol=nl<0?(old.match(/\r?\n/g)?.at(-1)??fallback):(old[nl-1]==='\r'?'\r\n':'\n');
@@ -119,7 +120,7 @@ export class ProjectContextStore {
   async renameNote(project:TFile,id:string,file:TFile,source:string,title:string,allowed:()=>boolean) {
     const {vault,fileManager}=this.app,projectPath=project.path;
     const name=title.trim();
-    if(!name || /[/\\\r\n]/.test(title)) throw Error('请输入有效的笔记名称。');
+    if(!name || /[/\\\r\n]/.test(title)) throw Error(t('projectNotes.invalidName'));
     validateNotePath(name);
     const target=source.slice(0,source.lastIndexOf('/')+1)+name+'.'+file.extension;
     const guard=()=>{
@@ -127,7 +128,7 @@ export class ProjectContextStore {
       if(!allowed() || !this.canRenameNote() || this.awaitingMetadata.size>(this.awaitingMetadata.has(file)?1:0) ||
          files.length!==1 || files[0]!==file || project===file || file.extension.toLowerCase()!=='md' ||
          file.path!==source || project.path!==projectPath || vault.getAbstractFileByPath(source)!==file ||
-         vault.getAbstractFileByPath(projectPath)!==project) throw Error('笔记位置、关联或权限已变化。');
+         vault.getAbstractFileByPath(projectPath)!==project) throw Error(t('projectNotes.renameLinkChanged'));
     };
     const release=this.hold();
     try {
@@ -141,12 +142,12 @@ export class ProjectContextStore {
         const [ctx,proj]=await Promise.all([vault.read(file).then(fields),vault.read(project).then(fields)]);
         if(ctx[CONTEXT_KEY]!==id || '项目类型' in ctx || '项目ID' in ctx || !proj['项目类型'] ||
            CONTEXT_KEY in proj || (proj['项目ID'] ?? proj.id)!==id || (proj['项目保留状态'] ?? 'active')!=='active')
-          throw Error('笔记或项目身份已变化，未改名。');
+          throw Error(t('projectNotes.renameIdentityChanged'));
         await checkTarget(this.app,target);
         guard();
-        if(vault.getAbstractFileByPath(target))throw Error('同名路径已存在，未覆盖。');
+        if(vault.getAbstractFileByPath(target))throw Error(t('projectNotes.pathExists'));
         await fileManager.renameFile(file,target);
-        if(file.path!==target || vault.getAbstractFileByPath(target)!==file)throw Error('未能确认笔记的新位置。');
+        if(file.path!==target || vault.getAbstractFileByPath(target)!==file)throw Error(t('projectNotes.renameNotVerified'));
       });
     } finally { release(); }
   }
@@ -161,7 +162,7 @@ export class ProjectContextStore {
       if (!allowed() || this.awaitingMetadata.size > (this.awaitingMetadata.has(s.file)?1:0) || !this.bodyWritable() || files.length!==1 || files[0]!==s.file ||
           project===s.file || s.path!==s.file.path || s.projectPath!==project.path ||
           vault.getAbstractFileByPath(s.path)!==s.file || vault.getAbstractFileByPath(s.projectPath)!==project)
-        throw Error('笔记、关联或写入权限已变化。');
+        throw Error(t('projectNotes.writeAccessChanged'));
     };
     const header=(raw:string)=>/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw);
     return serializeOwnerWrite(vault.adapter,'context-body:'+s.path,async()=>{
@@ -169,18 +170,18 @@ export class ProjectContextStore {
       await Promise.all([checkTarget(this.app,s.path,true),checkTarget(this.app,s.projectPath,true)]);
       const fm=parseFields(header(await vault.read(project))?.[1] ?? '');
       if (!fm['项目类型'] || CONTEXT_KEY in fm || (fm['项目ID'] ?? fm.id)!==id ||
-          (fm['项目保留状态'] ?? 'active')!=='active') throw Error('项目身份或状态已变化。');
+          (fm['项目保留状态'] ?? 'active')!=='active') throw Error(t('projectNotes.projectStateChanged'));
       const saved=await vault.process(s.file,raw=>{
         guard();
         const h=header(raw);
         if(raw!==s.raw || !h || !Number.isInteger(s.from) || !Number.isInteger(s.to) ||
-           s.from<h[0].length || s.to<s.from || s.to>raw.length) throw Error('原文已变化或编辑范围无效。');
+           s.from<h[0].length || s.to<s.from || s.to>raw.length) throw Error(t('projectNotes.sourceChanged'));
         const fields=parseFields(h[1]);
-        if(fields?.[CONTEXT_KEY]!==id || '项目类型' in fields || '项目ID' in fields) throw Error('笔记关联已变化。');
+        if(fields?.[CONTEXT_KEY]!==id || '项目类型' in fields || '项目ID' in fields) throw Error(t('projectNotes.linkChanged'));
         const old=raw.slice(s.from,s.to);
         return raw.slice(0,s.from)+patchBlock(old,changes,h[0].match(/\r?\n/)![0])+raw.slice(s.to);
       });
-      if(await vault.read(s.file)!==saved) throw Error('保存后的原文未确认。');
+      if(await vault.read(s.file)!==saved) throw Error(t('projectNotes.saveNotVerified'));
       return saved;
     }).finally(release);
   }
@@ -193,25 +194,25 @@ export class ProjectContextStore {
   async associate(project:TFile,id:string,target?:TFile){
     const {vault}=this.app;
     if(!legacyDailyTodoFenceEnabled(vault.adapter) || !this.ready || this.locks.has(id) || this.index.files(id).length)
-      throw Error('关联索引未就绪、已有笔记或正在保存。');
+      throw Error(t('projectNotes.indexNotReady'));
     this.locks.add(id);
     try {
       const projectPath=project.path;
       await checkTarget(this.app,projectPath,true);
       const proj=await vault.read(project);
       const fm=parseFields(/^---\r?\n([\s\S]*?)\r?\n---/.exec(proj)?.[1] ?? '');
-      if ((fm['项目ID'] ?? fm.id) !== id || !fm['项目类型']) throw Error('项目身份已变化，未写入。');
-      if(this.index.files(id).length || project.path !== projectPath) throw Error('项目或关联已变化。');
+      if ((fm['项目ID'] ?? fm.id) !== id || !fm['项目类型']) throw Error(t('projectNotes.projectIdentityChanged'));
+      if(this.index.files(id).length || project.path !== projectPath) throw Error(t('projectNotes.projectLinkChanged'));
       let file:TFile;
       if(target){
-        if(target===project || !/\.md$/i.test(target.path)) throw Error('请选择普通 Markdown 笔记。');
+        if(target===project || !/\.md$/i.test(target.path)) throw Error(t('projectNotes.chooseMarkdown'));
         const path=target.path; await checkTarget(this.app,path,true);
-        if(target.path!==path || vault.getAbstractFileByPath(path)!==target)throw Error('所选笔记已变化。');
+        if(target.path!==path || vault.getAbstractFileByPath(path)!==target)throw Error(t('projectNotes.noteChanged'));
         const expected=await vault.process(target,raw=>{
-          if(this.index.files(id).length || target.path!==path)throw Error('笔记或关联已变化。');
+          if(this.index.files(id).length || target.path!==path)throw Error(t('projectNotes.noteLinkChanged'));
           return attachContextMarker(raw,id);
         });
-        if(await vault.read(target)!==expected)throw Error('笔记回读不一致，请核对关联属性。');
+        if(await vault.read(target)!==expected)throw Error(t('projectNotes.linkNotVerified'));
         file=target;
       }else{
         const path=projectPath.slice(0,projectPath.lastIndexOf('/')+1)+contextFilename(project.basename);
