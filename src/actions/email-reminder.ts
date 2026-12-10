@@ -1,3 +1,4 @@
+import { t, type MessageKey } from "../i18n/messages";
 import { createIdSuffix } from "../utils/stable-id";
 import { normalizeHeaderControls } from "../utils/ascii-controls";
 import * as timers from "node:timers";
@@ -23,7 +24,7 @@ export interface MailProviderPreset {
   host: string;
   port: number;
   security: SmartMailSecurity;
-  help: string;
+  helpKey: MessageKey;
 }
 
 export const MAIL_PROVIDER_PRESETS: Record<Exclude<SmartMailProvider, "custom">, MailProviderPreset> = {
@@ -33,7 +34,7 @@ export const MAIL_PROVIDER_PRESETS: Record<Exclude<SmartMailProvider, "custom">,
     host: "smtp.qq.com",
     port: 465,
     security: "ssl",
-    help: "请先在 QQ 邮箱设置中开启 SMTP 服务，并使用生成的授权码，不要填写 QQ 密码。"
+    helpKey: "reminder.providerHelpqq"
   },
   netease163: {
     id: "netease163",
@@ -41,7 +42,7 @@ export const MAIL_PROVIDER_PRESETS: Record<Exclude<SmartMailProvider, "custom">,
     host: "smtp.163.com",
     port: 465,
     security: "ssl",
-    help: "请在 163 邮箱设置中开启 SMTP/POP3 服务，并填写客户端授权码。"
+    helpKey: "reminder.providerHelp163"
   },
   netease126: {
     id: "netease126",
@@ -49,7 +50,7 @@ export const MAIL_PROVIDER_PRESETS: Record<Exclude<SmartMailProvider, "custom">,
     host: "smtp.126.com",
     port: 465,
     security: "ssl",
-    help: "请在 126 邮箱设置中开启 SMTP/POP3 服务，并填写客户端授权码。"
+    helpKey: "reminder.providerHelp126"
   }
 };
 
@@ -112,12 +113,12 @@ export function resolveSmtpConfiguration(settings: SmartHomepageSettings): Resol
 
 export function validateSmtpConfiguration(settings: SmartHomepageSettings): ResolvedSmtpConfiguration {
   const config = resolveSmtpConfiguration(settings);
-  if (!EMAIL_RE.test(config.from)) throw new Error("请填写有效的发件邮箱地址。");
-  if (!EMAIL_RE.test(config.to)) throw new Error("请填写有效的收件邮箱地址。");
-  if (!config.username || /[\r\n]/.test(config.username)) throw new Error("SMTP 用户名无效。");
-  if (!HOST_RE.test(config.host)) throw new Error("SMTP 服务器地址无效。");
-  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) throw new Error("SMTP 端口必须在 1–65535 之间。");
-  if (config.security !== "ssl" && config.security !== "starttls") throw new Error("请选择有效的 SMTP 加密方式。");
+  if (!EMAIL_RE.test(config.from)) throw new Error(t('reminder.invalidFrom'));
+  if (!EMAIL_RE.test(config.to)) throw new Error(t('reminder.invalidTo'));
+  if (!config.username || /[\r\n]/.test(config.username)) throw new Error(t('reminder.invalidUser'));
+  if (!HOST_RE.test(config.host)) throw new Error(t('reminder.invalidHost'));
+  if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) throw new Error(t('reminder.invalidPort'));
+  if (config.security !== "ssl" && config.security !== "starttls") throw new Error(t('reminder.invalidSecurity'));
   return config;
 }
 

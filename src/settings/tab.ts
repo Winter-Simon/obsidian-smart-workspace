@@ -1,3 +1,4 @@
+import { t } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import { propertyText } from "../utils/property-text";
 import { handleAsyncAction } from "../ui/async-action";
@@ -1123,7 +1124,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
         const security = resolved.security === "ssl" ? "SSL/TLS" : "STARTTLS";
         providerSummary.setText(custom
           ? `当前服务器：${resolved.host || "未填写"}:${resolved.port} · ${security}`
-          : `${preset?.help ?? ""} 服务器：${resolved.host}:${resolved.port} · ${security}`);
+          : `${preset ? t(preset.helpKey) : ""} 服务器：${resolved.host}:${resolved.port} · ${security}`);
       }
       updateCredentialStatus();
     };

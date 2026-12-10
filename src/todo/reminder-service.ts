@@ -1,5 +1,5 @@
 import { setTimeout as setSocketDeadline, clearTimeout as clearSocketDeadline } from 'node:timers';
-import { localizeDefaultText } from '../i18n/messages';
+import { localizeDefaultText, t } from '../i18n/messages';
 /** SW-020: one lifecycle-owned scheduler, with crash-durable recipient receipts. */
 import { connect as connectNet, type Socket } from 'node:net';
 import { connect as connectTls } from 'node:tls';
@@ -234,7 +234,7 @@ export class TodoReminderService {
     try { validateSmtpConfiguration(settings); }
     catch (error) {
       return { ...result, state: 'not-configured',
-        message: error instanceof Error ? error.message : '邮箱配置不完整。' };
+        message: error instanceof Error ? error.message : t('reminder.incompleteConfig') };
     }
     let blocked: string | null;
     try { blocked = this.options.credentialStatus(settings, state); }
@@ -245,9 +245,9 @@ export class TodoReminderService {
       const testedAt = state.connectionTest.testedAt;
       const stamp = testedAt ? new Date(testedAt).toLocaleString() : '';
       return { ...result, state: 'connected', testedAt,
-        message: stamp ? `连接已验证 · ${stamp}` : '连接已验证' };
+        message: stamp ? t('reminder.verifiedAt', { stamp }) : t('reminder.verifiedConnection') };
     }
-    return { ...result, state: 'needs-test', message: '授权码已安全保存，尚未发送测试邮件。' };
+    return { ...result, state: 'needs-test', message: t('reminder.awaitingTest') };
   }
   private now() { return (this.options.now ?? (() => new Date()))().getTime(); }
   recipients(todoId: string): string[] {
