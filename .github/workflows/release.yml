@@ -89,3 +89,28 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" plugin/{main.js,styles.css,manifest.json} \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Smart WorkSpace $GITHUB_REF_NAME"
+
+  verify-existing-hotfix:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: compare
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Verify the published 2.0.20 hotfix against its original CI build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=5aed215577513cc6a614c30b461d13923cd35dbf
+          run=48541038246
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/2.0.20" --jq .object.sha)" = "$sha"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$sha"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n plugin-Linux -D linux
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n plugin-Windows -D windows
+          gh release download 2.0.20 -R "$GITHUB_REPOSITORY" -D published
+          for file in main.js styles.css manifest.json; do
+            cmp "linux/$file" "windows/$file"
+            cmp "linux/$file" "published/$file"
+          done
