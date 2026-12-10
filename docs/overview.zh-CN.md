@@ -8,7 +8,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![展开今日待办侧栏，从任务启动番茄钟并打开桌面气泡](images/showcase/zh-CN/overview.gif)
 
-[查看今日待办静图](images/showcase/zh-CN/overview.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/overview.mp4)
+[查看今日待办静图](images/showcase/zh-CN/overview.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/overview.mp4)
 
 ## 全局闪念
 
@@ -16,7 +16,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![在 GitHub 页面按下全局快捷键，保存闪念并在 Obsidian 日记中查看记录](images/showcase/zh-CN/capture.gif)
 
-[查看闪念静图](images/showcase/zh-CN/capture.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/capture.mp4)
+[查看闪念静图](images/showcase/zh-CN/capture.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/capture.mp4)
 
 ## 日历待办
 
@@ -24,7 +24,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![从完整月历点开一天，再切换日期查看右栏安排](images/showcase/zh-CN/calendar.gif)
 
-[查看日历静图](images/showcase/zh-CN/calendar.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/calendar.mp4)
+[查看日历静图](images/showcase/zh-CN/calendar.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/calendar.mp4)
 
 ## 番茄钟与智能专注
 
@@ -34,7 +34,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![打开全局规则禁止的网站，智能专注观察五秒后中断计时](images/showcase/zh-CN/focus.gif)
 
-[查看智能专注静图](images/showcase/zh-CN/focus.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/focus.mp4)
+[查看智能专注静图](images/showcase/zh-CN/focus.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/focus.mp4)
 
 ## 项目与进度
 

@@ -19,7 +19,7 @@ Open the command palette and choose Smart WorkSpace's **Today** command. Create 
 
 ![Open the Today sidebar and start a Pomodoro from the selected task](docs/images/showcase/en/overview.gif)
 
-[View the Today still](docs/images/showcase/en/overview.png) · [View 60 fps HD video](docs/images/showcase/en/overview.mp4)
+[View the Today still](docs/images/showcase/en/overview.png) · [Download 60 fps HD video](docs/images/showcase/en/overview.mp4)
 
 ## Quick capture
 
@@ -27,7 +27,7 @@ Press your global shortcut and start typing in the floating window. When you sav
 
 ![Use the global shortcut from GitHub, save a thought, and find it in the Obsidian daily note](docs/images/showcase/en/capture.gif)
 
-[View the quick capture still](docs/images/showcase/en/capture.png) · [View 60 fps HD video](docs/images/showcase/en/capture.mp4)
+[View the quick capture still](docs/images/showcase/en/capture.png) · [Download 60 fps HD video](docs/images/showcase/en/capture.mp4)
 
 ## Calendar
 
@@ -35,7 +35,7 @@ Select a day in the monthly calendar to see its tasks and their projects in the 
 
 ![Click a day in the full month, then switch dates with the agenda sidebar open](docs/images/showcase/en/calendar.gif)
 
-[View the calendar still](docs/images/showcase/en/calendar.png) · [View 60 fps HD video](docs/images/showcase/en/calendar.mp4)
+[View the calendar still](docs/images/showcase/en/calendar.png) · [Download 60 fps HD video](docs/images/showcase/en/calendar.mp4)
 
 ## Pomodoro and Smart Focus
 
@@ -45,7 +45,7 @@ The demo uses the Smart Focus extension on a mock Zhihu page with a global block
 
 ![Smart Focus observes a blocked site for five seconds and interrupts the Pomodoro](docs/images/showcase/en/focus.gif)
 
-[View the Smart Focus still](docs/images/showcase/en/focus.png) · [View 60 fps HD video](docs/images/showcase/en/focus.mp4)
+[View the Smart Focus still](docs/images/showcase/en/focus.png) · [Download 60 fps HD video](docs/images/showcase/en/focus.mp4)
 
 ## Projects and progress
 
