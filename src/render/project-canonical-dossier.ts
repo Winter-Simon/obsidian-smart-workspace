@@ -1,3 +1,4 @@
+import { t } from "../i18n/messages";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { handleAsyncAction } from "../ui/async-action";
 import { buildProjectSourceFields, buildProjectStatisticFields, createProjectSetupDialog } from './project-data-setup';
@@ -553,7 +554,7 @@ export async function renderCanonicalProjectDossier(
     const activeFirst = [...states].sort((a, b) => sourcePriority(a) - sourcePriority(b));
     if (splitDataDesk && dataView === 'record') {
       let day = recordDate || today;
-      railLabel?.setText('记录');
+      railLabel?.setText(t('projects.dataDesk.records'));
       if (metricAdd && railHead) railHead.append(metricAdd);
       const chosenRecord = activeFirst.find(state => state.definition.metricId === recordMetricId) ?? activeFirst[0];
       recordMetricId = chosenRecord?.definition.metricId;
@@ -664,7 +665,7 @@ export async function renderCanonicalProjectDossier(
       return;
     }
     if (splitDataDesk) {
-      railLabel?.setText('统计');
+      railLabel?.setText(t('projects.dataDesk.statistics'));
       // One source may supply several independent calculation entries. The IDs
       // remain projections of the existing definitions; no observations are duplicated.
       const entries = activeFirst.flatMap(state => {

@@ -1,10 +1,11 @@
 import { createDetachedEl } from "../ui/create-detached-el";
+import { t } from "../i18n/messages";
 export function openReminderEditorDialog(anchor: HTMLElement,
   mount: (content: HTMLElement, footer: HTMLElement, close: () => void) => (() => void)) {
   const doc = anchor.ownerDocument;
   const dialog = createDetachedEl(doc, 'dialog');
   dialog.className = 'sws-p3-reminder-dialog';
-  dialog.setAttribute('aria-label', '设置待办提醒');
+  dialog.setAttribute('aria-label', t('create.reminder'));
   dialog.style.fontFamily = doc.defaultView!.getComputedStyle(anchor).fontFamily;
   const content = createDetachedEl(doc, 'div');
   content.className = 'sws-p3-reminder-dialog-content';
@@ -12,7 +13,7 @@ export function openReminderEditorDialog(anchor: HTMLElement,
   footer.className = 'sws-p3-reminder-dialog-footer';
   const cancel = createDetachedEl(doc, 'button');
   cancel.type = 'button';
-  cancel.textContent = '取消';
+  cancel.textContent = t('create.cancel');
   cancel.className = 'sws-p3-reminder-cancel';
   cancel.autofocus = true;
   footer.append(cancel);

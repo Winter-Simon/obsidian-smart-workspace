@@ -1,4 +1,5 @@
 import { setTimeout as setSocketDeadline, clearTimeout as clearSocketDeadline } from 'node:timers';
+import { localizeDefaultText } from '../i18n/messages';
 /** SW-020: one lifecycle-owned scheduler, with crash-durable recipient receipts. */
 import { connect as connectNet, type Socket } from 'node:net';
 import { connect as connectTls } from 'node:tls';
@@ -201,7 +202,7 @@ export class TodoReminderService {
       const result = await (this.options.send ?? sendReminderSmtp)(config, secret, {
         subject: '[Smart WorkSpace] 邮件提醒连接测试',
         body: 'Smart WorkSpace 邮件提醒连接测试。收到此邮件即表示连接成功。',
-        fromName: state.settings.selfSenderName,
+        fromName: localizeDefaultText('reminder.defaultSelfSender', state.settings.selfSenderName),
       }, { allowLoopbackPlaintext: this.options.testLoopbackPlaintext === true, signal: controller.signal });
       if (result.state !== 'sent') throw Error(result.error ?? '测试邮件发送结果未确认');
       const fingerprint = this.connectionFingerprint(settings, state);
@@ -319,7 +320,7 @@ export class TodoReminderService {
     return { ...normalizeMailMessage({
       subject: templateText(templates.subjectTemplate, task, projectName),
       body: templateText(templates.template, task, projectName),
-      fromName: isSelf ? settings.selfSenderName : settings.otherSenderName,
+      fromName: isSelf ? localizeDefaultText('reminder.defaultSelfSender', settings.selfSenderName) : settings.otherSenderName,
     }), sender: settings.smtp.from.trim().toLocaleLowerCase(), recipient: to };
   }
   blockedReason(todoId: string): string | null {

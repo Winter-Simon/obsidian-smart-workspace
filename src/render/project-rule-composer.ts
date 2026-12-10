@@ -1,6 +1,27 @@
 import { statisticComparator, type ProjectStatistic } from '../data/project-statistics';
+import { t } from '../i18n/messages';
 
-export const methodNames = {sum:'累计','daily-average':'日均','weekly-average':'周均',latest:'最近值',max:'最大值',min:'最小值'} as const;
-const glyph = {'>':'>','>=':'≥','=':'=','<=':'≤','<':'<'} as const;
-export const ruleSentence = (r: ProjectStatistic, scale: number, unit: string) =>
-  `${r.windowDays ? '近 ' + r.windowDays + ' 天' : '全部记录'}的${methodNames[r.method]}${r.target === null ? '' : ' ' + glyph[statisticComparator(r)] + ' ' + Number((r.target / scale).toFixed(3)) + ' ' + unit + (r.method === 'daily-average' ? '/日' : r.method === 'weekly-average' ? '/周' : '')}`;
+export const methodKeys = {
+  sum: 'projects.dataDesk.sum',
+  'daily-average': 'projects.dataDesk.dailyAverage',
+  'weekly-average': 'projects.dataDesk.weeklyAverage',
+  latest: 'projects.dataDesk.latest',
+  max: 'projects.dataDesk.max',
+  min: 'projects.dataDesk.min',
+} as const;
+
+export const projectStatisticMethodName = (method: ProjectStatistic['method']) => t(methodKeys[method]);
+
+const glyph = { '>': '>', '>=': '≥', '=': '=', '<=': '≤', '<': '<' } as const;
+
+export function ruleSentence(rule: ProjectStatistic, scale: number, unit: string): string {
+  const method = projectStatisticMethodName(rule.method);
+  const scope = rule.windowDays
+    ? t('projects.dataDesk.ruleDays', { days: rule.windowDays, method })
+    : t('projects.dataDesk.ruleAll', { method });
+  if (rule.target === null) return scope;
+  const value = Number((rule.target / scale).toFixed(3));
+  const period = rule.method === 'daily-average' ? t('projects.dataDesk.perDay')
+    : rule.method === 'weekly-average' ? t('projects.dataDesk.perWeek') : '';
+  return `${scope} ${glyph[statisticComparator(rule)]} ${value} ${unit}${period}`;
+}

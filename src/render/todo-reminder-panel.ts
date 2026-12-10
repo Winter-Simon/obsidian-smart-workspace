@@ -1,4 +1,4 @@
-import { t } from '../i18n/messages';
+import { localizeDefaultText, t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 /** SW-020 shared Inspector reminder controls. No second Todo writer. */
 import { setIcon } from 'obsidian';
@@ -412,7 +412,13 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   }); });
   const formatMailPreview = (message: ReminderMailPreview) => {
     const from = message.sender ? `${message.fromName} <${message.sender}>` : message.fromName;
-    return `发件人 ${from}\n收件人 ${message.recipient || '未设置'}\n主题 ${message.subject}\n\n${message.body}`;
+    return [
+      t('reminder.previewFrom', { name: from }),
+      t('reminder.previewTo', { recipient: message.recipient || t('reminder.recipientNotSet') }),
+      t('reminder.previewSubject', { subject: message.subject }),
+      '',
+      message.body,
+    ].join('\n');
   };
   const editTemplate = () => {
     subjectDraft = subject.value;
@@ -554,11 +560,10 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const chosenRecipient = recipientChanged ? recipientDraft : override?.recipients?.[0];
     const hasSchedule = Boolean(reminderDraftFromValue(current?.reminderAt ?? ''));
     const connection = service.connectionStatus();
-    note.textContent = savingPreferences ? '正在保存提醒设置…'
+    note.textContent = savingPreferences ? t('reminder.preferencesSaving')
       : settingsOnly ? configurationSaving ? '正在保存邮箱配置…'
         : smtpDirty ? '有未保存的修改；保存后需要重新测试连接。' : deliveryStatus || connection.message : pending
-      ? pending === 'enabled' ? '通知已暂停。请重新确认本任务的通知方式并保存。'
-        : '发送已暂停。请重新确认收件人并保存。'
+      ? t(pending === 'enabled' ? 'reminder.confirmChannels' : 'reminder.confirmDeliveryRecipient')
       : '';
     note.hidden = settingsOnly ? false : !note.textContent;
     clearDate.hidden = !hasSchedule && !pending && previous?.operation !== 'clear';
@@ -580,7 +585,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     if (!templateChanged) { templateDraft = override?.template ?? ''; subjectDraft = override?.subjectTemplate ?? ''; }
     if (doc.activeElement !== template) template.value = templateDraft;
     if (doc.activeElement !== subject) subject.value = subjectDraft;
-    if (templateStatus) templateStatus.textContent = (templateDraft.trim() || subjectDraft.trim()) ? '已设置' : '使用默认';
+    if (templateStatus) templateStatus.textContent = t(templateDraft.trim() || subjectDraft.trim()
+      ? 'reminder.templateCustom' : 'reminder.templateDefault');
     if (!globalTemplateChanged) {
       globalTemplateDraft = data.settings.template;
       globalSubjectDraft = data.settings.subjectTemplate ?? DEFAULT_REMINDER_SUBJECT;
@@ -613,7 +619,9 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     }
     if (settingsOnly) {
       if (!namesDirty) {
-        selfSenderName.value = data.settings.selfSenderName ?? DEFAULT_SELF_SENDER_NAME;
+        const savedSelfSender = data.settings.selfSenderName ?? DEFAULT_SELF_SENDER_NAME;
+        selfSenderName.value = savedSelfSender === DEFAULT_SELF_SENDER_NAME ? '' : savedSelfSender;
+        selfSenderName.placeholder = localizeDefaultText('reminder.defaultSelfSender', DEFAULT_SELF_SENDER_NAME);
         otherSenderName.value = data.settings.otherSenderName ?? DEFAULT_OTHER_SENDER_NAME;
       }
       if (!smtpDirty) provider.value = c.provider === 'custom' && !c.host ? '' : c.provider;
@@ -632,8 +640,9 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     history.replaceChildren();
     for (const record of allRecords) {
       const line = create(history, 'div', 'sws-p3-reminder-record');
-      const channelLabel = record.channel === 'system' ? t('reminder.system') : '邮件';
-      const stateLabel = ({ pending: '发送中', sent: '已发送', missed: '已错过', failed: '失败', unknown: '结果未知' } as const)[record.state];
+      const channelLabel = t(record.channel === 'system' ? 'reminder.system' : 'reminder.historyEmail');
+      const stateLabel = t(({ pending: 'reminder.historyPending', sent: 'reminder.historySent',
+        missed: 'reminder.historyMissed', failed: 'reminder.historyFailed', unknown: 'reminder.historyUnknown' } as const)[record.state]);
       create(line, 'span', '', record.reminderAt + ' · ' + channelLabel + ' · ' + record.recipient + ' · ' + stateLabel);
       if (record.error) create(line, 'span', '', record.error);
       if (record.version === current?.reminderAt &&

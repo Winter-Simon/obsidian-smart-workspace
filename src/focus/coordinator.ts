@@ -700,7 +700,13 @@ export class FocusCoordinator {
   private smartTrackingPresentation(){
     const a=this.smartTracker.currentAssessment;
     const resource=a.kind&&a.match?this.host.settings().smartFocusCatalog.resources.find(r=>r.kind===a.kind&&r.identities.includes(a.match!.value)):undefined;
-    return {initializing:this.smartTracker.initializing,blockedLabel:a.observation==="disallowed"&&a.identity?"❗中断 · "+(a.match?.source==="default"?"未允许":"禁止")+(resource?.name??a.identity):undefined};
+    return {
+      initializing: this.smartTracker.initializing,
+      blockedLabel: a.observation === "disallowed" && a.identity
+        ? t(a.match?.source === "default" ? "focus.interruptedNotAllowed" : "focus.interruptedBlocked",
+          { resource: resource?.name ?? a.identity })
+        : undefined,
+    };
   }
 
   /** The user selects the exact target; never infer it from the timer window,

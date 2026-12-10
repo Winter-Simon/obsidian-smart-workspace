@@ -1,5 +1,6 @@
+import { t } from '../i18n/messages';
 import { projectChartWindow } from '../data/project-record-calendar';
-import { ruleSentence, methodNames as methods } from './project-rule-composer';
+import { ruleSentence, projectStatisticMethodName } from './project-rule-composer';
 import { buildProjectStatisticFields } from './project-data-setup';
 import { renderProjectRecordCalendar } from './project-record-calendar';
 import { formatProjectReadingNumber as textNumber } from './project-reading-format';
@@ -127,7 +128,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
 }) {
   const { definition: d, days } = o;
   const scale = d.measurement === 'duration' ? 60 : 1;
-  const unit = scale === 60 ? '分钟' : (d.unitCode ?? '');
+  const unit = scale === 60 ? t('projects.dataDesk.minutes') : (d.unitCode ?? '');
   const pending = pendingRecordWrites.get(o.recordWriteScope) ?? new Set<string>();
   pendingRecordWrites.set(o.recordWriteScope, pending);
   let write: { status: 'writing' | 'saved'; value: number } | undefined;
@@ -136,7 +137,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
   const old = typeof point?.value === 'number' && point.observationCount ? point.value : null;
   const outsideTerm = (day: string) => day < d.validFrom || (!!d.validUntil && day > d.validUntil);
   const emptyLabel = (day: string) =>
-    outsideTerm(day) ? '不适用' : o.historyUnavailable ? '历史暂不可用' : '未记录';
+    outsideTerm(day) ? t('projects.dataDesk.notApplicable') : o.historyUnavailable ? t('projects.dataDesk.historyUnavailable') : t('projects.dataDesk.unrecorded');
   const body = row.createDiv('sws-desk-reading');
   const slot = body.createDiv('sws-desk-entry-slot');
   const active = activeProjectDayRecords(o.observations, date, d);
@@ -152,7 +153,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
   const affordance = line.createSpan('sws-desk-reading-affordance');
   const field = affordance.createSpan('sws-desk-reading-field');
   const input = field.createEl('input', { cls: 'sws-desk-reading-trigger sws-desk-editor-input', attr: {
-    type: 'number', inputmode: 'decimal', step: 'any', placeholder: '填写', 'aria-label': old === null ? '填写当日值' : '修改当日值',
+    type: 'number', inputmode: 'decimal', step: 'any', placeholder: t('projects.dataDesk.enterValue'), 'aria-label': old === null ? t('projects.dataDesk.enterDailyValue') : t('projects.dataDesk.editDailyValue'),
   } });
   const suffix = affordance.createSpan({ cls: 'sws-desk-edit-unit', text: unit, attr: { 'aria-hidden': 'true' } });
   const feedback = (o.rail ? field : slot).createSpan({ cls: 'sws-desk-saving-status', attr: { role: 'status' } });
@@ -164,7 +165,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
     refreshReading();
     slot.classList.remove('is-editing');
     preview.empty();
-    input.setAttribute('aria-label', old === null ? '填写当日值' : '修改当日值');
+    input.setAttribute('aria-label', old === null ? t('projects.dataDesk.enterDailyValue') : t('projects.dataDesk.editDailyValue'));
   }
   function editor() {
     if (write || line.hasAttribute('data-editing') || !o.canStartEditing(row)) return;
@@ -181,7 +182,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
     delete line.dataset.expand; line.dataset.editing = '';
     slot.classList.add('is-editing');
     input.readOnly = false;
-    input.setAttribute('aria-label', '新的当日值');
+    input.setAttribute('aria-label', t('projects.dataDesk.newDailyValue'));
     let expected = active[0];
     const next = () => input.valueAsNumber * scale;
     const restore = () => restoreEditorFocus(input, o.currentRow());
@@ -243,7 +244,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
         expected = current[0];
         needsExplicitConfirm = true;
         const baseReading = typeof expected?.value === 'number' ? expected.value : null;
-        const confirmedValue = baseReading === null ? '未记录' : formatProjectDeskRecord(d, baseReading);
+        const confirmedValue = baseReading === null ? t('projects.dataDesk.unrecorded') : formatProjectDeskRecord(d, baseReading);
         const mergedValue = formatProjectDeskRecord(d, next());
         preview.setText(`该日已更新为 ${confirmedValue}。本次将保存 ${mergedValue}，请核对后按 Enter 保存。`);
         input.focus();
@@ -285,7 +286,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
         line.dataset.editing = ''; line.dataset.expand = '';
         input.readOnly = false;
         input.value = String(value / scale);
-        input.setAttribute('aria-label', '新的当日值');
+        input.setAttribute('aria-label', t('projects.dataDesk.newDailyValue'));
         slot.classList.add('is-editing');
         needsExplicitConfirm = true;
         preview.setText(`未保存 · ${String(err)}`);
@@ -344,7 +345,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
     input.readOnly = true;
     const saving = write?.status === 'writing';
     suffix.hidden = !unit;
-    feedback.setText(saving ? '保存中' : '');
+    feedback.setText(saving ? t('projects.dataDesk.saving') : '');
     slot.classList.toggle('is-saving', saving);
   };
   refreshReading();
@@ -354,7 +355,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
 export function renderProjectDataDesk(o: DeskOptions) {
   const { host, selection, definition: d, days, record } = o,
     scale = d.measurement === 'duration' ? 60 : 1,
-    unit = scale === 60 ? '分钟' : (d.unitCode ?? '');
+    unit = scale === 60 ? t('projects.dataDesk.minutes') : (d.unitCode ?? '');
   const section = host.createDiv(`sws-data-desk ${record ? 'is-record-desk' : 'is-progress-desk'}`);
   const header = section.createDiv('sws-desk-header sws-desk-masthead');
   const identity = header.createDiv('sws-desk-identity');
@@ -423,7 +424,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
   const chart = section.createDiv('sws-desk-chart');
   if (record) {
     const rangeHost = chart.createDiv('sws-desk-header sws-desk-chart-bar');
-    const label = rangeHost.createEl('h4', { cls: 'sws-desk-record-chart-label', text: '记录柱形图' });
+    const label = rangeHost.createEl('h4', { cls: 'sws-desk-record-chart-label', text: t('projects.dataDesk.dailyBars') });
     if (unit) label.createSpan({ text: `（${unit}）` });
   }
   const activeRange = () => (record ? selection.recordSpan : selection.statisticSpan) ?? 'week';
@@ -439,7 +440,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
     } else selection.statisticSpan = next;
     renderChart();
   });
-  const labelRange = (range: 'week' | 'month') => range === 'week' ? '过去 7 天' : '过去 30 天';
+  const labelRange = (range: 'week' | 'month') => range === 'week' ? t('projects.dataDesk.days', { days: 7 }) : t('projects.dataDesk.days', { days: 30 });
   const chartContent = chart.createDiv('sws-desk-chart-content');
   const readings = record && new Map(days.map(p => [p.periodKey, { ...p, value: typeof p.value === 'number' ? p.value / scale : null }]));
   let disposePlot: (() => void) | undefined;
@@ -448,7 +449,11 @@ export function renderProjectDataDesk(o: DeskOptions) {
     disposePlot = undefined;
     chartContent.replaceChildren();
     const {end:chartEnd, length:span} = projectChartWindow(date, o.today, activeRange());
-    const rangeLabel = `${record ? '记录柱形图' : '指标进度'}：当前${labelRange(activeRange())}，切换至${labelRange(otherRange())}`;
+    const rangeLabel = t('projects.dataDesk.chartRange', {
+      chart: t(record ? 'projects.dataDesk.dailyBars' : 'projects.dataDesk.metricProgress'),
+      current: labelRange(activeRange()),
+      next: labelRange(otherRange()),
+    });
     rangeControl.title = rangeLabel;
     rangeControl.setAttribute('aria-label', rangeLabel);
     const rangeIcon = rangeGlyph();
@@ -483,9 +488,13 @@ export function renderProjectDataDesk(o: DeskOptions) {
         .filter(date => date >= d.validFrom && (!d.validUntil || date <= d.validUntil));
       const curve = projectStatisticSeries(selected, days, dates);
       const last = curve.find(p => p.periodKey === chartEnd);
-      const suffix = unit + (selected.method === 'daily-average' ? '/日' : selected.method === 'weekly-average' ? '/周' : '');
-      showPrinciple(methods[selected.method], ruleSentence(selected, scale, unit) +
-        (last?.provisional ? ` · 暂定 ${last.observedDays}/${selected.windowDays} 天` : last?.achieved === true ? ' · 已达标' : ''));
+      const suffix = unit + (selected.method === 'daily-average' ? t('projects.dataDesk.perDay')
+        : selected.method === 'weekly-average' ? t('projects.dataDesk.perWeek') : '');
+      showPrinciple(projectStatisticMethodName(selected.method), ruleSentence(selected, scale, unit) +
+        (last?.provisional ? ' · ' + t('projects.dataDesk.provisional', {
+          observed: last.observedDays,
+          expected: selected.windowDays ?? 0,
+        }) : last?.achieved === true ? ' · ' + t('projects.dataDesk.achieved') : ''));
       disposePlot = drawDeskChart(chartContent, curve.map(p => ({ ...p, value: typeof p.value === 'number' ? p.value / scale : null })),
         chartEnd, span, suffix, selected.target === null ? null : selected.target / scale).dispose;
     }

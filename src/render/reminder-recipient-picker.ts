@@ -1,5 +1,6 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
+import { t } from '../i18n/messages';
 
 interface RecipientChoice { value: string; label: string; detail?: string }
 let nextId = 0;
@@ -14,14 +15,14 @@ export function mountReminderRecipientPicker(root: HTMLElement, onChoose: (value
   const trigger = append(root, 'button', 'sws-reminder-recipient-trigger');
   trigger.type = 'button';
   trigger.setAttribute('role', 'combobox');
-  trigger.setAttribute('aria-label', '选择联系人');
+  trigger.setAttribute('aria-label', t('reminder.chooseRecipient'));
   trigger.setAttribute('aria-expanded', 'false');
   const label = append(trigger, 'span', 'sws-reminder-recipient-value');
   const chevron = append(trigger, 'span', 'sws-reminder-recipient-icon');
   chevron.setAttribute('aria-hidden', 'true'); setIcon(chevron, 'chevron-down');
   const list = append(root, 'div', 'sws-reminder-recipient-options');
   list.id = `sws-reminder-recipients-${++nextId}`;
-  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '收件人');
+  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', t('reminder.recipient'));
   list.setAttribute('popover', 'manual');
   list.hidden = true; trigger.setAttribute('aria-controls', list.id);
   let choices: readonly RecipientChoice[] = [], selected: string | null = null, active = -1;
@@ -138,7 +139,7 @@ export function mountReminderRecipientPicker(root: HTMLElement, onChoose: (value
       const activeValue = choices[active]?.value;
       choices = next; selected = value;
       const current = choices.find(choice => choice.value === value);
-      label.textContent = current ? [current.label, current.detail].filter(Boolean).join(' · ') : '重新确认收件人';
+      label.textContent = current ? [current.label, current.detail].filter(Boolean).join(' · ') : t('reminder.confirmRecipient');
       label.title = label.textContent;
       list.replaceChildren();
       items = choices.map((choice, index) => {

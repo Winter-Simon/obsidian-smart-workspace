@@ -1,3 +1,5 @@
+import { t } from '../i18n/messages';
+import { uiLanguage } from '../i18n/language';
 import type { Todo } from '../todo/model';
 import type { TodoRecurrenceInfo } from '../todo/workspace-recurrence';
 import { differenceInCalendarDays, parseDateOnly, startOfDateOnlyWeek } from '../utils/date';
@@ -56,7 +58,7 @@ export function projectTodoRows(todos: readonly Todo[], today: string, infoFor: 
       row.group = nextDate === today ? 'today' : 'upcoming';
     } else if (!pending.includes(todo) && todo.occurrence) row.group = 'completed';
     row.waiting = preview || row.group === 'upcoming';
-    if (row.group === 'completed' && !todo.completed) row.detail = todo.occurrence?.skippedAt ? '已跳过' : '已错过';
+    if (row.group === 'completed' && !todo.completed) row.detail = t(todo.occurrence?.skippedAt ? 'projects.timeline.skipped' : 'projects.timeline.missed');
     rows.push(row);
   }
   return rows.sort((a, b) => {
@@ -70,13 +72,21 @@ export function projectTodoRows(todos: readonly Todo[], today: string, infoFor: 
 const weekdays = ['一', '二', '三', '四', '五', '六', '日'] as const;
 
 export function projectTodoDateLabel(group: ProjectTodoGroup, date: string | null, today: string): string {
-  if (date === null) return '未安排';
-  if (group === 'today') return '今天';
-  if (group === 'overdue') return `${date} · 逾期`;
-  if (differenceInCalendarDays(today, date) === 1) return '明天';
+  if (date === null) return t('projects.timeline.unscheduled');
+  if (group === 'today') return t('calendar.today');
+  if (group === 'overdue') return t('projects.timeline.overdue', { date });
+  if (differenceInCalendarDays(today, date) === 1) return t('calendar.tomorrow');
 
   const weekStart = startOfDateOnlyWeek(today);
   const weekdayOffset = weekStart ? differenceInCalendarDays(weekStart, date) : Number.NaN;
+  if (uiLanguage() === 'en' && parseDateOnly(date)) {
+    const day = new Date(date + 'T12:00:00');
+    if (weekdayOffset >= 0 && weekdayOffset < 14) {
+      const weekday = new Intl.DateTimeFormat('en', { weekday: 'short' }).format(day);
+      return weekdayOffset < 7 ? weekday : t('projects.timeline.nextWeekday', { weekday });
+    }
+    return new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' }).format(day);
+  }
   if (weekdayOffset >= 0 && weekdayOffset < 14) {
     return `${weekdayOffset < 7 ? '周' : '下周'}${weekdays[weekdayOffset % 7]}`;
   }

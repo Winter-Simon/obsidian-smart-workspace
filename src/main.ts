@@ -5777,7 +5777,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
   private async endFocusSession(): Promise<void> {
     const active = this.focusController.active;
-    if (!active) { new Notice("当前没有活动专注。"); return; }
+    if (!active) { new Notice(t("focus.noActiveSession")); return; }
     if (active.recoveryRequired) { this.focusCoordinator.openRecovery(); return; }
     await this.focusCoordinator.end();
   }

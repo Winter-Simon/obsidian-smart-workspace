@@ -1,6 +1,7 @@
+import { t } from '../i18n/messages';
 import { setIcon } from 'obsidian';
 import { createProjectDataChoice, createProjectDataDialog, createProjectProperty } from './project-data-controls';
-import { methodNames } from './project-rule-composer';
+import { methodKeys, projectStatisticMethodName } from './project-rule-composer';
 import { statisticComparator, validProjectStatistics, type ProjectStatistic } from '../data/project-statistics';
 import { formatProjectReadingNumber } from './project-reading-format';
 
@@ -66,7 +67,7 @@ export function buildProjectStatisticFields(host: HTMLElement, source: () => Pro
     ['all', '全部'], ...[3, 7, 14, 28, 30].map(n => [String(n), `${n} 天`] as const), ['custom', '自定义天数'],
   ]);
   const days = rule.createEl('input', { attr: { type: 'number', min: '1', step: '1', 'aria-label': '周期天数', placeholder: '天数' } });
-  const method = createProjectDataChoice(rule, '统计方式', Object.entries(methodNames));
+  const method = createProjectDataChoice(rule, '统计方式', Object.entries(methodKeys).map(([method, key]) => [method, t(key)]));
   const comparator = createProjectDataChoice(rule, '判定', [['>=','≥'], ['<=','≤']], { '>': '>', '<': '<', '=': '=' });
   const goal = rule.createDiv('sws-rule-threshold');
   const target = goal.createEl('input', { attr: { type: 'number', step: 'any', 'aria-label': '目标值', placeholder: '目标值' } });
@@ -90,7 +91,7 @@ export function buildProjectStatisticFields(host: HTMLElement, source: () => Pro
     const direction = compare.startsWith('<') ? 'lower' : compare.startsWith('>') ? 'higher' : existing?.direction ?? 'higher';
     const windowDays = scope.value === 'custom' ? days.valueAsNumber : scope.value === 'all' ? undefined : Number(scope.value);
     const type = method.value as ProjectStatistic['method'];
-    const label = `${windowDays === undefined ? '' : `近 ${formatProjectReadingNumber(windowDays)} 天 · `}${methodNames[type]}`;
+    const label = `${windowDays === undefined ? '' : `近 ${formatProjectReadingNumber(windowDays)} 天 · `}${projectStatisticMethodName(type)}`;
     const baseline = existing?.baseline ?? null;
     const rule: ProjectStatistic = {
       id, name: name ?? `${selected.name.slice(0, Math.max(1, 78 - label.length))} · ${label}`, method: type,
