@@ -25,9 +25,11 @@ Open the command palette and choose Smart WorkSpace's **Today** command. Create 
 
 Press your global shortcut and start typing in the floating window. When you save, the window closes and focus returns to the app you were using. Your entry appears under the quick capture heading in today’s daily note. You can customize the heading and timestamp format.
 
+This Windows recording uses a custom shortcut. The daily note also shows an English Pomodoro entry from a development build.
+
 ![Use the global shortcut from GitHub, save a thought, and find it in the Obsidian daily note](docs/images/showcase/en/capture.gif)
 
-[View the quick capture still](docs/images/showcase/en/capture.png) · [Download 60 fps HD video](docs/images/showcase/en/capture.mp4)
+[View the quick capture still](docs/images/showcase/en/capture.png) · [Download the original-resolution video](docs/images/showcase/en/capture.mp4)
 
 ## Calendar
 
