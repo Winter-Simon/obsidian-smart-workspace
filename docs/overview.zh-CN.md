@@ -8,7 +8,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![展开今日待办侧栏，从任务启动番茄钟并打开桌面气泡](images/showcase/zh-CN/overview.gif)
 
-[查看今日待办静图](images/showcase/zh-CN/overview.png)
+[查看今日待办静图](images/showcase/zh-CN/overview.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/overview.mp4)
 
 ## 全局闪念
 
@@ -16,7 +16,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![在 GitHub 页面按下全局快捷键，保存闪念并在 Obsidian 日记中查看记录](images/showcase/zh-CN/capture.gif)
 
-[查看闪念静图](images/showcase/zh-CN/capture.png)
+[查看闪念静图](images/showcase/zh-CN/capture.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/capture.mp4)
 
 ## 日历待办
 
@@ -24,7 +24,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![从完整月历点开一天，再切换日期查看右栏安排](images/showcase/zh-CN/calendar.gif)
 
-[查看日历静图](images/showcase/zh-CN/calendar.png)
+[查看日历静图](images/showcase/zh-CN/calendar.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/calendar.mp4)
 
 ## 番茄钟与智能专注
 
@@ -34,7 +34,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![打开全局规则禁止的网站，智能专注观察五秒后中断计时](images/showcase/zh-CN/focus.gif)
 
-[查看智能专注静图](images/showcase/zh-CN/focus.png)
+[查看智能专注静图](images/showcase/zh-CN/focus.png) · [查看 60 fps 高清视频](images/showcase/zh-CN/focus.mp4)
 
 ## 项目与进度
 
@@ -44,7 +44,9 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 回看近 30 天的项目数据时，热力图标出哪些天有记录，柱形图方便比较每天的记录量，趋势图则显示这段时间的累计变化。
 
-![同一演示项目近 30 天的热力图、记录柱形图和累计趋势](images/showcase/zh-CN/project-data.png)
+![真实项目数据页，展示路线核验点的热力图和记录柱形图](images/showcase/zh-CN/project-data.png)
+
+[查看同一项目的累计趋势实拍](images/showcase/zh-CN/project-trend.png)
 
 ## 邮件提醒
 
