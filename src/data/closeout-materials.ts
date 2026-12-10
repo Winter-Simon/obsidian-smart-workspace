@@ -36,7 +36,7 @@ function thoughtBody(lines: readonly string[]): string {
 
 /** Machine-written focus journal facts belong to 专注, not authored 浮记. */
 function isFocusJournalLine(line: string): boolean {
-  return /^(?:\*\*\d{1,2}:\d{2}\*\*|\d{1,2}:\d{2})\s+专注\s*·\s*\S/.test(line.trim());
+  return /^(?:\*\*\d{1,2}:\d{2}\*\*|\d{1,2}:\d{2})\s+(?:专注|Focus)\s*·\s*\S/.test(line.trim());
 }
 
 /** Include standalone thought files without rewriting their canonical Markdown. */

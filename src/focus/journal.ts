@@ -8,6 +8,7 @@ import type { FocusSession } from "./types";
 import { FOCUS_ROOT } from "./store";
 import { todoTimeBudgetView } from "./todo-time-budget";
 import { unionFocusPauses } from "./smart-focus-clock";
+import { uiLanguage, type UiLanguage } from "../i18n/language";
 
 type Kind = "start" | "end";
 interface Projection {
@@ -29,66 +30,93 @@ const ROOT = `${FOCUS_ROOT}/journal`;
 const markers = () => /<!--\s*sws-focus:([A-Za-z0-9_-]+):(start|end)\s*-->/g;
 export const stripLegacyFocusMarkers = (text: string): string => text.replace(markers(), "");
 
-export function renderFocusJournalLine(session: FocusSession): string {
-  const human = (value: string) => value.replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/[\r\n]+/g, " ").trim();
-  const subject = human(session.subject);
-  const note = human(session.note);
+const journalCopy = {
+  "zh-CN": {
+    focus: "专注", rest: "休息", paused: "暂停", interrupted: "专注中断", unknown: "追踪状态未知",
+    outside: "离开允许范围", total: "累计有效专注", interruptions: "中断",
+    note: "备注", overtime: "待办累计超时", minute: "分钟", second: "秒",
+  },
+  en: {
+    focus: "Focus", rest: "Break", paused: "Paused", interrupted: "Focus interrupted", unknown: "Tracking status unknown",
+    outside: "Outside allowed sites", total: "Total active focus", interruptions: "Interruptions",
+    note: "Note", overtime: "Task overtime", minute: "min", second: "s",
+  },
+} as const;
+
+function journalText(value: string): string {
+  return value.replace(/<!--[\s\S]*?-->/g, "").replace(/[\r\n]+/g, " ").trim();
+}
+
+function journalDuration(seconds: number, language: UiLanguage): string {
+  const { minute, second } = journalCopy[language];
+  const whole = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(whole / 60);
+  const remainder = whole % 60;
+  return [minutes ? `${minutes} ${minute}` : "", remainder ? `${remainder} ${second}` : ""].filter(Boolean).join(" ") || `0 ${second}`;
+}
+
+export function renderFocusJournalLine(session: FocusSession, language = uiLanguage()): string {
+  const copy = journalCopy[language];
+  const subject = journalText(session.subject);
+  const note = journalText(session.note);
   const when = formatTime(new Date(session.startedAt));
-  const minutes = `${Math.max(1, Math.round(session.effectiveFocusSeconds / 60))} 分钟`;
+  const minutes = `${Math.max(1, Math.round(session.effectiveFocusSeconds / 60))} ${copy.minute}`;
   const budget = todoTimeBudgetView(session, session.effectiveFocusSeconds);
   const overtimeSeconds = Math.round(budget?.overtimeSeconds ?? 0);
-  const overtimeText = [Math.floor(overtimeSeconds / 60) ? `${Math.floor(overtimeSeconds / 60)} 分钟` : "", overtimeSeconds % 60 ? `${overtimeSeconds % 60} 秒` : ""].filter(Boolean).join(" ");
-  const overtime = overtimeText ? ` · 待办累计超时 ${overtimeText}` : "";
-  return `**${when}** 专注 · ${subject} · ${minutes}${overtime}${note ? ` · ${note}` : ""}`;
+  const overtime = overtimeSeconds ? ` · ${copy.overtime} ${journalDuration(overtimeSeconds, language)}` : "";
+  return `**${when}** ${copy.focus} · ${subject} · ${minutes}${overtime}${note ? ` · ${note}` : ""}`;
 }
 
 /** New sessions snapshot the mode; historical entries retain their original format. */
-export function renderFocusJournalEntry(session: FocusSession): string {
+export function renderFocusJournalEntry(session: FocusSession, language = uiLanguage()): string {
   if (session.journalMode === "off") return "";
-  const summary = renderFocusJournalLine(session);
+  const copy = journalCopy[language];
+  const summary = renderFocusJournalLine(session, language);
   const interruptions = (session.interruptions ?? []).filter(p => p.end > p.start);
-  if (session.journalMode === undefined || !interruptions.length && session.journalMode !== "detailed") return summary;
-  const duration = (seconds: number) => {
-    const whole = Math.max(0, Math.round(seconds));
-    return [Math.floor(whole/60) ? Math.floor(whole/60)+" 分钟" : "",whole%60 ? whole%60+" 秒" : ""].filter(Boolean).join(" ") || "0 秒";
+  const detailed = session.journalMode === "detailed";
+  if (session.journalMode === undefined || (!interruptions.length && !detailed)) return summary;
+  const duration = (seconds: number) => journalDuration(seconds, language);
+  const total = interruptions.reduce((n, p) => n + (p.end - p.start) / 1000, 0);
+  if (session.journalMode === "simple") return total ? `${summary} · ${copy.interruptions} ${duration(total)}` : summary;
+
+  const subject = journalText(session.subject);
+  const date = formatDate(new Date(session.startedAt));
+  const lines: { at: number; line: string }[] = [];
+  const add = (at: number, end: number, label: string, detail = "") => {
+    if (end <= at) return;
+    const day = formatDate(new Date(at));
+    const stamp = (day === date ? "" : day + " ") + formatTime(new Date(at));
+    lines.push({ at, line: `**${stamp}** ${label} · ${subject} · ${duration((end - at) / 1000)}${detail}` });
   };
-  const total = interruptions.reduce((n,p)=>n+(p.end-p.start)/1000,0);
-  if(session.journalMode === "simple")return summary+(total?" · 中断 "+duration(total):"");
-  const subject = session.subject.replace(/<!--[\s\S]*?-->/g,"").replace(/[\r\n]+/g," ").trim();
-  const lines:{at:number;line:string}[]=[];
-  const add=(at:number,end:number,label:string,detail="")=>{
-    if(end<=at)return;
-    const date = formatDate(new Date(at));
-    const stamp = (date === formatDate(new Date(session.startedAt)) ? "" : date + " ") + formatTime(new Date(at));
-    lines.push({at,line:"**"+stamp+"** "+label+" · "+subject+" · "+duration((end-at)/1000)+detail});
-  };
-  for(const segment of session.segments){
-    if(segment.kind!=="focus" && session.journalMode!=="detailed")continue;
-    const label = segment.kind === "focus" ? "专注" : "休息";
-    let cursor=segment.startedAt;
-    for(const p of unionFocusPauses(segment.pauses, segment.startedAt, segment.endedAt)){
-      add(cursor,Math.min(segment.endedAt,p.start),label);
-      cursor=Math.max(cursor,p.end);
-      if(session.journalMode==="detailed"){
-        let manual = p.start;
-        for(const hold of unionFocusPauses(interruptions, p.start, p.end)){
-          add(manual,hold.start,"暂停");
-          manual=Math.max(manual,hold.end);
+  for (const segment of session.segments) {
+    if (segment.kind !== "focus" && !detailed) continue;
+    const label = segment.kind === "focus" ? copy.focus : copy.rest;
+    let cursor = segment.startedAt;
+    for (const pause of unionFocusPauses(segment.pauses, segment.startedAt, segment.endedAt)) {
+      add(cursor, Math.min(segment.endedAt, pause.start), label);
+      cursor = Math.max(cursor, pause.end);
+      if (detailed) {
+        let manual = pause.start;
+        for (const hold of unionFocusPauses(interruptions, pause.start, pause.end)) {
+          add(manual, hold.start, copy.paused);
+          manual = Math.max(manual, hold.end);
         }
-        add(manual,p.end,"暂停");
+        add(manual, pause.end, copy.paused);
       }
     }
-    add(cursor,segment.endedAt,label);
+    add(cursor, segment.endedAt, label);
   }
-  for(const p of interruptions)add(p.start,p.end,p.reason==="unknown"?"追踪状态未知":"专注中断",session.journalMode==="detailed"&&p.reason==="disallowed"?" · 离开允许范围":"");
-  const ordered=lines.sort((a,b)=>a.at-b.at).map(x=>x.line);
-  if(!ordered.length)return summary;
-  if(session.journalMode==="detailed")ordered.push("累计有效专注 · "+duration(session.effectiveFocusSeconds)+" · 中断 "+duration(total));
-  const note=session.note.replace(/<!--[\s\S]*?-->/g,"").replace(/[\r\n]+/g," ").trim();
-  if(note)ordered.push("备注 · "+note);
-  const overtime=todoTimeBudgetView(session,session.effectiveFocusSeconds)?.overtimeSeconds;
-  if(overtime)ordered.push("待办累计超时 · "+duration(overtime));
+  for (const pause of interruptions) {
+    const label = pause.reason === "unknown" ? copy.unknown : copy.interrupted;
+    add(pause.start, pause.end, label, detailed && pause.reason === "disallowed" ? ` · ${copy.outside}` : "");
+  }
+  const ordered = lines.sort((a, b) => a.at - b.at).map(x => x.line);
+  if (!ordered.length) return summary;
+  if (detailed) ordered.push(`${copy.total} · ${duration(session.effectiveFocusSeconds)} · ${copy.interruptions} ${duration(total)}`);
+  const note = journalText(session.note);
+  if (note) ordered.push(`${copy.note} · ${note}`);
+  const overtime = todoTimeBudgetView(session, session.effectiveFocusSeconds)?.overtimeSeconds;
+  if (overtime) ordered.push(`${copy.overtime} · ${duration(overtime)}`);
   return ordered.join("  \n");
 }
 
@@ -169,13 +197,14 @@ export class DiaryFocusJournal implements FocusJournal {
     // Upgrade path for a Focus that began on <=0.21.2.
     if (record.start && !record.start.removed) await this.removeProjection(session.id, record, "start");
 
-    const renderedLine = renderFocusJournalEntry(session);
     if (session.journalMode === "off") { journal.endLogged = true; delete journal.cleanupPending; return journal; }
+    const language = uiLanguage();
+    const renderedLine = renderFocusJournalEntry(session, language);
     let projection = record.end;
-    // An already-written legacy timestamp remains valid; do not retroactively
-    // reformat historical entries when an old session is projected again.
-    const legacyLine = renderedLine.replace(/^\*\*(\d{1,2}:\d{2})\*\*/, "$1");
-    if (projection && projection.renderedLine !== renderedLine && projection.renderedLine !== legacyLine) {
+    // A retry after a language change must reuse the original Markdown and its write snapshot.
+    const existingFormats = [renderedLine, renderFocusJournalEntry(session, language === "en" ? "zh-CN" : "en")];
+    if (projection && !existingFormats.some(line => projection?.renderedLine === line ||
+        projection?.renderedLine === line.replace(/^\*\*(\d{1,2}:\d{2})\*\*/, "$1"))) {
       await this.removeProjection(session.id, record, "end");
       delete record.end;
       await this.write(this.recordPath(session.id), record);
