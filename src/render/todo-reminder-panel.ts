@@ -268,7 +268,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const connectionGroup = group(t('reminder.verifyEmail'), [note, connectionPrimary, advanced, connectionActions, error],
     'sws-p3-reminder-connection-group');
   const runtimeNote = create(body, 'p', 'sws-p3-reminder-runtime-note',
-    '提醒在桌面端 Obsidian 运行时发送。退出期间到期的提醒会记为已错过，可从发送记录手动补发。');
+    t('reminder.deliveryHelp'));
   const channelGroup = group(t('reminder.channels'), [globalRow, runtimeNote, systemGlobalRow], 'sws-p3-reminder-channels');
   const contactsFold = create(body, 'details', 'sws-p3-reminder-settings-fold');
   const contactsStatus = disclosure(contactsFold, t('reminder.manageContacts'), 'users');
@@ -403,7 +403,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   saveContact.addEventListener('click', () => { void perform(async () => {
     const address = recipientEmail(contactEmail.value);
     const name = contactName.value.trim();
-    if (!name) throw Error('请填写联系人名称');
+    if (!name) throw Error(t('reminder.missingContact'));
     const state = service.snapshot();
     const entry: ReminderContact = { id: 'contact-' + Date.now().toString(36),
       name: name.slice(0, 100), email: address };
@@ -505,7 +505,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     deliveryStatus = '';
     void perform(async () => {
       await service.sendConnectionTest();
-      deliveryStatus = `测试邮件已发送至 ${service.connectionStatus().recipient}，请检查收件箱。`;
+      deliveryStatus = t('reminder.testSent', { recipient: service.connectionStatus().recipient });
     }).finally(() => {
       connectionTesting = false;
       refresh();
@@ -519,7 +519,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
       try {
         const revision = smtpRevision;
         const providerKey = provider.value as ReminderSettings['smtp']['provider'];
-        if (smtpDirty && !providerKey) throw Error('请先选择邮箱服务商。');
+        if (smtpDirty && !providerKey) throw Error(t('reminder.providerRequired'));
         const recipient = defaultRecipientInput.value.trim() ? recipientEmail(defaultRecipientInput.value) : '';
         const old = service.snapshot().settings;
         const savedRecipient = old.personalRecipient || old.defaultRecipients[0] || '';
@@ -561,8 +561,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const hasSchedule = Boolean(reminderDraftFromValue(current?.reminderAt ?? ''));
     const connection = service.connectionStatus();
     note.textContent = savingPreferences ? t('reminder.preferencesSaving')
-      : settingsOnly ? configurationSaving ? '正在保存邮箱配置…'
-        : smtpDirty ? '有未保存的修改；保存后需要重新测试连接。' : deliveryStatus || connection.message : pending
+      : settingsOnly ? configurationSaving ? t('reminder.savingConfig')
+        : smtpDirty ? t('reminder.dirtyConfig') : deliveryStatus || connection.message : pending
       ? t(pending === 'enabled' ? 'reminder.confirmChannels' : 'reminder.confirmDeliveryRecipient')
       : '';
     note.hidden = settingsOnly ? false : !note.textContent;
@@ -628,13 +628,13 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
       const selectedProvider = provider.value as ReminderSettings['smtp']['provider'] | '';
       const preset = selectedProvider && selectedProvider !== 'custom' ? MAIL_PROVIDER_PRESETS[selectedProvider] : null;
       providerHelp.textContent = preset
-        ? `${preset.host}:${preset.port} · ${preset.security.toUpperCase()}。${preset.help}高级设置中可调整连接参数。`
-        : selectedProvider === 'custom' ? '自定义服务商需要填写 SMTP 主机、端口、用户名和连接加密方式。'
-          : '先选择 QQ、网易 163/126 或自定义 SMTP；常用邮箱会自动填入连接参数。';
+        ? t('reminder.presetHelp', { host: preset.host, port: preset.port, security: preset.security.toUpperCase(), help: t(preset.helpKey) })
+        : selectedProvider === 'custom' ? t('reminder.customProviderHelp')
+          : t('reminder.chooseProviderHelp');
       advanced.hidden = false;
       credential.placeholder = connection.state === 'needs-credential'
-        ? '请输入邮箱授权码' : t('reminder.credentialHint');
-      connectionMeta.textContent = `发件 ${connection.sender || '未设置'} · 默认收件 ${connection.recipient || '使用发件邮箱'}`;
+        ? t('reminder.enterCredential') : t('reminder.credentialHint');
+      connectionMeta.textContent = t('reminder.summary', { sender: connection.sender || t('reminder.unset'), recipient: connection.recipient || t('reminder.useSender') });
       connectionMeta.dataset.state = smtpDirty ? 'dirty' : connection.state;
     }
     history.replaceChildren();

@@ -602,11 +602,11 @@ export default class IsolatedTodoPlugin extends Plugin {
       projectName: id => this.projects.find(project => project.id === id)?.name ?? '',
       persist: state => this.persistPluginData({ sw020Reminders: state }),
       credentialStatus: (settings, data) => {
-        if (!mailCredentialStorageAvailable()) return '当前环境无法使用系统安全存储；邮件提醒不可用';
-        if (!data.credential.encryptedSecret) return '未保存邮件授权码';
-        if (!hasMatchingMailCredential(data.credential, settings)) return '邮箱配置指纹不匹配；请重新加密保存授权码';
+        if (!mailCredentialStorageAvailable()) return t('reminder.secureUnavailable');
+        if (!data.credential.encryptedSecret) return t('reminder.noPassword');
+        if (!hasMatchingMailCredential(data.credential, settings)) return t('reminder.changedCredential');
         try { decryptMailSecret(data.credential, settings); return null; }
-        catch (error) { return error instanceof Error ? error.message : '已保存的邮箱授权码无法解密'; }
+        catch (error) { return error instanceof Error ? error.message : t('reminder.decryptFailed'); }
       },
       credential: (settings, data) => decryptMailSecret(data.credential, settings),
       notifySystem: (title, body, todoId) => sendSmartNotification(title, body, true, undefined, () => {

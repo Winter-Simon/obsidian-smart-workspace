@@ -927,7 +927,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       });
     });
     new Setting(appearancePane).setName(t('settings.fonts')).setHeading().setDesc(t('settings.fontStackHelp'));
-    for (const [key, label] of WORKSPACE_FONT_FIELDS) {
+    for (const [key, labelKey] of WORKSPACE_FONT_FIELDS) {
+      const label = t(labelKey);
       new Setting(appearancePane).setName(label).addText(field => {
         field.setValue(key === 'workspaceUiFontFamily' ? workspaceUiFont(current()) : current()[key]);
         field.setPlaceholder(t('settings.installedFont'));

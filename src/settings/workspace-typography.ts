@@ -7,10 +7,10 @@ export const WORKSPACE_FONT_DEFAULTS = {
 } as const;
 
 export const WORKSPACE_FONT_FIELDS = [
-  ['workspaceUiFontFamily', '工作台字体', '正文、列表、按钮和设置。留空跟随 Obsidian。'],
-  ['smartTitleFontFamily', '标题字体', '工作区和项目标题。留空使用工作台字体。'],
-  ['smartWordmarkFontFamily', '品牌字标字体', 'Smart WorkSpace 字标。留空使用工作台字体。'],
-  ['progressRingFontFamily', '数字与进度字体', '序号、计数和进度。留空使用工作台字体。'],
+  ['workspaceUiFontFamily', 'settings.font.workspace', '正文、列表、按钮和设置。留空跟随 Obsidian。'],
+  ['smartTitleFontFamily', 'settings.font.title', '工作区和项目标题。留空使用工作台字体。'],
+  ['smartWordmarkFontFamily', 'settings.font.wordmark', 'Smart WorkSpace 字标。留空使用工作台字体。'],
+  ['progressRingFontFamily', 'settings.font.progress', '序号、计数和进度。留空使用工作台字体。'],
 ] as const;
 
 export function workspaceUiFont(settings: Partial<SmartHomepageSettings>): string {
