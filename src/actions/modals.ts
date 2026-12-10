@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { App, Modal, Notice, Setting, TFile, TextAreaComponent, TextComponent, getIconIds, setIcon } from "obsidian";
 import { addDays, formatDate, formatTime, parseDateOnly, todayDateOnly } from "../utils/date";
 import type { ProjectCreateOptions, ProjectCreateValue } from "../data/projects";
@@ -470,7 +471,7 @@ export class TextInputModal extends Modal {
     private multiline: boolean,
     private onSubmit: (value: string) => Promise<void> | void,
     private afterClose?: (submitted: boolean) => void,
-    private options: { rows?: number; className?: string; initialValue?: string; keepOpenOnError?: boolean; errorMessage?: string } = {}
+    private options: { rows?: number; className?: string; initialValue?: string; keepOpenOnError?: boolean; errorMessage?: string; submitLabel?: string } = {}
   ) {
     super(app);
   }
@@ -489,7 +490,7 @@ export class TextInputModal extends Modal {
       contentEl.addClass(this.options.className);
     }
     contentEl.createEl("h2", { text: this.titleText });
-    contentEl.createDiv("smart-homepage-modal-time").setText(`当前时间：${formatTime(new Date())}`);
+    contentEl.createDiv("smart-homepage-modal-time").setText(t("modal.currentTime", { time: formatTime(new Date()) }));
 
     if (this.multiline) {
       new Setting(contentEl).addTextArea((area: TextAreaComponent) => {
@@ -525,8 +526,8 @@ export class TextInputModal extends Modal {
     }
 
     addModalActions(contentEl, [
-      { label: "写入", cta: true, onClick: () => this.submit() },
-      { label: "取消", onClick: () => this.close() }
+      { label: this.options.submitLabel ?? t("modal.write"), cta: true, onClick: () => this.submit() },
+      { label: t("create.cancel"), onClick: () => this.close() }
     ]);
   }
 
@@ -1232,8 +1233,8 @@ export class ProjectCreateModal extends Modal {
       return;
     }
     this.modalEl.addClass("sws-project-create-modal");
-    const header = createModalHeader(this.contentEl, { title: "新建项目" });
-    const icon = header.createEl('button', {cls:'sws-project-create-icon',attr:{type:'button','aria-label':'选择项目图标','data-sw063':'icon'}});
+    const header = createModalHeader(this.contentEl, { title: t('projects.create') });
+    const icon = header.createEl('button', {cls:'sws-project-create-icon',attr:{type:'button','aria-label':t('projects.chooseIcon'),'data-sw063':'icon'}});
     setIcon(icon,this.value.coverIcon);
     icon.addEventListener('click', () => new ProjectCoverEditorModal(this.app, {
       kind:this.value.coverKind, icon:this.value.coverIcon, tone:this.value.coverTone, path:this.value.coverPath
@@ -1244,8 +1245,8 @@ export class ProjectCreateModal extends Modal {
     }).open());
     // Identity is the main input; metadata is optional and stays in the reading flow.
     const nameField = this.contentEl.createEl('label',{cls:'sws-create-name-field'});
-    nameField.createSpan({text:'项目名称'});
-    const name = nameField.createEl('input',{attr:{type:'text',placeholder:'输入项目名称','data-sw063':'name',required:''}});
+    nameField.createSpan({text:t('projects.name')});
+    const name = nameField.createEl('input',{attr:{type:'text',placeholder:t('projects.namePlaceholder'),'data-sw063':'name',required:''}});
     name.addEventListener('input',()=>{ this.value.name = name.value.trim(); });
     const properties = this.contentEl.createDiv('sws-create-properties');
     const propertyRow = (glyph:string,text:string) => {
@@ -1255,28 +1256,28 @@ export class ProjectCreateModal extends Modal {
       caption.createSpan({text});
       return row;
     };
-    const dueRow = propertyRow('calendar','截止日期');
-    const dueButton = dueRow.createEl('button',{text:'选择日期',attr:{type:'button','data-sw063':'choose-due'}});
-    const due = dueRow.createEl('input',{attr:{type:'date','aria-label':'截止日期','data-sw063':'due'}});
+    const dueRow = propertyRow('calendar',t('projects.dueDate'));
+    const dueButton = dueRow.createEl('button',{text:t('projects.chooseDate'),attr:{type:'button','data-sw063':'choose-due'}});
+    const due = dueRow.createEl('input',{attr:{type:'date','aria-label':t('projects.dueDate'),'data-sw063':'due'}});
     due.hidden = true;
     dueButton.addEventListener('click', () => {
       due.hidden = false; due.focus();
       try { due.showPicker(); } catch { /* Native inline fallback. */ }
     });
     due.addEventListener('change', () => {
-      this.value.dueDate = due.value; dueButton.setText(due.value || '选择日期'); due.hidden = true; dueButton.focus();
+      this.value.dueDate = due.value; dueButton.setText(due.value || t('projects.chooseDate')); due.hidden = true; dueButton.focus();
     });
     due.addEventListener('blur', () => { due.hidden = true; });
-    const parentRow = propertyRow('folder','父文件夹');
-    const label = parentRow.createSpan({text:this.options.rootLabel || '项目根目录',attr:{'data-sw063':'parent-path'}});
-    label.title = label.textContent || this.options.rootLabel || '项目根目录';
-    const change = parentRow.createEl('button',{text:'更改',attr:{type:'button','data-sw063':'change-parent'}});
-    const folder = parentRow.createEl('input',{attr:{type:'text','aria-label':'相对项目根目录的子文件夹','data-sw063':'parent',list:'sws-project-folder-options',placeholder:'留空使用项目根目录'}});
+    const parentRow = propertyRow('folder',t('projects.parentFolder'));
+    const label = parentRow.createSpan({text:this.options.rootLabel || t('projects.rootFolder'),attr:{'data-sw063':'parent-path'}});
+    label.title = label.textContent || this.options.rootLabel || t('projects.rootFolder');
+    const change = parentRow.createEl('button',{text:t('projects.changeFolder'),attr:{type:'button','data-sw063':'change-parent'}});
+    const folder = parentRow.createEl('input',{attr:{type:'text','aria-label':t('projects.relativeFolder'),'data-sw063':'parent',list:'sws-project-folder-options',placeholder:t('projects.rootFolderPlaceholder')}});
     folder.hidden = true;
     change.addEventListener('click', () => { folder.hidden = false; folder.focus(); });
     folder.addEventListener('input', () => {
       this.value.folder = folder.value.trim();
-      const path = [this.options.rootLabel || '项目根目录',this.value.folder].filter(Boolean).join('/');
+      const path = [this.options.rootLabel || t('projects.rootFolder'),this.value.folder].filter(Boolean).join('/');
       label.setText(path); label.title = path;
     });
     folder.addEventListener('blur', () => { folder.hidden = true; });
@@ -1284,8 +1285,8 @@ export class ProjectCreateModal extends Modal {
     const datalist = this.contentEl.createEl('datalist'); datalist.id = 'sws-project-folder-options';
     this.options.folders.forEach(folder => datalist.createEl('option',{value:folder}));
     const footer = addModalActions(this.contentEl, [
-      { label: "取消", onClick: () => this.close() },
-      { label: "创建项目", cta: true, onClick: () => this.submit() },
+      { label: t('create.cancel'), onClick: () => this.close() },
+      { label: t('projects.createSubmit'), cta: true, onClick: () => this.submit() },
     ]);
     footer.settingEl.addClass("sws-create-footer");
     name.focus();
@@ -1301,51 +1302,53 @@ export class ProjectCreateModal extends Modal {
 
   private renderEditForm(): void {
     this.contentEl.empty();
-    createModalHeader(this.contentEl, { title: "编辑项目", description: "高频属性直接编辑；低频结构设置收在“更多设置”中。" });
+    createModalHeader(this.contentEl, { title: t('projects.edit'), description: t('projects.editHelp') });
     const body = this.contentEl.createDiv("sws-project-edit-body");
 
-    new Setting(body).setName("项目名称").addText((text) => {
+    new Setting(body).setName(t('projects.name')).addText((text) => {
       text.setValue(this.value.name).onChange((raw) => { this.value.name = raw.trim(); });
-      text.inputEl.placeholder = "输入项目名称";
+      text.inputEl.placeholder = t('projects.namePlaceholder');
     });
-    new Setting(body).setName("项目描述").setDesc("显示在项目 Card 与案卷总览中，不复制正文。")
+    new Setting(body).setName(t('projects.descriptionLabel')).setDesc(t('projects.descriptionHelp'))
       .addTextArea((area) => {
         area.inputEl.rows = 2;
         area.inputEl.classList.add("sws-project-description-input");
-        area.setValue(this.value.description).setPlaceholder("一句话说明这个项目").onChange((raw) => { this.value.description = raw; });
+        area.setValue(this.value.description).setPlaceholder(t('projects.descriptionPlaceholder')).onChange((raw) => { this.value.description = raw; });
       });
-    new Setting(body).setName("截止日期").addText((text) => {
+    new Setting(body).setName(t('projects.dueDate')).addText((text) => {
       text.inputEl.type = "date";
       text.setValue(this.value.dueDate).onChange((raw) => { this.value.dueDate = raw; });
     });
-    if (this.onEditCover) new Setting(body).setName("项目封面").setDesc("统一选择图标、底色或 Vault 图片。")
-      .addButton((button) => button.setButtonText("编辑封面").onClick(() => { this.close(); this.onEditCover?.(); }));
+    if (this.onEditCover) new Setting(body).setName(t('projects.cover')).setDesc(t('projects.coverHelp'))
+      .addButton((button) => button.setButtonText(t('projects.editCover')).onClick(() => { this.close(); this.onEditCover?.(); }));
 
     const more = body.createEl("details", { cls: "sws-project-edit-more" });
-    more.createEl("summary", { text: "更多设置" });
+    more.createEl("summary", { text: t('projects.moreSettings') });
     const advanced = more.createDiv("sws-project-edit-advanced");
-    new Setting(advanced).setName("存放文件夹").setDesc("相对于项目根目录。")
+    new Setting(advanced).setName(t('projects.folder')).setDesc(t('projects.folderHelp'))
       .addText((text) => text.setValue(this.value.folder).onChange((raw) => { this.value.folder = raw.trim(); }));
-    new Setting(advanced).setName("项目类型 / 属性").addDropdown((dropdown) => {
+    new Setting(advanced).setName(t('projects.type')).addDropdown((dropdown) => {
       for (const type of this.options.types) {
         dropdown.addOption(type, type);
       }
       dropdown.setValue(this.value.type).onChange((raw) => { this.value.type = raw; });
     });
-    new Setting(advanced).setName("项目性质").addDropdown((dropdown) => {
+    new Setting(advanced).setName(t('projects.nature')).addDropdown((dropdown) => {
       for (const nature of this.options.natures) {
-        dropdown.addOption(nature, nature);
+        const label = nature === "普通项目" ? t("projects.regularCategory")
+          : nature === "主项目" ? t("projects.mainCategory") : nature;
+        dropdown.addOption(nature, label);
       }
       dropdown.setValue(this.value.nature).onChange((raw) => { this.value.nature = raw; });
     });
-    new Setting(advanced).setName("项目从属").addDropdown((dropdown) => {
-      dropdown.addOption("", "（无）");
+    new Setting(advanced).setName(t('projects.parent')).addDropdown((dropdown) => {
+      dropdown.addOption("", t('projects.noParent'));
       for (const name of this.options.projects) {
         dropdown.addOption(name, name);
       }
       dropdown.setValue(this.value.parent ?? "").onChange((raw) => { this.value.parent = raw; });
     });
-    new Setting(advanced).setName("起始日期").addText((text) => {
+    new Setting(advanced).setName(t('projects.startDate')).addText((text) => {
       text.inputEl.type = "date";
       text.setValue(this.value.startDate).onChange((raw) => { this.value.startDate = raw; });
     });
@@ -1353,21 +1356,21 @@ export class ProjectCreateModal extends Modal {
     footer.addClass("sws-modal-footer");
     if (this.onDelete) {
       const danger = this.contentEl.createDiv("sws-modal-danger-zone");
-      danger.createDiv({ text: "危险操作", cls: "setting-item-name" });
-      danger.createEl("button", { text: "删除项目", cls: "mod-warning", attr: { type: "button" } }).addEventListener("click", () => this.onDelete?.());
+      danger.createDiv({ text: t('projects.dangerZone'), cls: "setting-item-name" });
+      danger.createEl("button", { text: t('projects.delete'), cls: "mod-warning", attr: { type: "button" } }).addEventListener("click", () => this.onDelete?.());
     }
-    footer.createEl("button", { text: "取消", attr: { type: "button" } }).addEventListener("click", () => this.close());
-    footer.createEl("button", { text: "保存项目", cls: "mod-cta", attr: { type: "button" } }).addEventListener("click", () => void this.submit());
+    footer.createEl("button", { text: t('create.cancel'), attr: { type: "button" } }).addEventListener("click", () => this.close());
+    footer.createEl("button", { text: t('projects.save'), cls: "mod-cta", attr: { type: "button" } }).addEventListener("click", () => void this.submit());
   }
 
   private async submit(): Promise<void> {
     if (this.submitted) return;
     if (!this.value.name) {
-      this.contentEl.createDiv("smart-workspace-modal-error").setText("项目名称不能为空。");
+      this.contentEl.createDiv("smart-workspace-modal-error").setText(t('projects.nameRequired'));
       return;
     }
     if (!this.value.folder && !this.options.allowRoot) {
-      this.contentEl.createDiv("smart-workspace-modal-error").setText("请选择或输入存放文件夹。");
+      this.contentEl.createDiv("smart-workspace-modal-error").setText(t('projects.folderRequired'));
       return;
     }
     const dateError = validateProjectDateRange(this.value.startDate, this.value.dueDate);
@@ -1535,10 +1538,10 @@ export class ProjectCoverEditorModal extends Modal {
 
   private render(): void {
     this.contentEl.empty();
-    this.contentEl.createEl("h2", { text: "项目封面" });
+    this.contentEl.createEl("h2", { text: t('projects.cover') });
     const tabs = this.contentEl.createDiv("sws-project-cover-source-tabs");
     this.sourceButtons.clear();
-    ([ ["preset", "图标"], ["image", "库内图片"] ] as const).forEach(([source, label]) => {
+    ([ ["preset", t('projects.icon')], ["image", t('projects.vaultImage')] ] as const).forEach(([source, label]) => {
       const button = tabs.createEl("button", {
         text: label,
         cls: this.source === source ? "is-active" : "",
@@ -1550,8 +1553,8 @@ export class ProjectCoverEditorModal extends Modal {
     this.panelEl = this.contentEl.createDiv("sws-project-cover-panel");
     this.renderCurrentPanel();
     const footer = this.contentEl.createDiv("sws-project-cover-footer");
-    footer.createEl("button", { text: "取消", attr: { type: "button" } }).addEventListener("click", () => this.close());
-    this.saveButton = footer.createEl("button", { text: "保存封面", cls: "mod-cta", attr: { type: "button" } });
+    footer.createEl("button", { text: t('create.cancel'), attr: { type: "button" } }).addEventListener("click", () => this.close());
+    this.saveButton = footer.createEl("button", { text: t('projects.saveCover'), cls: "mod-cta", attr: { type: "button" } });
     this.saveButton.disabled = this.source === "image" && !this.selectedImagePath;
     this.saveButton.addEventListener("click", () => void this.save());
   }
@@ -1584,12 +1587,12 @@ export class ProjectCoverEditorModal extends Modal {
   }
 
   private renderIconPanel(parent: HTMLElement): void {
-    const search = parent.createEl("input", { cls: "sws-project-icon-search", attr: { type: "search", placeholder: "搜索图标或输入中文分类…", "aria-label": "搜索项目图标" } });
+    const search = parent.createEl("input", { cls: "sws-project-icon-search", attr: { type: "search", placeholder: t('projects.searchIconsPlaceholder'), "aria-label": t('projects.searchIcons') } });
     search.value = this.query;
-    const categories = parent.createDiv({ cls: "sws-project-icon-categories", attr: { role: "group", "aria-label": "图标分类" } });
-    PROJECT_ICON_CATEGORIES.forEach(({ key, label }) => {
+    const categories = parent.createDiv({ cls: "sws-project-icon-categories", attr: { role: "group", "aria-label": t('projects.iconCategories') } });
+    PROJECT_ICON_CATEGORIES.forEach(({ key }) => {
       categories.createEl("button", {
-        text: label,
+        text: t(`projects.iconCategory.${key}`),
         cls: key === this.iconCategory ? "is-active" : "",
         attr: { type: "button", "aria-pressed": String(key === this.iconCategory) }
       }).addEventListener("click", () => {
@@ -1606,14 +1609,19 @@ export class ProjectCoverEditorModal extends Modal {
       browser.empty();
       const all = filterProjectIconIds(iconIds, this.iconCategory, this.query);
       browser.createDiv({
-        text: this.query ? `搜索结果 ${all.length} 个` : `${PROJECT_ICON_CATEGORIES.find((category) => category.key === this.iconCategory)?.label ?? "图标"} · ${all.length} 个`,
+        text: this.query
+          ? t("projects.iconResults", { count: all.length })
+          : t("projects.iconsInCategory", {
+            category: t(`projects.iconCategory.${this.iconCategory}`),
+            count: all.length,
+          }),
         cls: "sws-project-icon-result-count"
       });
       const grid = browser.createDiv("sws-project-icon-grid");
       const selectedId = iconIds.includes(this.selectedIcon) ? this.selectedIcon
         : iconIds.find(id => projectIconName(id) === projectIconName(this.selectedIcon));
       all.slice(0, this.limit).forEach((id) => {
-        const button = grid.createEl("button", { cls: id === selectedId ? "is-active" : "", attr: { type: "button", "data-icon-id": id, title: id, "aria-label": `选择图标 ${id}`, "aria-pressed": String(id === selectedId) } });
+        const button = grid.createEl("button", { cls: id === selectedId ? "is-active" : "", attr: { type: "button", "data-icon-id": id, title: id, "aria-label": t("projects.selectIcon", { id }), "aria-pressed": String(id === selectedId) } });
         setIcon(button, id);
         button.addEventListener("click", () => {
           if (button.getAttribute("aria-pressed") === "true") return;
@@ -1627,17 +1635,18 @@ export class ProjectCoverEditorModal extends Modal {
           this.updateSaveState();
         });
       });
-      if (!all.length) grid.createDiv({ text: "没有匹配图标。", cls: "smart-homepage-empty" });
-      if (all.length > this.limit) browser.createEl("button", { text: `再显示 ${Math.min(120, all.length - this.limit)} 个`, cls: "sws-project-icon-more", attr: { type: "button" } })
+      if (!all.length) grid.createDiv({ text: t('projects.noIcons'), cls: "smart-homepage-empty" });
+      if (all.length > this.limit) browser.createEl("button", { text: t("projects.moreIcons", { count: Math.min(120, all.length - this.limit) }), cls: "sws-project-icon-more", attr: { type: "button" } })
         .addEventListener("click", () => { this.limit += 120; draw(); });
     };
     search.addEventListener("input", () => { this.query = search.value.trim(); this.iconQuery = this.query; this.limit = 120; draw(); });
     draw();
     const toneSection = parent.createDiv("sws-project-cover-tone-section");
-    toneSection.createEl("h3", { text: "底色" });
+    toneSection.createEl("h3", { text: t('projects.tone') });
     const tones = toneSection.createDiv("sws-project-cover-tone-grid");
-    PROJECT_COVER_TONES.forEach(({ key, label }) => {
-      const button = tones.createEl("button", { cls: `sws-project-cover-tone is-${key}${key === this.selectedTone ? " is-active" : ""}`, attr: { type: "button", "data-tone-key": key, "aria-label": `底色：${label}`, "aria-pressed": String(key === this.selectedTone), title: label } });
+    PROJECT_COVER_TONES.forEach(({ key }) => {
+      const label = t(`projects.coverTone.${key}`);
+      const button = tones.createEl("button", { cls: `sws-project-cover-tone is-${key}${key === this.selectedTone ? " is-active" : ""}`, attr: { type: "button", "data-tone-key": key, "aria-label": t("projects.toneLabel", { label }), "aria-pressed": String(key === this.selectedTone), title: label } });
       button.createSpan({ cls: "sws-project-cover-tone-swatch", attr: { "aria-hidden": "true" } });
       button.createSpan({ text: label });
       button.addEventListener("click", () => {
@@ -1653,7 +1662,7 @@ export class ProjectCoverEditorModal extends Modal {
   }
 
   private renderImagePanel(parent: HTMLElement): void {
-    const search = parent.createEl("input", { cls: "sws-project-icon-search", attr: { type: "search", placeholder: "搜索库内图片…", "aria-label": "搜索库内图片" } });
+    const search = parent.createEl("input", { cls: "sws-project-icon-search", attr: { type: "search", placeholder: t('projects.searchImagesPlaceholder'), "aria-label": t('projects.searchImages') } });
     search.value = this.query;
     const browser = parent.createDiv("sws-project-image-browser");
     const getImageFiles = (): TFile[] => this.imageFiles ??= this.app.vault.getFiles()
@@ -1680,8 +1689,8 @@ export class ProjectCoverEditorModal extends Modal {
           if (previous !== file.path) this.updateSaveState();
         });
       });
-      if (!all.length) grid.createDiv({ text: "没有匹配的库内图片。", cls: "smart-homepage-empty" });
-      if (all.length > this.limit) browser.createEl("button", { text: "加载更多", cls: "sws-project-icon-more", attr: { type: "button" } })
+      if (!all.length) grid.createDiv({ text: t('projects.noImages'), cls: "smart-homepage-empty" });
+      if (all.length > this.limit) browser.createEl("button", { text: t('projects.moreImages'), cls: "sws-project-icon-more", attr: { type: "button" } })
         .addEventListener("click", () => { this.limit += 120; draw(); });
     };
     search.addEventListener("input", () => { this.query = search.value.trim(); this.imageQuery = this.query; this.limit = 120; draw(); });

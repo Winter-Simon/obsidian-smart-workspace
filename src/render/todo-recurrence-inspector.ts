@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { normalizeRecurrenceDraft, recurrenceSummary, type RecurrenceRule } from '../data/recurrence';
@@ -13,7 +14,7 @@ interface RecurrenceInspectorOptions {
   now?: () => Date;
 }
 
-const modes = [['daily', '每天'], ['interval-days', '按间隔'], ['weekly', '每周']] as const;
+const modes = [['daily', 'recurrence.daily'], ['interval-days', 'recurrence.interval'], ['weekly', 'recurrence.weekly']] as const;
 let nextPanelId = 0;
 
 /** A row and an inline editor inside the existing Inspector, never a second rail. */
@@ -37,7 +38,7 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
   };
   const root = create(parent, 'div', 'sws-p3-recurrence');
   const row = create(root, 'div', 'sws-p3-property sws-p3-recurrence-row');
-  fillInspectorHeading(create(row, 'span'), '重复', 'repeat');
+  fillInspectorHeading(create(row, 'span'), t('recurrence.heading'), 'repeat');
   const toggle = makeButton(row, 'sws-p3-recurrence-trigger');
   const toggleLabel = create(toggle, 'span', 'sws-p3-recurrence-value');
   const status = create(root, 'span', 'sws-p3-recurrence-status');
@@ -55,11 +56,11 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
     const info = options.read();
     root.hidden = !info;
     if (!info) closeEditor(false);
-    const summary = info?.rule ? recurrenceSummary(info.rule) : '不重复';
-    toggleLabel.textContent = busy ? '保存中…' : summary;
-    toggle.setAttribute('aria-label', busy ? '重复：保存中' :
-      info?.nextDate ? `重复：${summary}，下次 ${info.nextDate}` : `重复：${summary}`);
-    toggle.title = !busy && info?.nextDate ? `下次：${info.nextDate}` : '';
+    const summary = info?.rule ? recurrenceSummary(info.rule) : t('recurrence.none');
+    toggleLabel.textContent = busy ? t('recurrence.saving') : summary;
+    toggle.setAttribute('aria-label', busy ? t('recurrence.savingDescription') :
+      info?.nextDate ? t('recurrence.describeNext', { summary, date: info.nextDate }) : t('recurrence.describe', { summary }));
+    toggle.title = !busy && info?.nextDate ? t('recurrence.next', { date: info.nextDate }) : '';
     return info;
   }
 
@@ -90,7 +91,7 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
     const fields = create(panel, 'fieldset', 'sws-p3-recurrence-fields');
     const modeGroup = create(fields, 'div', 'sws-p3-recurrence-modes');
     modeGroup.setAttribute('role', 'radiogroup');
-    modeGroup.setAttribute('aria-label', '重复方式');
+    modeGroup.setAttribute('aria-label', t('recurrence.mode'));
     let selectedMode: HTMLInputElement | undefined;
     for (const [value, label] of modes) {
       const option = create(modeGroup, 'label');
@@ -98,27 +99,29 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
       radio.type = 'radio'; radio.name = reveal.id; radio.value = value;
       radio.checked = draft.kind === value;
       if (radio.checked) selectedMode = radio;
-      create(option, 'span', '', label);
+      create(option, 'span', '', t(label));
       radio.addEventListener('change', () => { if (radio.checked) { draft.kind = value; syncMode(); } });
     }
 
     const intervalRow = create(fields, 'label', 'sws-p3-property sws-p3-recurrence-field');
-    create(intervalRow, 'span', '', '重复间隔');
+    create(intervalRow, 'span', '', t('recurrence.intervalLabel'));
     const intervalValue = create(intervalRow, 'span', 'sws-p3-recurrence-interval');
     const interval = create(intervalValue, 'input');
     interval.type = 'number'; interval.min = '1'; interval.max = '3660'; interval.step = '1';
-    interval.value = String(draft.interval); interval.setAttribute('aria-label', '重复间隔');
+    interval.value = String(draft.interval); interval.setAttribute('aria-label', t('recurrence.intervalLabel'));
     interval.addEventListener('input', () => { draft.interval = Number(interval.value); });
     const unit = create(intervalValue, 'span');
 
     const weekRow = create(fields, 'div', 'sws-p3-recurrence-week-row');
-    create(weekRow, 'span', 'sws-p3-recurrence-week-label', '重复星期');
+    create(weekRow, 'span', 'sws-p3-recurrence-week-label', t('recurrence.weekdays'));
     const weekdays = create(weekRow, 'div', 'sws-p3-recurrence-weekdays');
-    weekdays.setAttribute('role', 'group'); weekdays.setAttribute('aria-label', '重复星期');
-    ['一', '二', '三', '四', '五', '六', '日'].forEach((label, index) => {
+    weekdays.setAttribute('role', 'group'); weekdays.setAttribute('aria-label', t('recurrence.weekdays'));
+    const weekdayKeys = ['planner.monday', 'planner.tuesday', 'planner.wednesday', 'planner.thursday', 'planner.friday', 'planner.saturday', 'planner.sunday'] as const;
+    weekdayKeys.forEach((key, index) => {
+      const label = t(key);
       const day = index + 1;
       const button = makeButton(weekdays, '', label);
-      button.setAttribute('aria-label', `星期${label}`);
+      button.setAttribute('aria-label', label);
       button.setAttribute('aria-pressed', String(draft.weekdays.includes(day)));
       button.addEventListener('click', () => {
         const selected = draft.weekdays.includes(day);
@@ -128,7 +131,7 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
     });
     function syncMode() {
       intervalRow.hidden = draft.kind !== 'interval-days' && draft.kind !== 'weekly';
-      unit.textContent = draft.kind === 'weekly' ? '周' : '天';
+      unit.textContent = draft.kind === 'weekly' ? t('recurrence.weekUnit') : t('recurrence.dayUnit');
       weekRow.hidden = draft.kind !== 'weekly';
     }
     syncMode();
@@ -143,8 +146,8 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
       button.setAttribute('aria-haspopup', 'dialog');
       const paint = () => {
         const date = readDate();
-        caption.textContent = date ?? '长期';
-        button.setAttribute('aria-label', `${label}：${caption.textContent}`);
+        caption.textContent = date ?? t('recurrence.indefinite');
+        button.setAttribute('aria-label', `${label}: ${caption.textContent}`);
         button.classList.toggle('is-unset', !date);
       };
       button.addEventListener('click', () => {
@@ -155,24 +158,24 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
       });
       paint();
     };
-    addDate('开始日期', () => draft.activeFrom ?? draft.anchorDate, date => {
+    addDate(t('recurrence.startDate'), () => draft.activeFrom ?? draft.anchorDate, date => {
       if (date) { draft.activeFrom = date; draft.anchorDate = date; }
     }, false);
-    addDate('结束日期', () => draft.activeUntil ?? null, date => { draft.activeUntil = date ?? undefined; }, '设为长期');
+    addDate(t('recurrence.endDate'), () => draft.activeUntil ?? null, date => { draft.activeUntil = date ?? undefined; }, t('recurrence.clearEnd'));
 
     const feedback = create(panel, 'p', 'sws-p3-recurrence-feedback');
     feedback.setAttribute('role', 'alert');
     const actions = create(panel, 'div', 'sws-p3-recurrence-actions');
-    const stop = info.rule ? makeButton(actions, 'sws-p3-recurrence-stop', '停止重复') : null;
-    const cancel = actionIcon(actions, '取消', 'x');
-    const save = actionIcon(actions, '保存重复', 'check');
+    const stop = info.rule ? makeButton(actions, 'sws-p3-recurrence-stop', t('recurrence.stop')) : null;
+    const cancel = actionIcon(actions, t('create.cancel'), 'x');
+    const save = actionIcon(actions, t('recurrence.save'), 'check');
     cancel.addEventListener('click', () => closeEditor());
     const submit = async (trigger: HTMLButtonElement, readRule: () => RecurrenceRule | null) => {
       if (busy || disposed) return;
       feedback.textContent = '';
       let rule: RecurrenceRule | null;
       const showError = (error: unknown) => {
-        feedback.textContent = error instanceof Error ? error.message : '重复规则保存失败';
+        feedback.textContent = error instanceof Error ? error.message : t('recurrence.failed');
       };
       try { rule = readRule(); }
       catch (error) { showError(error); return; }
@@ -181,11 +184,11 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
       const restoreFocus = panel.contains(doc.activeElement);
       closeEditor(restoreFocus);
       toggle.setAttribute('aria-disabled', 'true');
-      status.textContent = '正在保存重复设置';
+      status.textContent = t('recurrence.saving');
       refresh();
       try {
         await options.save(rule, info.revision);
-        if (!disposed) status.textContent = '重复设置已保存';
+        if (!disposed) status.textContent = t('recurrence.saved');
       } catch (error) {
         if (!disposed && !root.hidden) {
           setExpanded(true);

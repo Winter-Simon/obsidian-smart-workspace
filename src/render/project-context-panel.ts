@@ -1,18 +1,19 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { Component, MarkdownRenderer, Notice, SuggestModal, getFrontMatterInfo, setIcon, type App, type TFile } from 'obsidian';
-import { checkTarget } from '../data/project-context-files';
+import { checkTarget, contextFilename } from '../data/project-context-files';
 import type { ProjectContextStore } from '../data/project-context-store';
 import type { ProjectItem } from '../data/projects';
 import { bindContextTitle } from './project-context-title';
 import { bindContextEditor } from './project-context-editor';
 import { recoverableContextDrafts, watchContextDrafts, forgetContextDraft } from '../data/project-context-drafts';
 import { bindContextWidth } from './project-context-width';
+import { t } from '../i18n/messages';
 
 class NotePicker extends SuggestModal<TFile> {
   private candidates:TFile[];
   constructor(app:App,project:TFile,private choose:(file:TFile)=>void) {
     super(app);
-    this.setPlaceholder('选择要关联的笔记，不改正文');
+    this.setPlaceholder(t('projectNotes.picker'));
     this.candidates=app.vault.getMarkdownFiles().filter(f=>{
       const fm=app.metadataCache.getFileCache(f)?.frontmatter;
       return f!==project && !fm?.['项目类型'] && fm?.['sw-project-context']===undefined &&
@@ -28,12 +29,12 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
   prefs:{collapsed:boolean;width:number},persist:()=>void=()=>{}){
   const canWrite=()=>typeof writeAccess==='boolean'?writeAccess:writeAccess();
   const layout=main.createDiv('sws-context-layout');
-  const rail=layout.createEl('aside',{cls:'sws-context-rail',attr:{'data-sw063':'context','aria-label':'项目上下文'}});
+  const rail=layout.createEl('aside',{cls:'sws-context-rail',attr:{'data-sw063':'context','aria-label':t('projectNotes.region')}});
   const body=rail.createDiv('sws-context-body');
   const head=body.createDiv('sws-context-head');
   const heading=head.createEl('h3',{cls:'sws-context-title'});
   const edit = head.createEl('button', {cls:'sws-context-tool', attr:{
-    type:'button', 'data-sw063':'open', 'aria-label':'打开笔记', title:'打开笔记编辑',
+    type:'button', 'data-sw063':'open', 'aria-label':t('projectNotes.open'), title:t('projectNotes.edit'),
   }});
   setIcon(edit,'pencil');
   edit.hidden = true;
@@ -44,7 +45,7 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
   });
   const toggle=rail.createEl('button',{cls:'sws-context-toggle',attr:{type:'button','data-sw063':'toggle'}});
   const content=body.createDiv('sws-context-content');
-  const splitter=rail.createDiv({cls:'sws-context-splitter',attr:{'aria-label':'调整上下文宽度','data-sw063':'splitter'}});
+  const splitter=rail.createDiv({cls:'sws-context-splitter',attr:{'aria-label':t('projectNotes.resize'),'data-sw063':'splitter'}});
   const workbench=layout.createDiv('sws-context-workbench');
   const cancelResize=bindContextWidth(splitter,layout,rail,()=>prefs.width,w=>{prefs.width=w;persist();});
   let disposed = false, active = true, dirty = true, generation = 0, busy = false;
@@ -52,17 +53,22 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     const files=store.index.files(id);
     return files.length===1?files[0]:undefined;
   },()=>!disposed && canWrite() && store.canRenameNote(),
-    (file,path,name)=>store.renameNote(project.file,id,file,path,name,canWrite));
+    (file,path,name)=>store.renameNote(project.file,id,file,path,name,canWrite), () => project.file.basename, file => {
+      const directory = project.file.path.slice(0, project.file.path.lastIndexOf('/') + 1);
+      const defaultNote = directory + contextFilename(project.file.basename);
+      const legacyDefault = directory + contextFilename('上下文');
+      return file.path === defaultNote || file.path === legacyDefault ? project.file.basename : file.basename;
+    });
   const recovery=body.createDiv({cls:'sws-context-recovery'});
   function paintDrafts(){
     recovery.empty();
     for(const d of recoverableContextDrafts(app,id)){
       const details=recovery.createEl('details');
-      details.createEl('summary',{text:'取回草稿',attr:{'data-sw065':'context-recover'}});
+      details.createEl('summary',{text:t('projectNotes.recover'),attr:{'data-sw065':'context-recover'}});
       details.createEl('small',{text:d.path});
-      const field=details.createEl('textarea',{attr:{'aria-label':'未确认保存的 Markdown','data-sw065':'context-draft'}});
+      const field=details.createEl('textarea',{attr:{'aria-label':t('projectNotes.unsaved'),'data-sw065':'context-draft'}});
       field.readOnly=true;field.value=d.text;
-      const discard=details.createEl('button',{text:'移除这份草稿',attr:{type:'button'}});
+      const discard=details.createEl('button',{text:t('projectNotes.discard'),attr:{type:'button'}});
       discard.addEventListener('click',()=>forgetContextDraft(app,id,d.token));
     }
   }
@@ -94,9 +100,9 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     const stage = createDetachedEl(content.ownerDocument, 'div');
     let nextEditor:ReturnType<typeof bindContextEditor>|undefined;
     let scope:Component | undefined;
-    if (state === 'conflict') stage.createDiv({cls:'sws-context-hint',text:'关联了多篇笔记，请只保留一篇。'});
+    if (state === 'conflict') stage.createDiv({cls:'sws-context-hint',text:t('projectNotes.conflict')});
     else if (!files.length) {
-      stage.createDiv({cls:'sws-context-hint', text:store.ready?'尚未关联笔记':'正在查找笔记…'});
+      stage.createDiv({cls:'sws-context-hint', text:t(store.ready ? 'projectNotes.unlinked' : 'projectNotes.searching')});
       if (canWrite() && store.ready) {
         const actions = stage.createDiv('sws-context-actions');
         const action = (key:string,label:string,name:string,icon:string,fn:()=>void) => {
@@ -105,8 +111,8 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
           el.createSpan({text:label}); el.disabled = busy;
           el.addEventListener('click',fn);
         };
-        action('link','选择已有笔记','关联已有笔记','file-text',()=>new NotePicker(app,project.file,f=>void save(f)).open());
-        action('create','新建','新建上下文笔记','plus',()=>void save());
+        action('link',t('projectNotes.choose'),t('projectNotes.link'),'file-text',()=>new NotePicker(app,project.file,f=>void save(f)).open());
+        action('create',t('projectNotes.create'),t('projectNotes.createLabel'),'plus',()=>void save());
       }
     } else {
       const file = files[0], path = file.path;
@@ -122,7 +128,7 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
         scope = pending = new Component(); scope.load();
         const body = text.slice(getFrontMatterInfo(text).contentStart);
         if(body.trim())await MarkdownRenderer.render(app,body,host,path,scope);
-        else host.setText('暂无正文。');
+        else host.setText(t('projectNotes.empty'));
         if(version===generation && canWrite() && store.bodyWritable()){
           nextEditor=bindContextEditor({hold:()=>store.hold(),app,id,host,content,raw:text,start:text.length-body.length,file,path,projectPath:project.file.path,
             allowed:()=>store.index.files(id).length===1 && store.index.owner(file)===id && file.path===path && !disposed && active && !prefs.collapsed && canWrite() && store.bodyWritable(),
@@ -132,7 +138,7 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
         }
       } catch(e) {
         if(version!==generation)return;
-        scope?.unload();scope=pending=undefined;host.setText('读取上下文失败：'+String(e));
+        scope?.unload();scope=pending=undefined;host.setText(t('projectNotes.readError',{error:String(e)}));
       }
     }
     if(version!==generation || editor?.occupied){
@@ -154,7 +160,7 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     splitter.hidden=prefs.collapsed;
     toggle.empty();
     setIcon(toggle,prefs.collapsed?'chevron-right':'chevron-left');
-    toggle.title = prefs.collapsed?'展开上下文':'收起上下文';
+    toggle.title = t(prefs.collapsed ? 'projectNotes.expand' : 'projectNotes.collapse');
     toggle.setAttribute('aria-label',toggle.title);
     toggle.setAttribute('aria-expanded',String(!prefs.collapsed));if(!prefs.collapsed)void refresh();
   };

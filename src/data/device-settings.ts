@@ -42,7 +42,7 @@ export const FOCUS_HOST_SETTING_KEYS = [
   'focusFloatEnabled', 'focusFloatTopmost', 'focusFloatRememberPosition', 'focusFloatPosition',
   'focusFloatDensity', 'focusFloatDefaultDensity', 'focusFloatLastMiniDensity', 'focusFloatDockSide',
   'focusDisplayGlyph', 'focusFontDisplay', 'focusFontCjk', 'focusFontLatin',
-  'focusOrbSize', 'focusOrbFollowTheme', 'focusOrbAppearance', 'focusCompactWidth', 'focusSidebarHeight', 'focusFontNumeric',
+  'focusIconMode', 'focusIconImage', 'focusOrbSize', 'focusOrbFollowTheme', 'focusOrbAppearance', 'focusCompactWidth', 'focusSidebarHeight', 'focusFontNumeric',
 ] as const;
 
 /** Read/merge inside the same device write queue. Only named Host preferences

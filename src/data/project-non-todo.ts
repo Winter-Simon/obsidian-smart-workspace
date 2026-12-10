@@ -10,7 +10,6 @@ import { dateOnlyOrdinal, formatDate } from '../utils/date';
 import { projectDeadlineChangedEvent } from './project-structural-history';
 import { sharedMachineJournalEnabled } from './machine-sync-store';
 import { buildProjectUpdateFrontmatter, type ProjectCreateDraft } from './project-create';
-import { updateProjectProperties } from './projects';
 import { serializeOwnerWrite } from '../utils/serialized-write';
 import * as storage from './project-storage';
 

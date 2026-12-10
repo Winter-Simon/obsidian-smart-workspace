@@ -1,3 +1,4 @@
+import { t } from "../i18n/messages";
 import {
   computeDeskTrendScale,
   computeNiceMetricScale,
@@ -68,8 +69,8 @@ export function drawDeskChart(
     attr: {
       tabindex: '0',
       role: 'slider',
-      'aria-label': records ? '逐日记录，点击固定读数，右键编辑'
-        : selection ? '逐日统计，左右键查看，回车查看明细' : '逐日统计，左右键查看',
+      'aria-label': records ? t("chart.recordsLabel")
+        : selection ? t("chart.selectLabel") : t("chart.trendLabel"),
       'aria-valuemin': '1',
       'aria-valuemax': String(span),
     },
@@ -100,14 +101,17 @@ export function drawDeskChart(
     w = measuredWidth;
     h = measuredHeight;
     font = nextFont ?? (parseFloat(plot.ownerDocument.defaultView?.getComputedStyle(plot).fontSize ?? '') || 13);
-    left = Math.max(34, ...ticks.map(tick => tick.text.length * font * .65 + 13));
+    // Statistics compares two metrics in the same plot. Reserve the tick gutter
+    // before either series is measured so switching metrics keeps the axes aligned.
+    left = selection ? Math.ceil(font * 4.8) + 13
+      : Math.max(34, ...ticks.map(tick => tick.text.length * font * .65 + 13));
     right = w - Math.max(24, Math.ceil(font * 1.9));
     top = Math.ceil(font * (target !== null ? 2.3 : 1.45));
     bottom = h - Math.ceil(font * (scale?.targetDirection === 'below' ? 3.45 : 2.05));
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.replaceChildren();
     bars.clear();
-    if (selection && unit) label(left - 8, font * .9, unit, 'end');
+    if (selection && unit) label(0, font * .9, unit, 'start');
     for (const tick of ticks) {
       line(left, y(tick.value), right, y(tick.value), 'grid');
       label(left - 8, y(tick.value) + font * .34, tick.text, 'end');
@@ -115,9 +119,9 @@ export function drawDeskChart(
     if (!scale) {
       line(left, bottom, right, bottom, 'date-axis');
       label((left + right) / 2, (top + bottom) / 2,
-        records ? '这段日期没有记录' : '这段日期暂无统计结果', 'middle', 'empty-label');
+        records ? t("chart.noRecords") : t("chart.noStatistics"), 'middle', 'empty-label');
     } else if (target !== null) {
-      const text = '目标 ' + Number(target.toPrecision(12));
+      const text = t('chart.target', { value: Number(target.toPrecision(12)) });
       if (scale.targetOnScale) {
         line(left, y(target), right, y(target), 'goal');
         label(right, y(target) - 10, text, 'end', 'goal-label');
@@ -221,7 +225,7 @@ export function drawDeskChart(
   }
   let current = selectedIndex();
   const info = (i: number) => days[i] + ' · ' + (vals[i] === null
-    ? (records ? '未记录' : '暂无结果') : Number(vals[i].toFixed(2)) + (unit ? ' ' + unit : ''));
+    ? (records ? t("chart.notRecorded") : t("chart.noResult")) : Number(vals[i].toFixed(2)) + (unit ? ' ' + unit : ''));
   const restore = () => {
     current = selectedIndex();
     tip.hidden = true;

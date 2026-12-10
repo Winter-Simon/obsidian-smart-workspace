@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 export const DEFAULT_FOCUS_DISPLAY_GLYPH = "🍅";
 export const DEFAULT_FOCUS_DISPLAY_FONT = '"霞鹭文楷", "LXGW WenKai", "霞鹜文楷", STKaiti, KaiTi, serif';
 export const DEFAULT_FOCUS_CJK_FONT = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
@@ -11,6 +12,16 @@ export interface FocusSingleFontPreset {
 }
 
 /** The former CJK preference is now the single body face across every Focus surface. */
+const focusFontLabelKeys = {
+  modern: 'settings.modernFont', wenkai: 'settings.wenkaiFont', academic: 'settings.academicFont',
+  system: 'settings.systemFont', calibri: 'settings.calibriFont',
+} as const;
+
+export function focusFontPresetLabel(preset: FocusSingleFontPreset): string {
+  const key = focusFontLabelKeys[preset.id as keyof typeof focusFontLabelKeys];
+  return key ? t(key) : preset.label;
+}
+
 export const FOCUS_BODY_FONT_PRESETS: readonly FocusSingleFontPreset[] = [
   { id: "modern", label: "现代无衬线（默认）", family: DEFAULT_FOCUS_CJK_FONT },
   { id: "wenkai", label: "霞鹜文楷 / LXGW WenKai", family: '"LXGW WenKai", "霞鹜文楷", STKaiti, KaiTi, serif' },
@@ -64,7 +75,7 @@ export const FOCUS_FONT_PRESETS: readonly FocusFontPreset[] = [
   },
   {
     id: "academic",
-    label: "学术宋体",
+    label: t('settings.academicFont'),
     description: "中文使用思源/宋体，英文使用经典衬线体",
     display: '"Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif',
     cjk: '"Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif',

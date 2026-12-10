@@ -33,6 +33,8 @@ import { mountInspectorSmartFocus, type SmartFocusDefaults } from './smart-focus
 import { formatFocusDuration } from '../focus/time-projection';
 import { mountTodoInlineQuantity, type TodoInlineQuantityState } from './todo-inline-quantity';
 import type { SmartHomepageSettings } from '../settings/model';
+import { t } from '../i18n/messages';
+import { uiDate } from '../i18n/language';
 
 function isReminderPatch(request: TodoRequest): request is Extract<TodoRequest, { kind: 'patch' }> & { patch: { reminderAt: string } } {
   return request.kind === 'patch' && typeof request.patch.reminderAt === 'string' && Object.keys(request.patch).length === 1;
@@ -137,7 +139,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   const doc = parent.ownerDocument, win = doc.defaultView!;
   const projectScopeId = options.projectScope?.projectId ?? null;
   const projectScoped = projectScopeId !== null;
-  const projectLabel = options.projectScope?.name ?? '项目';
+  const projectLabel = options.projectScope?.name ?? t('focus.projectSource');
   const ui = options.presenter ?? new TodoWorkspacePresenter(runtime, { ...(options.now ? { now: options.now } : {}), ...(options.retryDelays ? { retryDelays: options.retryDelays } : {}) });
   // Only a runtime with the SW-003 canonical Project port can enable the
   // identity-preserving restore command by default. Never start a second writer.
@@ -166,7 +168,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   // The Project page owns its own dossier heading and the collapsible overview
   // bar, so the embedded workbench must not repeat a second page title.
   if (projectScoped) header.hidden = true;
-  if (!options.inheritedShell && !projectScoped) button(header, '重新读取已确认任务', () => { void runtime.refresh().catch(() => {}); }, 'refresh-cw');
+  if (!options.inheritedShell && !projectScoped) button(header, t('tasks.reload'), () => { void runtime.refresh().catch(() => {}); }, 'refresh-cw');
   const { form, input, errorFeedback: errors } = createTodayCapture(main);
   type QuantityIcon = SmartHomepageSettings['quantityTodoIcon'];
   const quantityIconNames: Record<QuantityIcon, string> = {
@@ -203,11 +205,11 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     undoTimer = undefined; undoAction = null; undoValidity = null; undoBusy = false;
     undoButton.disabled = false; undoButton.hidden = true; refreshUndoHost();
   };
-  const undoButton = button(undoHost, '撤销最近删除', () => {
+  const undoButton = button(undoHost, t('tasks.undoRecent'), () => {
     if (!undoAction || undoBusy) return;
-    undoBusy = true; undoButton.disabled = true; undoButton.title = '正在撤销…';
+    undoBusy = true; undoButton.disabled = true; undoButton.title = t('tasks.undoing');
     void undoAction().then(dismissUndo).catch(() => {
-      undoBusy = false; undoButton.disabled = false; undoButton.title = '撤销失败，点击重试';
+      undoBusy = false; undoButton.disabled = false; undoButton.title = t('tasks.undoFailed');
     });
   }, 'undo-2');
   undoButton.classList.add('sws-p3-undo-button');
@@ -215,16 +217,16 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   const showUndo = (action: () => Promise<unknown>, isValid?: () => boolean) => {
     if (undoTimer !== undefined) win.clearTimeout(undoTimer);
     undoAction = action; undoValidity = isValid ?? null; undoBusy = false; undoButton.disabled = false;
-    undoButton.hidden = false; undoButton.title = '撤销删除'; refreshUndoHost();
+    undoButton.hidden = false; undoButton.title = t('tasks.undoDelete'); refreshUndoHost();
     undoTimer = win.setTimeout(() => { if (!undoBusy) dismissUndo(); }, 8000);
   };
   const list = element('div', main, 'sws-r1-today-list sws-p3-today-list');
   const empty = element('div', list, 'sws-r1-today-empty', projectScoped
-    ? `${projectLabel}还没有任务。从上方新建一项。`
-    : '还没有今日任务。从上方新建一项，开始今天的工作。');
+    ? t('tasks.emptyProject', { project: projectLabel })
+    : t('tasks.noToday'));
   const groupHeadingElement = element('div', list, 'sws-r1-today-group-heading');
   groupHeading = groupHeadingElement;
-  element('span', groupHeadingElement, '', '待办');
+  element('span', groupHeadingElement, '', t('tasks.heading'));
   const groupCount = element('span', groupHeadingElement, 'sws-r1-today-group-count');
   groupHeadingElement.append(undoHost);
   const activeList = element('div', list, 'sws-r1-today-group sws-p3-active');
@@ -242,7 +244,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   const completeSummary = element('summary', complete);
   const completeChevron = element('span', completeSummary, 'sws-p3-completed-chevron');
   completeChevron.setAttribute('aria-hidden', 'true'); setIcon(completeChevron, 'chevron-right');
-  const completeCaption = element('span', completeSummary, '', '已完成');
+  const completeCaption = element('span', completeSummary, '', t('tasks.completed'));
   const completeLabel = element('span', completeSummary, 'sws-p3-completed-count', '0');
   const completeList = element('div', complete, 'sws-r1-today-group');
   const { split: splitter, inspector: aside } = createTodayInspectorPane(layout);
@@ -250,7 +252,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   aside.id = `sws-p3-sidebar-${++nextSidebarId}`;
   const rail = element('div', layout, 'sws-p3-sidebar-rail'); layout.insertBefore(rail, splitter); rail.append(splitter);
   const inspector = element('div', aside, 'sws-p3-task-inspector');
-  const inspectorEmpty = element('p', aside, 'sws-p3-inspector-empty', '选择待办以查看详情'); inspectorEmpty.hidden = true;
+  const inspectorEmpty = element('p', aside, 'sws-p3-inspector-empty', t('tasks.selectForDetails')); inspectorEmpty.hidden = true;
   const calendarSidebar = element('div', aside, 'sws-p3-calendar-sidebar'); calendarSidebar.hidden = true;
   const cards = new Map<string, ReturnType<typeof makeCard>>();
   const drags = new Map<HTMLElement, { signature: string; dispose(): void }>();
@@ -431,7 +433,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     }
     else render();
   };
-  const toggleSidebar = button(rail, '收起侧栏', collapseSidebar, 'chevron-right');
+  const toggleSidebar = button(rail, t('tasks.collapseSidebar'), collapseSidebar, 'chevron-right');
   toggleSidebar.className = 'sws-p3-sidebar-toggle';
   toggleSidebar.setAttribute('aria-controls', aside.id);
   let updateInspector: ((todo: Todo) => void) | null = null;
@@ -495,8 +497,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     root.classList.toggle('is-narrow-detail-exiting', detailExiting);
     main.inert = detailSurface;
     if (detailSurface) main.setAttribute('aria-hidden', 'true'); else main.removeAttribute('aria-hidden');
-    toggleSidebar.setAttribute('aria-label', detailOpen ? '返回待办列表' : '收起侧栏');
-    toggleSidebar.title = detailOpen ? '返回待办列表' : '收起侧栏';
+    toggleSidebar.setAttribute('aria-label', detailOpen ? t('tasks.backToList') : t('tasks.collapseSidebar'));
+    toggleSidebar.title = detailOpen ? t('tasks.backToList') : t('tasks.collapseSidebar');
     splitter.inert = detailSurface;
   }
   const updateResponsiveLayout = () => {
@@ -669,21 +671,21 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const popup = new Menu();
       if (child) {
         const node = child();
-        if (onRenameChild) popup.addItem(item => item.setTitle('重命名').setIcon('pencil').onClick(onRenameChild));
+        if (onRenameChild) popup.addItem(item => item.setTitle(t('tasks.rename')).setIcon('pencil').onClick(onRenameChild));
         if (onConvertChild && !node.children.length && !runtime.metricWritesDisabled) {
           const existing = Boolean(node.quantity || quantityMetric(node.todoId));
-          const label = existing && node.quantityHidden !== true ? '改为普通型'
-            : existing ? '恢复数量型' : '改为数量型';
+          const label = existing && node.quantityHidden !== true ? t('tasks.makeStandard')
+            : existing ? t('tasks.restoreQuantity') : t('tasks.makeQuantity');
           popup.addItem(item => item.setTitle(label).setIcon(activeQuantityIcon()).onClick(onConvertChild));
         }
-        popup.addItem(item => item.setTitle('删除子任务').setIcon('trash-2').onClick(() => confirmChildDelete(id, node)));
+        popup.addItem(item => item.setTitle(t('tasks.deleteChild')).setIcon('trash-2').onClick(() => confirmChildDelete(id, node)));
       } else {
         const current = ui.tasks().find(todo => todo.todoId === id);
         if ((calendarMode || projectScoped) && current && !current.completed) {
-          popup.addItem(item => item.setTitle(current.important ? '取消重要' : '设为重要').setIcon('flag').onClick(() => toggleImportance(id)));
-          if (!calendarMode && options.onFocus && !awaitingOccurrence(id)) popup.addItem(item => item.setTitle('开始专注').setIcon('play').onClick(() => options.onFocus?.(id)));
+          popup.addItem(item => item.setTitle(current.important ? t('tasks.unimportant') : t('tasks.important')).setIcon('flag').onClick(() => toggleImportance(id)));
+          if (!calendarMode && options.onFocus && !awaitingOccurrence(id)) popup.addItem(item => item.setTitle(t('focus.start')).setIcon('play').onClick(() => options.onFocus?.(id)));
         }
-        popup.addItem(item => item.setTitle('删除待办').setIcon('trash-2').onClick(() => {
+        popup.addItem(item => item.setTitle(t('tasks.delete')).setIcon('trash-2').onClick(() => {
           const task = ui.tasks().find(todo => todo.todoId === id);
           if (!task) return;
           void deletionConfirmation.confirm({ kind: 'task', title: task.title, childrenCount: descendantCount(task) })
@@ -834,7 +836,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     element('span', quantityCreate, 'sws-p3-type-slash', '/');
     const quantityCreateTarget = element('input', quantityCreate, 'sws-p3-quantity-target');
     quantityCreateTarget.type = 'number'; quantityCreateTarget.min = '0'; quantityCreateTarget.step = 'any';
-    quantityCreateTarget.placeholder = '0'; quantityCreateTarget.setAttribute('aria-label', '计划数量');
+    quantityCreateTarget.placeholder = '0'; quantityCreateTarget.setAttribute('aria-label', t('tasks.targetQuantity'));
     const quantityCreateUnit = element('input', quantityCreate, 'sws-p3-quantity-unit');
     const leaveDefinitionField = (event: PointerEvent) => {
       const active = doc.activeElement;
@@ -845,7 +847,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       field.addEventListener('blur', () => doc.removeEventListener('pointerdown', leaveDefinitionField, true));
     }
     quantityCreateUnit.type = 'text'; quantityCreateUnit.maxLength = 24;
-    quantityCreateUnit.setAttribute('aria-label', '单位');
+    quantityCreateUnit.setAttribute('aria-label', t('tasks.unit'));
     if (!isChild) quantityCreateUnit.placeholder = ' ';
     quantityCreateUnit.autocomplete = 'off';
     const typeNotice = element('div', noticeHost, 'sws-p3-type-notice');
@@ -888,7 +890,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         if (draft.generation === generation) draft.dirty = false;
         creating = false;
       } catch {
-        draft.error = '自动保存失败。修改后将重试。';
+        draft.error = t('tasks.autoSaveFailed');
       } finally {
         draft.saving = false;
         if (draft.dirty && draft.generation !== generation) scheduleQuantity(250);
@@ -922,8 +924,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       }
       quantityCreateTarget.readOnly = quantityCreateUnit.readOnly =
         Boolean(runtime.metricWritesDisabled || node.quantity && !metric);
-      if (!isChild) quantityCreateUnit.title = metric ? '修改单位只修正标签，不换算历史数值' :
-        node.quantity ? '旧版数量记录暂不支持修改单位' : '';
+      if (!isChild) quantityCreateUnit.title = metric ? t('tasks.unitHelp') :
+        node.quantity ? t('tasks.legacyUnit') : '';
       return numeric;
     };
     const cancelDraft = () => {
@@ -1244,13 +1246,12 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (!current) return;
       event.stopPropagation();
       editing = true;
-      const doc = title.ownerDocument as Document & { caretRangeFromPoint?(x: number, y: number): Range | null };
-      const caret = title.contains(target) ? doc.caretRangeFromPoint?.(event.clientX, event.clientY) : null;
-      const offset = caret && title.contains(caret.startContainer) ? caret.startOffset : current.title.length;
+      const caret = title.contains(target) ? title.ownerDocument.caretPositionFromPoint?.(event.clientX, event.clientY) : null;
+      const offset = caret && title.contains(caret.offsetNode) ? caret.offset : current.title.length;
       const titleStyle = win.getComputedStyle(title);
       const editor = element('input', row, 'sws-p3-inline-name');
       editor.type = 'text'; editor.maxLength = 500; editor.value = current.title;
-      editor.setAttribute('aria-label', '行内任务名称');
+      editor.setAttribute('aria-label', t('tasks.inlineName'));
       editor.style.fontFamily = titleStyle.fontFamily;
       editor.style.fontSize = titleStyle.fontSize;
       editor.style.fontWeight = titleStyle.fontWeight;
@@ -1280,7 +1281,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       editor.addEventListener('compositionend', () => { composingTitle = false; });
       editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.key === 'Process') return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.setSelectionRange(offset, offset);
     });
-    const focus = button(actions, '开始专注', () => options.onFocus?.(todo.todoId), 'play'); focus.classList.add('sws-r1-task-focus'); focus.disabled = !options.onFocus;
+    const focus = button(actions, t('focus.start'), () => options.onFocus?.(todo.todoId), 'play'); focus.classList.add('sws-r1-task-focus'); focus.disabled = !options.onFocus;
     const projectSchedule = projectScoped ? element('div', host, 'sws-p3-project-row-schedule') : null;
     projectSchedule?.setAttribute('data-sws-no-drag', '');
     const children = element('div', host, 'sws-p3-child-list'), patchChildren = childRows(children, todo.todoId, 0, true);
@@ -1340,7 +1341,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       } else { badge?.remove(); badge = null; }
       if (current.children.length) {
         if (!count) {
-          count = button(row, '展开子任务', toggleChildren);
+          count = button(row, t('tasks.expandChildren'), toggleChildren);
           count.className = 'sws-r1-card-subcount'; row.insertBefore(count, actions);
           const glyph = element('span', count, 'sws-r1-card-subcount-icon'); glyph.setAttribute('aria-hidden','true'); setIcon(glyph,'list-checks');
           const value = element('span', count, 'sws-r1-card-subcount-value');
@@ -1355,6 +1356,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       } else { count?.remove(); count = null; }
       const displayCompleted = current.completed && !timetable?.preview && !sharedBehavior.holdingCompletion;
       meta.hidden = !meta.children.length; focus.hidden = calendarMode || displayCompleted || waiting;
+      actions.classList.toggle('is-empty', focus.hidden && actions.childElementCount === 1);
       const expandable = !displayCompleted && !timetable?.preview && current.children.length > 0;
       const expandedHere = expandable && expanded.has(current.todoId);
       if (count) {
@@ -1367,11 +1369,11 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     } };
   }
   function descriptionEditor(host: HTMLElement, id: string, initial: string) {
-    const label = element('span', host, 'sws-p3-description-label', '描述');
+    const label = element('span', host, 'sws-p3-description-label', t('tasks.description'));
     label.setAttribute('aria-hidden', 'true');
     const control = element('textarea', host, options.inheritedShell ? 'sws-r1-today-note-input' : 'sws-r1-today-description-direct');
-    control.setAttribute('aria-label', '任务描述');
-    control.placeholder = '＋ 添加描述';
+    control.setAttribute('aria-label', t('tasks.descriptionAria'));
+    control.placeholder = t('tasks.addDescription');
     control.rows = 1;
     control.value = initial;
     const fit = win.CSS.supports('field-sizing', 'content') ? undefined : () => {
@@ -1392,8 +1394,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       void doc.fonts?.ready.then(fit);
     }
     const status = element('div', host, 'sws-r1-today-note-status'); status.setAttribute('aria-live', 'polite');
-    const retry = element('button', host, 'sws-r1-today-draft-retry', '重试未保存草稿');
-    retry.type = 'button'; retry.setAttribute('aria-label', '重试任务描述草稿');
+    const retry = element('button', host, 'sws-r1-today-draft-retry', t('tasks.retryDraft'));
+    retry.type = 'button'; retry.setAttribute('aria-label', t('tasks.retryDescription'));
     const syncDescription = () => {
       host.classList.toggle('has-description', control.value.length > 0);
       fit?.();
@@ -1408,7 +1410,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     return mountTaskEstimatePicker(wrap, {
       value: todo.estimatedMinutes,
       compactWithin: boundary,
-      formatTriggerLabel: minutes => minutes === null ? '＋ 估时' : `预计 ${formatFocusDuration(minutes * 60).replace(/ 0m$/, "").replace(/h/g," h").replace(/m/g," min")}`,
+      formatTriggerLabel: minutes => minutes === null ? t('tasks.addEstimate') : t('tasks.estimatedTime', { time: formatFocusDuration(minutes * 60).replace(/ 0m$/, '').replace(/h/g, ' h').replace(/m/g, ' min') }),
       onCommit: estimatedMinutes => submit(ui.send({
         kind: 'patch', todoId: todo.todoId, patch: { estimatedMinutes }
       })),
@@ -1419,32 +1421,32 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const body = element('div', inspector, 'sws-p3-task-details');
     bindTaskMenu(body, todo.todoId);
     const navigation = element('div', body, 'sws-p3-calendar-task-navigation');
-    const back = button(navigation, '返回日期详情', () => { ui.select(null); calendarSidebar.querySelector<HTMLElement>('button')?.focus(); }, 'arrow-left');
+    const back = button(navigation, t('tasks.backToDate'), () => { ui.select(null); calendarSidebar.querySelector<HTMLElement>('button')?.focus(); }, 'arrow-left');
     back.classList.add('sws-p3-calendar-task-back');
     const titleSummary = element('span', navigation, 'sws-p3-calendar-task-name');
     const titleRow = element('div', body, 'sws-p3-inspector-title-row');
     const taskTitle = element('textarea', titleRow, 'sws-p3-inspector-title');
     taskTitle.rows = 1; taskTitle.maxLength = 500;
-    taskTitle.setAttribute('aria-label', '任务名称');
+    taskTitle.setAttribute('aria-label', t('create.taskName'));
     const completionStatus = element('span', titleRow, 'sws-p3-inspector-completion-status');
     const completionIcon = element('span', completionStatus, 'sws-p3-inspector-completion-icon');
     completionIcon.setAttribute('aria-hidden', 'true');
     setIcon(completionIcon, 'check');
-    element('span', completionStatus, '', '已完成');
+    element('span', completionStatus, '', t('tasks.completed'));
     completionStatus.hidden = true;
     const importance = !calendarMode && !projectScoped
-      ? button(titleRow, '设为重要', () => toggleImportance(todo.todoId), 'star') : null;
+      ? button(titleRow, t('tasks.important'), () => toggleImportance(todo.todoId), 'star') : null;
     if (importance) importance.classList.add('sws-p3-inspector-importance');
     const typeSection = element('section', body, 'sws-p3-todo-type-section');
     const typeHeading = element('div', typeSection, 'sws-p3-type-heading');
-    fillInspectorHeading(element('span', typeHeading), '待办类型', 'list-todo');
-    const typeToggle = button(typeHeading, '切换为数量型待办', changeQuantityType);
+    fillInspectorHeading(element('span', typeHeading), t('tasks.type'), 'list-todo');
+    const typeToggle = button(typeHeading, t('tasks.makeQuantityTask'), changeQuantityType);
     typeToggle.classList.add('sws-p3-type-toggle');
     const typeIconHost = element('span', typeToggle, 'sws-p3-type-icon-host');
     typeIconHost.setAttribute('aria-hidden', 'true');
     const typeLabel = element('span', typeToggle);
     const progressRow = element('div', typeSection, 'sws-p3-quantity-progress');
-    element('span', progressRow, 'sws-p3-quantity-progress-label', '进度');
+    element('span', progressRow, 'sws-p3-quantity-progress-label', t('tasks.progress'));
     const quantityEditor = mountQuantityEditor(progressRow, typeSection, todo.todoId, todo, () => {
       const current = ui.tasks().find(task => task.todoId === todo.todoId);
       if (current) paintQuantityMetric(current);
@@ -1473,9 +1475,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const description = element('div', body, 'sws-p3-description-card');
     body.insertBefore(description, typeSection);
     const patchDescription = descriptionEditor(description, todo.todoId, todo.description);
-    const children = section(body, '子待办', 'list-todo');
+    const children = section(body, t('tasks.children'), 'list-todo');
     children.classList.add('sws-p3-inspector-children');
-    const summary = children.querySelector('summary')!; summary.setAttribute('aria-label', '子待办分区'); let childrenManuallyChanged = false;
+    const summary = children.querySelector('summary')!; summary.setAttribute('aria-label', t('tasks.childrenSection')); let childrenManuallyChanged = false;
     const childChevron = summary.querySelector<HTMLElement>('.sws-r1-today-section-chevron')!;
     const childCount = element('span', summary, 'sws-p3-child-progress');
     summary.insertBefore(childCount, childChevron);
@@ -1496,11 +1498,11 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       lastNumeric = numeric;
       paintQuantityIcon(typeIconHost, numeric ? activeQuantityIcon() : 'check-square');
       typeToggle.classList.toggle('is-quantity', numeric);
-      typeLabel.textContent = numeric ? '数量型' : '普通';
+      typeLabel.textContent = numeric ? t('tasks.quantity') : t('tasks.standard');
       typeToggle.disabled = Boolean(runtime.metricWritesDisabled || !numeric && node.children.length);
-      const label = numeric ? '数量型，切换为普通待办' : existing ? '普通，恢复数量型待办' : '普通，切换为数量型待办';
+      const label = numeric ? t('tasks.switchToStandard') : existing ? t('tasks.switchToExistingQuantity') : t('tasks.switchToQuantity');
       typeToggle.setAttribute('aria-label', label);
-      typeToggle.title = node.children.length ? '含子任务的待办不能转换为数量型' : label;
+      typeToggle.title = node.children.length ? t('tasks.childrenPreventQuantity') : label;
     }
     function changeQuantityType(): void {
       const current = ui.tasks().find(task => task.todoId === todo.todoId);
@@ -1517,13 +1519,13 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     };
     const metadata = element('div', body, 'sws-p3-inspector-properties');
     const dateRow = element('div', metadata, 'sws-p3-property');
-    fillInspectorHeading(element('span', dateRow), '计划日期', 'calendar-days');
+    fillInspectorHeading(element('span', dateRow), t('tasks.scheduledDate'), 'calendar-days');
     const dateControl = element('span', dateRow, 'sws-p3-date-property');
     const dateIcon = element('span', dateControl, 'sws-p3-date-icon');
     const dateLabel = element('span', dateControl, 'sws-p3-date-label');
     dateLabel.setAttribute('aria-hidden', 'true');
     const date = element('button', dateControl, 'sws-r1-today-date-direct sws-p3-date-input');
-    date.type = 'button'; date.setAttribute('aria-label', '计划日期');
+    date.type = 'button'; date.setAttribute('aria-label', t('tasks.scheduledDate'));
     let datePicker: SharedDatePickerHandle | null = null;
     date.addEventListener('click', () => {
       datePicker?.dispose();
@@ -1538,7 +1540,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       now: options.now,
     }) : null;
     const projectRow = element('div', metadata, 'sws-p3-property');
-    fillInspectorHeading(element('span', projectRow), '所属项目', 'folder-kanban');
+    fillInspectorHeading(element('span', projectRow), t('tasks.project'), 'folder-kanban');
     const projectPicker = mountTodayProjectPicker(projectRow, {
       projects: options.projects ?? [], value: todo.projectId,
       // Scoped Project pages transfer through the atomic Project port so the
@@ -1561,7 +1563,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           const id = failed.command.commandId;
           if (failed.command.request.patch.reminderAt === reminderAt) retryId = id;
           else {
-            if (!await runtime.verifyCommandAbsent?.(id)) throw Error('上一项提醒更改的结果仍待确认，请先重试原操作。');
+            if (!await runtime.verifyCommandAbsent?.(id)) throw Error(t('tasks.retryPreviousReminder'));
             ui.discard(id);
           }
         }
@@ -1591,8 +1593,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     };
     const composer = element('div', children, 'sws-r1-today-detail-child-composer');
     const childForm = element('form', composer, 'sws-r1-today-child-entry');
-    const childInput = element('input', childForm); childInput.setAttribute('aria-label', '添加子待办'); childInput.placeholder = '子待办名称'; childInput.maxLength = 500;
-    const addChild = button(composer, '添加子待办', openChildComposer, 'plus');
+    const childInput = element('input', childForm); childInput.setAttribute('aria-label', t('tasks.addChild')); childInput.placeholder = t('tasks.childName'); childInput.maxLength = 500;
+    const addChild = button(composer, t('tasks.addChild'), openChildComposer, 'plus');
     addChild.classList.add('sws-r1-today-subtask-add'); composer.prepend(addChild);
     childForm.hidden = true;
     function openChildComposer() {
@@ -1603,7 +1605,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (emptyChildren) children.open = false;
       (emptyChildren ? summary : addChild).focus({ preventScroll: true });
     };
-    button(childForm, '取消添加子待办', cancelChild, 'x');
+    button(childForm, t('tasks.cancelChild'), cancelChild, 'x');
     let childComposing = false; childInput.addEventListener('compositionstart', () => { childComposing = true; }); childInput.addEventListener('compositionend', () => { childComposing = false; });
     childInput.addEventListener('keydown', event => {
       if (event.isComposing || childComposing || event.key === 'Process') {
@@ -1613,7 +1615,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelChild(); }
     });
     // A submit control keeps Enter available alongside the explicit cancel button.
-    const submitChild = element('button', childForm); submitChild.type = 'submit'; submitChild.setAttribute('aria-label', '创建子待办'); setIcon(submitChild, 'arrow-up');
+    const submitChild = element('button', childForm); submitChild.type = 'submit'; submitChild.setAttribute('aria-label', t('tasks.createChild')); setIcon(submitChild, 'arrow-up');
     childForm.addEventListener('submit', event => {
       event.preventDefault();
       if (closing || childComposing || !childInput.value.trim()) return;
@@ -1642,7 +1644,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         importance.hidden = current.completed;
         titleRow.classList.toggle('sws-p3-title-with-importance', !current.completed);
         importance.setAttribute('aria-pressed', String(current.important));
-        const label = current.important ? '取消重要' : '设为重要';
+        const label = current.important ? t('tasks.unimportant') : t('tasks.important');
         importance.setAttribute('aria-label', label);
         importance.title = label;
       }
@@ -1655,21 +1657,21 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       date.hidden = Boolean(nextDate);
       dateControl.classList.toggle('is-readonly', date.hidden);
       dateLabel.setAttribute('aria-hidden', String(!nextDate));
-      date.setAttribute('aria-label', current.scheduledDate ? `修改计划日期：${current.scheduledDate}` : '设置计划日期');
+      date.setAttribute('aria-label', current.scheduledDate ? t('tasks.changeScheduledDate', { date: current.scheduledDate }) : t('tasks.setScheduledDate'));
       projectPicker.update(current.projectId);
       const isToday = displayedDate === localToday();
       dateControl.dataset.isToday = String(isToday);
       dateControl.dataset.hasDate = String(Boolean(displayedDate));
       setIcon(dateIcon, isToday ? 'sun' : displayedDate ? 'calendar-days' : 'calendar-plus');
-      const dateParts = current.scheduledDate?.split('-');
-      dateLabel.textContent = nextDate ? `下次 · ${nextDate}`
-        : isToday ? '今天' : dateParts ? `${Number(dateParts[1])}月${Number(dateParts[2])}日` : '未安排';
-      dateControl.title = nextDate ? `由重复规则安排：${nextDate}`
-        : current.scheduledDate ? `计划日期：${current.scheduledDate}` : '设置计划日期';
+      const scheduledDate = current.scheduledDate;
+      dateLabel.textContent = nextDate ? t('tasks.nextOccurrence', { date: nextDate })
+        : isToday ? t('navigation.today') : scheduledDate ? uiDate(new Date(scheduledDate + 'T12:00:00'), { month: 'short', day: 'numeric' }) : t('planner.unscheduled');
+      dateControl.title = nextDate ? t('tasks.recurrenceScheduled', { date: nextDate })
+        : current.scheduledDate ? t('tasks.changeScheduledDate', { date: current.scheduledDate }) : t('tasks.setScheduledDate');
       const wasEmpty = emptyChildren;
       emptyChildren = current.children.length === 0;
       childCount.textContent = emptyChildren ? '' : `${current.children.filter(child => child.completed).length}/${current.children.length}`;
-      summary.setAttribute('aria-label', emptyChildren ? '添加子待办' : '子待办分区');
+      summary.setAttribute('aria-label', emptyChildren ? t('tasks.addChild') : t('tasks.childrenSection'));
       childChevron.hidden = emptyChildren; emptyChildIcon.hidden = !emptyChildren;
       addChild.hidden = emptyChildren || !childForm.hidden;
       if (emptyChildren) children.open = !childForm.hidden;
@@ -1689,7 +1691,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     if (signature === failureSignature) return;
     failureSignature = signature;
     if (!failures.length) {
-      errors.textContent = runtime.status === 'error' ? '读取或确认失败，保留最后可信视图；请检查后重新读取。' : '';
+      errors.textContent = runtime.status === 'error' ? t('tasks.loadFailed') : '';
       failureCount = 0;
       return;
     }
@@ -1702,27 +1704,27 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const request = failure.command.request;
       if (request.kind === 'arrange') {
         const warning = element('li', failureList);
-        element('strong', warning, '', '规划表排期');
-        element('div', warning, '', '请返回规划表核对这项排期。');
+        element('strong', warning, '', t('tasks.plannerSchedule'));
+        element('div', warning, '', t('tasks.checkPlanner'));
         continue;
       }
       if (isReminderPatch(request)) {
         const warning = element('li', failureList);
-        element('strong', warning, '', '更新提醒');
+        element('strong', warning, '', t('tasks.updateReminder'));
         element('div', warning, '', failure.error.replace(/^Error: /, ''));
-        button(warning, '重试提醒', () => retryTodoReminderUpdate(request.todoId), undefined, '重试提醒');
+        button(warning, t('tasks.retryReminder'), () => retryTodoReminderUpdate(request.todoId), undefined, t('tasks.retryReminder'));
         continue;
       }
       const ordering = request.kind === 'reorder' || request.kind === 'reorder-unscheduled' || request.kind === 'reorder-children';
       const draftEdit = request.kind === 'edit-child' || request.kind === 'patch' && ('title' in request.patch || 'description' in request.patch);
-      const label = request.kind === 'reorder' ? `${request.date} 待办排序` : request.kind === 'reorder-children' ? '子任务排序'
-        : ordering ? '未排期任务排序' : request.kind === 'create' ? `新建任务「${request.input.title}」`
-        : request.kind === 'add-child' ? `新建子任务「${request.child.title}」` : draftEdit ? '编辑草稿' : '更新任务';
+      const label = request.kind === 'reorder' ? `${request.date} 待办排序` : request.kind === 'reorder-children' ? t('tasks.childOrder')
+        : ordering ? t('tasks.unscheduledOrder') : request.kind === 'create' ? `新建任务「${request.input.title}」`
+        : request.kind === 'add-child' ? `新建子任务「${request.child.title}」` : draftEdit ? t('tasks.editDraft') : t('tasks.update');
       const warning = element('li', failureList);
       element('strong', warning, '', label);
       element('div', warning, '', failure.error.replace(/^Error: /, ''));
-      button(warning, '重试未保存操作', () => submit(ui.retry(failure.command.commandId)), undefined, '重试');
-      button(warning, ordering ? '放弃此次排序' : '放弃此未保存操作', () => {
+      button(warning, t('tasks.retryOperation'), () => submit(ui.retry(failure.command.commandId)), undefined, t('tasks.retry'));
+      button(warning, ordering ? t('tasks.discardThisOrder') : t('tasks.discardUnsaved'), () => {
         if (request.kind === 'patch' && 'description' in request.patch)
           draftSession.discard(request.todoId);
         if (request.kind === 'edit-child') {
@@ -1731,7 +1733,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           if (child) for (const editor of editors) { editor.value = child.title; delete editor.dataset.dirty; editor.removeAttribute('aria-invalid'); editor.readOnly = false; }
         }
         ui.discard(failure.command.commandId);
-      }, undefined, ordering ? '放弃排序' : draftEdit ? '放弃输入' : '放弃操作');
+      }, undefined, ordering ? t('tasks.discardOrder') : draftEdit ? t('tasks.discardInput') : t('tasks.discardOperation'));
     }
   }
   let batchingRoute = false;
@@ -1790,7 +1792,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         }
         place(projectTimeline!, dateSections);
         projectTimeline!.hidden = !datedGroups.size;
-        completeCaption.textContent = done.some(todo => !todo.completed) ? '已完成 / 已结束' : '已完成';
+        completeCaption.textContent = done.some(todo => !todo.completed) ? t('tasks.completedOrEnded') : t('tasks.completed');
         place(completeList, done.map(todo => cards.get(todo.todoId)!.host));
         paintOrdinals(completeList);
         complete.hidden = done.length === 0;
@@ -1879,15 +1881,15 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const renderTodayProjection = projectScoped ? true
       : calendarMode ? calendarDay : !root.dataset.route || root.dataset.route === 'today' || inboxMode;
     if (!calendarMode && !projectScoped) {
-      pageTitle.textContent = inboxMode ? '待办箱' : '今日';
-      input.setAttribute('aria-label', inboxMode ? '新建未排期待办' : '新建今日待办');
-      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', inboxMode ? '添加未排期待办' : '添加今日待办');
-      empty.textContent = inboxMode ? '没有未排期任务。' : '还没有今日任务。从上方新建一项，开始今天的工作。';
+      pageTitle.textContent = inboxMode ? t('navigation.tasks') : t('navigation.today');
+      input.setAttribute('aria-label', inboxMode ? t('tasks.newUnscheduled') : t('tasks.newToday'));
+      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', inboxMode ? t('tasks.addUnscheduled') : t('tasks.addToday'));
+      empty.textContent = inboxMode ? t('tasks.noUnscheduled') : t('tasks.noToday');
     }
     if (projectScoped) {
-      input.setAttribute('aria-label', '新建项目待办');
-      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', '添加项目待办');
-      empty.textContent = `${projectLabel}还没有任务。从上方新建一项。`;
+      input.setAttribute('aria-label', t('tasks.newProject'));
+      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', t('tasks.addProject'));
+      empty.textContent = t('tasks.emptyProject', { project: projectLabel });
     }
     if (renderTodayProjection) {
       const confirmed = projectScoped ? projectOrderProjection() : [];
@@ -1910,7 +1912,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         host.inert = Boolean(entry && !entry.failed);
         let retry = host.querySelector<HTMLButtonElement>('.sws-project-create-retry');
         if (entry?.failed && !retry) {
-          retry = button(host.querySelector<HTMLElement>('.sws-r1-today-card') ?? host, '未保存 · 重试', entry.retry, undefined, '未保存 · 重试');
+          retry = button(host.querySelector<HTMLElement>('.sws-r1-today-card') ?? host, t('tasks.unsavedRetry'), entry.retry, undefined, t('tasks.unsavedRetry'));
           retry.classList.add('sws-project-create-retry');
         } else if (!entry?.failed) retry?.remove();
       }
@@ -2098,9 +2100,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     scopeDate = date;
     if (dateChanged && calendarMode && ui.selectedId !== null) ui.select(null);
     if (date) root.dataset.scopeDate = date; else delete root.dataset.scopeDate;
-    form.querySelector('button[type="submit"]')?.setAttribute('aria-label', date ? '添加当天待办' : '添加今日待办');
-    empty.textContent = date ? '当天暂无安排。从上方新建一项待办。' : '还没有今日任务。从上方新建一项，开始今天的工作。';
-    input.setAttribute('aria-label', date ? '新建当天待办' : '新建今日待办');
+    form.querySelector('button[type="submit"]')?.setAttribute('aria-label', date ? t('tasks.addDay') : t('tasks.addToday'));
+    empty.textContent = date ? t('tasks.noDay') : t('tasks.noToday');
+    input.setAttribute('aria-label', date ? t('tasks.newDay') : t('tasks.newToday'));
     render();
   }, snapshotDrafts() { return draftSession.snapshot(); }, async flush() {
     closing = true; root.setAttribute('aria-busy', 'true');

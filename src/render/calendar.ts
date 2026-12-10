@@ -1,3 +1,5 @@
+import { uiDate, uiLanguage } from "../i18n/language";
+import { t, type MessageKey } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
@@ -41,10 +43,10 @@ import { calendarReviewMatchingPreset, calendarReviewPresetLayers, calendarRevie
 import { TodayQuickAddQueue } from "./today-quick-add";
 import { createCalendarWorkspaceElements, createCalendarStage, createCalendarMonthSurface, createCalendarOverviewElements, createCalendarOverviewDay, createCalendarEventStrip, createCalendarHeaderControls, createCalendarDayInspectorFrame } from './calendar-elements';
 
-const INSPECTOR_FILTERS = [["important", "仅看要事"], ["project", "项目"], ["ordinary", "普通"], ["completed", "已完成"]] as const;
-const LIST_SECTIONS: Array<[CalendarListSection, string]> = [
-  ["inbox", "待办箱"], ["overdue", "逾期"], ["today", "今天"], ["tomorrow", "明天"],
-  ["next-seven", "未来7日"], ["later", "稍后"], ["completed", "已完成"]
+const INSPECTOR_FILTERS = [["important", "calendar.importantOnly"], ["project", "calendar.project"], ["ordinary", "calendar.ordinary"], ["completed", "calendar.completed"]] as const;
+const LIST_SECTIONS: Array<[CalendarListSection, MessageKey]> = [
+  ["inbox", "calendar.inbox"], ["overdue", "projects.overdue"], ["today", "calendar.today"], ["tomorrow", "calendar.tomorrow"],
+  ["next-seven", "calendar.nextSeven"], ["later", "calendar.later"], ["completed", "calendar.completed"]
 ];
 const daySummaryByCell = new WeakMap<HTMLElement, CalendarDaySummary | undefined>();
 interface OverviewDayState {
@@ -252,9 +254,9 @@ export async function refreshTacticalWeekWorkspace(plugin: SmartHomepagePlugin, 
     pageContext.empty();
     pageContext.hidden = false;
     if (context) {
-      pageContext.createSpan({ text: "本周", cls: "sws-page-context-label" });
+      pageContext.createSpan({ text: t("calendar.thisWeek"), cls: "sws-page-context-label" });
       pageContext.createSpan({ text: context, cls: "sws-page-context-value" });
-      pageContext.setAttr("title", `本周 · ${context}`);
+      pageContext.setAttr("title", `${t("calendar.thisWeek")} · ${context}`);
     }
   }
 }
@@ -530,37 +532,37 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
       plugin.calendarDayInspectorLastFloatingPlacement = placement;
       void patchDayInspector(plugin, workspace, state);
     };
-    const left = iconButton(header, "chevron-left", "详情靠左");
+    const left = iconButton(header, "chevron-left", t("calendar.inspectorLeft"));
     left.dataset.inspectorPlaceLeft = "true";
     left.addEventListener("click", () => place("left"));
-    const right = iconButton(header, "chevron-right", "详情靠右");
+    const right = iconButton(header, "chevron-right", t("calendar.inspectorRight"));
     right.dataset.inspectorPlaceRight = "true";
     right.addEventListener("click", () => place("right"));
-    const pin = iconButton(header, "pin", "固定日详情");
+    const pin = iconButton(header, "pin", t("calendar.pinDetails"));
     pin.dataset.inspectorPin = "true";
     pin.addEventListener("click", () => { plugin.calendarDayInspectorPinned = !plugin.calendarDayInspectorPinned; void patchDayInspector(plugin, workspace, state); });
-    iconButton(header, "x", "关闭日详情").addEventListener("click", () => closeCalendarInspector(plugin, workspace, state));
+    iconButton(header, "x", t("calendar.closeDetails")).addEventListener("click", () => closeCalendarInspector(plugin, workspace, state));
     const tabs = inspector.createDiv("sws-calendar-inspector-tabs");
-    const items = tabs.createEl("button", { text: "待办", attr: { type: "button", "data-inspector-items": "true" } });
+    const items = tabs.createEl("button", { text: t("navigation.tasks"), attr: { type: "button", "data-inspector-items": "true" } });
     items.addEventListener("click", () => {
       plugin.calendarDayInspectorSection = "items";
       if (plugin.calendarFilter === "all") void patchDayInspector(plugin, workspace, state);
       else void plugin.setCalendarFilter("all");
     });
-    const recordTab = tabs.createEl("button", { text: "实录", attr: { type: "button", "data-inspector-record": "true" } });
+    const recordTab = tabs.createEl("button", { text: t("calendar.journal"), attr: { type: "button", "data-inspector-record": "true" } });
     recordTab.addEventListener("click", () => {
       plugin.calendarDayInspectorSection = "record";
       void patchDayInspector(plugin, workspace, state);
     });
-    const reflectionTab = tabs.createEl("button", { text: "思论", attr: { type: "button", "data-inspector-reflection": "true" } });
+    const reflectionTab = tabs.createEl("button", { text: t("calendar.reflections"), attr: { type: "button", "data-inspector-reflection": "true" } });
     reflectionTab.addEventListener("click", () => {
       plugin.calendarDayInspectorSection = "reflection";
       void patchDayInspector(plugin, workspace, state);
     });
-    const more = tabs.createEl("button", { text: "…", cls: "sws-calendar-inspector-overflow", attr: { type: "button", "aria-label": "更多日详情分类", "data-inspector-overflow": "true" } });
+    const more = tabs.createEl("button", { text: "…", cls: "sws-calendar-inspector-overflow", attr: { type: "button", "aria-label": t("calendar.moreCategories"), "data-inspector-overflow": "true" } });
     more.addEventListener("click", (event) => {
       const menu = new Menu();
-      INSPECTOR_FILTERS.forEach(([filter, label]) => menu.addItem((item) => item.setTitle(label).setChecked(plugin.calendarDayInspectorSection === "items" && plugin.calendarFilter === filter).onClick(() => {
+      INSPECTOR_FILTERS.forEach(([filter, label]) => menu.addItem((item) => item.setTitle(t(label)).setChecked(plugin.calendarDayInspectorSection === "items" && plugin.calendarFilter === filter).onClick(() => {
         plugin.calendarDayInspectorSection = "items";
         if (plugin.calendarFilter === filter) void patchDayInspector(plugin, workspace, state);
         else void plugin.setCalendarFilter(filter);
@@ -568,14 +570,14 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
       const selectedDate = plugin.calendarSelectedDate;
       if (state.model.index.get(selectedDate)?.hasLockedOutcome && !plugin.isCalendarCorrectionActive(selectedDate)) {
         menu.addSeparator();
-        menu.addItem((item) => item.setTitle("修正历史").onClick(() => plugin.requestCalendarHistoryCorrection(selectedDate)));
+        menu.addItem((item) => item.setTitle(t("calendar.editHistory")).onClick(() => plugin.requestCalendarHistoryCorrection(selectedDate)));
       }
       if (calendarPerspectiveFor(plugin) === "review" && selectedDate <= todayDateOnly()) {
         const selectedEntry = state.model.entries.find((entry) => entry.file.basename === selectedDate);
         const isLeave = /^日状态:\s*(?:请假|"请假")\s*$/m.test(selectedEntry?.content ?? "");
         menu.addSeparator();
         menu.addItem((item) => item
-          .setTitle(isLeave ? "恢复为正常日" : "标记为请假")
+          .setTitle(isLeave ? t("calendar.clearLeave") : t("calendar.markLeave"))
           .onClick(() => void plugin.setCalendarDayState(selectedDate, isLeave ? "normal" : "leave")));
       }
       menu.showAtMouseEvent(event);
@@ -589,7 +591,7 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
     // survive leaving Calendar and reconstructing its DOM on return.
     const initialRatio = storedRatio === 0.45 ? 0.68 : storedRatio;
     const split = content.createDiv("sws-calendar-inspector-split-handle");
-    split.setAttrs({ role: "separator", tabindex: "0", "aria-label": "拖动调整日历与详情宽度", "aria-orientation": "vertical" });
+    split.setAttrs({ role: "separator", tabindex: "0", "aria-label": t("calendar.resizeDetails"), "aria-orientation": "vertical" });
     let appliedRatio = initialRatio;
     const applyRatio = (value: number): void => {
       const width = Math.max(1, content.clientWidth || 1000);
@@ -639,11 +641,11 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
   inspector.dataset.placement = plugin.calendarDayInspectorPinned ? "pinned-right" : `floating-${plugin.calendarDayInspectorLastFloatingPlacement}`;
   const date = plugin.calendarSelectedDate;
   const section = plugin.calendarDayInspectorSection;
-  inspector.setAttribute("aria-label", `${compactDateLabel(date)}详情`);
+  inspector.setAttribute("aria-label", t("calendar.detailsForDate", { date: compactDateLabel(date) }));
   inspector.querySelector("h2")!.textContent = compactDateLabel(date);
   const pin = inspector.querySelector<HTMLButtonElement>("[data-inspector-pin]")!;
   pin.setAttribute("aria-pressed", String(plugin.calendarDayInspectorPinned));
-  pin.setAttribute("aria-label", plugin.calendarDayInspectorPinned ? "取消固定日详情" : "固定日详情");
+  pin.setAttribute("aria-label", plugin.calendarDayInspectorPinned ? t("calendar.unpinDetails") : t("calendar.pinDetails"));
   inspector.querySelector<HTMLElement>("[data-inspector-place-left]")?.setAttribute("aria-pressed", String(!plugin.calendarDayInspectorPinned && plugin.calendarDayInspectorLastFloatingPlacement === "left"));
   inspector.querySelector<HTMLElement>("[data-inspector-place-right]")?.setAttribute("aria-pressed", String(!plugin.calendarDayInspectorPinned && plugin.calendarDayInspectorLastFloatingPlacement === "right"));
   inspector.querySelector<HTMLElement>("[data-inspector-items]")?.setAttribute("aria-pressed", String(section === "items"));
@@ -655,7 +657,7 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
     // Keep the category description in the menu and accessible label. Long
     // captions here pushed the 思论 tab outside the pinned Inspector at narrow widths.
     overflow.setText("…");
-    overflow.setAttribute("aria-label", label ? "更多日详情分类，当前：" + label : "更多日详情分类");
+    overflow.setAttribute("aria-label", label ? t("calendar.currentCategory", { category: t(label) }) : t("calendar.moreCategories"));
     overflow.setAttribute("aria-pressed", String(Boolean(label)));
   }
   const key = `${date}:${section}:${sequence}:${state.modelRequestGeneration}`;
@@ -673,7 +675,7 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
   // Keep the existing panel in place while async diary data loads. This prevents
   // the Inspector from collapsing to a one-line loading placeholder and then
   // expanding again. inert prevents stale controls from mutating the old date.
-  if (!body.childElementCount) body.createDiv({ text: "加载中…", cls: "sws-calendar-loading" });
+  if (!body.childElementCount) body.createDiv({ text: t("calendar.loading"), cls: "sws-calendar-loading" });
   try {
     if (section === "items") {
       await renderDayPanel(
@@ -692,8 +694,8 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
     }
   } catch {
     staging.replaceChildren();
-    staging.createDiv({ text: "暂时无法加载，请重试。", cls: "smart-homepage-muted" });
-    staging.createEl("button", { text: "重试" }).addEventListener("click", () => { inspector.dataset.contentKey = ""; void patchDayInspector(plugin, workspace, state); });
+    staging.createDiv({ text: t("calendar.loadError"), cls: "smart-homepage-muted" });
+    staging.createEl("button", { text: t("habits.retry") }).addEventListener("click", () => { inspector.dataset.contentKey = ""; void patchDayInspector(plugin, workspace, state); });
   }
   if (!plugin.calendarDayInspectorOpen || plugin.calendarSelectionSequence !== sequence || inspector.dataset.contentKey !== key || !content.contains(inspector)) return;
   body.replaceChildren(staging);
@@ -785,7 +787,7 @@ function showCalendarDisplayMenu(plugin: SmartHomepagePlugin, event: MouseEvent)
     const refresh = (): void => {
       if (workspace) void refreshCalendarStage(plugin, workspace);
     };
-    ([ ["brief", "精简"], ["standard", "标准"], ["complete", "完整"] ] as const).forEach(([preset, label]) =>
+    ([ ["brief", t("calendar.brief")], ["standard", t("calendar.standard")], ["complete", t("calendar.full")] ] as const).forEach(([preset, label]) =>
       menu.addItem((item) => item.setTitle(label).setChecked(current === preset).onClick(() => {
         plugin.settings.calendarReviewDisplayLayers = [...calendarReviewPresetLayers(preset)];
         void plugin.saveSettings();
@@ -793,9 +795,9 @@ function showCalendarDisplayMenu(plugin: SmartHomepagePlugin, event: MouseEvent)
       })));
     menu.addSeparator();
     ([
-      ["keyEvents", "关键事件"], ["important", "已完成要事"], ["project", "项目推进"],
-      ["completed", "普通已完成待办"], ["unfinished", "未完成事项"],
-      ["dayState", "日状态"], ["record", "收卷 / 实录标记"]
+      ["keyEvents", t("calendar.keyEvents")], ["important", t("calendar.completedImportant")], ["project", t("calendar.projectProgress")],
+      ["completed", t("calendar.completedRegular")], ["unfinished", t("calendar.openTasks")],
+      ["dayState", t("calendar.dayStatus")], ["record", t("calendar.journalMarkers")]
     ] as const).forEach(([layer, label]) => menu.addItem((item) => item.setTitle(label).setChecked(layers.has(layer)).onClick(() => {
       const next = new Set(layers);
       if (next.has(layer)) next.delete(layer); else next.add(layer);
@@ -807,11 +809,11 @@ function showCalendarDisplayMenu(plugin: SmartHomepagePlugin, event: MouseEvent)
     return;
   }
   if (calendarPerspectiveFor(plugin) === "natural") menu.addItem((item) => item
-    .setTitle("关键事件")
+    .setTitle(t("calendar.keyEvents"))
     .setChecked(plugin.settings.calendarMonthShowKeyEvents)
     .onClick(() => void plugin.setCalendarMonthKeyEvents(!plugin.settings.calendarMonthShowKeyEvents)));
   menu.addItem((item) => item
-    .setTitle("项目截止")
+    .setTitle(t("calendar.projectDeadline"))
     .setChecked(plugin.settings.calendarProjectDeadlinesEnabled)
     .onClick(() => void plugin.setCalendarProjectDeadlinesEnabled(!plugin.settings.calendarProjectDeadlinesEnabled)));
   menu.showAtMouseEvent(event);
@@ -879,11 +881,11 @@ function renderOverview(
       const reviewLayers = reviewDisplayFor(plugin);
       day.toggleClass("is-leave-day", activePerspective === "review" && reviewLayers.has("dayState") && dayStateLeave);
       if (activePerspective === "review" && reviewLayers.has("dayState") && dayStateLeave) {
-        badges.createSpan({ text: "请假", cls: "sws-calendar-overview-leave-badge" });
+        badges.createSpan({ text: t("calendar.dayOff"), cls: "sws-calendar-overview-leave-badge" });
       }
       if (activePerspective === "review" && reviewLayers.has("record")) {
         const hasRecord = Boolean(calendarRecordPreview(entry?.content ?? "", plugin.settings.recordHeadings));
-        if (entryClosed || hasRecord) badges.createSpan({ text: entryClosed ? "已收卷" : "有实录", cls: "sws-calendar-overview-record-badge" });
+        if (entryClosed || hasRecord) badges.createSpan({ text: entryClosed ? t("calendar.closed") : t("calendar.hasJournal"), cls: "sws-calendar-overview-record-badge" });
       }
       const keyEventEligible = activePerspective === "review" ? cell.date <= today : historical;
       const keyEvents = cell.inMonth && activePerspective !== "outlook" && keyEventEligible && (activePerspective === "review" ? reviewLayers.has("keyEvents") : plugin.settings.calendarMonthShowKeyEvents) ? parseKeyEvents(entry?.content ?? "") : [];
@@ -1078,7 +1080,7 @@ function patchOverviewDay(plugin: SmartHomepagePlugin, day: HTMLElement, state: 
       node.className = "sws-calendar-project-deadline sws-calendar-event-strip sws-calendar-overview-deadline";
       node.empty();
       node.createSpan({ text: item.deadline.projectName, cls: "sws-calendar-project-deadline-name" });
-      const accessibleLabel = `项目截止 · ${item.deadline.projectName} · ${item.deadline.date}`;
+      const accessibleLabel = `${t("calendar.projectDeadline")} · ${item.deadline.projectName} · ${item.deadline.date}`;
       node.setAttr("aria-label", accessibleLabel);
     } else {
       const todo = item.todo;
@@ -1098,7 +1100,7 @@ function patchOverviewDay(plugin: SmartHomepagePlugin, day: HTMLElement, state: 
       state.more = createEl("button");
       state.more.setAttribute("type", "button");
       state.more.classList.add("sws-calendar-overview-more");
-      state.more.setAttribute("aria-label", "显示被折叠的日程");
+      state.more.setAttribute("aria-label", t("calendar.showHidden"));
       state.more.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -1107,7 +1109,7 @@ function patchOverviewDay(plugin: SmartHomepagePlugin, day: HTMLElement, state: 
       state.more.addEventListener("keydown", (event) => event.stopPropagation());
     }
     state.more.textContent = `+${hidden.length}`;
-    state.more.setAttribute("aria-label", `显示 ${hidden.length} 项折叠日程`);
+    state.more.setAttribute("aria-label", t("calendar.showHiddenCount", { count: hidden.length }));
     state.more.setAttribute("aria-expanded", String(Boolean(state.popover)));
     state.eventArea.appendChild(state.more);
   } else if (state.more) {
@@ -1122,15 +1124,15 @@ function renderCalendarGapBadge(parent: HTMLElement, snapshot: DailyGapSnapshot 
   if (!snapshot) return;
   const label = calendarGapStateLabel(snapshot.dayState);
   const badge = parent.createSpan({ text: label, cls: `sws-calendar-overview-gap-badge is-${snapshot.dayState}` });
-  badge.setAttr("aria-label", `${label} · 未回应 ${snapshot.commitments.unresolved} · 项目未推进 ${snapshot.projects.unadvanced} · ${snapshot.records.count > 0 ? "实录已写" : "实录未写"}`);
+  badge.setAttr("aria-label", t("calendar.progressSummary", { label, commitments: snapshot.commitments.unresolved, projects: snapshot.projects.unadvanced, journal: t(snapshot.records.count > 0 ? "calendar.journalWritten" : "calendar.journalUnwritten") }));
 }
 
 function calendarGapStateLabel(state: DailyGapSnapshot["dayState"]): string {
-  if (state === "progressed") return "有推进";
-  if (state === "progressed-no-record") return "有推进 · 无实录";
-  if (state === "no-commitment") return "无承诺";
-  if (state === "resolved-no-progress") return "已重新决定";
-  return "无推进";
+  if (state === "progressed") return t("calendar.progressed");
+  if (state === "progressed-no-record") return t("calendar.progressedWithoutJournal");
+  if (state === "no-commitment") return t("calendar.noCommitments");
+  if (state === "resolved-no-progress") return t("calendar.reconsidered");
+  return t("calendar.noProgress");
 }
 
 function renderOverviewRecord(parent: HTMLElement, keyEvents: readonly KeyEvent[], roomForFourth: boolean): number {
@@ -1176,15 +1178,15 @@ function toggleOverviewOverflow(plugin: SmartHomepagePlugin, day: HTMLElement, s
     ? calendarOutlookVisibleSchedule(state.ordered, state.capacity)
     : calendarOverviewVisibleSchedule(state.ordered, visibleCapacity);
   const hidden = state.ordered.slice(visible.length);
-  const popover = state.root.createDiv({ cls: "sws-calendar-hover-preview sws-calendar-overflow-preview", attr: { role: "dialog", "aria-label": `${date} 的其余日程` } });
+  const popover = state.root.createDiv({ cls: "sws-calendar-hover-preview sws-calendar-overflow-preview", attr: { role: "dialog", "aria-label": t("calendar.moreEventsForDate", { date }) } });
   const heading = popover.createDiv("sws-calendar-hover-preview-head");
-  heading.createSpan({ text: "其余日程", cls: "sws-calendar-hover-preview-kicker" });
+  heading.createSpan({ text: t("calendar.moreEvents"), cls: "sws-calendar-hover-preview-kicker" });
   heading.createEl("strong", { text: compactDateLabel(date), cls: "sws-calendar-hover-preview-title" });
   hidden.forEach((item) => {
     const row = popover.createDiv(`sws-calendar-overflow-item${item.kind === "todo" && item.todo.completed ? " is-completed" : ""}`);
-    if (item.kind === "deadline") row.setText(`项目截止 · ${item.deadline.projectName}`);
+    if (item.kind === "deadline") row.setText(`${t("calendar.projectDeadline")} · ${item.deadline.projectName}`);
     else {
-      const checkbox = row.createEl("input", { type: "checkbox", attr: { "aria-label": `完成 ${item.todo.text}` } });
+      const checkbox = row.createEl("input", { type: "checkbox", attr: { "aria-label": t("calendar.completeTask", { title: item.todo.text }) } });
       checkbox.checked = item.todo.completed;
       checkbox.addEventListener("click", (event) => event.stopPropagation());
       checkbox.addEventListener("change", handleAsyncAction(async () => {
@@ -1192,7 +1194,7 @@ function toggleOverviewOverflow(plugin: SmartHomepagePlugin, day: HTMLElement, s
         row.toggleClass("is-completed", checkbox.checked);
         try {
           const canonical = (await readTodosForDate(plugin.app, plugin.settings, date)).find((todo) => todo.stableId === item.todo.stableId || (!item.todo.stableId && todo.line === item.todo.line && todo.text === item.todo.text));
-          if (!canonical) throw new Error("待办已变更");
+          if (!canonical) throw new Error(t("calendar.taskChanged"));
           await plugin.setCalendarTodoCompleted(canonical, checkbox.checked);
         }
         catch { checkbox.checked = !checkbox.checked; row.toggleClass("is-completed", checkbox.checked); }
@@ -1252,25 +1254,25 @@ async function renderWeek(plugin: SmartHomepagePlugin, parent: HTMLElement, mode
   const nodesHead = nodes.createDiv("sws-week-card-heading");
   const nodeTitle = nodesHead.createDiv("sws-week-card-title-cluster");
   const nodeTitleLine = nodeTitle.createDiv("sws-week-card-title-line");
-  nodeTitleLine.createEl("h3", { text: "本周节点" });
+  nodeTitleLine.createEl("h3", { text: t("calendar.weekHighlights") });
   nodeTitleLine.createSpan({ text: String(nodeRows.length), cls: "sws-weekly-node-count" });
-  nodeTitle.createDiv({ text: "来自项目截止、重要事项与日历。", cls: "smart-homepage-muted sws-week-card-helper" });
+  nodeTitle.createDiv({ text: t("calendar.weekHighlightsHelp"), cls: "smart-homepage-muted sws-week-card-helper" });
   const nodeList = nodes.createDiv("sws-weekly-node-list");
   let nodesExpanded = false;
   const renderNodes = () => {
     nodeList.empty();
     if (!nodeRows.length) {
-      nodeList.createDiv({ text: "本周没有要事或项目截止节点。", cls: "smart-homepage-muted sws-weekly-node-empty" });
+      nodeList.createDiv({ text: t("calendar.noWeekHighlights"), cls: "smart-homepage-muted sws-weekly-node-empty" });
       return;
     }
     nodeRows.slice(0, nodesExpanded ? nodeRows.length : 3).forEach((node) => renderWeeklyNode(plugin, nodeList, node));
   };
   if (nodeRows.length > 3) {
-    const toggle = nodesHead.createEl("button", { cls: "sws-week-link-action sws-week-icon-action", attr: { type: "button", "aria-label": `查看全部 ${nodeRows.length} 项`, title: `查看全部 ${nodeRows.length} 项`, "aria-expanded": "false" } });
+    const toggle = nodesHead.createEl("button", { cls: "sws-week-link-action sws-week-icon-action", attr: { type: "button", "aria-label": t("calendar.viewAllHighlights", { count: nodeRows.length }), title: t("calendar.viewAllHighlights", { count: nodeRows.length }), "aria-expanded": "false" } });
     setIcon(toggle, "chevron-down");
     toggle.addEventListener("click", () => {
       nodesExpanded = !nodesExpanded;
-      const label = nodesExpanded ? "收起本周节点" : `查看全部 ${nodeRows.length} 项`;
+      const label = nodesExpanded ? t("calendar.collapseHighlights") : t("calendar.viewAllHighlights", { count: nodeRows.length });
       toggle.setAttr("aria-label", label);
       toggle.setAttr("title", label);
       toggle.setAttr("aria-expanded", String(nodesExpanded));
@@ -1282,34 +1284,34 @@ async function renderWeek(plugin: SmartHomepagePlugin, parent: HTMLElement, mode
   const note = right.createEl("section", { cls: "sws-week-card sws-weekly-note" });
   const noteHead = note.createDiv("sws-week-card-heading");
   const noteTitle = noteHead.createDiv("sws-week-card-title-cluster");
-  noteTitle.createEl("h3", { text: "本周一句话" });
-  noteTitle.createDiv({ text: "给自己一个方向。", cls: "smart-homepage-muted sws-week-card-helper" });
+  noteTitle.createEl("h3", { text: t("calendar.weekIntention") });
+  noteTitle.createDiv({ text: t("calendar.weekIntentionHelp"), cls: "smart-homepage-muted sws-week-card-helper" });
   if (editable) {
-    const label = plan.note ? "编辑本周一句话" : "写下本周一句话";
+    const label = plan.note ? t("calendar.editIntention") : t("calendar.writeIntention");
     const noteAction = noteHead.createEl("button", { cls: "sws-week-link-action sws-week-icon-action", attr: { type: "button", "aria-label": label, title: label } });
     setIcon(noteAction, plan.note ? "pencil" : "plus");
     noteAction.addEventListener("click", () => plugin.openWeeklyNoteModal(weekStart, plan.note ?? ""));
   }
-  note.createDiv({ text: plan.note ? `“${plan.note}”` : "尚未写下本周方向。", cls: plan.note ? "sws-weekly-note-quote" : "smart-homepage-muted sws-weekly-note-empty" });
+  note.createDiv({ text: plan.note ? `“${plan.note}”` : t("calendar.noIntention"), cls: plan.note ? "sws-weekly-note-quote" : "smart-homepage-muted sws-weekly-note-empty" });
   return compactWeekRangeLabel(weekStart);
 }
 
 function renderWeeklyNode(plugin: SmartHomepagePlugin, parent: HTMLElement, node: ReturnType<typeof projectWeeklyNodes>[number]): void {
-  const button = parent.createEl("button", { cls: `sws-weekly-node is-${node.kind}`, attr: { type: "button", "aria-label": `打开 ${shortDate(node.date)} 的月度详情` } });
+  const button = parent.createEl("button", { cls: `sws-weekly-node is-${node.kind}`, attr: { type: "button", "aria-label": t("calendar.openMonthDetails", { date: shortDate(node.date) }) } });
   const copy = button.createSpan("sws-weekly-node-copy");
   copy.createSpan({ text: node.title, cls: "sws-weekly-node-title" });
   const meta = copy.createSpan("sws-weekly-node-meta");
   meta.createSpan({ text: shortDate(node.date), cls: "sws-weekly-node-date" });
   meta.createSpan({ text: weekdayLabel(node.date), cls: "sws-weekly-node-weekday" });
   const tail = button.createSpan("sws-weekly-node-tail");
-  tail.createSpan({ text: node.kind === "deadline" ? "项目截止" : node.kind === "overdue-important" ? "逾期" : "要事", cls: `sws-weekly-node-badge is-${node.kind}` });
+  tail.createSpan({ text: node.kind === "deadline" ? t("calendar.projectDeadline") : node.kind === "overdue-important" ? t("projects.overdue") : t("calendar.important"), cls: `sws-weekly-node-badge is-${node.kind}` });
   tail.createSpan({ text: "›", cls: "sws-weekly-node-chevron", attr: { "aria-hidden": "true" } });
   button.addEventListener("click", () => void plugin.openCalendarMonthDetail(node.date));
 }
 
 function weekdayLabel(value: string): string {
   const parts = parseDateOnly(value);
-  return parts ? `周${"日一二三四五六"[new Date(parts.year, parts.month - 1, parts.day).getDay()]}` : "";
+  return parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { weekday: "short" }) : "";
 }
 
 function compactWeekRangeLabel(weekStart: string): string {
@@ -1322,7 +1324,7 @@ function compactWeekRangeLabel(weekStart: string): string {
 
 async function renderList(plugin: SmartHomepagePlugin, parent: HTMLElement, index: ReadonlyMap<string, CalendarDaySummary>, deadlineMap: CalendarDeadlineMap): Promise<void> {
   const tabs = parent.createDiv("sws-calendar-list-tabs");
-  LIST_SECTIONS.forEach(([id, label]) => tabs.createEl("button", { text: label, cls: plugin.calendarListSection === id ? "is-active" : "" })
+  LIST_SECTIONS.forEach(([id, label]) => tabs.createEl("button", { text: t(label), cls: plugin.calendarListSection === id ? "is-active" : "" })
     .addEventListener("click", () => void plugin.setCalendarListSection(id)));
   const body = parent.createDiv("sws-calendar-list-body");
   if (plugin.calendarListSection === "inbox") {
@@ -1332,10 +1334,10 @@ async function renderList(plugin: SmartHomepagePlugin, parent: HTMLElement, inde
     const renderInbox = () => {
       list.empty();
       renderCalendarUnifiedQueue(plugin, list, todos, false, { compact: true });
-      if (!todos.length) list.createDiv("smart-homepage-empty").setText("待办箱为空。");
+      if (!todos.length) list.createDiv("smart-homepage-empty").setText(t("calendar.emptyInbox"));
     };
     renderInbox();
-    renderQuickInput(plugin, quickHost, "记入无日期待办箱…", (title, interactionId) => plugin.addInboxQuickTodo(title, interactionId), (created) => {
+    renderQuickInput(plugin, quickHost, t("calendar.addInbox"), (title, interactionId) => plugin.addInboxQuickTodo(title, interactionId), (created) => {
       if (!todos.some(todo => todo.stableId === created.stableId)) todos.push(created);
       renderInbox();
     });
@@ -1369,7 +1371,7 @@ async function renderList(plugin: SmartHomepagePlugin, parent: HTMLElement, inde
       renderProjectDeadlineStrip(plugin, group, deadline, "sws-calendar-list-deadline");
     });
   const deadlineRows = body.querySelectorAll(".sws-calendar-project-deadline-row").length;
-  if (!rows.length && !deadlineRows) body.createDiv("smart-homepage-empty").setText("此分区没有待办。");
+  if (!rows.length && !deadlineRows) body.createDiv("smart-homepage-empty").setText(t("calendar.emptySection"));
 }
 
 async function renderDayPanel(plugin: SmartHomepagePlugin, panel: HTMLElement, date: string, sourceLocked: boolean, selectionSequence?: number, agendaMode = false, deadlineMap: CalendarDeadlineMap = new Map(), shellState?: CalendarShellState): Promise<void> {
@@ -1384,39 +1386,39 @@ async function renderDayPanel(plugin: SmartHomepagePlugin, panel: HTMLElement, d
     const streakGrace = plugin.isCalendarStreakGraceActive(date);
     lock.createSpan({
       text: streakGrace
-        ? "昨日补录中：只修正昨天真实完成的状态与数量，完成后重新结算。"
-        : "历史修正中：完成与结算字段仍锁定。",
+        ? t("calendar.backfillHelp")
+        : t("calendar.historyHelp"),
       cls: "smart-homepage-muted"
     });
-    if (streakGrace) lock.createEl("button", { text: "完成补录并重算" }).addEventListener("click", () => void plugin.finishCalendarStreakGrace(date));
+    if (streakGrace) lock.createEl("button", { text: t("calendar.finishBackfill") }).addEventListener("click", () => void plugin.finishCalendarStreakGrace(date));
   }
-  const loading = panel.createDiv({ text: "加载中…", cls: "sws-calendar-loading" });
+  const loading = panel.createDiv({ text: t("calendar.loading"), cls: "sws-calendar-loading" });
   const todos = (await readTodosForDate(plugin.app, plugin.settings, date)).filter(calendarTodoVisibleInCalendar);
   if (selectionSequence !== undefined && (selectionSequence !== plugin.calendarSelectionSequence || plugin.workspaceLevel !== "calendar" || plugin.calendarSelectedDate !== date)) return;
   loading.remove();
   const visible = plugin.calendarFilter === "all" ? todos : todos.filter((todo) => todoMatchesCalendarFilter(todo, plugin.calendarFilter));
   if (!todos.length) {
     const empty = panel.createDiv("sws-calendar-empty");
-    empty.createDiv({ text: "今日暂无安排", cls: "smart-homepage-muted" });
-    if (create) empty.createEl("button", { text: "+ 新增待办" }).addEventListener("click", () => create.querySelector<HTMLInputElement>("input")?.focus());
+    empty.createDiv({ text: t("calendar.emptyToday"), cls: "smart-homepage-muted" });
+    if (create) empty.createEl("button", { text: t("calendar.addTaskWithIcon") }).addEventListener("click", () => create.querySelector<HTMLInputElement>("input")?.focus());
   } else {
     if (agendaMode && historyReadOnly) renderCalendarHistoryActions(plugin, panel, visible, date);
     else if (agendaMode) renderCalendarAgenda(plugin, panel, visible, effectiveSourceLocked, false);
     else renderCalendarUnifiedQueue(plugin, panel, visible, effectiveSourceLocked, { reorderable: true, canonicalTodos: todos });
-    if (!visible.length) panel.createDiv("smart-homepage-empty").setText("此日期没有符合筛选的待办。");
+    if (!visible.length) panel.createDiv("smart-homepage-empty").setText(t("calendar.noMatchingTasks"));
   }
   const deadlines = deadlineMap.get(date) ?? [];
   if (deadlines.length) {
     const section = panel.createDiv("sws-calendar-project-deadlines");
-    section.createEl("h3", { text: "项目截止" });
+    section.createEl("h3", { text: t("calendar.projectDeadline") });
     deadlines.forEach((deadline) => renderProjectDeadlineStrip(plugin, section, deadline, "sws-calendar-detail-deadline"));
   }
 }
 
 function renderCalendarDayQuickInput(plugin: SmartHomepagePlugin, parent: HTMLElement, panel: HTMLElement, date: string, shellState?: CalendarShellState): void {
   const form = parent.createEl("form", { cls: "sws-calendar-quick-input" });
-  const input = form.createEl("input", { type: "text", placeholder: "新增一项待办…" });
-  const submit = form.createEl("button", { attr: { type: "submit", "aria-label": "新增待办", title: "新增待办" } });
+  const input = form.createEl("input", { type: "text", placeholder: t("calendar.addTaskPlaceholder") });
+  const submit = form.createEl("button", { attr: { type: "submit", "aria-label": t("tasks.create"), title: t("tasks.create") } });
   setIcon(submit, "plus");
   const workspace = panel.closest<HTMLElement>(".sws-calendar-workspace");
   const capturedShell = shellState ?? (workspace ? calendarShellStates.get(workspace) : undefined);
@@ -1425,7 +1427,7 @@ function renderCalendarDayQuickInput(plugin: SmartHomepagePlugin, parent: HTMLEl
     const interactionId = pendingInteractionIds.shift();
     if (interactionId) plugin.renderInstrumentation.markInteractionPhase(interactionId, "queue-start");
     const created = await plugin.addCalendarQuickTodo(date, title, interactionId);
-    if (!created?.stableId) throw new Error("任务未创建：日期可能已经收卷");
+    if (!created?.stableId) throw new Error(t("calendar.createError"));
     return created;
   });
   let composing = false;
@@ -1441,7 +1443,7 @@ function renderCalendarDayQuickInput(plugin: SmartHomepagePlugin, parent: HTMLEl
         plugin.renderInstrumentation.markInteractionPhase(interactionId, "dom-patch-start");
         preview.remove();
         try { patchCalendarDayProjection(plugin, panel, date, created, capturedShell); }
-        catch (error) { new Notice(`任务已保存，但日历视图更新失败：${error instanceof Error ? error.message : String(error)}`, 5000); }
+        catch (error) { new Notice(t("calendar.refreshError", { error: error instanceof Error ? error.message : String(error) }), 5000); }
         plugin.renderInstrumentation.markInteractionPhase(interactionId, "dom-patch-end");
         plugin.renderInstrumentation.finishInteraction(interactionId, "success");
       }).catch(error => {
@@ -1450,7 +1452,7 @@ function renderCalendarDayQuickInput(plugin: SmartHomepagePlugin, parent: HTMLEl
         if (preview.isConnected) {
           preview.addClass("is-failed");
           preview.setAttr("aria-busy", "false");
-          const retry = preview.createEl("button", { text: "重试", cls: "sws-calendar-quick-retry", attr: { type: "button" } });
+          const retry = preview.createEl("button", { text: t("habits.retry"), cls: "sws-calendar-quick-retry", attr: { type: "button" } });
           retry.addEventListener("click", () => {
             retry.remove();
             preview.removeClass("is-failed");
@@ -1518,7 +1520,7 @@ function patchCalendarDayProjection(
   if (!todoMatchesCalendarFilter(todo, plugin.calendarFilter)) {
     panel.querySelector(".sws-calendar-empty")?.remove();
     const empty = panel.querySelector<HTMLElement>(".smart-homepage-empty") ?? panel.createDiv("smart-homepage-empty");
-    empty.setText("此日期没有符合筛选的待办。");
+    empty.setText(t("calendar.noMatchingTasks"));
     return;
   }
   panel.querySelector(".sws-calendar-empty")?.remove();
@@ -1541,11 +1543,11 @@ function renderCalendarHistoryActions(plugin: SmartHomepagePlugin, panel: HTMLEl
     copy.createSpan({ text: todo.text, cls: "sws-calendar-history-title" });
     if (todo.children.length) {
       const completedChildren = todo.children.filter((child) => child.completed).length;
-      copy.createSpan({ text: `子项完成 ${completedChildren}/${todo.children.length}`, cls: "sws-calendar-history-meta" });
+      copy.createSpan({ text: t("calendar.completedSubtasks", { done: completedChildren, total: todo.children.length }), cls: "sws-calendar-history-meta" });
     }
     if (!todo.completed) {
       row.addClass("is-actionable");
-      row.setAttr("aria-label", `${todo.text}，右键可补做或延期`);
+      row.setAttr("aria-label", t("calendar.historicalActions", { title: todo.text }));
       row.addEventListener("contextmenu", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -1564,7 +1566,7 @@ function renderCalendarAgenda(plugin: SmartHomepagePlugin, panel: HTMLElement, v
   regular.forEach((todo) => renderCalendarTaskRow(plugin, agenda, todo, false, sourceLocked, 0, undefined, "agenda-collapsed"));
   if (routine.length) {
     const details = agenda.createEl("details", { cls: "sws-calendar-agenda-routine" });
-    details.createEl("summary", { text: `例行 · ${routine.length} ›` });
+    details.createEl("summary", { text: t("calendar.routineCount", { count: routine.length }) });
     details.addEventListener("toggle", () => {
       if (!details.open || details.dataset.agendaRendered === "true") return;
       details.dataset.agendaRendered = "true";
@@ -1575,7 +1577,7 @@ function renderCalendarAgenda(plugin: SmartHomepagePlugin, panel: HTMLElement, v
   if (completed.length) {
     const details = agenda.createEl("details", { cls: "sws-calendar-completed" });
     if (plugin.calendarFilter === "completed" || revealCompleted) details.open = true;
-    details.createEl("summary", { text: `已完成 ${completed.length}项` });
+    details.createEl("summary", { text: t("calendar.completedCount", { count: completed.length }) });
     completed.forEach((todo) => renderCalendarTaskRow(plugin, details, todo, false, sourceLocked, 0, undefined, "agenda-expanded"));
   }
 }
@@ -1617,13 +1619,13 @@ function renderCalendarUnifiedQueue(
   const { importantOpen: important, ordinaryOpen: ordinary, ordinalByItem: ordinalByTodo } = presentation;
   if (important.length) {
     const section = parent.createDiv("sws-calendar-task-group is-important");
-    section.createEl("h3", { text: `今日要事 ${important.length}${important.length > 5 ? " · 略多" : ""}` });
+    section.createEl("h3", { text: `${t("calendar.dailyImportant")} ${important.length}${important.length > 5 ? t("calendar.tooManyImportant") : ""}` });
     important.forEach((todo) => renderCalendarTaskRow(plugin, section, todo, Boolean(options.draggable), sourceLocked, ordinalByTodo.get(todo), options.reorderable ? canonicalTodos : undefined));
     attachCalendarLiveReorder(plugin, section, important, sourceLocked, Boolean(options.reorderable));
   }
   if (ordinary.length) {
     const section = parent.createDiv("sws-calendar-task-group is-ordinary");
-    section.createEl("h3", { text: "待办库存" });
+    section.createEl("h3", { text: t("calendar.backlog") });
     ordinary.forEach((todo) => renderCalendarTaskRow(plugin, section, todo, Boolean(options.draggable), sourceLocked, ordinalByTodo.get(todo), options.reorderable ? canonicalTodos : undefined));
     attachCalendarLiveReorder(plugin, section, ordinary, sourceLocked, Boolean(options.reorderable));
   }
@@ -1631,7 +1633,7 @@ function renderCalendarUnifiedQueue(
   if (!completed.length) return;
   const details = parent.createEl("details", { cls: "sws-calendar-completed" });
   if (plugin.calendarFilter === "completed") details.open = true;
-  details.createEl("summary", { text: `已完成 ${completed.length}项` });
+  details.createEl("summary", { text: t("calendar.completedCount", { count: completed.length }) });
   completed.forEach((todo) => renderCalendarTaskRow(plugin, details, todo, false, sourceLocked, 0, options.reorderable ? canonicalTodos : undefined));
 }
 
@@ -1662,7 +1664,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
   const lead = content.createDiv("sws-calendar-todo-lead");
   let todoTitle: HTMLElement;
   if (canTransferDate || canReorder) {
-    const handle = lead.createSpan({ text: "⠿", cls: "sws-calendar-drag-handle", attr: { title: "拖动排序" } });
+    const handle = lead.createSpan({ text: "⠿", cls: "sws-calendar-drag-handle", attr: { title: t("calendar.dragToReorder") } });
     handle.draggable = true;
     row.addClass("is-draggable");
     handle.addEventListener("dragstart", (event) => {
@@ -1673,7 +1675,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
     });
   }
   if (!inspectorPresentation && order > 0) lead.createSpan({ text: String(order).padStart(2, "0"), cls: "sws-calendar-todo-order" });
-  const checkbox = lead.createEl("input", { type: "checkbox", attr: { "aria-label": `完成 ${todo.text}` } });
+  const checkbox = lead.createEl("input", { type: "checkbox", attr: { "aria-label": t("calendar.completeTask", { title: todo.text }) } });
   checkbox.checked = todo.completed;
   const ownership = projectQuantityPresentation(todo);
   checkbox.disabled = (sourceLocked && !streakGrace) || !ownership.parentCompletionEditable;
@@ -1700,7 +1702,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
       }
     }));
   }
-  if (todo.important && !inspectorPresentation) lead.createSpan({ text: "★", cls: "sws-calendar-important", attr: { "aria-label": "当日要事" } });
+  if (todo.important && !inspectorPresentation) lead.createSpan({ text: "★", cls: "sws-calendar-important", attr: { "aria-label": t("calendar.dailyImportant") } });
   todoTitle = lead.createSpan({ text: todo.text, cls: "sws-calendar-todo-text" });
   let compactQuantity: HTMLElement | undefined;
   if (agendaCollapsed) {
@@ -1725,7 +1727,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
       const control = renderCalendarQuantity(plugin, row, todo.text, todo.quantity.current, todo.quantity.total, todo.quantity.unit, (sourceLocked && !streakGrace) || todo.file.path === plugin.settings.calendarInboxPath, (value) => plugin.setCalendarTodoQuantity(todo, value));
       if (agendaCollapsed) trackExpanded(control);
     }
-    const menuButton = iconButton(row, "ellipsis", "任务操作");
+    const menuButton = iconButton(row, "ellipsis", t("calendar.taskActions"));
     menuButton.addClass("sws-calendar-todo-menu");
     const openMenu = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); showTodoMenu(plugin, event, todo, sourceLocked, correction); };
     menuButton.addEventListener("click", openMenu);
@@ -1736,7 +1738,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
     }
   };
   if (agendaCollapsed && agendaRowNeedsExpansion(todo, ownership)) {
-    const disclosure = row.createEl("button", { cls: "sws-calendar-agenda-disclosure", attr: { type: "button", "aria-expanded": "false", "aria-label": "展开详情" } });
+    const disclosure = row.createEl("button", { cls: "sws-calendar-agenda-disclosure", attr: { type: "button", "aria-expanded": "false", "aria-label": t("calendar.expandDetails") } });
     setIcon(disclosure, "chevron-right");
     disclosure.addEventListener("click", (event) => {
       event.preventDefault();
@@ -1745,7 +1747,7 @@ export function renderCalendarTaskRow(plugin: SmartHomepagePlugin, parent: HTMLE
       disclosure.setAttr("aria-expanded", String(!expanded));
       disclosure.empty();
       setIcon(disclosure, expanded ? "chevron-right" : "chevron-down");
-      disclosure.setAttr("aria-label", expanded ? "展开详情" : "收起详情");
+      disclosure.setAttr("aria-label", expanded ? t("calendar.expandDetails") : t("calendar.collapseDetails"));
       if (!expanded) {
         expandedNodes.forEach((node) => { node.hidden = false; });
         hydrateExpanded();
@@ -1792,10 +1794,10 @@ function renderCalendarQuantity(
 ): HTMLElement {
   const quantity = parent.createDiv("sws-calendar-todo-quantity smart-workspace-quantity-controls");
   const progress = options.showProgress !== false
-    ? renderProgress(plugin, quantity, total > 0 ? current / total * 100 : null, `${label}完成进度`, "smart-homepage-quantity-progress sws-calendar-todo-progress")
+    ? renderProgress(plugin, quantity, total > 0 ? current / total * 100 : null, t("calendar.taskProgress", { label }), "smart-homepage-quantity-progress sws-calendar-todo-progress")
     : null;
   const amount = quantity.createSpan({ cls: "sws-calendar-todo-amount" });
-  const input = quantity.createEl("input", { type: "number", value: String(current), attr: { min: "0", max: String(total), step: "any", "aria-label": `${label}当前完成数量` } });
+  const input = quantity.createEl("input", { type: "number", value: String(current), attr: { min: "0", max: String(total), step: "any", "aria-label": t("calendar.currentQuantity", { label }) } });
   input.disabled = disabled;
   let displayedCurrent = current;
   let pending = false;
@@ -1855,12 +1857,12 @@ function renderCalendarCompactChildProgress(parent: HTMLElement, presentation: R
 
 function renderSubTodos(plugin: SmartHomepagePlugin, item: HTMLElement, todo: TodayTodo, sourceLocked: boolean): void {
   const details = item.createEl("details", { cls: "sws-calendar-subtodos" });
-  details.createEl("summary", { text: `${todo.children.filter((child) => child.completed).length} / ${todo.children.length} · ${todo.children.length}项` });
+  details.createEl("summary", { text: t("calendar.subtaskSummary", { done: todo.children.filter((child) => child.completed).length, total: todo.children.length }) });
   todo.children.forEach((child) => {
     const row = details.createDiv(`sws-calendar-subtodo${child.completed ? " is-completed" : ""}`);
     row.dataset.swsTodoKey = child.stableId ? `${todo.file.path}:${child.stableId}` : `${todo.file.path}:${todo.stableId ?? todo.text}:${child.text}`;
     const lead = row.createDiv("sws-calendar-todo-lead");
-    const checkbox = lead.createEl("input", { type: "checkbox", attr: { "aria-label": `完成 ${child.text}` } });
+    const checkbox = lead.createEl("input", { type: "checkbox", attr: { "aria-label": t("calendar.completeTask", { title: child.text }) } });
     const childTitle = lead.createSpan({ text: child.text, cls: "sws-calendar-todo-text" });
     checkbox.checked = child.completed;
     const projectQuantityLeaf = isProjectQuantityLeaf(todo, child);
@@ -1878,7 +1880,7 @@ function renderSubTodos(plugin: SmartHomepagePlugin, item: HTMLElement, todo: To
     });
     if (child.quantity) renderCalendarQuantity(plugin, row, child.text, child.quantity.current, child.quantity.total, child.quantity.unit, sourceLocked && !streakGrace, (value) => plugin.setCalendarSubTodoQuantity(todo, child, value), { showProgress: false });
     if (!sourceLocked) {
-      const button = iconButton(row, "ellipsis", "子待办操作");
+      const button = iconButton(row, "ellipsis", t("calendar.subtaskActions"));
       button.addClass("sws-calendar-todo-menu");
       const open = (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); showSubTodoMenu(plugin, event, todo, child); };
       button.addEventListener("click", open);
@@ -1892,7 +1894,7 @@ function showHistoricalTodoMenu(plugin: SmartHomepagePlugin, event: MouseEvent, 
   const menu = new Menu();
   let hasAction = false;
   if (!todo.completed && projectQuantityPresentation(todo).parentCompletionEditable) {
-    menu.addItem((item) => item.setTitle("补做完成").setIcon("check").onClick(() => void plugin.completeHistoricalCalendarTodo(todo, date)));
+    menu.addItem((item) => item.setTitle(t("calendar.completeHistorical")).setIcon("check").onClick(() => void plugin.completeHistoricalCalendarTodo(todo, date)));
     hasAction = true;
   }
   const canDefer = !todo.completed && calendarMovePolicy(todo.source, false).movable;
@@ -1900,19 +1902,19 @@ function showHistoricalTodoMenu(plugin: SmartHomepagePlugin, event: MouseEvent, 
     if (hasAction) menu.addSeparator();
     const today = todayDateOnly();
     const tomorrow = addDateOnlyDays(today, 1)!;
-    menu.addItem((item) => item.setTitle("延期到今天").setIcon("calendar-check").onClick(() => void plugin.deferHistoricalCalendarTodo(todo, date, today)));
-    menu.addItem((item) => item.setTitle("延期到明天").setIcon("calendar-plus").onClick(() => void plugin.deferHistoricalCalendarTodo(todo, date, tomorrow)));
-    menu.addItem((item) => item.setTitle("延期到指定日期…").setIcon("calendar-arrow-down").onClick(() => plugin.promptHistoricalCalendarDefer(todo, date)));
+    menu.addItem((item) => item.setTitle(t("calendar.deferToday")).setIcon("calendar-check").onClick(() => void plugin.deferHistoricalCalendarTodo(todo, date, today)));
+    menu.addItem((item) => item.setTitle(t("calendar.deferTomorrow")).setIcon("calendar-plus").onClick(() => void plugin.deferHistoricalCalendarTodo(todo, date, tomorrow)));
+    menu.addItem((item) => item.setTitle(t("calendar.deferDate")).setIcon("calendar-arrow-down").onClick(() => plugin.promptHistoricalCalendarDefer(todo, date)));
     hasAction = true;
   }
   if (hasAction) menu.addSeparator();
   if (todo.sourcePath) {
     menu.addItem((item) => item
-      .setTitle(todo.source === "project" ? "前往项目" : todo.source === "daily-template" ? "前往习惯 / 模板" : "前往来源")
+      .setTitle(todo.source === "project" ? t("planner.openProject") : todo.source === "daily-template" ? t("calendar.openHabitOrTemplate") : t("calendar.openSource"))
       .setIcon("external-link")
       .onClick(() => void plugin.openFile(todo.sourcePath)));
   }
-  menu.addItem((item) => item.setTitle("查看日记").setIcon("book-open").onClick(() => void plugin.openCalendarDiary(date)));
+  menu.addItem((item) => item.setTitle(t("calendar.openDiary")).setIcon("book-open").onClick(() => void plugin.openCalendarDiary(date)));
   menu.showAtMouseEvent(event);
 }
 
@@ -1922,37 +1924,37 @@ function showTodoMenu(plugin: SmartHomepagePlugin, event: MouseEvent, todo: Toda
   const add = (action: CalendarTodoMenuAction, title: string, icon: string, run: () => void) => {
     if (policy.actions.includes(action)) menu.addItem((item) => item.setTitle(title).setIcon(icon).onClick(run));
   };
-  add("toggle-important", todo.important ? "取消当日要事" : "设为当日要事", todo.important ? "star-off" : "star", () => void plugin.setTodoImportant(todo, !todo.important));
-  add("reminder", "设置提醒…", "bell", () => plugin.openTodoReminderModal(todo));
+  add("toggle-important", todo.important ? t("calendar.unmarkImportant") : t("calendar.markImportant"), todo.important ? "star-off" : "star", () => void plugin.setTodoImportant(todo, !todo.important));
+  add("reminder", t("calendar.setReminder"), "bell", () => plugin.openTodoReminderModal(todo));
   if (!sourceLocked && todo.file.path !== plugin.settings.calendarInboxPath) {
-    menu.addItem((item) => item.setTitle("上移").setIcon("arrow-up").onClick(() => void plugin.moveTodoInQueue(todo, "up")));
-    menu.addItem((item) => item.setTitle("下移").setIcon("arrow-down").onClick(() => void plugin.moveTodoInQueue(todo, "down")));
+    menu.addItem((item) => item.setTitle(t("calendar.moveUp")).setIcon("arrow-up").onClick(() => void plugin.moveTodoInQueue(todo, "up")));
+    menu.addItem((item) => item.setTitle(t("calendar.moveDown")).setIcon("arrow-down").onClick(() => void plugin.moveTodoInQueue(todo, "down")));
   }
   if (policy.actions.some((action) => action.startsWith("move-"))) menu.addSeparator();
   const sourceDate = todo.file.basename;
   const tomorrow = addDateOnlyDays(todayDateOnly(), 1)!;
-  if (sourceDate !== todayDateOnly()) add("move-today", "移到今天", "calendar-check", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: todayDateOnly() }, "move"));
-  if (sourceDate !== tomorrow) add("move-tomorrow", "移到明天", "calendar-plus", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: tomorrow }, "move"));
-  add("move-date", "移到指定日期…", "calendar-arrow-down", () => plugin.promptCalendarTransfer(todo, "move"));
-  add("copy-today", "复制到今天", "copy-check", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: todayDateOnly() }, "copy"));
-  add("copy-tomorrow", "复制到明天", "calendar-days", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: addDateOnlyDays(todayDateOnly(), 1)! }, "copy"));
-  add("copy-date", "复制到…", "copy", () => plugin.promptCalendarTransfer(todo, "copy"));
+  if (sourceDate !== todayDateOnly()) add("move-today", t("calendar.moveToday"), "calendar-check", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: todayDateOnly() }, "move"));
+  if (sourceDate !== tomorrow) add("move-tomorrow", t("calendar.moveTomorrow"), "calendar-plus", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: tomorrow }, "move"));
+  add("move-date", t("calendar.moveDate"), "calendar-arrow-down", () => plugin.promptCalendarTransfer(todo, "move"));
+  add("copy-today", t("calendar.copyToday"), "copy-check", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: todayDateOnly() }, "copy"));
+  add("copy-tomorrow", t("calendar.copyTomorrow"), "calendar-days", () => void plugin.transferCalendarTodo(todo, { kind: "date", date: addDateOnlyDays(todayDateOnly(), 1)! }, "copy"));
+  add("copy-date", t("calendar.copyDate"), "copy", () => plugin.promptCalendarTransfer(todo, "copy"));
   if (policy.actions.includes("edit") || policy.actions.includes("delete") || policy.actions.includes("open-source")) menu.addSeparator();
-  add("edit", "编辑", "pencil", () => plugin.openTodoEditModal(todo));
-  add("delete", "删除", "trash-2", () => void plugin.deleteCalendarTodo(todo));
-  add("open-source", todo.source === "project" ? "前往项目" : todo.source === "daily-template" ? "前往模板" : "前往来源", "external-link", () => void plugin.openFile(todo.sourcePath));
-  add("open-diary", "查看日记", "book-open", () => void plugin.openCalendarDiary(todo.file.basename));
-  if (correction && todo.source === "ordinary") menu.addItem((item) => item.setTitle("修正标题、描述与子待办…").setIcon("pencil").onClick(() => plugin.openTodoEditModal(todo)));
+  add("edit", t("calendar.edit"), "pencil", () => plugin.openTodoEditModal(todo));
+  add("delete", t("calendar.delete"), "trash-2", () => void plugin.deleteCalendarTodo(todo));
+  add("open-source", todo.source === "project" ? t("planner.openProject") : todo.source === "daily-template" ? t("calendar.openTemplate") : t("calendar.openSource"), "external-link", () => void plugin.openFile(todo.sourcePath));
+  add("open-diary", t("calendar.openDiary"), "book-open", () => void plugin.openCalendarDiary(todo.file.basename));
+  if (correction && todo.source === "ordinary") menu.addItem((item) => item.setTitle(t("calendar.correctTask")).setIcon("pencil").onClick(() => plugin.openTodoEditModal(todo)));
   menu.showAtMouseEvent(event);
 }
 
 function showSubTodoMenu(plugin: SmartHomepagePlugin, event: MouseEvent, owner: TodayTodo, child: TodaySubTodo): void {
   const menu = new Menu();
-  menu.addItem((item) => item.setTitle("上移").setIcon("arrow-up").onClick(() => void plugin.moveSubTodoInQueue(owner.file, child, "up")));
-  menu.addItem((item) => item.setTitle("下移").setIcon("arrow-down").onClick(() => void plugin.moveSubTodoInQueue(owner.file, child, "down")));
+  menu.addItem((item) => item.setTitle(t("calendar.moveUp")).setIcon("arrow-up").onClick(() => void plugin.moveSubTodoInQueue(owner.file, child, "up")));
+  menu.addItem((item) => item.setTitle(t("calendar.moveDown")).setIcon("arrow-down").onClick(() => void plugin.moveSubTodoInQueue(owner.file, child, "down")));
   menu.addSeparator();
-  menu.addItem((item) => item.setTitle("编辑").setIcon("pencil").onClick(() => plugin.openSubTodoEditModal(owner, child)));
-  menu.addItem((item) => item.setTitle("删除").setIcon("trash-2").onClick(() => plugin.confirmDeleteSubTodo(owner.file, owner.text, child)));
+  menu.addItem((item) => item.setTitle(t("calendar.edit")).setIcon("pencil").onClick(() => plugin.openSubTodoEditModal(owner, child)));
+  menu.addItem((item) => item.setTitle(t("calendar.delete")).setIcon("trash-2").onClick(() => plugin.confirmDeleteSubTodo(owner.file, owner.text, child)));
   menu.showAtMouseEvent(event);
 }
 
@@ -2004,7 +2006,7 @@ function attachKeyEventsHoverPreview(plugin: SmartHomepagePlugin, root: HTMLElem
       preview.addEventListener("mouseenter", keepOpen);
       preview.addEventListener("mouseleave", scheduleHide);
       const heading = preview.createDiv("sws-calendar-hover-preview-head");
-      heading.createSpan({ text: closed ? "已收卷 · 关键事件" : "关键事件", cls: "sws-calendar-hover-preview-kicker" });
+      heading.createSpan({ text: closed ? t("calendar.closedKeyEvents") : t("calendar.keyEvents"), cls: "sws-calendar-hover-preview-kicker" });
       heading.createEl("strong", { text: compactDateLabel(date), cls: "sws-calendar-hover-preview-title" });
       const list = preview.createDiv("sws-calendar-key-events-hover-list");
       keyEvents.forEach((event, index) => {
@@ -2120,14 +2122,14 @@ function renderQuickInput(
 ): void {
   const form = parent.createEl("form", { cls: "sws-calendar-quick-input" });
   const input = form.createEl("input", { type: "text", placeholder });
-  const submit = form.createEl("button", { attr: { type: "submit", "aria-label": "新增待办", title: "新增待办" } });
+  const submit = form.createEl("button", { attr: { type: "submit", "aria-label": t("tasks.create"), title: t("tasks.create") } });
   setIcon(submit, "plus");
   const pendingInteractionIds: number[] = [];
   const queue = new TodayQuickAddQueue<TodayTodo>(async title => {
     const interactionId = pendingInteractionIds.shift();
     if (interactionId) plugin.renderInstrumentation.markInteractionPhase(interactionId, "queue-start");
     const created = await onSubmit(title, interactionId);
-    if (!created?.stableId) throw new Error("待办未创建，请检查待办箱是否可写。");
+    if (!created?.stableId) throw new Error(t("calendar.inboxWriteError"));
     return created;
   });
   let composing = false;
@@ -2152,7 +2154,7 @@ function renderQuickInput(
         if (preview.isConnected) {
           preview.addClass("is-failed");
           preview.setAttr("aria-busy", "false");
-          const retry = preview.createEl("button", { text: "重试", cls: "sws-calendar-quick-retry", attr: { type: "button" } });
+          const retry = preview.createEl("button", { text: t("habits.retry"), cls: "sws-calendar-quick-retry", attr: { type: "button" } });
           retry.addEventListener("click", () => {
             retry.remove();
             preview.removeClass("is-failed");
@@ -2185,17 +2187,28 @@ function renderQuickInput(
 function compactDateLabel(value: string): string {
   const parts = parseDateOnly(value);
   if (!parts) return value;
+  if (uiLanguage() === "en") {
+    return uiDate(new Date(parts.year, parts.month - 1, parts.day), {
+      weekday: "short", month: "short", day: "numeric",
+      ...(parts.year === new Date().getFullYear() ? {} : { year: "numeric" }),
+    });
+  }
   const year = parts.year === new Date().getFullYear() ? "" : `${parts.year}年`;
+  if (uiLanguage() === "en") {
+    return uiDate(new Date(parts.year, parts.month - 1, parts.day), {
+      weekday: "short", month: "short", day: "numeric", year: "numeric",
+    });
+  }
   return `${year}${parts.month}月${parts.day}日 · 周${"日一二三四五六"[new Date(parts.year, parts.month - 1, parts.day).getDay()]}`;
 }
 
 function shortDate(value: string): string {
   const parts = parseDateOnly(value);
-  return parts ? `${parts.month}月${parts.day}日` : value;
+  return parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { month: "short", day: "numeric" }) : value;
 }
 
 function dayAriaLabel(date: string, summary?: CalendarDaySummary): string {
-  return `${compactDateLabel(date)}${summary?.openTodoCount ? `，${summary.openTodoCount}项未完成` : ""}`;
+  return `${compactDateLabel(date)}${summary?.openTodoCount ? ` · ${t("calendar.openTaskCount", { count: summary.openTodoCount })}` : ""}`;
 }
 
 function groupProjectDeadlines(deadlines: CalendarProjectDeadline[]): Map<string, CalendarProjectDeadline[]> {
@@ -2211,7 +2224,7 @@ function groupProjectDeadlines(deadlines: CalendarProjectDeadline[]): Map<string
 
 
 function renderProjectDeadlineStrip(plugin: SmartHomepagePlugin, parent: HTMLElement, deadline: CalendarProjectDeadline, className: string, append = true, suppressNativeTooltip = false): HTMLElement {
-  const accessibleLabel = `项目截止 · ${deadline.projectName} · ${deadline.date}`;
+  const accessibleLabel = `${t("calendar.projectDeadline")} · ${deadline.projectName} · ${deadline.date}`;
   const button = parent.createEl("button", { cls: `sws-calendar-project-deadline sws-calendar-event-strip ${className}`, attr: { type: "button", "data-project-deadline-id": deadline.id, "aria-label": accessibleLabel } });
   if (!suppressNativeTooltip) button.setAttr("title", accessibleLabel);
   button.createSpan({ text: deadline.projectName, cls: "sws-calendar-project-deadline-name" });
@@ -2283,7 +2296,7 @@ function parseCalendarDragPayload(value: string): { path: string; id: string } |
 }
 
 function calendarSourceLabel(todo: TodayTodo): string {
-  if (todo.source === "project") return "项目";
-  if (todo.source === "daily-template") return todo.dailyTaskId ? "习惯" : "每日";
-  return "临时";
+  if (todo.source === "project") return t("calendar.project");
+  if (todo.source === "daily-template") return todo.dailyTaskId ? t("calendar.habit") : t("calendar.daily");
+  return t("calendar.oneOff");
 }

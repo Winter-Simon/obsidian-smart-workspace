@@ -3,6 +3,7 @@ import { createButton, createStatusBadge } from "../ui/primitives";
 import type { FocusSource } from "../focus/types";
 import { focusSourcePresentation } from "../focus/presentation";
 import type { NativeCheckpointSettlement } from "../focus/desktop-checkpoint";
+import { t } from '../i18n/messages';
 
 export interface RoundCheckpointView {
   kind?: "round" | "ended";
@@ -55,14 +56,14 @@ export class FocusCheckpointModal extends Modal {
     this.phaseKind = kind;
     if (!this.breakButton) return;
     this.breakButton.disabled = kind === "focus" || (!kind && this.view.autoBreak);
-    this.breakButton.setText(kind === "focus" ? "下一轮已开始" : kind ? `休息中 ${this.view.breakMinutes} min` : this.view.autoBreak ? "休息已结束" : `开始休息 ${this.view.breakMinutes} min`);
+    this.breakButton.setText(kind === "focus" ? t('focus.nextRoundStarted') : kind ? `${t('focus.breaking')} ${this.view.breakMinutes} min` : this.view.autoBreak ? t('focus.breakEnded') : `${t('focus.startRest')} ${this.view.breakMinutes} min`);
   }
   private renderTotals(): void {
     if (!this.totalsEl) return;
     this.totalsEl.empty();
     this.milestoneEl?.empty();
     const facts: Array<[string, number | string]> = this.isFinal
-      ? [["今日专注总时长", this.totalsFailed || this.view.loading ? "—" : duration(this.view.today)]]
+      ? [[t('focus.todayTotal'), this.totalsFailed || this.view.loading ? "—" : duration(this.view.today)]]
       : this.totalsFailed
         ? [["累计", "暂不可用"]]
         : this.view.loading
@@ -95,10 +96,10 @@ export class FocusCheckpointModal extends Modal {
     const glyph = hero.createDiv("sws-focus-completion-glyph");
     setIcon(glyph, "circle-check");
     glyph.hidden = this.isFinal;
-    hero.createEl("h2", { text: this.isFinal ? "专注完成" : `第 ${this.view.round} 轮完成` });
-    hero.createDiv({ text: this.isFinal ? "本次专注时长" : "本轮有效专注", cls: "sws-focus-duration-label" });
+    hero.createEl("h2", { text: this.isFinal ? t('focus.completed') : t('focus.roundComplete', { round: this.view.round }) });
+    hero.createDiv({ text: this.isFinal ? t('focus.sessionDuration') : t('focus.effectiveRound'), cls: "sws-focus-duration-label" });
     hero.createDiv({ text: duration(this.view.seconds), cls: "sws-focus-checkpoint-duration" });
-    const track = hero.createDiv({ cls: "sws-focus-completion-track", attr: { role: "progressbar", "aria-label": "已保存专注", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "100" } });
+    const track = hero.createDiv({ cls: "sws-focus-completion-track", attr: { role: "progressbar", "aria-label": t('focus.saved'), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "100" } });
     track.hidden = this.isFinal;
     track.createSpan();
     root.createEl("strong", { text: this.view.subject, cls: "sws-focus-completion-subject" });
@@ -106,7 +107,7 @@ export class FocusCheckpointModal extends Modal {
     source.hidden = this.isFinal;
     setIcon(source.createSpan({ attr: { "aria-hidden": "true" } }), this.view.source ? focusSourcePresentation(this.view.source).icon : "timer");
     source.createSpan({ text: this.view.context });
-    const persistence = root.createDiv({ text: this.isFinal ? (this.view.journalPending ? "专注记录已保存 · 实录同步待重试" : "已记入今日专注 · 实录已同步") : "本轮已记入今日专注 · 会话结束后同步实录", cls: "sws-focus-persistence-copy", attr: { role: "status" } });
+    const persistence = root.createDiv({ text: this.isFinal ? (this.view.journalPending ? t('focus.journalPending') : t('focus.journalSynced')) : t('focus.roundJournalPending'), cls: "sws-focus-persistence-copy", attr: { role: "status" } });
     persistence.hidden = this.isFinal;
     this.metricReceiptEl = root.createDiv({ text: this.view.metricReceipt ?? "", cls: "sws-focus-metric-receipt" });
     this.metricReceiptEl.hidden = !this.isFinal || !this.view.metricReceipt;
@@ -115,16 +116,16 @@ export class FocusCheckpointModal extends Modal {
     this.renderTotals();
     if (this.isFinal) {
       const field = root.createDiv("sws-focus-settlement-reflection");
-      const label = field.createEl("label", { text: "心得", cls: "sws-focus-output-label" });
+      const label = field.createEl("label", { text: t('focus.reflection'), cls: "sws-focus-output-label" });
       const reflection = label.createEl("textarea", { attr: {
-        rows: "2", maxlength: "500", placeholder: "记录一点心得…", "aria-label": "心得"
+        rows: "2", maxlength: "500", placeholder: t('focus.writeReflection'), "aria-label": t('focus.reflection')
       } });
       bindAutoGrow(reflection);
       const error = root.createDiv({ cls: "sws-focus-settlement-error", attr: { role: "status" } });
       error.hidden = true;
       const actions = root.createDiv("smart-homepage-settings-modal-actions sws-focus-settlement-actions");
       let busy = false;
-      const save = createButton(actions, { text: this.settle ? "保存心得" : "完成", className: "mod-cta", onClick: () => void submit() });
+      const save = createButton(actions, { text: this.settle ? t('focus.saveReflection') : t('focus.done'), className: "mod-cta", onClick: () => void submit() });
       const submit = async (): Promise<void> => {
         if (busy) return;
         if (!this.settle) { this.close(); return; }
@@ -137,7 +138,7 @@ export class FocusCheckpointModal extends Modal {
           this.close();
         } catch (reason) {
           error.hidden = false;
-          error.setText(reason instanceof Error ? reason.message : "保存失败，请重试。");
+          error.setText(reason instanceof Error ? reason.message : t('focus.saveFailed'));
           busy = false;
           save.disabled = false;
         }
@@ -151,10 +152,10 @@ export class FocusCheckpointModal extends Modal {
       if (typeof reflection.win.requestAnimationFrame === "function") reflection.win.requestAnimationFrame(focus); else focus();
       return;
     }
-    const label = root.createEl("label", { text: "本轮产出（可选）", cls: "sws-focus-output-label" });
-    const note = label.createEl("textarea", { attr: { rows: "2", maxlength: "500", placeholder: "这一轮留下了什么？下一步停在哪里？" } });
+    const label = root.createEl("label", { text: t('focus.roundOutput'), cls: "sws-focus-output-label" });
+    const note = label.createEl("textarea", { attr: { rows: "2", maxlength: "500", placeholder: t('focus.roundPrompt') } });
     bindAutoGrow(note);
-    root.createDiv({ text: "随本次专注保存，结束后进入现有实录。", cls: "sws-focus-output-help" });
+    root.createDiv({ text: t('focus.saveWithSession'), cls: "sws-focus-output-help" });
     const error = root.createDiv({ attr: { role: "status" } });
     const actions = root.createDiv("smart-homepage-settings-modal-actions");
     let busy = false;
@@ -164,15 +165,15 @@ export class FocusCheckpointModal extends Modal {
       actions.querySelectorAll("button").forEach(button => button.disabled = true);
       try { await this.choose(action, note.value); if (!this.isFinal) this.close(); }
       catch (reason) {
-        error.setText(reason instanceof Error ? reason.message : "操作失败，请重试。");
+        error.setText(reason instanceof Error ? reason.message : t('focus.actionFailed'));
         busy = false;
         actions.querySelectorAll("button").forEach(button => button.disabled = false);
         this.syncPhase(this.phaseKind);
       }
     };
-    createButton(actions, { text: "结束", className: "sws-focus-end-quiet", onClick: () => submit("end") });
-    createButton(actions, { text: "继续专注", onClick: () => submit("continue") });
-    this.breakButton = createButton(actions, { text: `${this.view.autoBreak ? "休息中" : "开始休息"} ${this.view.breakMinutes} min`, className: "mod-cta", onClick: () => submit("break") });
+    createButton(actions, { text: t('focus.end'), className: "sws-focus-end-quiet", onClick: () => submit("end") });
+    createButton(actions, { text: t('focus.continue'), onClick: () => submit("continue") });
+    this.breakButton = createButton(actions, { text: `${this.view.autoBreak ? t('focus.breaking') : t('focus.startRest')} ${this.view.breakMinutes} min`, className: "mod-cta", onClick: () => submit("break") });
     if (this.view.autoBreak) root.createDiv({ text: "已按方案自动开始休息。", cls: "smart-homepage-muted" });
   }
   onClose(): void { this.contentEl.empty(); this.onClosed(); }
@@ -194,13 +195,13 @@ export class FocusTargetReachedModal extends Modal {
     this.modalEl.addClass("sws-modal-surface");
     root.addClass("smart-workspace-modal", "sws-focus-target-reached");
     setIcon(root.createDiv("sws-focus-target-glyph"), "timer");
-    root.createEl("h2", { text: "目标已到 · 仍在计时" });
+    root.createEl("h2", { text: t('focus.goalReached') });
     root.createEl("strong", { text: this.subject, cls: "sws-focus-target-subject" });
     root.createDiv({ text: this.context, cls: "smart-homepage-muted" });
     if (this.overtime) root.createDiv({ text: this.overtime, cls: "sws-focus-target-overtime" });
     const actions = root.createDiv("smart-homepage-settings-modal-actions");
-    createButton(actions, { text: "继续计时", onClick: () => { this.onContinue(); this.close(); } });
-    createButton(actions, { text: "结束并整理", className: "mod-cta", onClick: () => { this.onEnd(); this.close(); } });
+    createButton(actions, { text: t('focus.roundContinue'), onClick: () => { this.onContinue(); this.close(); } });
+    createButton(actions, { text: t('focus.endOrganize'), className: "mod-cta", onClick: () => { this.onEnd(); this.close(); } });
   }
   onClose(): void { this.contentEl.empty(); }
 }

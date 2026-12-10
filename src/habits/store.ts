@@ -25,12 +25,12 @@ export class HabitStore {
   private transact<T>(edit: (snapshot: HabitSnapshot, today: string) => T): Promise<T> {
     if (this.sealed) return Promise.reject(new Error('习惯存储已关闭'));
     const operation = this.tail.then(async () => {
-      const base = await this.read();
-      const next = structuredClone(base);
+      const next = await this.read();
+      const expectedRevision = next.revision;
       const result = edit(next, requireHabitDate(this.today()));
       next.revision++;
       const checked = validateHabitSnapshot(next);
-      await this.persistence.compareAndWrite(base.revision, checked);
+      await this.persistence.compareAndWrite(expectedRevision, checked);
       return result;
     });
     this.tail = operation.catch(() => undefined);

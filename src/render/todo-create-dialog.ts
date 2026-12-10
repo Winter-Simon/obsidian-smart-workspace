@@ -3,6 +3,7 @@ import { setIcon } from 'obsidian';
 import { mountReminderScheduleFields } from './reminder-schedule-fields';
 import { openReminderEditorDialog } from './reminder-editor-dialog';
 import { isFutureTodoReminder, nextWholeHourReminder, reminderDraftFromValue, serializeReminderDraft } from '../data/todo-reminder';
+import { t } from '../i18n/messages';
 
 export function reminderAtFromLocalInput(value: string): string | null {
   if (!value) return '';
@@ -60,8 +61,8 @@ function mountDialog(anchor: HTMLElement, heading: string) {
   const title = createDetachedEl(doc, 'h3'); title.textContent = heading; body.append(title);
   const error = createDetachedEl(doc, 'div'); error.className = 'sws-v1-create-dialog__error'; error.setAttribute('role', 'alert');
   const actions = createDetachedEl(doc, 'div'); actions.className = 'sws-v1-create-dialog__actions';
-  const cancel = createDetachedEl(doc, 'button'); cancel.type = 'button'; cancel.textContent = '取消';
-  const submit = createDetachedEl(doc, 'button'); submit.type = 'button'; submit.className = 'mod-cta'; submit.textContent = '保存';
+  const cancel = createDetachedEl(doc, 'button'); cancel.type = 'button'; cancel.textContent = t('create.cancel');
+  const submit = createDetachedEl(doc, 'button'); submit.type = 'button'; submit.className = 'mod-cta'; submit.textContent = t('create.save');
   actions.append(cancel, submit); dialog.append(body, actions); (anchor.closest('dialog[open]') ?? doc.body).append(dialog);
   let closed = false;
   let busy = false;
@@ -102,20 +103,20 @@ function field(doc: Document, body: HTMLElement, labelText: string, type: string
 
 export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDialogHandle {
   const now = options.now ?? (() => new Date());
-  const ui = mountDialog(options.anchor, `新建 ${options.date} 的任务`);
-  const title = field(ui.doc, ui.body, '任务名称', 'text'); title.required = true; title.maxLength = 240;
+  const ui = mountDialog(options.anchor, t('create.heading', { date: options.date }));
+  const title = field(ui.doc, ui.body, t('create.taskName'), 'text'); title.required = true; title.maxLength = 240;
   if (options.sharedReminderEditor) {
     const trigger = createDetachedEl(ui.doc, 'button');
     trigger.type = 'button';
     trigger.className = 'sws-p3-reminder-shortcut';
-    trigger.setAttribute('aria-label', '设置待办提醒');
-    trigger.textContent = '设置提醒';
+    trigger.setAttribute('aria-label', t('create.reminder'));
+    trigger.textContent = t('create.setReminder');
     ui.body.append(trigger, ui.error);
     let reminderAt = '';
     let reminderDialog: ReturnType<typeof openReminderEditorDialog> | null = null;
     const setReminder = (value: string) => {
       reminderAt = value;
-      trigger.textContent = value ? value.replace(' ', ' · ') : '设置提醒';
+      trigger.textContent = value ? value.replace(' ', ' · ') : t('create.setReminder');
       trigger.classList.toggle('has-reminder', Boolean(value));
       ui.error.textContent = '';
     };
@@ -124,7 +125,7 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
       reminderDialog = openReminderEditorDialog(trigger, (content, footer, close) => {
         const section = createDetachedEl(ui.doc, 'div');
         section.className = 'sws-p3-reminder sws-p3-reminder-task';
-        const heading = createDetachedEl(ui.doc, 'h3'); heading.textContent = '设置待办提醒';
+        const heading = createDetachedEl(ui.doc, 'h3'); heading.textContent = t('create.reminder');
         const body = createDetachedEl(ui.doc, 'div'); body.className = 'sws-p3-reminder-body';
         const grid = createDetachedEl(ui.doc, 'div'); grid.className = 'sws-p3-reminder-schedule-grid';
         const error = createDetachedEl(ui.doc, 'p');
@@ -138,12 +139,12 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
           control.type = 'button'; control.textContent = label; control.addEventListener('click', handler);
           return control;
         };
-        if (reminderAt) footer.prepend(action('清除提醒', () => { setReminder(''); close(); }));
-        const save = action('保存提醒', () => {
+        if (reminderAt) footer.prepend(action(t('create.clearReminder'), () => { setReminder(''); close(); }));
+        const save = action(t('create.saveReminder'), () => {
           const result = date && serializeReminderDraft({ date, time: schedule.time.value });
           if (!result || !isFutureTodoReminder(result, now())) {
-            error.textContent = !result ? '请选择有效的提醒日期和时间' : schedule.time.disabled
-              ? '今天已没有可用的未来时间，请选择明天或更晚日期。' : '提醒时间必须晚于现在。';
+            error.textContent = !result ? t('create.invalidReminder') : schedule.time.disabled
+              ? t('create.futureReminder') : t('create.pastReminder');
             (!result || schedule.time.disabled ? schedule.date : schedule.time).focus();
             return;
           }
@@ -157,9 +158,9 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
     ui.body.addEventListener('submit', event => {
       event.preventDefault();
       const name = title.value.trim();
-      if (!name) { ui.error.textContent = '请输入任务名称。'; title.focus(); return; }
+      if (!name) { ui.error.textContent = t('create.enterTask'); title.focus(); return; }
       if (reminderAt && !isFutureTodoReminder(reminderAt, now())) {
-        ui.error.textContent = '提醒时间必须晚于现在。'; trigger.focus(); return;
+        ui.error.textContent = t('create.pastReminder'); trigger.focus(); return;
       }
       void ui.commit(() => options.onSubmit({ title: name, reminderAt }), title);
     });
@@ -173,7 +174,7 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
   const bell = createDetachedEl(ui.doc, 'span');
   bell.setAttribute('aria-hidden', 'true');
   setIcon(bell, 'bell');
-  reminderRow.append(bell, '设置提醒');
+  reminderRow.append(bell, t('create.setReminder'));
   const fields = createDetachedEl(ui.doc, 'div');
   fields.className = 'sws-reminder-schedule-fields';
   disclosure.append(reminderRow, fields); ui.body.append(disclosure);
@@ -186,12 +187,12 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
     event.preventDefault();
     const name = title.value.trim(), reminderAt = disclosure.open
       ? pickedDate && serializeReminderDraft({ date: pickedDate, time: reminder.time.value }) : '';
-    if (!name) { ui.error.textContent = '请输入任务名称。'; title.focus(); return; }
-    if (reminderAt === null) { ui.error.textContent = '提醒日期或时间无效。'; reminder.date.focus(); return; }
+    if (!name) { ui.error.textContent = t('create.enterTask'); title.focus(); return; }
+    if (reminderAt === null) { ui.error.textContent = t('create.invalidDate'); reminder.date.focus(); return; }
     if (reminderAt && !isFutureTodoReminder(reminderAt, now())) {
       ui.error.textContent = reminder.time.disabled
-        ? '今天已没有可用的未来时间，请选择明天或更晚日期。'
-        : '提醒时间必须晚于现在。';
+        ? t('create.futureReminder')
+        : t('create.pastReminder');
       (reminder.time.disabled ? reminder.date : reminder.time).focus(); return;
     }
     void ui.commit(() => options.onSubmit({ title: name, reminderAt }), title);
@@ -209,18 +210,18 @@ export function openTodoReminderDialog(options: TodoReminderDialogOptions): Todo
   const fields = createDetachedEl(ui.doc, 'div'); fields.className = 'sws-reminder-schedule-fields'; ui.body.append(fields);
   const reminder = mountReminderScheduleFields(fields, { date: () => pickedDate, onDate: value => { pickedDate = value; }, time: initial.time, now });
   ui.ownFields(() => reminder.dispose());
-  const clear = createDetachedEl(ui.doc, 'button'); clear.type = 'button'; clear.textContent = '清除提醒';
+  const clear = createDetachedEl(ui.doc, 'button'); clear.type = 'button'; clear.textContent = t('create.clearReminder');
   ui.submit.before(clear);
   clear.addEventListener('click', () => { pickedDate = null; ui.body.requestSubmit(); });
   ui.body.append(ui.error);
   ui.body.addEventListener('submit', event => {
     event.preventDefault();
     const reminderAt = pickedDate ? serializeReminderDraft({ date: pickedDate, time: reminder.time.value }) : '';
-    if (reminderAt === null) { ui.error.textContent = '提醒日期或时间无效。'; reminder.time.focus(); return; }
+    if (reminderAt === null) { ui.error.textContent = t('create.invalidDate'); reminder.time.focus(); return; }
     if (reminderAt && !isFutureTodoReminder(reminderAt, now())) {
       ui.error.textContent = reminder.time.disabled
-        ? '今天已没有可用的未来时间，请选择明天或更晚日期。'
-        : '提醒时间必须晚于现在。';
+        ? t('create.futureReminder')
+        : t('create.pastReminder');
       (reminder.time.disabled ? reminder.date : reminder.time).focus(); return;
     }
     void ui.commit(() => options.onSubmit(reminderAt), reminder.time);

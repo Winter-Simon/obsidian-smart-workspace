@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 /** SW-020 shared Inspector reminder controls. No second Todo writer. */
 import { setIcon } from 'obsidian';
@@ -94,7 +95,7 @@ function startScheduleUpdate(todoId: string, update: ScheduleUpdate): boolean {
     state.updates.delete(todoId);
     notify();
   }, error => {
-    next.error = error instanceof Error && error.message ? error.message : '操作失败，未确认保存';
+    next.error = error instanceof Error && error.message ? error.message : t('reminder.error');
     notify();
     if (context === owner) owner.notifyScheduleFailure?.(next.operation, todoId);
   });
@@ -122,7 +123,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     parent.append(node); return node;
   };
   const details = create(host, 'div', settingsOnly ? 'sws-p3-reminder sws-p3-reminder-settings' : 'sws-p3-reminder sws-p3-reminder-task');
-  if (!settingsOnly) create(details, 'h3', '', '设置待办提醒');
+  if (!settingsOnly) create(details, 'h3', '', t('create.reminder'));
   const body = create(details, 'div', 'sws-p3-reminder-body');
   const note = create(body, 'p', 'sws-p3-reminder-status');
   note.setAttribute('role', 'status');
@@ -146,8 +147,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     onDate(value) { pickedDate = value; preview.textContent = ''; updateSaveAction(); },
     time: previous?.draft.time ?? initialReminder.time, now });
   const { dateRow, date, timeRow, time } = calendar;
-  const saveDate = create(body, 'button', '', '保存提醒'); saveDate.type = 'button';
-  const clearDate = create(body, 'button', '', '清除提醒'); clearDate.type = 'button';
+  const saveDate = create(body, 'button', '', t('create.saveReminder')); saveDate.type = 'button';
+  const clearDate = create(body, 'button', '', t('create.clearReminder')); clearDate.type = 'button';
   let recipientDraft = retainedPreferences?.recipients?.[0];
   let recipientChanged = retainedPreferences != null && Object.hasOwn(retainedPreferences, 'recipients');
   // Task controls are a draft until 保存提醒. Closing the dialog must not persist them.
@@ -157,7 +158,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   let systemEnabledChanged = retainedPreferences?.systemEnabled !== undefined;
   let taskPreferenceRevision = 0;
   updateSaveAction = () => {
-    saveDate.textContent = !pickedDate && (enabledChanged || systemEnabledChanged || recipientChanged) ? '保存设置' : '保存提醒';
+    saveDate.textContent = !pickedDate && (enabledChanged || systemEnabledChanged || recipientChanged) ? t('reminder.saveSettings') : t('create.saveReminder');
   };
   let templateDraft = service.snapshot().overrides[options.todoId]?.template ?? '';
   let subjectDraft = service.snapshot().overrides[options.todoId]?.subjectTemplate ?? '';
@@ -167,19 +168,19 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   let globalSubjectDraft = service.snapshot().settings.subjectTemplate ?? DEFAULT_REMINDER_SUBJECT;
   let globalTemplateChanged = false;
   let globalTemplateRevision = 0;
-  const globalRow = line('启用 SMTP 邮件提醒');
-  const globalEnabled = create(globalRow, 'input'); globalEnabled.type = 'checkbox'; globalEnabled.setAttribute('aria-label', '启用全局邮件提醒');
-  const systemGlobalRow = line('全局系统通知');
+  const globalRow = line(t('reminder.smtpEnable'));
+  const globalEnabled = create(globalRow, 'input'); globalEnabled.type = 'checkbox'; globalEnabled.setAttribute('aria-label', t('reminder.globalEmailEnable'));
+  const systemGlobalRow = line(t('reminder.globalSystem'));
   const systemGlobalEnabled = create(systemGlobalRow, 'input'); systemGlobalEnabled.type = 'checkbox';
-  systemGlobalEnabled.setAttribute('aria-label', '启用全局系统通知');
-  const systemRow = line('系统通知');
+  systemGlobalEnabled.setAttribute('aria-label', t('reminder.globalSystemEnable'));
+  const systemRow = line(t('reminder.system'));
   const systemEnabled = create(systemRow, 'input'); systemEnabled.type = 'checkbox';
-  systemEnabled.setAttribute('aria-label', '启用本任务系统通知');
-  const taskRow = line('邮件提醒');
-  const enabled = create(taskRow, 'input'); enabled.type = 'checkbox'; enabled.setAttribute('aria-label', '启用本任务邮件提醒');
+  systemEnabled.setAttribute('aria-label', t('reminder.taskSystemEnable'));
+  const taskRow = line(t('reminder.email'));
+  const enabled = create(taskRow, 'input'); enabled.type = 'checkbox'; enabled.setAttribute('aria-label', t('reminder.taskEmailEnable'));
   for (const row of [globalRow, systemGlobalRow, systemRow, taskRow]) row.classList.add('sws-checkbox-row');
   const contactRow = create(body, 'div', 'sws-p3-reminder-row sws-p3-reminder-recipient');
-  create(contactRow, 'span', '', '收件人');
+  create(contactRow, 'span', '', t('reminder.recipient'));
   const contacts = mountReminderRecipientPicker(contactRow, value => {
     recipientChanged = true;
     recipientDraft = value || undefined;
@@ -189,22 +190,22 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     refresh();
   });
   const addContact = create(body, 'div', 'sws-p3-reminder-shortcuts');
-  const contactName = create(addContact, 'input'); contactName.placeholder = '联系人名称'; contactName.setAttribute('aria-label', '新联系人名称');
-  const contactEmail = create(addContact, 'input'); contactEmail.placeholder = '联系人邮箱'; contactEmail.setAttribute('aria-label', '新联系人邮箱');
-  const saveContact = create(addContact, 'button', '', '保存联系人'); saveContact.type = 'button';
-  const subjectRow = line('本任务邮件主题');
-  const subject = create(subjectRow, 'input'); subject.setAttribute('aria-label', '本任务邮件主题'); subject.maxLength = 2000;
-  const templateRow = line('本任务邮件正文');
-  const template = create(templateRow, 'textarea'); template.rows = 3; template.setAttribute('aria-label', '本任务邮件正文'); template.maxLength = 12000;
-  const saveTemplate = create(body, 'button', '', '保存本任务模板'); saveTemplate.type = 'button';
-  const globalSubjectRow = line('默认邮件主题');
+  const contactName = create(addContact, 'input'); contactName.placeholder = t('reminder.contactName'); contactName.setAttribute('aria-label', t('reminder.newContactName'));
+  const contactEmail = create(addContact, 'input'); contactEmail.placeholder = t('reminder.contactEmail'); contactEmail.setAttribute('aria-label', t('reminder.newContactEmail'));
+  const saveContact = create(addContact, 'button', '', t('reminder.saveContact')); saveContact.type = 'button';
+  const subjectRow = line(t('reminder.subject'));
+  const subject = create(subjectRow, 'input'); subject.setAttribute('aria-label', t('reminder.subject')); subject.maxLength = 2000;
+  const templateRow = line(t('reminder.body'));
+  const template = create(templateRow, 'textarea'); template.rows = 3; template.setAttribute('aria-label', t('reminder.body')); template.maxLength = 12000;
+  const saveTemplate = create(body, 'button', '', t('reminder.saveTaskTemplate')); saveTemplate.type = 'button';
+  const globalSubjectRow = line(t('reminder.defaultSubject'));
   const globalSubject = create(globalSubjectRow, 'input');
-  globalSubject.setAttribute('aria-label', '默认邮件主题'); globalSubject.maxLength = 2000;
-  const globalTemplateRow = line('默认邮件正文');
+  globalSubject.setAttribute('aria-label', t('reminder.defaultSubject')); globalSubject.maxLength = 2000;
+  const globalTemplateRow = line(t('reminder.defaultBody'));
   const globalTemplate = create(globalTemplateRow, 'textarea');
-  globalTemplate.rows = 4; globalTemplate.setAttribute('aria-label', '默认邮件正文'); globalTemplate.maxLength = 12000;
-  const saveGlobalTemplate = create(body, 'button', '', '保存模板'); saveGlobalTemplate.type = 'button';
-  const previewButton = create(body, 'button', '', '预览邮件'); previewButton.type = 'button';
+  globalTemplate.rows = 4; globalTemplate.setAttribute('aria-label', t('reminder.defaultBody')); globalTemplate.maxLength = 12000;
+  const saveGlobalTemplate = create(body, 'button', '', t('reminder.saveTemplate')); saveGlobalTemplate.type = 'button';
+  const previewButton = create(body, 'button', '', t('reminder.preview')); previewButton.type = 'button';
   const preview = create(body, 'div', 'sws-p3-reminder-preview');
   const history = create(body, 'div', 'sws-p3-reminder-history');
   const connectionPrimary = create(body, 'div', 'sws-p3-reminder-connection-primary');
@@ -213,34 +214,34 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const input = create(row, 'input'); input.type = type; input.setAttribute('aria-label', label);
     return input;
   };
-  const providerRow = create(connectionPrimary, 'label', 'sws-p3-reminder-row'); create(providerRow, 'span', '', '邮箱服务商');
-  const provider = create(providerRow, 'select'); provider.setAttribute('aria-label', '邮箱服务商');
-  const chooseProvider = create(provider, 'option', '', '选择邮箱服务商'); chooseProvider.value = ''; chooseProvider.disabled = true;
-  for (const [value, label] of [['qq', 'QQ 邮箱'], ['netease163', '网易 163 邮箱'], ['netease126', '网易 126 邮箱'], ['custom', '自定义 SMTP']]) {
+  const providerRow = create(connectionPrimary, 'label', 'sws-p3-reminder-row'); create(providerRow, 'span', '', t('reminder.provider'));
+  const provider = create(providerRow, 'select'); provider.setAttribute('aria-label', t('reminder.provider'));
+  const chooseProvider = create(provider, 'option', '', t('reminder.chooseProvider')); chooseProvider.value = ''; chooseProvider.disabled = true;
+  for (const [value, label] of [['qq', t('reminder.qq')], ['netease163', t('reminder.netease163')], ['netease126', t('reminder.netease126')], ['custom', t('reminder.customSmtp')]]) {
     const option = create(provider, 'option', '', label); option.value = value;
   }
-  const sender = field(connectionPrimary, '发件邮箱', 'email');
-  const defaultRecipientInput = field(connectionPrimary, '默认收件邮箱', 'email');
-  defaultRecipientInput.placeholder = '留空则发送给发件邮箱';
-  const selfSenderName = field(connectionPrimary, '发给自己的显示名称'); selfSenderName.maxLength = 160;
-  const otherSenderName = field(connectionPrimary, '发给他人的显示名称'); otherSenderName.maxLength = 160;
-  const credential = field(connectionPrimary, '邮箱授权码', 'password'); credential.autocomplete = 'new-password';
-  credential.placeholder = '更换授权码时填写；留空保留已保存的授权码';
+  const sender = field(connectionPrimary, t('reminder.sender'), 'email');
+  const defaultRecipientInput = field(connectionPrimary, t('reminder.defaultRecipient'), 'email');
+  defaultRecipientInput.placeholder = t('reminder.defaultRecipientHint');
+  const selfSenderName = field(connectionPrimary, t('reminder.selfSenderName')); selfSenderName.maxLength = 160;
+  const otherSenderName = field(connectionPrimary, t('reminder.otherSenderName')); otherSenderName.maxLength = 160;
+  const credential = field(connectionPrimary, t('reminder.credential'), 'password'); credential.autocomplete = 'new-password';
+  credential.placeholder = t('reminder.credentialHint');
   const providerHelp = create(connectionPrimary, 'p', 'sws-p3-reminder-provider-help');
   const connectionMeta = create(connectionPrimary, 'p', 'sws-p3-reminder-connection-meta');
   connectionPrimary.prepend(providerRow, sender.parentElement!, credential.parentElement!);
-  sender.placeholder = '例如 name@example.com';
+  sender.placeholder = t('reminder.emailExample');
   const connectionActions = create(body, 'div', 'sws-p3-reminder-settings-actions');
-  const saveSmtp = create(connectionActions, 'button', 'mod-cta', '保存邮箱配置'); saveSmtp.type = 'button';
-  const testConnection = create(connectionActions, 'button', '', '发送测试邮件'); testConnection.type = 'button';
-  testConnection.title = '向默认收件邮箱发送一封测试邮件';
+  const saveSmtp = create(connectionActions, 'button', 'mod-cta', t('reminder.saveSmtp')); saveSmtp.type = 'button';
+  const testConnection = create(connectionActions, 'button', '', t('reminder.testEmail')); testConnection.type = 'button';
+  testConnection.title = t('reminder.testEmailHelp');
   const advanced = create(body, 'details', 'sws-p3-reminder-advanced');
   const smtp = create(advanced, 'div', 'sws-p3-reminder-smtp');
-  const hostInput = field(smtp, 'SMTP 主机');
-  const port = field(smtp, 'SMTP 端口', 'number');
-  const username = field(smtp, 'SMTP 用户名');
-  const tlsRow = create(smtp, 'label', 'sws-p3-reminder-row'); create(tlsRow, 'span', '', '连接加密');
-  const security = create(tlsRow, 'select'); security.setAttribute('aria-label', '连接加密');
+  const hostInput = field(smtp, t('reminder.smtpHost'));
+  const port = field(smtp, t('reminder.smtpPort'), 'number');
+  const username = field(smtp, t('reminder.smtpUsername'));
+  const tlsRow = create(smtp, 'label', 'sws-p3-reminder-row'); create(tlsRow, 'span', '', t('reminder.connectionSecurity'));
+  const security = create(tlsRow, 'select'); security.setAttribute('aria-label', t('reminder.connectionSecurity'));
   for (const item of ['ssl', 'starttls']) { const option = create(security, 'option', '', item); option.value = item; }
   const detached = createDetachedEl(doc, 'div');
   let historyDisclosure: HTMLDetailsElement | null = null;
@@ -263,19 +264,19 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     nodes.forEach(node => section.append(node));
     return section;
   };
-  disclosure(advanced, '高级 SMTP 参数', 'settings');
-  const connectionGroup = group('验证发件邮箱', [note, connectionPrimary, advanced, connectionActions, error],
+  disclosure(advanced, t('reminder.advancedSmtp'), 'settings');
+  const connectionGroup = group(t('reminder.verifyEmail'), [note, connectionPrimary, advanced, connectionActions, error],
     'sws-p3-reminder-connection-group');
   const runtimeNote = create(body, 'p', 'sws-p3-reminder-runtime-note',
     '提醒在桌面端 Obsidian 运行时发送。退出期间到期的提醒会记为已错过，可从发送记录手动补发。');
-  const channelGroup = group('提醒方式', [globalRow, runtimeNote, systemGlobalRow], 'sws-p3-reminder-channels');
+  const channelGroup = group(t('reminder.channels'), [globalRow, runtimeNote, systemGlobalRow], 'sws-p3-reminder-channels');
   const contactsFold = create(body, 'details', 'sws-p3-reminder-settings-fold');
-  const contactsStatus = disclosure(contactsFold, '联系人管理', 'users');
+  const contactsStatus = disclosure(contactsFold, t('reminder.manageContacts'), 'users');
   const contactsContent = create(contactsFold, 'div', 'sws-p3-reminder-settings-fold-content');
   const contactList = create(contactsContent, 'ul', 'sws-p3-reminder-contact-list');
   contactsContent.append(addContact);
   const templatesFold = create(body, 'details', 'sws-p3-reminder-settings-fold sws-p3-reminder-template-settings');
-  disclosure(templatesFold, '邮件模板与样例', 'file-text');
+  disclosure(templatesFold, t('reminder.templates'), 'file-text');
   const templatesContent = create(templatesFold, 'div', 'sws-p3-reminder-settings-fold-content');
   const variables = create(templatesContent, 'p', 'sws-p3-reminder-template-variables',
     REMINDER_VARIABLES.map(name => `{{${name}}}`).join('  '));
@@ -283,14 +284,14 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   templateActions.append(saveGlobalTemplate);
   templatesContent.prepend(globalSubjectRow, globalTemplateRow, variables);
   const references = create(templatesContent, 'section', 'sws-p3-reminder-examples');
-  create(references, 'h4', 'sws-p3-reminder-group-heading', '邮件参考样例');
-  const scenario = create(references, 'select'); scenario.setAttribute('aria-label', '参考样例场景');
-  for (const [value, label] of [['self', '发给自己'], ['other', '发给他人']]) {
+  create(references, 'h4', 'sws-p3-reminder-group-heading', t('reminder.examples'));
+  const scenario = create(references, 'select'); scenario.setAttribute('aria-label', t('reminder.exampleScenario'));
+  for (const [value, label] of [['self', t('reminder.self')], ['other', t('reminder.other')]]) {
     const option = create(scenario, 'option', '', label); option.value = value;
   }
   references.append(preview);
-  const deliveryGroup = group('发件设置', [defaultRecipientInput.parentElement!, selfSenderName.parentElement!, otherSenderName.parentElement!]);
-  const saveDelivery = create(deliveryGroup, 'button', '', '保存发件设置');
+  const deliveryGroup = group(t('reminder.deliverySettings'), [defaultRecipientInput.parentElement!, selfSenderName.parentElement!, otherSenderName.parentElement!]);
+  const saveDelivery = create(deliveryGroup, 'button', '', t('reminder.saveDelivery'));
   saveDelivery.type = 'button';
   saveDelivery.onclick = () => saveSmtp.click();
   const settingsGroups = [channelGroup, connectionGroup, deliveryGroup, contactsFold, templatesFold];
@@ -305,10 +306,10 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     scheduleGrid.append(dateRow, timeRow);
     const mail = create(body, 'details', 'sws-p3-reminder-options');
     deliveryOptions = mail;
-    disclosure(mail, '邮件选项', 'mail');
+    disclosure(mail, t('reminder.emailOptions'), 'mail');
     const fields = create(mail, 'div', 'sws-p3-reminder-options-fields');
     const content = create(fields, 'details', 'sws-p3-reminder-template');
-    templateStatus = disclosure(content, '自定义模板', 'file-text');
+    templateStatus = disclosure(content, t('reminder.customTemplate'), 'file-text');
     const actions = create(content, 'div', 'sws-p3-reminder-template-actions');
     actions.append(saveTemplate);
     content.insertBefore(subjectRow, actions);
@@ -319,7 +320,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     fields.append(preview);
     const records = create(body, 'details', 'sws-p3-reminder-history-fold');
     historyDisclosure = records;
-    create(records, 'summary', '', '发送记录与补发');
+    create(records, 'summary', '', t('reminder.deliveryHistory'));
     const recordsContent = create(records, 'div', 'sws-p3-reminder-history-content');
     recordsContent.append(history);
     stopDisclosureMotion.push(animateReminderDisclosure(mail, fields), animateReminderDisclosure(records, recordsContent));
@@ -335,7 +336,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const perform = async (fn: () => Promise<unknown>) => {
     error.textContent = '';
     try { await fn(); if (!disposed) refresh(); }
-    catch (e) { if (!disposed) { error.textContent = e instanceof Error ? e.message : '操作失败，未确认保存'; refresh(); } }
+    catch (e) { if (!disposed) { error.textContent = e instanceof Error ? e.message : t('reminder.error'); refresh(); } }
   };
   const dialog = host.closest('dialog');
   const cancelSchedule = host.querySelector<HTMLButtonElement>('.sws-p3-reminder-cancel');
@@ -366,8 +367,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
       if (value) {
         if (!isFutureTodoReminder(value, now())) {
           error.textContent = time.disabled
-            ? '今天已没有可用的未来时间，请选择明天或更晚日期。'
-            : '提醒时间必须晚于现在。';
+            ? t('create.futureReminder')
+            : t('create.pastReminder');
           (time.disabled ? date : time).focus();
           return;
         }
@@ -384,7 +385,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
       }).finally(() => { if (!disposed) setSavingPreferences(false); });
       return;
     }
-    error.textContent = '请选择有效的提醒日期和时间';
+    error.textContent = t('create.invalidReminder');
   });
   clearDate.addEventListener('click', () => {
     if (!savingPreferences && !disposed) schedule?.submit({ operation: 'clear', value: '', draft: scheduleDraft() });
@@ -454,7 +455,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   previewButton.addEventListener('click', () => { void perform(async () => {
     const data = service.snapshot();
     const reminderAt = pickedDate ? serializeReminderDraft({ date: pickedDate, time: time.value }) : '';
-    if (reminderAt === null) throw Error('请选择有效的提醒日期和时间');
+    if (reminderAt === null) throw Error(t('create.invalidReminder'));
     const recipients = recipientChanged ? [recipientDraft || service.connectionStatus().recipient] : service.recipients(options.todoId);
     preview.textContent = (recipients.length ? recipients : ['']).map(recipient => formatMailPreview(service.preview(options.todoId, {
       recipient, reminderAt,
@@ -545,7 +546,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const systemRecords = service.systemHistory(options.todoId);
     const allRecords = [
       ...service.history(options.todoId).map(record => ({ ...record, channel: 'email' as const })),
-      ...systemRecords.map(record => ({ ...record, recipient: '系统通知', channel: 'system' as const })),
+      ...systemRecords.map(record => ({ ...record, recipient: t('reminder.system'), channel: 'system' as const })),
     ].sort((a, b) => b.version.localeCompare(a.version));
     if (historyDisclosure) historyDisclosure.hidden = !allRecords.length;
     const pending = override?.scheduleUpdatePending;
@@ -587,14 +588,14 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     if (doc.activeElement !== globalTemplate) globalTemplate.value = globalTemplateDraft;
     if (doc.activeElement !== globalSubject) globalSubject.value = globalSubjectDraft;
     refreshExample();
-    contactsStatus.textContent = `${data.settings.contacts.length} 个联系人`;
+    contactsStatus.textContent = t('reminder.contactsCount', { count: data.settings.contacts.length });
     if (settingsOnly) {
       contactList.replaceChildren();
       for (const contact of data.settings.contacts) create(contactList, 'li', '', `${contact.name} · ${contact.email}`);
     }
-    date.textContent = pickedDate ?? '选择日期';
+    date.textContent = pickedDate ?? t('date.chooseDate');
     updateSaveAction();
-    const choices: { value: string; label: string; detail?: string }[] = [{ value: '', label: '提醒本人' },
+    const choices: { value: string; label: string; detail?: string }[] = [{ value: '', label: t('reminder.remindSelf') },
       ...data.settings.contacts.map(contact => ({ value: contact.email, label: contact.name, detail: contact.email }))];
     if (chosenRecipient && !data.settings.contacts.some(contact => contact.email === chosenRecipient)) {
       choices.push({ value: chosenRecipient, label: chosenRecipient });
@@ -624,22 +625,22 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
           : '先选择 QQ、网易 163/126 或自定义 SMTP；常用邮箱会自动填入连接参数。';
       advanced.hidden = false;
       credential.placeholder = connection.state === 'needs-credential'
-        ? '请输入邮箱授权码' : '更换授权码时填写；留空保留已保存的授权码';
+        ? '请输入邮箱授权码' : t('reminder.credentialHint');
       connectionMeta.textContent = `发件 ${connection.sender || '未设置'} · 默认收件 ${connection.recipient || '使用发件邮箱'}`;
       connectionMeta.dataset.state = smtpDirty ? 'dirty' : connection.state;
     }
     history.replaceChildren();
     for (const record of allRecords) {
       const line = create(history, 'div', 'sws-p3-reminder-record');
-      const channelLabel = record.channel === 'system' ? '系统通知' : '邮件';
+      const channelLabel = record.channel === 'system' ? t('reminder.system') : '邮件';
       const stateLabel = ({ pending: '发送中', sent: '已发送', missed: '已错过', failed: '失败', unknown: '结果未知' } as const)[record.state];
       create(line, 'span', '', record.reminderAt + ' · ' + channelLabel + ' · ' + record.recipient + ' · ' + stateLabel);
       if (record.error) create(line, 'span', '', record.error);
       if (record.version === current?.reminderAt &&
         (record.state === 'failed' || record.state === 'missed' || record.state === 'unknown')) {
         const retry = create(line, 'button', '', record.channel === 'system'
-          ? record.state === 'unknown' ? '确认已核对并重发系统通知' : '重发系统通知'
-          : record.state === 'unknown' ? '确认已核对并补发' : '手动补发');
+          ? record.state === 'unknown' ? t('reminder.confirmResendNotification') : t('reminder.resendNotification')
+          : record.state === 'unknown' ? t('reminder.confirmResend') : t('reminder.resend'));
         retry.type = 'button';
         retry.addEventListener('click', () => { void perform(() => record.channel === 'system'
           ? service.manualRetrySystem(options.todoId, record.state === 'unknown')
@@ -666,21 +667,22 @@ export function mountTodoReminderPanel(host: HTMLElement, options: TodoReminderP
   const state = scheduleState, owner = context;
   const section = createDetachedEl(doc, 'section'); section.className = 'sws-p3-reminder-section sws-p3-property';
   const heading = createDetachedEl(doc, 'div');
-  fillInspectorHeading(heading, '提醒', 'bell');
+  fillInspectorHeading(heading, t('reminder.heading'), 'bell');
   const button = createDetachedEl(doc, 'button'); button.type = 'button'; button.className = 'sws-p3-reminder-shortcut';
-  button.textContent = '设置提醒'; button.setAttribute('aria-label','设置待办提醒');
+  button.textContent = t('create.setReminder'); button.setAttribute('aria-label',t('create.reminder'));
   const status = createDetachedEl(doc, 'span'); status.className = 'sws-p3-reminder-update-status'; status.setAttribute('role', 'status');
   section.append(heading, button, status); host.append(section);
   const updateSummary = () => {
     const update = state.updates.get(options.todoId), pending = update?.error === null;
     const reminder = reminderDraftFromValue(pending ? update.value : options.readTodo()?.reminderAt ?? '');
     const schedule = reminder ? reminder.date + ' · ' + reminder.time : '';
-    button.textContent = schedule || '设置提醒';
+    button.textContent = schedule || t('create.setReminder');
     button.classList.toggle('has-reminder', Boolean(schedule));
-    button.setAttribute('aria-label', schedule ? '设置待办提醒，' + schedule : '设置待办提醒');
+    button.setAttribute('aria-label', schedule ? t('reminder.scheduled', { schedule }) : t('create.reminder'));
     button.setAttribute('aria-disabled', String(pending));
-    const label = update?.operation === 'clear' ? '清除' : '保存';
-    const message = update ? label + (pending ? '中…' : '失败 · 点击提醒查看') : '';
+    const message = !update ? '' : update.operation === 'clear'
+      ? t(pending ? 'reminder.clearing' : 'reminder.clearFailed')
+      : t(pending ? 'reminder.saving' : 'reminder.saveFailed');
     status.dataset.failed = String(Boolean(update?.error));
     if (status.textContent !== message) status.textContent = message;
   };

@@ -14,6 +14,7 @@ import { mountTodoCalendar, type CalendarDisplayPatch } from './todo-calendar';
 import type { DiaryCalendarKeyEvents, DiaryHistory } from '../data/diary';
 import type { CalendarProjectDeadline } from '../data/calendar-project-deadlines';
 import { formatDate } from '../utils/date';
+import { t } from '../i18n/messages';
 
 export interface InheritedTodoWorkspaceOptions extends TodoWorkspaceViewOptions {
   appearance?: Partial<SmartHomepageSettings>;
@@ -125,11 +126,11 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   const syncInboxButton = () => {
     const active = isInbox();
     if (!inboxButton) return;
-    inboxButton.setAttribute('aria-label', active ? '返回原视图' : '打开待办箱');
-    inboxButton.title = active ? '返回原视图' : '待办箱';
+    inboxButton.setAttribute('aria-label', active ? t("navigation.returnOriginal") : t("navigation.openTasks"));
+    inboxButton.title = active ? t("navigation.returnOriginal") : t("navigation.tasks");
     inboxButton.empty(); setIcon(inboxButton, active ? 'arrow-left' : 'inbox');
   };
-  const unsupported = (label: string) => options.onUnavailable?.(`${label}未连接隔离数据；未调用任何旧writer`);
+  const unsupported = (label: string) => options.onUnavailable?.(t("workspace.unavailable", { label }));
   const statisticsHeader = createDetachedEl(parent.ownerDocument, 'div');
   const context = () => {
     const header = parent.querySelector<HTMLElement>('.sws-page-context');
@@ -141,7 +142,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     if (habitPage) {
       if (toolbar && header?.contains(toolbar)) parent.querySelector('.sws-p3-planner-week-board')?.prepend(toolbar);
       parent.querySelector('.sws-page-context')?.classList.remove('is-today-summary');
-      if (!header?.querySelector('.sws-hb-weekbar')) patchHeaderContext(parent, '习惯', '');
+      if (!header?.querySelector('.sws-hb-weekbar')) patchHeaderContext(parent, t('navigation.habits'), '');
       if (header) habitPage.attachHeader(header);
       return;
     }
@@ -151,13 +152,13 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
       parent.querySelector('.sws-p3-planner-week-board')?.prepend(toolbar);
     if (inbox) {
       parent.querySelector('.sws-page-context')?.classList.remove('is-today-summary');
-      patchHeaderContext(parent, '待办箱', '');
+      patchHeaderContext(parent, t('navigation.tasks'), '');
       return;
     }
     if (showStatistics) {
       header.classList.remove('is-today-summary');
       if (statisticsHeader.parentElement !== header) {
-        patchHeaderContext(parent, '统计', '');
+        patchHeaderContext(parent, t('navigation.statistics'), '');
         header.append(statisticsHeader);
       }
       return;
@@ -168,7 +169,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
       const now = (options.now ?? (() => new Date()))(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const tasks = runtime.query.read({ date: day }), completed = tasks.filter(todo => todo.completed).length;
       const progress = Math.round(runtime.query.progress({ date: day }).progress * 100);
-      patchHeaderContext(parent, '今日', `${completed}/${tasks.length} · ${progress}%`);
+      patchHeaderContext(parent, t('navigation.today'), `${completed}/${tasks.length} · ${progress}%`);
       parent.querySelector('.sws-page-context')?.classList.add('is-today-summary');
       renderTodayFocusTotal();
     } else {
@@ -177,11 +178,11 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
         const subtitle = header.querySelector('.sws-page-context-subtitle');
         if (subtitle) {
           if (subtitle.textContent !== plannerRangeLabel) subtitle.textContent = plannerRangeLabel;
-          header.setAttribute('title', '规划表 · ' + plannerRangeLabel);
+          header.setAttribute('title', t('navigation.planner') + ' · ' + plannerRangeLabel);
           return;
         }
       }
-      patchHeaderContext(parent, level === 'week' ? '规划表' : level === 'projects' ? '项目' : level === 'journey' ? '历程' : '', level === 'week' ? plannerRangeLabel : '');
+      patchHeaderContext(parent, level === 'week' ? t('navigation.planner') : level === 'projects' ? t('navigation.projects') : level === 'journey' ? t('navigation.achievements') : '', level === 'week' ? plannerRangeLabel : '');
       if (level === 'week' && toolbar) header?.append(toolbar);
     }
   };
@@ -190,13 +191,13 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     homepageBrandingFallbackResourcePath: options.fallbackBrandingResource,
     reportBrandingFailure: options.reportBrandingFailure,
     headerBackgroundResourcePath: () => null,
-    openGenericFocusLauncher: () => options.openGlobalFocus ? options.openGlobalFocus() : unsupported('专注'),
+    openGenericFocusLauncher: () => options.openGlobalFocus ? options.openGlobalFocus() : unsupported(t("focus.start")),
     openWorkspaceFlashnote: options.openWorkspaceFlashnote,
     openHabitDashboard: options.mountHabitPage ? () => toggleHabitPage() : undefined,
-    openProjectCreateModal: options.openProjectCreation ?? (() => unsupported('项目创建')), refreshHomepage: async () => { if (habitPage) habitPage.refresh(); else await runtime.refresh(); },
+    openProjectCreateModal: options.openProjectCreation ?? (() => unsupported(t("projects.create"))), refreshHomepage: async () => { if (habitPage) habitPage.refresh(); else await runtime.refresh(); },
     prefetchWorkspaceLevel: async () => {},
     setWorkspaceLevel: async level => {
-      if (!(level in routeMap)) { unsupported('该工作区'); return; }
+      if (!(level in routeMap)) { unsupported(t("workspace.thisArea")); return; }
       closeHabitPage(false);
       if (level !== 'projects') projectReturnToPlanner = false;
       if (isInbox() && inboxHistoryEntry) {
@@ -419,7 +420,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   function renderTodayFocusTotal(){
     const context=parent.querySelector<HTMLElement>('.sws-page-context.is-today-summary');
     const title=context?.querySelector('.sws-page-context-title');
-    if(title && title.textContent==='今日' && title.nextElementSibling!==focusTotal)title.after(focusTotal);
+    if(title && title.textContent===t("navigation.today") && title.nextElementSibling!==focusTotal)title.after(focusTotal);
   }
   const refreshFocusTotal = () => {
     const now = options.now?.() ?? new Date();
@@ -427,16 +428,16 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     const date = formatDate(now);
     const seconds = todayFocusSeconds(options.confirmedFocusHistory?.({ start: date, end: date }) ?? {status:'loading'}, now);
     focusTotal.textContent = seconds === null ? '—' : formatFocusDuration(seconds);
-    focusTotal.title='今日有效专注 '+focusTotal.textContent;
+    focusTotal.title=t('focus.todayEffective') + ' ' + focusTotal.textContent;
     focusTotal.setAttribute('aria-label',focusTotal.title);
-    if(focusAction){focusAction.title='开始专注';focusAction.setAttribute('aria-label','开始专注')}
+    if(focusAction){focusAction.title=t("focus.start");focusAction.setAttribute('aria-label',t("focus.start"))}
     renderTodayFocusTotal();
   };
   const releaseFocusTotal = options.subscribeFocusHistory?.(refreshFocusTotal) ?? (()=>{});
   refreshFocusTotal();
   const focusDayTimer = win.setInterval(() => { if ((options.now?.() ?? new Date()).toDateString() !== focusTotalDay) refreshFocusTotal(); }, 60_000);
   if (!options.openWorkspaceFlashnote) inboxButton = parent.querySelector<HTMLElement>('.sws-header-actions')?.createEl('button', {
-    cls: 'sws-header-command', attr: { type: 'button', 'aria-label': '打开待办箱', title: '待办箱', 'data-sws-inbox-command': '' },
+    cls: 'sws-header-command', attr: { type: 'button', 'aria-label': t("navigation.openTasks"), title: t("navigation.tasks"), 'data-sws-inbox-command': '' },
   });
   function openInbox() {
       if (!mounted) return;
@@ -523,7 +524,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     const wordmark = parent.querySelector('.sws-app-wordmark');
     const kicker = wordmark?.querySelector<HTMLElement>('.sws-app-wordmark-eyebrow');
     const name = wordmark?.querySelector<HTMLElement>('.sws-app-wordmark-name');
-    if (kicker) kicker.textContent = settings.headerKicker.trim() || '工作台';
+    if (kicker) kicker.textContent = settings.headerKicker.trim() || t("navigation.workspace");
     if (name) name.textContent = [settings.titlePrimary, settings.titleSecondary]
       .map(value => value.trim()).filter(Boolean).join(' ') || 'Smart WorkSpace';
     const header = parent.querySelector<HTMLElement>('.smart-homepage-header');

@@ -1,4 +1,5 @@
 import { setIcon } from 'obsidian';
+import { t } from '../i18n/messages';
 
 /** Original Today view constructors. Only DOM belongs here; queries, drafts,
  * pending intents and commands remain with each explicit runtime adapter. */
@@ -18,14 +19,14 @@ export function createTodayCapture(main: HTMLElement) {
   setIcon(addIcon, "plus");
   const input = form.createEl("input", { type: "text", attr: {
     "aria-label": "新建今日待办", maxlength: "500"
-  }, placeholder: "创建待办" });
+  }, placeholder: t('tasks.create') });
   const submit = form.createEl("button", { cls: "sws-r1-today-add-submit",
     attr: { type: "submit", "aria-label": "添加今日待办" } });
   setIcon(submit, "arrow-up");
   const errorFeedback = create.createDiv({ cls: "sws-r1-today-create-error",
     attr: { role: "alert", "aria-live": "polite" } });
   const retry = create.createEl("button", {
-    cls: "sws-r1-today-create-retry", text: "重试未保存任务", attr: { type: "button" }
+    cls: "sws-r1-today-create-retry", text: t('tasks.retryCreate'), attr: { type: "button" }
   });
   retry.hidden = true;
   return { create, form, input, submit, errorFeedback, retry };

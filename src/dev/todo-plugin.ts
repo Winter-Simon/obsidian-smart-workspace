@@ -16,6 +16,8 @@ import { TodoWorkspacePresenter } from '../render/todo-workspace-presenter';
 import type { SmartHomepageSettings, SmartOpenMode } from '../settings/model';
 import { mountHeaderPagePicker } from '../render/header-page-picker';
 import { createRibbonEntries, WORKSPACE_PAGES, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
+import { setUiLanguage } from '../i18n/language';
+import { t } from '../i18n/messages';
 import { diaryDatePath } from '../utils/date';
 import { todayDateOnly } from '../utils/date';
 import { HabitStore } from '../habits/store';
@@ -582,6 +584,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance,
       ...(this.visualProfile.referenceShellOnly ? {} : WORKSPACE_FONT_DEFAULTS),
       ...normalizeActiveWorkspaceSettings(this.reminderPluginData.activeWorkspaceAppearance) } };
+    setUiLanguage(this.workspaceSettings().uiLanguage);
     if (this.stopping) return;
     try {
       await this.loadObsidianDiaryFolder();
@@ -720,7 +723,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   private registerWorkspaceEntries(): void {
     this.registerView(viewType, leaf => new IsolatedTodoView(leaf, this));
     this.addCommand({ id: commandId, name: commandName, callback: () => { void this.openWithFocus(); } });
-    if (this.openProjectCreation) this.addCommand({ id: 'new-project', name: '新建项目', callback: this.openProjectCreation });
+    if (this.openProjectCreation) this.addCommand({ id: 'new-project', name: t('projects.create'), callback: this.openProjectCreation });
   }
 
   private async initializeFocus(): Promise<void> {

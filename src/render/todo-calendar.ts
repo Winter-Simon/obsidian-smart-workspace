@@ -1,3 +1,5 @@
+import { uiDate } from "../i18n/language";
+import { t } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import type { KeyEventEdit } from "../data/key-events";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
@@ -181,7 +183,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   }
   function patchDeadlineStatus(): void {
     deadlineStatus.hidden = !deadlineReadError;
-    deadlineStatus.textContent = deadlineReadError ? '项目截止暂时无法读取：' + deadlineReadError : '';
+    deadlineStatus.textContent = deadlineReadError ? t('calendar.deadlineError', { error: deadlineReadError }) : '';
   }
   function replaceProjectDeadlines(values: readonly CalendarProjectDeadline[]): void {
     projectDeadlines = values.filter(deadline => Boolean(deadline.id && deadline.projectName && parseDateOnly(deadline.date)));
@@ -238,21 +240,21 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (!options.saveDisplay) { applyDisplay(patch); return; }
     void options.saveDisplay(patch).catch(error => {
       console.error('[Smart WorkSpace] Calendar display settings', error);
-      new Notice('日历显示设置保存失败，请重试。');
+      new Notice(t("calendar.settingsSaveFailed"));
     });
   }
   function showDisplayMenu(event: MouseEvent): void {
     const menu = new Menu();
     if (perspective === 'review') {
-      for (const [preset, label] of [['brief', '精简'], ['standard', '标准'], ['complete', '完整']] as const) {
+      for (const [preset, label] of [['brief', t("calendar.brief")], ['standard', t("calendar.standard")], ['complete', t("calendar.full")]] as const) {
         const layers = workspaceReviewLayers([...calendarReviewPresetLayers(preset)]);
         const checked = layers.length === reviewLayers.size && layers.every(layer => reviewLayers.has(layer));
         menu.addItem(item => item.setTitle(label).setChecked(checked).onClick(() => changeDisplay({ calendarReviewDisplayLayers: layers })));
       }
       menu.addSeparator();
       ([
-        ['keyEvents', '关键事件'], ['important', '已完成要事'], ['project', '已完成项目待办'],
-        ['completed', '普通已完成待办'], ['unfinished', '未完成事项']
+        ['keyEvents', t("calendar.keyEvents")], ['important', t("calendar.completedImportant")], ['project', t("calendar.completedProjectTasks")],
+        ['completed', t("calendar.completedRegular")], ['unfinished', t("calendar.openTasks")]
       ] as const).forEach(([layer, label]) => menu.addItem(item => item.setTitle(label)
         .setChecked(reviewLayers.has(layer)).onClick(() => {
           const next = new Set(reviewLayers);
@@ -260,12 +262,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
           changeDisplay({ calendarReviewDisplayLayers: [...next] });
         })));
     } else {
-      if (perspective === 'natural') menu.addItem(item => item.setTitle('关键事件')
+      if (perspective === 'natural') menu.addItem(item => item.setTitle(t("calendar.keyEvents"))
         .setChecked(showKeyEvents).onClick(() => changeDisplay({ calendarMonthShowKeyEvents: !showKeyEvents })));
-      menu.addItem(item => item.setTitle('项目截止').setChecked(showProjectDeadlines)
+      menu.addItem(item => item.setTitle(t("calendar.projectDeadline")).setChecked(showProjectDeadlines)
         .onClick(() => changeDisplay({ calendarProjectDeadlinesEnabled: !showProjectDeadlines })));
     }
-    if (reminders) menu.addItem(item => item.setTitle('隐藏提醒他人的待办').setChecked(hideOtherRecipients)
+    if (reminders) menu.addItem(item => item.setTitle(t("calendar.hideOtherReminders")).setChecked(hideOtherRecipients)
       .onClick(() => changeDisplay({ calendarHideOtherRecipients: !hideOtherRecipients })));
     const anchor = (event.currentTarget as HTMLButtonElement).getBoundingClientRect();
     menu.showAtPosition({ x: anchor.left, y: anchor.bottom }, root.ownerDocument);
@@ -396,15 +398,15 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         closeAllRowHover();
         preview = overview.root.createDiv('sws-calendar-hover-preview sws-calendar-day-hover-preview');
         const heading = preview.createDiv('sws-calendar-hover-preview-head');
-        heading.createSpan({ text: '日历概览', cls: 'sws-calendar-hover-preview-kicker' });
+        heading.createSpan({ text: t("calendar.overview"), cls: 'sws-calendar-hover-preview-kicker' });
         const parts = parseDateOnly(date);
-        heading.createEl('strong', { text: parts ? parts.month + '月' + parts.day + '日' : date, cls: 'sws-calendar-hover-preview-title' });
-        preview.createDiv({ text: openTasks.length + '项未完成', cls: 'sws-calendar-hover-count sws-calendar-day-preview-summary' });
+        heading.createEl('strong', { text: parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { month: "short", day: "numeric" }) : date, cls: 'sws-calendar-hover-preview-title' });
+        preview.createDiv({ text: t('calendar.openTaskCount', { count: openTasks.length }), cls: 'sws-calendar-hover-count sws-calendar-day-preview-summary' });
         const list = preview.createDiv('sws-calendar-hover-list');
         openTasks.sort((left, right) => Number(right.important) - Number(left.important) || Number(Boolean(right.projectId)) - Number(Boolean(left.projectId)))
           .slice(0, 3).forEach(todo => list.createDiv({ text: (todo.important ? '★ ' : '') + todo.title, cls: 'sws-calendar-hover-task' }));
-        deadlines.forEach(deadline => list.createDiv({ text: '项目截止 · ' + deadline.projectName, cls: 'sws-calendar-hover-task is-deadline' }));
-        if (completed) preview.createDiv({ text: '已完成 ' + completed + '项', cls: 'sws-calendar-hover-completed sws-calendar-day-preview-completed' });
+        deadlines.forEach(deadline => list.createDiv({ text: t('calendar.projectDeadline') + ' · ' + deadline.projectName, cls: 'sws-calendar-hover-task is-deadline' }));
+        if (completed) preview.createDiv({ text: t('calendar.completedCount', { count: completed }), cls: 'sws-calendar-hover-completed sws-calendar-day-preview-completed' });
         positionPreview(row.day, preview); activeHoverPreview = { close };
       }, 350);
     };
@@ -431,9 +433,9 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         closeAllRowHover();
         preview = overview.root.createDiv('sws-calendar-hover-preview sws-calendar-key-events-hover-preview');
         const heading = preview.createDiv('sws-calendar-hover-preview-head');
-        heading.createSpan({ text: '关键事件', cls: 'sws-calendar-hover-preview-kicker' });
+        heading.createSpan({ text: t("calendar.keyEvents"), cls: 'sws-calendar-hover-preview-kicker' });
         const date = row.day.dataset.calendarDate ?? '', parts = parseDateOnly(date);
-        heading.createEl('strong', { text: parts ? parts.month + '月' + parts.day + '日' : date, cls: 'sws-calendar-hover-preview-title' });
+        heading.createEl('strong', { text: parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { month: "short", day: "numeric" }) : date, cls: 'sws-calendar-hover-preview-title' });
         const list = preview.createDiv('sws-calendar-key-events-hover-list');
         events.forEach((title, index) => {
           const entry = list.createDiv('sws-calendar-key-events-hover-item');
@@ -465,7 +467,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       return;
     }
     if (collapsed) {
-      row.record.createSpan({ text: `${events.length} 项关键事件`, cls: 'sws-calendar-overview-key-event-summary' });
+      row.record.createSpan({ text: t("calendar.keyEventCount", { count: events.length }), cls: 'sws-calendar-overview-key-event-summary' });
     } else {
       events.forEach(event => {
         const item = row.record.createDiv('sws-calendar-overview-key-event');
@@ -473,7 +475,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       });
     }
     row.record.setAttribute('role', 'button'); row.record.setAttribute('tabindex', '0');
-    row.record.setAttribute('aria-label', '查看完整的 ' + events.length + ' 项关键事件');
+    row.record.setAttribute('aria-label', t('calendar.showKeyEvents', { count: events.length }));
   }
   function ensureKeyEvents(date: string, row: CalendarDayRow): void {
     const reader = options.readCalendarKeyEvents;
@@ -492,12 +494,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (activeOverflow?.trigger === trigger) { closeOverflow(true); return; }
     closeOverflow(false); closeAllRowHover();
     const hidden = hiddenScheduleFor(date, row); if (!hidden.length) return;
-    const dialog = overview.root.createDiv({ cls: 'sws-calendar-hover-preview sws-calendar-overflow-preview', attr: { role: 'dialog', 'aria-label': date + ' 的其余日程' } });
+    const dialog = overview.root.createDiv({ cls: 'sws-calendar-hover-preview sws-calendar-overflow-preview', attr: { role: 'dialog', 'aria-label': t('calendar.moreEventsForDate', { date }) } });
     dialog.id = 'sws-calendar-overflow-' + date; dialog.dataset.calendarOverflowDate = date;
     const heading = dialog.createDiv('sws-calendar-hover-preview-head');
     const parts = parseDateOnly(date);
-    const shortDate = parts ? parts.month + '月' + parts.day + '日' : date;
-    heading.createEl('strong', { text: shortDate + ' · 其余日程', cls: 'sws-calendar-hover-preview-title' });
+    const shortDate = parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { month: "short", day: "numeric" }) : date;
+    heading.createEl('strong', { text: shortDate + ' · ' + t('calendar.moreEvents'), cls: 'sws-calendar-hover-preview-title' });
     const list = dialog.createDiv('sws-calendar-hover-list');
     const checkboxes: HTMLInputElement[] = [];
     hidden.forEach(entry => {
@@ -507,13 +509,13 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
           attr: { type: 'button', 'data-project-deadline-id': entry.deadline.id }
         });
         setIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), 'calendar-days');
-        button.createSpan({ text: '项目截止 · ' + entry.deadline.projectName });
+        button.createSpan({ text: t('calendar.projectDeadline') + ' · ' + entry.deadline.projectName });
         button.addEventListener('click', event => { event.stopPropagation(); closeOverflow(false); selectProjectDeadline(entry.deadline); });
         return;
       }
       const todo = entry.todo;
       const item = list.createDiv({ cls: 'sws-calendar-overflow-item' + (todo.completed ? ' is-completed' : ''), attr: { 'data-todo-id': todo.todoId } });
-      const checkbox = item.createEl('input', { type: 'checkbox', attr: { 'aria-label': '完成 ' + todo.title } });
+      const checkbox = item.createEl('input', { type: 'checkbox', attr: { 'aria-label': t('calendar.completeTask', { title: todo.title }) } });
       checkbox.checked = todo.completed;
       checkbox.addEventListener('click', event => event.stopPropagation());
       checkbox.addEventListener('change', () => {
@@ -527,7 +529,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
           checkbox.checked = previous; item.classList.toggle('is-completed', previous);
           let feedback = dialog.querySelector<HTMLElement>('.sws-calendar-overflow-error');
           if (!feedback) { feedback = dialog.createDiv('smart-homepage-muted sws-calendar-overflow-error'); feedback.setAttribute('role', 'status'); feedback.setAttribute('aria-live', 'polite'); }
-          feedback.textContent = '保存失败：' + (error instanceof Error ? error.message : String(error));
+          feedback.textContent = t('calendar.saveError', { error: error instanceof Error ? error.message : String(error) });
         }).finally(() => {
           overflowActionDepth--; checkbox.disabled = false;
           if (activeOverflow?.dialog === dialog && !hiddenScheduleFor(date, row).length) closeOverflow(false);
@@ -592,11 +594,11 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     const hidden = schedule.length - shown.length;
     if (hidden > 0) {
       row.day.classList.add('has-calendar-overflow');
-      const more = row.more ?? row.day.createEl('button', { cls: 'sws-calendar-overview-more', attr: { type: 'button', 'aria-label': '显示被折叠的日程', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' } });
+      const more = row.more ?? row.day.createEl('button', { cls: 'sws-calendar-overview-more', attr: { type: 'button', 'aria-label': t("calendar.showHidden"), 'aria-haspopup': 'dialog', 'aria-expanded': 'false' } });
       if (!row.more) { row.more = more; more.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); toggleOverflow(date, row); }); more.addEventListener('keydown', event => event.stopPropagation()); }
       const label = '+' + hidden;
       if (more.textContent !== label) more.textContent = label;
-      const ariaLabel = `显示 ${hidden} 项折叠日程`;
+      const ariaLabel = t("calendar.showHiddenCount", { count: hidden });
       if (more.getAttribute('aria-label') !== ariaLabel) more.setAttribute('aria-label', ariaLabel);
       const expanded = String(activeOverflow?.trigger === more);
       if (more.getAttribute('aria-expanded') !== expanded) more.setAttribute('aria-expanded', expanded);
@@ -652,7 +654,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       if (tone) node.style.setProperty('--sws-calendar-event-tone', 'var(--sws-calendar-color-' + tone + ')');
       else node.style.removeProperty('--sws-calendar-event-tone');
       node.textContent = text;
-      node.title = entry.kind === 'todo' ? text : '项目截止 · ' + text + ' · ' + date;
+      node.title = entry.kind === 'todo' ? text : t('calendar.projectDeadline') + ' · ' + text + ' · ' + date;
       node.setAttribute('aria-label', node.title);
     }
     for (const [key, node] of row.nodes) {
@@ -674,7 +676,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     const week = createDetachedEl(root.ownerDocument, 'div'); week.className = 'sws-calendar-virtual-week'; week.dataset.weekStart = weekStart;
     for (const date of calendarWeekDates(weekStart)) {
       const parts = parseDateOnly(date)!;
-      const { day, head } = createCalendarOverviewDay(week, { date, day: parts.day, month: parts.month, outside: date.slice(0, 7) !== majorMonth, today: date === options.today(), selected: date === selectedDate && Boolean(pane), ariaLabel: `${date} 日详情` });
+      const { day, head } = createCalendarOverviewDay(week, { date, day: parts.day, month: parts.month, outside: date.slice(0, 7) !== majorMonth, today: date === options.today(), selected: date === selectedDate && Boolean(pane), ariaLabel: t("calendar.dayDetails", { date }) });
       const record = day.createDiv('sws-calendar-overview-record'), events = day.createDiv('sws-calendar-overview-events');
       const row: CalendarDayRow = {
         day, head, events, record, rowHeight, capacity: capacityForHeight(rowHeight),
@@ -795,16 +797,16 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (!deadlines.length) return;
     const section = paneBody.createDiv('sws-calendar-project-deadlines sws-calendar-day-deadlines');
     const heading = section.createDiv('sws-p3-calendar-deadline-heading');
-    heading.createEl('h3', { text: '项目截止' });
+    heading.createEl('h3', { text: t("calendar.projectDeadline") });
     heading.createSpan({ text: String(deadlines.length), cls: 'sws-p3-calendar-deadline-count' });
     deadlines.forEach(deadline => {
       const button = section.createEl('button', {
         cls: 'sws-calendar-project-deadline sws-calendar-detail-deadline',
-        attr: { type: 'button', 'data-project-deadline-id': deadline.id, 'aria-label': '项目截止 · ' + deadline.projectName + ' · ' + selectedDate }
+        attr: { type: 'button', 'data-project-deadline-id': deadline.id, 'aria-label': t('calendar.projectDeadline') + ' · ' + deadline.projectName + ' · ' + selectedDate }
       });
       const glyph = button.createSpan('sws-p3-calendar-deadline-glyph'); setIcon(glyph, 'calendar-days');
       const copy = button.createSpan('sws-p3-calendar-deadline-copy');
-      copy.createSpan({ text: '项目截止', cls: 'sws-p3-calendar-deadline-kind' });
+      copy.createSpan({ text: t("calendar.projectDeadline"), cls: 'sws-p3-calendar-deadline-kind' });
       copy.createEl('strong', { text: deadline.projectName, cls: 'sws-p3-calendar-deadline-name' });
       button.createSpan({ text: selectedDate.slice(5), cls: 'sws-p3-calendar-deadline-date' });
       button.disabled = !options.onSelectProjectDeadline;
@@ -842,14 +844,14 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (!options.readHistory) return;
     parkSurface(); body.setAttribute('aria-busy', 'true'); body.setAttribute('inert', '');
     historyBody?.remove(); historyBody = undefined;
-    if (!historyBody) historyBody = body.createDiv({ text: '加载中…', cls: 'sws-calendar-loading' });
+    if (!historyBody) historyBody = body.createDiv({ text: t("calendar.loading"), cls: 'sws-calendar-loading' });
     const date = selectedDate;
     const staging = createDetachedEl(root.ownerDocument, 'div'); staging.className = 'sws-calendar-day-panel sws-calendar-diary-markdown markdown-rendered';
     void options.readHistory(date).then(async day => {
       if (generation !== historyGeneration || disposed || !body.isConnected) return;
       if (date <= options.today() && options.saveKeyEvent) renderEventForm(staging, date, day);
       const markdown = day.markdown;
-      if (!markdown.trim()) staging.createDiv({ text: '当天还没有日记正文。', cls: 'smart-homepage-muted' });
+      if (!markdown.trim()) staging.createDiv({ text: t("calendar.noDailyNoteContent"), cls: 'smart-homepage-muted' });
       else if (options.renderDiaryMarkdown) {
         const rendered = await options.renderDiaryMarkdown(markdown, staging, date);
         if (generation !== historyGeneration || disposed || !body.isConnected) {
@@ -877,17 +879,17 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       historyBody?.remove(); historyBody = staging; body.append(staging); body.removeAttribute('aria-busy'); body.removeAttribute('inert'); presentSection(body, 'diary', animateModeChange);
     }).catch(() => {
       if (generation !== historyGeneration || disposed || !body.isConnected) return;
-      staging.createDiv({ text: '暂时无法加载，请重试。', cls: 'smart-homepage-muted' });
-      staging.createEl('button', { text: '重试', attr: { type: 'button' } }).addEventListener('click', () => showSection(section));
+      staging.createDiv({ text: t("calendar.loadError"), cls: 'smart-homepage-muted' });
+      staging.createEl('button', { text: t("habits.retry"), attr: { type: 'button' } }).addEventListener('click', () => showSection(section));
       historyBody?.remove(); historyBody = staging; body.append(staging); body.removeAttribute('aria-busy'); body.removeAttribute('inert'); presentSection(body, 'diary', animateModeChange);
     });
   }
   function renderEventForm(parent: HTMLElement, date: string, day: DiaryHistory) {
     const section = parent.createDiv('sws-diary-key-events');
-    section.createEl('h4', { text: '关键事件' });
+    section.createEl('h4', { text: t("calendar.keyEvents") });
     const list = section.createEl('ul');
     const form = section.createEl('form');
-    const field = form.createEl('input', { attr: { type: 'text', placeholder: '用一句话记录事件', 'aria-label': '关键事件标题', required: '' } });
+    const field = form.createEl('input', { attr: { type: 'text', placeholder: t("calendar.addKeyEventPlaceholder"), 'aria-label': t("calendar.keyEventTitle"), required: '' } });
     const submit = form.createEl('button', { cls: 'clickable-icon', attr: { type: 'submit' } });
     const message = section.createDiv({ attr: { role: 'status' } });
     let editing: KeyEventEdit | undefined;
@@ -896,11 +898,11 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
 
     function setMode(edit?: KeyEventEdit) {
       editing = edit;
-      const label = edit ? '保存修改' : '记录关键事件';
+      const label = edit ? t("calendar.saveChanges") : t("calendar.addKeyEvent");
       submit.setAttribute('aria-label', label);
       submit.title = label;
       setIcon(submit, edit ? 'check' : 'arrow-up');
-      field.placeholder = edit ? '修改关键事件' : '用一句话记录事件';
+      field.placeholder = edit ? t("calendar.editKeyEvent") : t("calendar.addKeyEventPlaceholder");
       for (const [index, item] of Array.from(list.children).entries()) {
         item.classList.toggle('is-editing', index === edit?.index);
       }
@@ -909,7 +911,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       list.empty();
       list.hidden = !titles.length;
       titles.forEach((title, index) => {
-        const button = list.createEl('li').createEl('button', { text: title, cls: 'sws-key-event-title', attr: { type: 'button', title: '修改关键事件' } });
+        const button = list.createEl('li').createEl('button', { text: title, cls: 'sws-key-event-title', attr: { type: 'button', title: t("calendar.editKeyEvent") } });
         button.onclick = () => {
           if (!editing) addDraft = field.value;
           setMode({ index, title });
@@ -949,12 +951,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         } catch (error) {
           if (!section.isConnected) return;
           const failure = message.createDiv();
-          failure.createSpan({ text: error instanceof Error ? error.message : '保存失败，请重试。' });
+          failure.createSpan({ text: error instanceof Error ? error.message : t("focus.saveFailed") });
           if (!field.value && !editing && !edit) {
             field.value = title;
             form.addEventListener('submit', () => failure.remove(), { once: true });
           } else {
-            const retry = failure.createEl('button', { text: '重试', attr: { type: 'button', title } });
+            const retry = failure.createEl('button', { text: t("habits.retry"), attr: { type: 'button', title } });
             retry.onclick = () => {
               failure.remove();
               save(title, edit);
@@ -980,12 +982,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (!pane) {
       pane = createCalendarDayInspectorFrame(options.sidebar, true);
       const tabs = pane.header.createDiv('sws-p3-calendar-inspector-switcher');
-      tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', '日期内容');
-      const items = tabs.createEl('button', { cls: 'sws-p3-calendar-inspector-tab', attr: { type: 'button', 'data-inspector-items': 'true', 'aria-label': '待办', title: '待办', 'aria-pressed': 'true' } });
+      tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', t("calendar.dayContent"));
+      const items = tabs.createEl('button', { cls: 'sws-p3-calendar-inspector-tab', attr: { type: 'button', 'data-inspector-items': 'true', 'aria-label': t("navigation.tasks"), title: t("navigation.tasks"), 'aria-pressed': 'true' } });
       setIcon(items, 'list-todo');
-      const diary = tabs.createEl('button', { cls: 'sws-p3-calendar-inspector-tab', attr: { type: 'button', 'data-inspector-diary': 'true', 'aria-label': '日记', title: '日记', 'aria-pressed': 'false' } });
+      const diary = tabs.createEl('button', { cls: 'sws-p3-calendar-inspector-tab', attr: { type: 'button', 'data-inspector-diary': 'true', 'aria-label': t("calendar.dailyNote"), title: t("calendar.dailyNote"), 'aria-pressed': 'false' } });
       const source = tabs.createEl('button', { cls: 'sws-p3-calendar-inspector-tab sws-p3-calendar-diary-source',
-        attr: { type: 'button', 'aria-label': '打开日记原文', title: '打开日记原文' } });
+        attr: { type: 'button', 'aria-label': t("calendar.openDailyNoteSource"), title: t("calendar.openDailyNoteSource") } });
       source.hidden = true;
       setIcon(source, 'arrow-up-right');
       source.addEventListener('click', () => {
@@ -999,7 +1001,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       inspectorTabs = { items, diary, source };
       paneBody = pane.inspector.createDiv('sws-calendar-inspector-body');
     }
-    pane.title.textContent = date; pane.inspector.setAttribute('aria-label', `${date}详情`);
+    pane.title.textContent = date; pane.inspector.setAttribute('aria-label', t("calendar.detailsForDate", { date }));
     options.setTaskDate(date);
     if (ui.selectedId) ui.select(null);
     showSection(section);

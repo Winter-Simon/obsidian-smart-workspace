@@ -1,5 +1,6 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
+import { t } from '../i18n/messages';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function createCompletionMark(button: HTMLButtonElement): void {
@@ -190,7 +191,7 @@ export function bindTodayTaskCardBehavior(
       parts.row.classList.toggle('is-pending', state.pending);
       if (state.pending) parts.check.setAttribute('aria-busy', 'true');
       else parts.check.removeAttribute('aria-busy');
-      const completeLabel = `${visualCompleted ? '取消完成' : '完成'}：${state.title}`;
+      const completeLabel = visualCompleted ? t('tasks.reopen', { task: state.title }) : t('tasks.complete', { task: state.title });
       parts.check.setAttribute('aria-label', completeLabel);
       parts.check.setAttribute('aria-pressed', String(visualCompleted));
       if (callbacks.completionMark === 'today' || enabled) {

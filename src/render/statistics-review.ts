@@ -6,13 +6,14 @@ import type { MetricPeriodValue } from '../todo/metric-evaluator';
 import { focusDuration } from './focus-report';
 import { drawDeskChart } from './project-data-desk-chart';
 import { renderProjectRecordCalendar } from './project-record-calendar';
+import { t } from '../i18n/messages';
 import {
   indexStatisticsFocus, indexStatisticsTasks, statisticsCalendarStart, statisticsTrend, statisticsTrendWindow,
   type V1StatisticsRange,
 } from './v1-insights';
 
-const ranges = [['week', '7 天'], ['month', '30 天']] as const;
-const tabs = [['execution', '执行'], ['focus', '专注']] as const;
+const ranges = [['week', 'stats.review.days7'], ['month', 'stats.review.days30']] as const;
+const tabs = [['execution', 'stats.review.execution'], ['focus', 'stats.review.focus']] as const;
 const duration = (seconds: number) => seconds > 0 && seconds < 60 ? '< 1m' : focusDuration(seconds);
 type Tab = typeof tabs[number][0];
 type Ports = {
@@ -40,28 +41,30 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
   let latest: readonly Todo[] = [];
   let executionIndex: ReturnType<typeof indexStatisticsTasks> | undefined;
   let focusIndex: FocusIndex | undefined;
+  let emptyFocus: ReturnType<typeof indexStatisticsFocus> | undefined;
   let active = false;
   let calendarScroll: number | undefined;
   const calendars = new Map<Tab, CalendarView>();
   let currentCalendar: CalendarView | undefined;
   let trend: ReturnType<typeof drawDeskChart> | undefined;
   let detailDay: string | undefined;
+  let detailStatus: string | undefined;
   let detailIndex: ReturnType<typeof indexStatisticsTasks> | ReturnType<typeof indexStatisticsFocus> | undefined;
 
   const toolbar = ports.toolbar ?? createDetachedEl(doc, 'div');
   toolbar.classList.add('sws-sr-toolbar');
-  const switcher = toolbar.createDiv({ cls: 'sws-sr-switch', attr: { role: 'group', 'aria-label': '统计内容' } });
-  const tabButtons = tabs.map(([id, label]) => ({
+  const switcher = toolbar.createDiv({ cls: 'sws-sr-switch', attr: { role: 'group', 'aria-label': t('stats.review.content') } });
+  const tabButtons = tabs.map(([id, key]) => ({
     id,
-    button: addButton(switcher, label, () => {
+    button: addButton(switcher, t(key), () => {
       if (tab === id) return;
       tab = id;
-      render();
+      render(false);
     }),
   }));
-  const periods = toolbar.createDiv({ cls: 'sws-sr-switch', attr: { role: 'group', 'aria-label': '趋势区间' } });
-  const rangeButtons = ranges.map(([id, text]) => {
-    const button = addButton(periods, text, () => {
+  const periods = toolbar.createDiv({ cls: 'sws-sr-switch', attr: { role: 'group', 'aria-label': t('stats.review.range') } });
+  const rangeButtons = ranges.map(([id, key]) => {
+    const button = addButton(periods, t(key), () => {
       if (range === id) return;
       range = id;
       render();
@@ -70,9 +73,6 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     return { id, button };
   });
 
-  const status = createDetachedEl(doc, 'p');
-  status.className = 'sws-sr-status';
-  status.setAttribute('role', 'status');
   const grid = createDetachedEl(doc, 'div');
   grid.className = 'sws-sr-grid';
   const chart = grid.createEl('section', { cls: 'sws-sr-section sws-sr-chart' });
@@ -105,7 +105,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     const nextToday = formatDate(ports.now());
     if (nextToday !== today) {
       today = nextToday;
-      executionIndex = focusIndex = undefined;
+      executionIndex = focusIndex = emptyFocus = undefined;
     }
     const calendarStart = statisticsCalendarStart(today);
     if (anchor && anchor < calendarStart) anchor = selected = undefined;
@@ -130,20 +130,12 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
       const history = ports.history(bounds);
       focusIndex = history.status === 'ready' ? { status: 'ready', index: indexStatisticsFocus(history.sessions, bounds) } : history;
     }
-    const metric = execution ? executionIndex : focusIndex?.status === 'ready' ? focusIndex.index : undefined;
-    periods.hidden = !metric;
-    if (!metric) {
-      currentCalendar?.host.remove();
-      currentCalendar = undefined;
-      trend?.dispose();
-      trend?.plot.remove();
-      trend = undefined;
-      grid.remove();
-      status.setText(focusIndex?.status === 'error' ? '专注记录读取失败：' + focusIndex.message : '正在读取专注记录…');
-      if (!panel.contains(status)) panel.append(status);
-      return;
-    }
-    status.remove();
+    const focusStatus = execution || focusIndex?.status === 'ready' ? undefined
+      : focusIndex?.status === 'error' ? t('stats.review.focusReadError', { error: focusIndex.message })
+        : t('stats.review.loadingFocus');
+    const metric = execution ? executionIndex! : focusIndex?.status === 'ready' ? focusIndex.index
+      : (emptyFocus ??= indexStatisticsFocus([], bounds));
+    panel.setAttribute('aria-busy', String(!execution && focusIndex?.status === 'loading'));
 
     let calendar = calendars.get(tab);
     const focusedDay = focused?.dataset.heatmapDate;
@@ -157,8 +149,8 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
         series: metric.heatmap, scale: 1, unit: '',
         scrollLeft: calendarScroll, saveScrollLeft: left => { calendarScroll = left; },
         summary: {
-          title: `${today.slice(0, 4)} 年热力图`,
-          formatValue: value => execution ? `${value} 项` : duration(value),
+          title: t('stats.review.yearHeatmap', { year: today.slice(0, 4) }),
+          formatValue: value => execution ? t('stats.review.items', { count: value }) : duration(value),
         },
         select: date => {
           anchor = selected = date;
@@ -186,10 +178,10 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     trend?.dispose();
     trend?.plot.remove();
     const data = statisticsTrend(metric.valueAt, window);
-    title.setText(execution ? '任务完成趋势' : '有效专注趋势');
-    total.setText(execution ? `${data.total} 项` : duration(data.total));
-    const series = execution ? data.trend : data.trend.map(point => ({ ...point, value: Number(point.value) / 60 }));
-    trend = drawDeskChart(chart, series, window.end, window.length, execution ? '项' : '分钟', null, undefined, {
+    title.setText(t(execution ? 'stats.review.taskTrend' : 'stats.review.focusTrend'));
+    total.setText(execution ? t('stats.review.items', { count: data.total }) : focusStatus ? '—' : duration(data.total));
+    const series = focusStatus ? [] : execution ? data.trend : data.trend.map(point => ({ ...point, value: Number(point.value) / 60 }));
+    trend = drawDeskChart(chart, series, window.end, window.length, execution ? t('stats.review.itemUnit') : t('stats.review.minuteUnit'), null, undefined, {
       date: day,
       initialSize,
       onSelect(date) {
@@ -203,16 +195,21 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     if (hadPlotFocus) trend.plot.querySelector('svg')?.focus({ preventScroll: true });
 
     function showDetails(date: string, metric: NonNullable<typeof detailIndex>) {
-      if (detailDay === date && detailIndex === metric) return;
+      if (detailDay === date && detailIndex === metric && detailStatus === focusStatus) return;
       detailDay = date;
+      detailStatus = focusStatus;
       detailIndex = metric;
       const taskId = (doc.activeElement as HTMLElement | null)?.dataset.statsTask;
-      heading.setText(`${date} · ${execution ? '完成明细' : '专注明细'}`);
+      heading.setText(`${date} · ${t(execution ? 'stats.review.completionDetails' : 'stats.review.focusDetails')}`);
       detailBody.replaceChildren();
+      if (focusStatus) {
+        detailBody.createEl('p', { text: focusStatus, attr: { role: 'status' } });
+        return;
+      }
       if ('completedByDay' in metric) {
         const tasks = metric.completedByDay.get(date);
         if (!tasks?.length) {
-          detailBody.createEl('p', { text: '当天未完成任务' });
+          detailBody.createEl('p', { text: t('stats.review.noTasksCompleted') });
           return;
         }
         const list = detailBody.createEl('ul', { cls: 'sws-sr-completions' });
@@ -231,7 +228,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
 
       const records = metric.recordsByDay.get(date);
       if (!records?.length) {
-        detailBody.createEl('p', { text: '当天无专注记录' });
+        detailBody.createEl('p', { text: t('stats.review.noFocusRecords') });
         return;
       }
       const list = detailBody.createEl('ul');
@@ -239,7 +236,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
         const row = list.createEl('li', { cls: 'sws-sr-session' });
         const started = new Date(record.session.startedAt);
         const time = formatDate(started) === date ? formatTime(started) : `${formatDate(started).slice(5)} ${formatTime(started)}`;
-        row.createEl('time', { text: time, attr: { datetime: started.toISOString(), 'aria-label': '开始于 ' + time } });
+        row.createEl('time', { text: time, attr: { datetime: started.toISOString(), 'aria-label': t('stats.review.startedAt', { time }) } });
         row.createSpan({ text: record.session.subject });
         row.createEl('strong', { text: duration(record.secondsByDate.get(date)!) });
       }

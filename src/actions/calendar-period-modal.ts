@@ -1,3 +1,5 @@
+import { uiDate } from "../i18n/language";
+import { t } from "../i18n/messages";
 import { Modal } from "obsidian";
 import type { App } from "obsidian";
 import { parseDateOnly, todayDateOnly } from "../utils/date";
@@ -18,13 +20,13 @@ export class CalendarPeriodModal extends Modal {
 
   private render(): void {
     this.contentEl.empty();
-    this.contentEl.createEl("h2", { text: "跳转月份" });
-    const controls = createToolbar(this.contentEl, { label: "年份导航", className: "sws-calendar-period-year-controls" });
-    createButton(controls, { text: "‹", label: "上一年", onClick: () => this.changeYear(-1) });
+    this.contentEl.createEl("h2", { text: t("calendar.jumpMonth") });
+    const controls = createToolbar(this.contentEl, { label: t("calendar.yearNavigation"), className: "sws-calendar-period-year-controls" });
+    createButton(controls, { text: "‹", label: t("calendar.previousYear"), onClick: () => this.changeYear(-1) });
     const yearField = controls.createEl("label", { cls: "sws-calendar-period-year-field" });
-    yearField.createSpan({ text: "年份" });
+    yearField.createSpan({ text: t("calendar.year") });
     const yearInput = this.yearInput = yearField.createEl("input", {
-      attr: { type: "number", min: "100", max: "9999", step: "1", required: "", "aria-label": "年份" }
+      attr: { type: "number", min: "100", max: "9999", step: "1", required: "", "aria-label": t("calendar.year") }
     });
     yearInput.value = String(this.year);
     yearInput.addEventListener("input", () => {
@@ -41,12 +43,12 @@ export class CalendarPeriodModal extends Modal {
       if (!yearInput.reportValidity()) return;
       (this.monthGrid?.querySelector<HTMLButtonElement>("button.is-selected") ?? this.monthGrid?.querySelector<HTMLButtonElement>("button"))?.focus();
     });
-    createButton(controls, { text: "›", label: "下一年", onClick: () => this.changeYear(1) });
+    createButton(controls, { text: "›", label: t("calendar.nextYear"), onClick: () => this.changeYear(1) });
     this.yearLabel = this.contentEl.createDiv({ cls: "sws-calendar-period-year-label", attr: { "aria-live": "polite" } });
     this.monthGrid = this.contentEl.createDiv("sws-calendar-period-month-grid");
     this.renderMonths();
     const today = parseDateOnly(todayDateOnly())!;
-    createButton(this.contentEl, { text: "回到本月", onClick: () => this.select(today.month, today.year) });
+    createButton(this.contentEl, { text: t("calendar.returnToMonth"), onClick: () => this.select(today.month, today.year) });
     yearInput.focus();
     yearInput.select();
   }
@@ -61,13 +63,14 @@ export class CalendarPeriodModal extends Modal {
     const months = this.monthGrid;
     if (!months) return;
     months.empty();
-    this.yearLabel?.setText(`${this.year}年`);
+    this.yearLabel?.setText(uiDate(new Date(this.year, 0, 1), { year: "numeric" }));
     const selected = parseDateOnly(this.anchor);
     const today = parseDateOnly(todayDateOnly())!;
     Array.from({ length: 12 }, (_, index) => index + 1).forEach((month) => {
       const active = selected?.year === this.year && selected.month === month;
       const current = today.year === this.year && today.month === month;
-      createButton(months, { text: `${month}月`, label: `${this.year}年${month}月`, pressed: active, className: `${active ? "is-selected" : ""}${current ? " is-current" : ""}`, onClick: () => this.select(month) });
+      const date = new Date(this.year, month - 1, 1);
+      createButton(months, { text: uiDate(date, { month: "long" }), label: uiDate(date, { year: "numeric", month: "long" }), pressed: active, className: `${active ? "is-selected" : ""}${current ? " is-current" : ""}`, onClick: () => this.select(month) });
     });
   }
 

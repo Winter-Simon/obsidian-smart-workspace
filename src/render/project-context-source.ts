@@ -68,5 +68,10 @@ export function characterMap(block:SourceBlock) {
 }
 
 export function pointRange(doc:Document,x:number,y:number):Range|null {
-  return (doc as Document & {caretRangeFromPoint?(x:number,y:number):Range|null}).caretRangeFromPoint?.(x,y)??null;
+  const caret = doc.caretPositionFromPoint?.(x, y);
+  if (!caret) return null;
+  const range = doc.createRange();
+  range.setStart(caret.offsetNode, caret.offset);
+  range.collapse(true);
+  return range;
 }

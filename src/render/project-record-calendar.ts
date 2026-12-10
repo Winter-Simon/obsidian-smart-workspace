@@ -3,6 +3,8 @@ import type { MetricPeriodValue } from '../todo/metric-evaluator';
 import { addDateOnlyDays } from '../utils/date';
 import { projectRecordCalendarData, recordCalendarRange } from '../data/project-record-calendar';
 import { formatProjectReadingNumber } from './project-reading-format';
+import { t } from '../i18n/messages';
+import { uiLanguage } from '../i18n/language';
 
 // Only the statistics year grid lives in shadow DOM. Keep native date buttons
 // and inherit the vault's palette, typography and responsive cell size.
@@ -41,13 +43,13 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
   summary?: { title: string; formatValue(value: number): string };
   select(date: string): void;
 }) {
-  const title = o.summary?.title ?? '记录热力图';
+  const title = o.summary?.title ?? t('stats.calendar.heatmap');
   const section = host.createDiv({ cls: 'sws-record-calendar', attr: { role: 'group', 'aria-label': title, 'data-mode': 'year' } });
   const data = projectRecordCalendarData(o.series, o.today);
-  const shortDate = (date: string) => `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
+  const shortDate = (date: string) => new Intl.DateTimeFormat(uiLanguage(), { month: 'short', day: 'numeric' }).format(new Date(`${date}T12:00:00`));
   const toolbar = section.createDiv('sws-record-calendar-head');
   const identity = toolbar.createDiv('sws-record-calendar-id');
-  identity.createEl('h4', { text: title, attr: { title: o.summary ? '颜色越深，数值越高' : '空格表示未填写，颜色越深表示记录值越大' } });
+  identity.createEl('h4', { text: title, attr: { title: t(o.summary ? 'stats.calendar.summaryHint' : 'stats.calendar.recordHint') } });
   const hint = identity.createSpan('sws-record-calendar-hint');
   const hintText = host.ownerDocument.createTextNode('');
   hint.append(hintText);
@@ -76,8 +78,9 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
   const describe = (day: string) => {
     const value = data.readings.get(day);
     const reading = o.summary ? o.summary.formatValue(value ?? 0)
-      : value === undefined ? '未填写' : [formatProjectReadingNumber(value / o.scale), o.unit].filter(Boolean).join(' ');
-    return `${Number(day.slice(0, 4))}年${shortDate(day)} · ${reading}`;
+      : value === undefined ? t('stats.calendar.unfilled') : [formatProjectReadingNumber(value / o.scale), o.unit].filter(Boolean).join(' ');
+    const dateLabel = new Intl.DateTimeFormat(uiLanguage(), { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(`${day}T12:00:00`));
+    return `${dateLabel} · ${reading}`;
   };
   function draw() {
     const bounds = { first: firstAvailable, last: o.today };
@@ -95,14 +98,14 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
     if (!days.length) {
       const empty = createDetachedEl(host.ownerDocument, 'div');
       empty.className = 'sws-record-calendar-empty';
-      empty.textContent = '这段时间没有可记录的日期';
+      empty.textContent = t('stats.calendar.noDates');
       contents.append(empty);
       return;
     }
     const grid = createDetachedEl(host.ownerDocument, 'div');
     grid.className = 'sws-record-calendar-grid';
     grid.setAttribute('role', 'group');
-    grid.setAttribute('aria-label', '全年记录日期');
+    grid.setAttribute('aria-label', t('stats.calendar.yearDates'));
     contents.append(grid);
     grid.style.setProperty('--sws-calendar-columns', String(Math.ceil((days.length + inset) / 7)));
     for (const [index, day] of days.entries()) {
@@ -113,7 +116,7 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
       const row = String(weekday + 2);
       const startsMonth = day.endsWith('-01');
       if (index === 0 || startsMonth) {
-        const label = grid.createSpan({ cls: 'sws-record-calendar-monthmark', text: `${Number(day.slice(5, 7))}月`, attr: { 'aria-hidden': 'true' } });
+        const label = grid.createSpan({ cls: 'sws-record-calendar-monthmark', text: new Intl.DateTimeFormat(uiLanguage(), { month: 'short' }).format(new Date(`${day.slice(0, 7)}-01T12:00:00`)), attr: { 'aria-hidden': 'true' } });
         label.style.gridColumn = column;
         if (index !== 0 && week < 3) grid.classList.add('has-stacked-monthmarks');
         if (!o.summary && index !== 0) {
@@ -132,7 +135,7 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
       if (day === o.today) cell.setAttribute('aria-current', 'date');
       if (!o.summary && day === data.first) {
         cell.classList.add('is-first-record');
-        cell.title = '首条记录';
+        cell.title = t('stats.calendar.firstRecord');
       }
       cells.set(day, cell);
       cell.onclick = () => {

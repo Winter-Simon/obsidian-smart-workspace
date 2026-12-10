@@ -1,3 +1,4 @@
+import { t } from "../i18n/messages";
 import { mountEditableCardTitle } from "./project-card-title";
 import { setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
@@ -27,35 +28,35 @@ export interface ProjectWorkspaceRenderOptions {
 export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTMLElement, data: ProjectWorkspaceData, options: ProjectWorkspaceRenderOptions = {}): () => void {
   const workspace = parent.createDiv("sws-project-workspace");
   createWorkspaceHeader(workspace, {
-    title: "项目",
-    description: "长期目标、整体进度与关键指标",
+    title: t("navigation.projects"),
+    description: t("projects.description"),
     className: "sws-project-workspace-head"
   });
-  const controls = createToolbar(workspace, { label: "项目工作台操作", className: "sws-project-workspace-actions" });
-  const search = controls.createEl("input", { attr: { type: "search", placeholder: "搜索项目…", "aria-label": "搜索项目" } });
+  const controls = createToolbar(workspace, { label: t("projects.toolbar"), className: "sws-project-workspace-actions" });
+  const search = controls.createEl("input", { attr: { type: "search", placeholder: t("projects.searchPlaceholder"), "aria-label": t("projects.search") } });
   search.value = plugin.projectUi.search;
-  const filter = controls.createEl("select", { attr: { "aria-label": "项目状态" } });
-  ([ ["active", "进行中"], ["overdue", "逾期"], ["completed", "已完成"], ["abolished", "废止"], ["all", "全部"] ] as const)
+  const filter = controls.createEl("select", { attr: { "aria-label": t("projects.status") } });
+  ([ ["active", t("projects.active")], ["overdue", t("projects.overdue")], ["completed", t("projects.completed")], ["abolished", t("projects.cancelled")], ["all", t("projects.all")] ] as const)
     .forEach(([value, label]) => filter.createEl("option", { value, text: label }));
   if (options.readOnly) {
-    filter.createEl("option", { value: "archived", text: "已归档" });
-    filter.createEl("option", { value: "deleted", text: "已删除" });
+    filter.createEl("option", { value: "archived", text: t("projects.archived") });
+    filter.createEl("option", { value: "deleted", text: t("projects.deleted") });
   }
   filter.value = plugin.projectUi.filter || "active";
-  const sort = controls.createEl("select", { attr: { "aria-label": "项目排序" } });
-  ([ ["due", "按截止日期"], ["name", "按名称"], ["progress", "按进度"] ] as const)
+  const sort = controls.createEl("select", { attr: { "aria-label": t("projects.sort") } });
+  ([ ["due", t("projects.sortDue")], ["name", t("projects.sortName")], ["progress", t("projects.sortProgress")] ] as const)
     .forEach(([value, label]) => sort.createEl("option", { value, text: label }));
   sort.value = ["due", "name", "progress"].includes(plugin.projectUi.sort) ? plugin.projectUi.sort : "due";
   const density = controls.createDiv("sws-project-density-control");
   density.setAttr("role", "group");
-  density.setAttr("aria-label", "项目卡列数");
-  const auto = createButton(density, { text: "自动", label: "自动调整项目列数", className: "sws-project-columns-auto" });
+  density.setAttr("aria-label", t("projects.columnCount"));
+  const auto = createButton(density, { text: t("projects.auto"), label: t("projects.autoColumns"), className: "sws-project-columns-auto" });
   const stepper = density.createDiv("sws-project-columns-stepper");
-  const minus = createIconButton(stepper, { icon: "minus", label: "减少项目列数", className: "sws-project-columns-step" });
+  const minus = createIconButton(stepper, { icon: "minus", label: t("projects.fewerColumns"), className: "sws-project-columns-step" });
   const count = stepper.createSpan({ cls: "sws-project-columns-value" });
   count.setAttr("aria-live", "polite");
-  const plus = createIconButton(stepper, { icon: "plus", label: "增加项目列数", className: "sws-project-columns-step" });
-  if (!options.readOnly) createButton(controls, { text: "新建项目", className: "mod-cta", onClick: () => plugin.openProjectCreateModal() });
+  const plus = createIconButton(stepper, { icon: "plus", label: t("projects.moreColumns"), className: "sws-project-columns-step" });
+  if (!options.readOnly) createButton(controls, { text: t("projects.create"), className: "mod-cta", onClick: () => plugin.openProjectCreateModal() });
   const grid = workspace.createDiv("sws-project-card-grid");
   grid.classList.toggle('has-continuations', !!options.continuation);
   const cardCache = new Map<string, { element: HTMLElement; columns: number }>();
@@ -78,8 +79,8 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     density.toggleClass("is-auto", isAuto);
     auto.toggleClass("is-active", isAuto);
     auto.setAttr("aria-pressed", String(isAuto));
-    count.setText(`${next}列`);
-    count.setAttr("aria-label", `当前 ${next} 列`);
+    count.setText(t("projects.columns", { next }));
+    count.setAttr("aria-label", t("projects.currentColumns", { next }));
     minus.disabled = next <= 2;
     plus.disabled = next >= 6;
     grid.style.setProperty("--sws-project-columns", String(next));
@@ -167,7 +168,7 @@ function renderGrid(plugin: SmartHomepagePlugin, grid: HTMLElement, tree: Projec
   }
   grid.querySelectorAll<HTMLElement>(":scope > .smart-homepage-empty").forEach((empty) => empty.remove());
   if (!projects.length) {
-    grid.createDiv({ text: "没有符合条件的项目。", cls: "smart-homepage-empty" });
+    grid.createDiv({ text: t("projects.empty"), cls: "smart-homepage-empty" });
     return;
   }
   projects.forEach(({ project, lineage }) => {
@@ -189,7 +190,7 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
   const top = card.createDiv("sws-project-card-top");
   const cover = options.readOnly && !options.onEditCover
     ? top.createDiv(`sws-project-cover is-${project.cover.tone ?? "slate"}`)
-    : top.createEl("button", { cls: `sws-project-cover is-${project.cover.tone ?? "slate"}`, attr: { type: "button", "aria-label": `更改 ${project.name} 封面` } });
+    : top.createEl("button", { cls: `sws-project-cover is-${project.cover.tone ?? "slate"}`, attr: { type: "button", "aria-label": t("projects.changeCover", { name: project.name }) } });
   if (project.cover.kind === "image" && project.cover.path) {
     cover.createEl("img", { attr: { src: plugin.app.vault.adapter.getResourcePath(project.cover.path), alt: "" } });
   } else setIcon(cover, project.cover.icon || "folder-kanban");
@@ -206,9 +207,9 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
   heading.classList.toggle('has-detail-key', !!save);
   if (save) mountEditableCardTitle(heading, displayName, save, options.onTitleSettled);
   // Without a writer the visible title is the ordinary keyboard detail button.
-  const detail = heading.createEl("button", { text: save ? "进入详情" : displayName,
+  const detail = heading.createEl("button", { text: save ? t("projects.details") : displayName,
     cls: save ? "sws-project-card-detail-key" : "sws-project-card-title",
-    attr: { type: "button", title: displayName, "aria-label": "打开项目 " + displayName } });
+    attr: { type: "button", title: displayName, "aria-label": t("projects.open", { name: displayName }) } });
   detail.addEventListener("click", openProject);
   card.addEventListener("click", event => {
     if (event.defaultPrevented || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -223,10 +224,10 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
   secondary.createSpan({ text: remainingLabel(project), cls: `sws-project-card-countdown${countdownTone ? ` ${countdownTone}` : ""}` });
   if (lineage.length) secondary.createSpan({ text: `↳ ${lineage.join(" / ")}`, cls: "sws-project-card-lineage smart-homepage-muted" });
   if (!options.readOnly && project.lifecycleState === "pending") {
-    const controls = createToolbar(top, { label: `${project.name} 结项`, className: "sws-project-pending-controls" });
+    const controls = createToolbar(top, { label: t("projects.closeToolbar", { name: project.name }), className: "sws-project-pending-controls" });
     createButton(controls, {
-      text: "确认结项",
-      label: `确认 ${project.name} 结项`,
+      text: t("projects.confirmClose"),
+      label: t("projects.confirmNamedClose", { name: project.name }),
       className: "sws-project-pending-action",
       onClick: () => plugin.confirmProjectCompletion(project)
     });
@@ -235,10 +236,10 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
   const progress = card.createDiv("sws-project-card-progress");
   const progressHead = progress.createDiv("sws-project-card-progress-head");
   const coverage = options.progressCoverage?.(project) ?? null;
-  if(!options.continuation || project.overallProgress!==null) progressHead.createSpan({ text: coverage !== null && coverage < 100 ? "已评价进度" : "整体进度" });
+  if(!options.continuation || project.overallProgress!==null) progressHead.createSpan({ text: coverage !== null && coverage < 100 ? t("projects.evaluatedProgress") : t("projects.overallProgress") });
   const progressValue = progressHead.createDiv("sws-project-card-progress-value");
   const label = options.progressLabel?.(project) ?? (project.overallProgress === null ? "—" : `${Math.round(project.overallProgress)}%`);
-  if (project.overallProgress === null) progressValue.createSpan({ cls: "sws-project-progress-hint", text: options.continuation ? "未配置进度" : label });
+  if (project.overallProgress === null) progressValue.createSpan({ cls: "sws-project-progress-hint", text: options.continuation ? t("projects.noProgress") : label });
   else progressValue.createSpan({ cls: "sws-project-progress-number", text: label });
   const delta = projectProgressDeltaPresentation(project.progressDeltaFromYesterday);
   if (delta) {
@@ -259,9 +260,9 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
     owner(continuation,project);
     return card;
   }
-  if (coverage !== null) progress.createDiv({ text: `权重覆盖 ${coverage}%`, cls: "sws-project-card-coverage" });
+  if (coverage !== null) progress.createDiv({ text: t("projects.coverage", { coverage }), cls: "sws-project-card-coverage" });
   const progressNote = options.progressNote?.(project);
-  if (progressNote || project.overallProgress === null) progress.createDiv({ text: progressNote ?? "补充基线或项目待办后可计算", cls: "smart-homepage-muted sws-project-card-progress-note" });
+  if (progressNote || project.overallProgress === null) progress.createDiv({ text: progressNote ?? t("projects.noBaseline"), cls: "smart-homepage-muted sws-project-card-progress-note" });
 
   const recent = project.lifecycleState !== "completed" && project.lifecycleState !== "abolished"
     ? projectRecentActivityLabel(project)
@@ -274,7 +275,7 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
   const metrics = card.createDiv("sws-project-card-featured");
   const statisticLinks = options.statisticLinks?.(project).slice(0, effectiveColumns >= 4 ? 1 : 2) ?? [];
   statisticLinks.forEach(item => {
-    const link = metrics.createEl("button", { cls: "sws-project-statistic-link", attr: { type: "button", "aria-label": `打开 ${item.name} 数据`, title: `${item.name} · ${item.text}` } });
+    const link = metrics.createEl("button", { cls: "sws-project-statistic-link", attr: { type: "button", "aria-label": t("projects.openMetricData", { name: item.name }), title: t("projects.metricTitle", { name: item.name }) + " · " + item.text } });
     link.createSpan({ text: item.name, cls: "sws-project-statistic-name" });
     link.createSpan({ text: item.text, cls: "sws-project-statistic-value" });
     const arrow = link.createSpan({ cls: "sws-project-statistic-arrow" }); setIcon(arrow, "chevron-right");
@@ -282,15 +283,15 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
   });
   if (!featured.length && !statisticLinks.length) {
     const empty = metrics.createDiv("sws-project-card-empty-metric");
-    empty.createDiv({ text: "尚未设置关键指标", cls: "smart-homepage-muted" });
-    if (!options.readOnly) createButton(empty, { text: "去添加指标", onClick: () => void plugin.openDossier("项目", project.file, [...lineage, project.name], "数据") });
+    empty.createDiv({ text: t("projects.noMetrics"), cls: "smart-homepage-muted" });
+    if (!options.readOnly) createButton(empty, { text: t("projects.addMetric"), onClick: () => void plugin.openDossier("项目", project.file, [...lineage, project.name], "数据") });
   }
   featured.forEach((evaluation) => renderFeaturedMetric(plugin, metrics, project, evaluation, lineage, options));
 
   if (project.description.trim() || recent) {
     const support = card.createDiv("sws-project-card-support");
     if (project.description.trim()) support.createDiv({ text: project.description, cls: "sws-project-card-description" });
-    if (recent) support.createDiv({ text: `最近推进 · ${recent}`, cls: "sws-project-card-recent-activity" });
+    if (recent) support.createDiv({ text: t("projects.recent", { recent }), cls: "sws-project-card-recent-activity" });
   }
   return card;
 }
@@ -305,7 +306,7 @@ function renderFeaturedMetric(plugin: SmartHomepagePlugin, parent: HTMLElement, 
   const metric = parent.createDiv("sws-project-featured-metric");
   metric.setAttr("role", "link");
   metric.setAttr("tabindex", "0");
-  metric.setAttr("aria-label", `打开 ${evaluation.metric.name} 数据`);
+  metric.setAttr("aria-label", t("projects.openMetric", { name: evaluation.metric.name }));
   const openMetric = () => {
     if (options.onOpenMetric) options.onOpenMetric(project, evaluation.metric.id, lineage);
     else void plugin.openDossierMetricData(project.file, evaluation.metric.id, [...lineage, project.name]);
@@ -320,7 +321,7 @@ function renderFeaturedMetric(plugin: SmartHomepagePlugin, parent: HTMLElement, 
   label.createSpan({ text: evaluation.metric.name });
   if (!options.readOnly && evaluation.metric.focusAutoTrack) {
     const start = createIconButton(label, {
-      icon: "play", label: "开始专注并累计到此指标",
+      icon: "play", label: t("projects.focusMetric"),
       className: "sws-project-featured-focus-start"
     });
     start.addEventListener("click", (event) => {
@@ -345,10 +346,10 @@ function renderFeaturedMetric(plugin: SmartHomepagePlugin, parent: HTMLElement, 
   reading.createEl("strong", {
     text: cumulative
       ? formatMetricValue(evaluation.value ?? evaluation.metric.baseline!, evaluation.metric.unit)
-      : latest === null ? "暂无记录" : formatMetricValue(latest.value, evaluation.metric.unit)
+      : latest === null ? t("projects.noRecords") : formatMetricValue(latest.value, evaluation.metric.unit)
   });
-  reading.createSpan({ text: evaluation.metric.target === null ? "未设置目标" : formatMetricTarget(evaluation.metric), cls: "smart-homepage-muted" });
-  if (evaluation.metric.needsBaselineConfirmation) reading.createSpan({ text: "需确认基线", cls: "is-provisional" });
+  reading.createSpan({ text: evaluation.metric.target === null ? t("projects.noTarget") : formatMetricTarget(evaluation.metric), cls: "smart-homepage-muted" });
+  if (evaluation.metric.needsBaselineConfirmation) reading.createSpan({ text: t("projects.confirmBaseline"), cls: "is-provisional" });
   renderFiveDayTrend(metric, evaluation);
 }
 
@@ -369,7 +370,7 @@ function renderCumulativeFeaturedMetric(parent: HTMLElement, evaluation: Numeric
   const progress = parent.createDiv("sws-project-cumulative-progress");
   const track = progress.createDiv("sws-project-cumulative-progress-track");
   track.createDiv("sws-project-cumulative-progress-fill").style.width = `${Math.max(0, Math.min(100, evaluation.contribution ?? 0))}%`;
-  track.setAttr("aria-label", `指标进度 ${Math.round(evaluation.contribution ?? 0)}%`);
+  track.setAttr("aria-label", t("projects.metricProgress", { percent: Math.round(evaluation.contribution ?? 0) }));
   renderCumulativeDeltaTrend(parent, evaluation);
 }
 
@@ -382,14 +383,14 @@ export function rawDeltaMetricSeries(records: NumericMetricRecord[], metricId: s
 
 function renderCumulativeDeltaTrend(parent: HTMLElement, evaluation: NumericMetricEvaluation): void {
   const trend = parent.createDiv("sws-project-cumulative-trend");
-  trend.createSpan({ text: "近5日增量", cls: "smart-homepage-muted" });
+  trend.createSpan({ text: t("projects.fiveDayDelta"), cls: "smart-homepage-muted" });
   const bars = trend.createDiv("sws-project-cumulative-trend-bars");
   const points = rawDeltaMetricSeries(evaluation.records, evaluation.metric.id);
   const values = points.map((point) => point.value).filter((value): value is number => value !== null);
   const max = Math.max(1, ...values.map((value) => Math.abs(value)));
   points.forEach((point) => {
     const slot = bars.createSpan({ cls: `sws-project-cumulative-trend-slot${point.value === null ? " is-missing" : ""}` });
-    slot.setAttr("title", `${point.date} · ${point.value === null ? "无增量记录" : formatMetricValue(point.value, evaluation.metric.unit)}`);
+    slot.setAttr("title", `${point.date} · ${point.value === null ? t("projects.noDelta") : formatMetricValue(point.value, evaluation.metric.unit)}`);
     if (point.value !== null) slot.style.setProperty("--sws-cumulative-delta-scale", String(Math.max(0.16, Math.abs(point.value) / max)));
   });
 }
@@ -415,10 +416,10 @@ function renderFiveDayTrend(parent: HTMLElement, evaluation: NumericMetricEvalua
   const trend = parent.createDiv("sws-project-five-day-trend");
   points.forEach((point, index) => {
     const slot = trend.createDiv(`sws-project-trend-slot${index === 4 ? " is-today" : ""}${point.value === null ? " is-missing" : ""}`);
-    slot.setAttr("title", `${point.date} · ${point.value === null ? "无记录" : formatMetricValue(point.value, evaluation.metric.unit)}`);
+    slot.setAttr("title", `${point.date} · ${point.value === null ? t("projects.noRecord") : formatMetricValue(point.value, evaluation.metric.unit)}`);
     const normalized = point.value === null ? 0 : max === min ? 56 : 18 + (point.value - min) / (max - min) * 70;
     slot.createDiv("sws-project-trend-mark").style.height = `${normalized}%`;
-    if (index === 4) slot.createSpan({ text: "今" });
+    if (index === 4) slot.createSpan({ text: t("projects.today") });
   });
 }
 
@@ -454,14 +455,14 @@ export function projectProgressDeltaPresentation(delta: number | null | undefine
   return {
     text: `${up ? "+" : "−"}${magnitude}%`,
     className: up ? "is-up" : "is-down",
-    title: `较昨日${up ? "增长" : "减少"} ${magnitude} 个百分点`
+    title: `较昨日${up ? t("projects.growth") : t("projects.decline")} ${magnitude} 个百分点`
   };
 }
 
 function remainingLabel(project: ProjectItem): string {
-  if (project.completed) return project.completedAt ? `${project.completedAt} 结项` : "已结项";
-  if (project.abolished) return "已废止";
-  if (project.lifecycleState === "pending") return "待结项";
+  if (project.completed) return project.completedAt ? t("projects.closedDate", { date: project.completedAt }) : t("projects.closed");
+  if (project.abolished) return t("projects.abolished");
+  if (project.lifecycleState === "pending") return t("projects.pendingCompletion");
   return projectRemainingTimeLabel(project.remainingDays);
 }
 

@@ -1,8 +1,10 @@
 import { handleAsyncAction } from "../ui/async-action";
 import { Modal, Notice, setIcon } from "obsidian";
-import { FOCUS_LAUNCH_FIELDS, FOCUS_MODES, focusPickerProjects, focusPickerRecent, focusPickerMatches, focusProjectMetricOptions, focusSourceWithMetricChoice, focusChoiceKeepsSubject, type FocusTargetChoice, type FocusTargetGroups } from "../focus/launch-model";
+import { localizedFocusLaunchOptions, focusPickerProjects, focusPickerRecent, focusPickerMatches, focusProjectMetricOptions, focusSourceWithMetricChoice, focusChoiceKeepsSubject, type FocusTargetChoice, type FocusTargetGroups } from "../focus/launch-model";
 import type { FocusMode, FocusPlan, FocusRecoveryChoice, FocusSource } from "../focus/types";
 import { DEFAULT_FOCUS_CJK_FONT, DEFAULT_FOCUS_NUMERIC_FONT } from "../focus/display";
+import { t } from '../i18n/messages';
+import { uiLanguage } from '../i18n/language';
 
 export interface FocusLaunchValue { subject: string; source: FocusSource; plan: FocusPlan; }
 
@@ -13,6 +15,7 @@ export class FocusStartModal extends Modal {
   private plan: FocusPlan;
   private source: FocusSource;
   private submitting = false;
+  private headingIcon?: HTMLElement;
   private sourcePickerCleanup?: () => void;
   constructor(
     app: Modal["app"],
@@ -22,7 +25,8 @@ export class FocusStartModal extends Modal {
     private fonts: { body: string; numeric: string },
     initialSource: FocusSource,
     private targets: FocusTargetGroups | null,
-    private onSubmit: (value: FocusLaunchValue) => Promise<void>
+    private onSubmit: (value: FocusLaunchValue) => Promise<void>,
+    private paintIcon?: (el: HTMLElement, source: FocusSource) => void
   ) {
     super(app);
     this.subject = initialSubject;
@@ -40,20 +44,22 @@ export class FocusStartModal extends Modal {
     content.style.setProperty("--sws-focus-font-latin", numericFont);
     content.style.setProperty("--sws-font-numeric", numericFont);
     const heading = content.createDiv("sws-focus-launch-heading");
-    if (this.glyph) heading.createSpan({ text: this.glyph, cls: "sws-focus-display-glyph", attr: { "aria-hidden": "true" } });
+    this.headingIcon = heading.createSpan({ text: this.glyph, cls: "sws-focus-display-glyph", attr: { "aria-hidden": "true" } });
+    this.paintIcon?.(this.headingIcon, this.source);
     const headingCopy = heading.createDiv("sws-focus-launch-heading-copy");
-    headingCopy.createEl("h2", { text: "开始专注" });
+    headingCopy.createEl("h2", { text: t('focus.launch') });
 
     const subjectField = content.createEl("label", { cls: "sws-focus-launch-field" });
-    subjectField.createSpan({ text: "本次专注事项", cls: "sws-focus-field-label" });
-    const subject = subjectField.createEl("input", { type: "text", cls: "sws-focus-subject-input", attr: { placeholder: "输入专注事项", "aria-label": "本次专注事项", maxlength: "500" } });
+    subjectField.createSpan({ text: t('focus.task'), cls: "sws-focus-field-label" });
+    const subject = subjectField.createEl("input", { type: "text", cls: "sws-focus-subject-input", attr: { placeholder: t('focus.enterTask'), "aria-label": t('focus.task'), maxlength: "500" } });
     subject.value = this.subject; subject.addEventListener("input", () => { this.subject = subject.value; });
     this.renderSourceControl(content, subject);
     const modeField = content.createDiv("sws-focus-launch-field");
-    modeField.createSpan({ text: "模式", cls: "sws-focus-field-label" });
+    modeField.createSpan({ text: t('focus.mode'), cls: "sws-focus-field-label" });
     const modes = modeField.createDiv("sws-focus-mode-tabs");
-    modes.setAttr("aria-label", "专注方案");
-    const modeButtons = FOCUS_MODES.map(({ value: mode, label }) => {
+    modes.setAttr("aria-label", t('focus.plan'));
+    const { fields, modes: launchModes } = localizedFocusLaunchOptions(uiLanguage());
+    const modeButtons = launchModes.map(({ value: mode, label }) => {
       const button = modes.createEl("button", { text: label, attr: { type: "button" } });
       button.addEventListener("click", () => { this.mode = mode; advanced.open = false; syncMode(); renderOptions(); });
       return { mode, button };
@@ -65,15 +71,15 @@ export class FocusStartModal extends Modal {
     });
     const timing = content.createDiv("sws-focus-timing");
     const timingSummary = timing.createDiv("sws-focus-timing-summary");
-    const timingCopy = timingSummary.createSpan({ cls: "sws-focus-timing-copy", attr: { "aria-label": "计时预览" } });
+    const timingCopy = timingSummary.createSpan({ cls: "sws-focus-timing-copy", attr: { "aria-label": t('focus.timerPreview') } });
     const timingFields = timing.createDiv("sws-focus-timing-fields");
     const advanced = content.createEl("details", { cls: "sws-focus-advanced" });
-    advanced.createEl("summary", { text: "高级设置" });
+    advanced.createEl("summary", { text: t('focus.advanced') });
     const options = advanced.createDiv("sws-focus-launch-options");
     const renderOptions = () => {
       timingCopy.setText(focusLaunchClock(this.plan, this.mode));
       timingFields.empty();
-      const numberFields = FOCUS_LAUNCH_FIELDS.filter(field => field.mode === this.mode && field.type === "number");
+      const numberFields = fields.filter(field => field.mode === this.mode && field.type === "number");
       timingFields.toggleClass("is-single", numberFields.length === 1);
       numberFields.forEach(field => {
         const label = timingFields.createDiv("sws-focus-timing-field");
@@ -107,28 +113,28 @@ export class FocusStartModal extends Modal {
         increment.addEventListener("click", () => commit(Number(input.value) + 1));
       });
       options.empty();
-      const advancedFields = FOCUS_LAUNCH_FIELDS.filter(field => field.mode === this.mode && field.type === "checkbox");
+      const advancedFields = fields.filter(field => field.mode === this.mode && field.type === "checkbox");
       advanced.hidden = advancedFields.length === 0;
       advancedFields.forEach(field => {
         const toggle = options.createEl("button", { cls: "sws-focus-option-toggle", attr: {
           type: "button", "aria-label": field.label, "aria-pressed": String(Boolean(this.plan[field.key]))
         } });
         toggle.createSpan({ text: field.label });
-        const state = toggle.createSpan({ text: this.plan[field.key] ? "开启" : "关闭", cls: "sws-focus-option-state" });
+          const state = toggle.createSpan({ text: this.plan[field.key] ? t('focus.on') : t('focus.off'), cls: "sws-focus-option-state" });
         toggle.addEventListener("click", () => {
           const next = !this.plan[field.key];
           this.plan = { ...this.plan, [field.key]: next };
           toggle.setAttr("aria-pressed", String(next));
-          state.setText(next ? "开启" : "关闭");
+          state.setText(next ? t('focus.on') : t('focus.off'));
         });
       });
     };
     const actions = content.createDiv("smart-homepage-settings-modal-actions sws-focus-launch-actions");
-    actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
+    actions.createEl("button", { text: t('focus.cancel') }).addEventListener("click", () => this.close());
     const start = actions.createEl("button", { cls: "mod-cta sws-focus-start-cta" });
     const startIcon = start.createSpan({ cls: "sws-focus-start-icon", attr: { "aria-hidden": "true" } });
     setIcon(startIcon, "play");
-    start.createSpan({ text: "开始专注" });
+    start.createSpan({ text: t('focus.launch') });
     start.addEventListener("click", () => void this.submit(start));
     content.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.isComposing && event.target === subject) { event.preventDefault(); void this.submit(start); } });
     syncMode(); renderOptions(); content.ownerDocument.defaultView?.requestAnimationFrame(() => subject.focus());
@@ -137,25 +143,25 @@ export class FocusStartModal extends Modal {
     const groups = this.targets ?? { todos: [], projects: [] };
     const choices = [...groups.todos, ...groups.projects];
     const row = content.createDiv("sws-focus-source-row");
-    row.createSpan({ text: "关联项目", cls: "sws-focus-source-label" });
+    row.createSpan({ text: t('focus.project'), cls: "sws-focus-source-label" });
     if (!choices.length) { row.createSpan({ text: focusSourceContext(this.source), cls: "sws-focus-source-summary" }); return; }
     const picker = row.createDiv("sws-focus-source-picker"), doc = picker.ownerDocument, view = doc.defaultView;
     const trigger = picker.createEl("button", { cls: "sws-focus-source-trigger",
-      attr: { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": "选择关联专注对象" } });
+      attr: { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-label": t('focus.selectSource') } });
     const triggerText = trigger.createSpan("sws-focus-source-trigger-text");
     trigger.createSpan({ text: "⌄", cls: "sws-focus-source-trigger-icon", attr: { "aria-hidden": "true" } });
     // Stay inside Obsidian's modal focus trap.
     const panel = content.createDiv("sws-focus-source-popover sws-focus-picker-compact");
-    panel.setAttr("role", "dialog"); panel.setAttr("aria-label", "选择专注归属"); panel.hidden = true;
+    panel.setAttr("role", "dialog"); panel.setAttr("aria-label", t('focus.selectSource')); panel.hidden = true;
     const search = panel.createEl("input", { cls: "sws-focus-picker-search", type: "search",
-      attr: { placeholder: "搜索待办、项目或指标…", "aria-label": "搜索专注归属", autocomplete: "off" } });
+      attr: { placeholder: t('focus.search'), "aria-label": t('focus.searchSource'), autocomplete: "off" } });
     const tabs = panel.createDiv("sws-focus-picker-tabs"), results = panel.createDiv("sws-focus-picker-results");
-    results.setAttr("role", "listbox"); results.setAttr("aria-label", "可选专注归属");
+    results.setAttr("role", "listbox"); results.setAttr("aria-label", t('focus.availableSource'));
     const recent = focusPickerRecent(groups), projects = focusPickerProjects(groups.projects);
     type Tab = "recent" | "today" | "projects";
     let tab: Tab = recent.length ? "recent" : "projects", detail: string | null = null;
     const tabButtons = ([
-      ["recent", "最近"], ["today", "今日待办"], ["projects", "项目"]
+      ["recent", t('focus.recent')], ["today", t('focus.todayTasks')], ["projects", t('navigation.projects')]
     ] as const).map(([value, label]) => ({ value, button: tabs.createEl("button", { text: label, attr: { type: "button" } }) }));
     const options: HTMLButtonElement[] = [];
     const currentId = () => matchingFocusTargetId(choices, this.source) ?? "free";
@@ -186,6 +192,7 @@ export class FocusStartModal extends Modal {
         this.source = focusSourceWithMetricChoice(this.source, choice.source);
         if (!keep) { this.subject = choice.subject; subject.value = choice.subject; }
       }
+      if (this.headingIcon) this.paintIcon?.(this.headingIcon, this.source);
       updateTrigger(); close(true);
     };
     const option = (id: string, title: string, meta = "") => {

@@ -1,3 +1,4 @@
+import { t } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { renameProjectTitle, titleOwnerAvailable } from '../data/project-title';
@@ -7,7 +8,7 @@ import { projectContextCards } from '../render/project-context-cards';
 import { applyWorkspaceTypography } from "../settings/workspace-typography";
 import { closeVerifiedProject } from "../data/project-close";
 import { reopenPhaseOneProject, saveProjectProgressPlan, setProjectRetention, updateProjectCover } from "../data/project-non-todo";
-import { App, Notice, setIcon } from "obsidian";
+import { App, Notice, setIcon, setTooltip } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import { DEFAULT_SETTINGS, type SmartHomepageSettings } from "../settings/model";
 import type { ProjectItem } from "../data/projects";
@@ -52,7 +53,7 @@ export function mountProjectWorkspace(
   applyWorkspaceTypography(root, settings);
   root.hidden = true;
   if (!data) {
-    root.createDiv({ cls: "sws-project-quiet-empty", text: "项目元数据暂不可读取。没有回退到演示项目，也没有修改原始数据。" });
+    root.createDiv({ cls: "sws-project-quiet-empty", text: t("projects.metadataUnavailable") });
     return { root, show: () => { root.hidden = false; }, hide: () => { root.hidden = true; }, openProjectById: () => {},
       refreshProjects: () => {}, patchHeader: () => false, dispose: () => root.remove() };
   }
@@ -122,7 +123,7 @@ export function mountProjectWorkspace(
       const projection = projectOverviewProjection(binding, presenter.runtime.query, null);
       remaining.set(project.file.path,projection.activeCount);
       let overallProgress = projection.overallProgress;
-      let progressLabel = overallProgress === null ? '未配置' : projection.progressLabel;
+      let progressLabel = overallProgress === null ? t("projects.unconfigured") : projection.progressLabel;
       if (binding.projectId) {
         try {
           const current = readEvaluation(project);
@@ -130,18 +131,18 @@ export function mountProjectWorkspace(
           const plan = current.evaluation;
           if (plan) {
             overallProgress = plan.progress === null ? null : plan.progress * 100;
-            progressLabel = overallProgress === null ? '待记录' : `${Math.round(overallProgress)}%`;
+            progressLabel = overallProgress === null ? t("projects.awaitingRecords") : `${Math.round(overallProgress)}%`;
             if (plan.totalWeight) coverage.set(project.file.path, Math.round(plan.knownWeight / plan.totalWeight * 100));
           }
-          if (current.blockers.length) notes.set(project.file.path, `待达成：${current.blockers.join('、')}`);
+          if (current.blockers.length) notes.set(project.file.path, t("projects.blockers", { items: current.blockers.join(' · ') }));
         } catch {
           overallProgress = null;
-          progressLabel = '进度构成待复核';
+          progressLabel = t("projects.reviewProgress");
         }
       }
       labels.set(project.file.path, progressLabel);
       if (overallProgress === null && !notes.has(project.file.path)) {
-        notes.set(project.file.path, "尚无可计量的指标或 canonical 待办");
+        notes.set(project.file.path, t("projects.noMeasurableProgress"));
       }
       return [{
         ...project,
@@ -185,7 +186,7 @@ export function mountProjectWorkspace(
     new ProjectCoverEditorModal(app, project.cover, async nextCover => {
       await updateProjectCover(app, project, nextCover);
       project.cover = nextCover;
-      new Notice("项目图标已保存。");
+      new Notice(t("projects.iconSaved"));
       if (disposed || root.hidden) return;
       if (activeProject === project) await renderDetail(project, activeTab);
       else if (!activeProject) renderList();
@@ -235,7 +236,7 @@ export function mountProjectWorkspace(
   function renderList(): void {
     menuEvents?.abort(); menuEvents = null;
     clearProjectHeader();
-    if (!root.hidden) patchHeaderContext(shell(), "项目", "");
+    if (!root.hidden) patchHeaderContext(shell(), t("navigation.projects"), "");
     if (disposed || !root.isConnected) return;
     listRefreshPending = false;
     root.classList.remove('is-project-data');
@@ -261,13 +262,13 @@ export function mountProjectWorkspace(
         const source = project.id;
         return async next => {
           if (!allowed() || disposed || root.hidden || bindingByFile.get(project.file)?.metadata !== project)
-            throw Error('当前项目不可写，请刷新。');
+            throw Error(t("projects.notWritable"));
           await renameProjectTitle(app, projectSettings.projectFolder, project, source, next);
           try {
             if (focus.onProjectRenamed) focus.onProjectRenamed();
             else listRefreshPending = true;
           } catch {
-            new Notice('改名已保存，但列表刷新失败，请重新打开工作台。');
+            new Notice(t("projects.renameRefreshFailed"));
           }
         };
       },
@@ -312,7 +313,7 @@ export function mountProjectWorkspace(
 
     const header = root.createDiv("smart-dossier-header sws-workspace-header sws-project-v4-header sws-sw022-project-context sws-project-v3-unified-header");
     projectContext = header;
-    createIconButton(header, { icon: "arrow-left", label: "返回项目列表", className: "sws-project-v8-back", onClick: () => visit(null) });
+    createIconButton(header, { icon: "arrow-left", label: t("focus.backToProjects"), className: "sws-project-v8-back", onClick: () => visit(null) });
     projectIdentity = header.createDiv("sws-project-v3-identity sws-project-masthead-identity");
     const cover = projectIdentity.createDiv(`sws-project-dossier-cover is-${project.cover.tone ?? "slate"}`);
     if (project.cover.kind === "image" && project.cover.path)
@@ -320,7 +321,8 @@ export function mountProjectWorkspace(
     else setIcon(cover, project.cover.icon || "folder-kanban");
     const displayName = getWorkspaceDisplayName(project.name);
     const heading = projectIdentity.createDiv('sws-project-title-stack');
-    heading.createEl('h2', {text:displayName,attr:{title:displayName}});
+    const title = heading.createEl('h2', { text: displayName });
+    setTooltip(title, displayName);
     if (project.remainingDays != null) heading.createEl('small',{text:projectRemainingTimeLabel(project.remainingDays)});
     const binding = bindingByFile.get(project.file);
     const canChangeProject = Boolean(binding?.projectId && (legacyHost?.focusBridgeOnly || focus.phaseOneWrites) && !presenter.runtime.metricWritesDisabled);
@@ -328,10 +330,10 @@ export function mountProjectWorkspace(
 
     const tabRow = header.createDiv("smart-dossier-tab-row sws-project-v4-tabs");
     createWorkspaceTabs(tabRow, {
-      label: "项目视图",
+      label: t("projects.views"),
       className: "smart-dossier-tabs sws-project-segmented-tabs",
       active: tab,
-      items: (["执行", "数据"] as const).map(id => ({ id, label: id })),
+      items: (["执行", "数据"] as const).map(id => ({ id, label: t(id === "执行" ? "projects.execution" : "projects.data") })),
       onChange: next => { visit(project, next); },
     });
 
@@ -340,19 +342,19 @@ export function mountProjectWorkspace(
       actions.className = 'sws-project-v8-source-actions sws-project-v3-actions sws-project-desk-tools';
       let toggleDataView: (() => void) | undefined;
       const viewButton = createIconButton(actions, {
-        icon: 'chart-no-axes-combined', label: '切到项目统计', className: 'sws-project-data-tool sws-project-view-switch',
+        icon: 'chart-no-axes-combined', label: t("projects.showStats"), className: 'sws-project-data-tool sws-project-view-switch',
         onClick: () => toggleDataView?.(),
       });
       function onDataViewChange(view: 'record' | 'progress') {
         if (viewButton.dataset.view === view) return;
         viewButton.dataset.view = view;
-        viewButton.title = view === 'record' ? '切到项目统计' : '切到项目记录';
+        viewButton.title = view === 'record' ? t("projects.showStats") : t("projects.showRecords");
         viewButton.setAttribute('aria-label', viewButton.title);
         viewButton.replaceChildren();
         setIcon(viewButton, view === 'record' ? 'chart-no-axes-combined' : 'pencil');
       }
       const more = actions.createEl("details", { cls: "sws-project-more" });
-      const moreTrigger = more.createEl("summary", { attr: { "aria-label": "更多项目操作", title: "更多项目操作" } });
+      const moreTrigger = more.createEl("summary", { attr: { "aria-label": t("projects.moreActions"), title: t("projects.moreActions") } });
       setIcon(moreTrigger, "ellipsis");
       more.addEventListener('toggle', () => actions.classList.toggle('has-open-menu', more.open));
       const menu = more.createDiv("sws-project-more-items");
@@ -414,9 +416,9 @@ export function mountProjectWorkspace(
       if (canChangeProject && retained && !project.completed && !project.abolished) {
         const blockers = () => {
           try { return readEvaluation(project).blockers; }
-          catch { return ['当前项目评价暂不可计算']; }
+          catch { return [t("projects.evaluationUnavailable")]; }
         };
-        const closeAction = menuAction(menu, 'circle-check', '确认结项', () => {
+        const closeAction = menuAction(menu, 'circle-check', t("projects.confirmClose"), () => {
           if (refreshCloseAction()) return;
           new ProjectCloseModal(app, project.name, async () => {
             const evaluate = async (fresh: ProjectItem, at: string) => readEvaluation(fresh, undefined, at);
@@ -436,7 +438,7 @@ export function mountProjectWorkspace(
           closeAction.setAttribute('aria-disabled', String(reasons.length > 0));
           closeAction.setAttribute('aria-description', reasons.join('、'));
           closeReason.hidden = reasons.length === 0;
-          closeReason.setText(reasons.length ? '待完成 · ' + reasons.join('、') : '');
+          closeReason.setText(reasons.length ? t("projects.closeBlocked") + reasons.join('、') : '');
           return reasons.length > 0;
         };
         moreTrigger.addEventListener('click', refreshCloseAction);
@@ -444,15 +446,15 @@ export function mountProjectWorkspace(
         refreshCloseAction();
       }
       if (canChangeProject && retained && project.completed && project.lastEvaluationSnapshot?.version === 1)
-        menuAction(menu, 'rotate-ccw', '重新打开项目', async () => {
-          if (!actions.ownerDocument.defaultView?.confirm('重新打开此项目？此前结项评价会保留。')) return;
+        menuAction(menu, 'rotate-ccw', t("projects.reopen"), async () => {
+          if (!actions.ownerDocument.defaultView?.confirm(t("projects.confirmReopen"))) return;
           try { await reopenPhaseOneProject(app, project); await renderDetail(project, activeTab); }
           catch (error) { new Notice(String(error)); }
         });
       const retentionActions = menu.createDiv('sws-project-retention-actions');
       if (canChangeProject && binding?.projectId) {
         const projectId = binding.projectId;
-        const commands = retained ? [['归档项目', 'archived'], ['删除项目', 'deleted']] as const : [['恢复项目', 'active']] as const;
+        const commands = retained ? [[t("projects.archive"), 'archived'], [t("projects.delete"), 'deleted']] as const : [[t("projects.restore"), 'active']] as const;
         for (const [label, next] of commands) {
           const icon = next === 'deleted' ? 'trash-2' : next === 'active' ? 'archive-restore' : 'archive';
           menuAction(retentionActions, icon, label, async () => {
@@ -467,11 +469,11 @@ export function mountProjectWorkspace(
       }
       createIconButton(menu, {
         icon: "palette",
-        label: "选择项目图标或封面",
+        label: t("projects.chooseCover"),
         onClick: () => editCover(project),
       });
-      createIconButton(menu, { icon: "file-text", label: "打开项目正文源文件", onClick: () => { void app.workspace.getLeaf(true).openFile(project.file); } });
-      createIconButton(menu, { icon: "pencil", label: "编辑项目正文", onClick: () => { void app.workspace.getLeaf(false).openFile(project.file); } });
+      createIconButton(menu, { icon: "file-text", label: t("projects.openSource"), onClick: () => { void app.workspace.getLeaf(true).openFile(project.file); } });
+      createIconButton(menu, { icon: "pencil", label: t("projects.editSource"), onClick: () => { void app.workspace.getLeaf(false).openFile(project.file); } });
       if (retentionActions.childElementCount) menu.append(retentionActions);
       else retentionActions.remove();
       menu.querySelectorAll("button[aria-label]").forEach(button => {
@@ -493,15 +495,15 @@ export function mountProjectWorkspace(
         try {
           const changed = evaluateSignature(readEvaluation(project, snapshot.asOf)) !== evaluateSignature(snapshot);
           notice.hidden = !changed;
-          notice.setText(changed ? '结项日的当前重算已变化。结项时的评价仍保存在项目记录中。' : '');
+          notice.setText(changed ? t("projects.evaluationChanged") : '');
         } catch {
           notice.hidden = false;
-          notice.setText('当前评价暂不可计算。');
+          notice.setText(t("projects.cannotEvaluate"));
         }
       };
       refreshCloseNotice();
       const original = root.createEl('details');
-      original.createEl('summary', { text: `结项时评价 · ${snapshot.asOf}` });
+      original.createEl('summary', { text: t("projects.reviewAtClose", { date: snapshot.asOf }) });
       const deleted = projectDeletedMetricIds(binding.projectId);
       for (const item of snapshot.metrics) if (!deleted.has(item.definition.metricId) && item.definition.projectPolicy?.state !== 'deleted')
         original.createDiv({ text: `${item.definition.name} · ${projectMetricDisplayValue(item.definition, item.evaluation?.value)} ${projectMetricUnit(item.definition)}` });
@@ -512,7 +514,7 @@ export function mountProjectWorkspace(
     const main = tab === "执行" ? root.createDiv("sws-project-execution-mount")
       : root.createDiv("smart-dossier-split is-sidebar-collapsed is-project-fullwidth").createDiv("smart-dossier-main");
     if (tab === '数据') main.classList.add('sws-project-data-mount');
-    main.createDiv({ text: "正在读取项目内容…", cls: "sws-project-quiet-empty" });
+    main.createDiv({ text: t("projects.loading"), cls: "sws-project-quiet-empty" });
 
     try {
       if (request !== detailRequest || !root.isConnected) return;
@@ -537,7 +539,7 @@ export function mountProjectWorkspace(
     } catch (error) {
       if (request === detailRequest && root.isConnected) {
         activeDossierCleanup?.(); activeDossierCleanup = null;
-        main.replaceChildren(main.createDiv({ cls: "sws-project-quiet-empty", text: `项目内容读取失败：${error instanceof Error ? error.message : String(error)}` }));
+        main.replaceChildren(main.createDiv({ cls: "sws-project-quiet-empty", text: t("projects.contentError", { error: error instanceof Error ? error.message : String(error) }) }));
       }
     }
   }
@@ -545,7 +547,7 @@ export function mountProjectWorkspace(
   function openProjectById(projectId: string): void {
     const binding = [...bindingByFile.values()].find(item => item.status === "bound" && item.projectId === projectId);
     if (!binding) {
-      new Notice("所属项目未能唯一绑定；未打开可能错误的项目。");
+      new Notice(t("projects.ambiguousProject"));
       return;
     }
     visit(binding.metadata, "执行");
@@ -563,10 +565,9 @@ export function mountProjectWorkspace(
     if (!context) return false;
     const headerEl = shell.querySelector<HTMLElement>(".smart-homepage-header");
     if (!context.contains(projectContext)) {
-      patchHeaderContext(shell, "项目", "");
+      patchHeaderContext(shell, t("navigation.projects"), "");
       context.setAttribute("data-sw022-project-context", "");
       context.replaceChildren(projectContext);
-      context.title = projectContext.querySelector("h2")?.textContent ?? "项目";
       headerEl?.addClass("is-project-header");
     }
     return true;
@@ -586,7 +587,11 @@ export function mountProjectWorkspace(
       bindingByFile = bindings();
       if (activeProject && projectIdentity) {
         const title = projectIdentity.querySelector('h2');
-        if (title) title.title = title.textContent = getWorkspaceDisplayName(activeProject.name);
+        if (title) {
+          const displayName = getWorkspaceDisplayName(activeProject.name);
+          title.textContent = displayName;
+          setTooltip(title, displayName);
+        }
       }
       listRefreshPending = true;
       flushListRefresh();
@@ -617,7 +622,7 @@ export function mountProjectWorkspace(
       menuEvents?.abort(); menuEvents = null;
       activeDossierCleanup?.();
       if (projectContext?.isConnected) clearProjectHeader();
-      if (projectContext?.isConnected) patchHeaderContext(parent.closest<HTMLElement>(".smart-homepage-root") ?? parent, "项目", "");
+      if (projectContext?.isConnected) patchHeaderContext(parent.closest<HTMLElement>(".smart-homepage-root") ?? parent, t("navigation.projects"), "");
       root.remove();
     },
   };

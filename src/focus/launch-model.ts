@@ -1,4 +1,5 @@
 import { normalizeFocusPlan, type FocusMode, type FocusPlan, type FocusSource } from "./types";
+import type { UiLanguage } from '../i18n/language';
 
 export interface FocusLaunchDraft { subject: string; source: FocusSource; plan: FocusPlan; }
 export interface FocusTargetChoice {
@@ -101,4 +102,24 @@ export function focusPlanSummary(plan: FocusPlan): string {
   if (plan.mode === "stopwatch") return "正向 · 从 0 开始，自由结束";
   if (plan.mode === "classic") return `经典 · ${plan.classicMinutes} min`;
   return `轮次 · ${plan.focusMinutes} / ${plan.shortBreakMinutes} min · 每 ${plan.longBreakEvery} 轮长休 ${plan.longBreakMinutes} min`;
+}
+
+export function localizedFocusLaunchOptions(language: UiLanguage) {
+  const en = language === "en";
+  const fieldLabels: Partial<Record<(typeof FOCUS_LAUNCH_FIELDS)[number]["key"], string>> = {
+    classicMinutes: "Focus duration",
+    focusMinutes: "Focus duration",
+    shortBreakMinutes: "Short break",
+    longBreakMinutes: "Long break",
+    longBreakEvery: "Interval",
+    autoStartBreak: "Start breaks automatically",
+    autoStartNextFocus: "Start the next round automatically",
+  };
+  const modeLabels = { classic: "Classic", pomodoro: "Pomodoro", stopwatch: "Stopwatch" };
+  const launchFields = en ? FOCUS_LAUNCH_FIELDS.map(field => ({
+    ...field, label: fieldLabels[field.key] ?? field.label, unit: field.key === "longBreakEvery" ? "rounds" : field.unit,
+  })) : FOCUS_LAUNCH_FIELDS;
+  const launchModes = en ? FOCUS_MODES.map(mode => ({ ...mode, label: modeLabels[mode.value] })) : FOCUS_MODES;
+
+  return { fields: launchFields, modes: launchModes };
 }

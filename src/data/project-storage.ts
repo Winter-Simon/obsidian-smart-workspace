@@ -1,5 +1,6 @@
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { propertyText } from "../utils/property-text";
+import { serializeOwnerWrite } from "../utils/serialized-write";
 import { trackVaultOperation } from "./vault-write-lifecycle";
 import { replaceLegacyMigrationSource } from "./legacy-migration-source";
 import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled } from "./daily-todo-fence";
@@ -199,11 +200,35 @@ export function buildProjectMigrationSnapshot(
   };
 }
 
+async function recoverMigrationId(app: App, bodyPath: string): Promise<string> {
+  const adapter = app.vault.adapter;
+  const matches: string[] = [];
+  if (await adapter.exists(PROJECT_SIDECAR_FOLDER)) {
+    for (const path of (await adapter.list(PROJECT_SIDECAR_FOLDER)).files.filter(p => p.endsWith('.json'))) {
+      const item: unknown = JSON.parse(await adapter.read(path));
+      if (isRendererRecord(item) && item.bodyPath === bodyPath && isRendererRecord(item.migration)
+        && item.migration.status === 'writing' && typeof item.projectId === 'string') matches.push(item.projectId);
+    }
+  }
+  if (matches.length > 1) throw new Error(`Project migration identity conflict: ${bodyPath}`);
+  if (matches.length) return matches[0];
+  // Before the first sidecar exists, the immutable backup must be discoverable by path alone.
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalizePath(bodyPath)));
+  const base = 'project-' + Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+  let id = base;
+  for (let index = 2; await adapter.exists(projectSidecarPath(id)); index++) id = base + '-' + index;
+  return id;
+}
+
 /**
  * Safe migration transaction: parse source -> backup -> sidecar -> todo -> body -> verify -> complete marker.
  * A writing sidecar is deliberately detectable and resumes from the immutable backup.
  */
-export const ensureProjectStorageMigration = trackVaultOperation('project-storage:ensureProjectStorageMigration', async function ensureProjectStorageMigration(
+export const ensureProjectStorageMigration = trackVaultOperation('project-storage:ensureProjectStorageMigration', (
+  app: App, settings: Pick<SmartHomepageSettings, "projectFolder" | "defaultProjectReviewDays">, file: TFile, source: string
+) => serializeOwnerWrite(app.vault.adapter, file.path, () => migrateProject(app, settings, file, source)));
+
+async function migrateProject(
   app: App,
   settings: Pick<SmartHomepageSettings, "projectFolder" | "defaultProjectReviewDays">,
   file: TFile,
@@ -211,7 +236,10 @@ export const ensureProjectStorageMigration = trackVaultOperation('project-storag
 ): Promise<ProjectMigrationResult> {
   const initialFrontmatter = parseFrontmatter(source);
   const initialId = text(initialFrontmatter["项目ID"] ?? initialFrontmatter.id);
-  const existing = initialId ? await readProjectSidecar(app, initialId, settings.defaultProjectReviewDays) : null;
+  const id = initialId || (legacyDailyTodoFenceEnabled(app.vault.adapter) ? '' : await recoverMigrationId(app, file.path));
+  const existing = id ? await readProjectSidecar(app, id, settings.defaultProjectReviewDays) : null;
+  if (!existing && id && await app.vault.adapter.exists(projectSidecarPath(id)))
+    throw new Error(`Project migration sidecar is unreadable: ${id}`);
   if (legacyDailyTodoFenceEnabled(app.vault.adapter)) {
     if (!existing || existing.migration.status !== 'complete')
       throw new Error('Legacy Project migration blocked: preserve original sources; compatibility baseline is unavailable');
@@ -230,11 +258,17 @@ export const ensureProjectStorageMigration = trackVaultOperation('project-storag
     return { changed: false, snapshot: snapshotFromCompletedSidecar(existing, source) };
   }
 
-  let migrationSource = source;
-  if (existing?.migration.status === "writing" && await app.vault.adapter.exists(existing.migration.backupPath)) {
-    migrationSource = await app.vault.adapter.read(existing.migration.backupPath);
-  }
-  const snapshot = buildProjectMigrationSnapshot(migrationSource, file.path, { projectId: initialId || existing?.projectId, reviewIntervalDays: settings.defaultProjectReviewDays });
+  const backupPath = projectMigrationBackupPath(id);
+  const hasBackup = await app.vault.adapter.exists(backupPath);
+  if (existing && (!hasBackup || existing.bodyPath !== file.path || existing.migration.backupPath !== backupPath))
+    throw new Error(`Project migration backup or identity mismatch: ${file.path}`);
+  const migrationSource = hasBackup ? await app.vault.adapter.read(backupPath) : source;
+  const snapshot = buildProjectMigrationSnapshot(migrationSource, file.path, { projectId: id,
+    migrationDate: existing?.migration.migratedAt, reviewIntervalDays: settings.defaultProjectReviewDays });
+  if ((source !== migrationSource && source !== snapshot.bodyContent) || await app.vault.read(file) !== source)
+    throw new Error(`Project source changed during interrupted migration: ${file.path}`);
+  if (await app.vault.adapter.exists(snapshot.taskPath) && await readProjectTaskContent(app, snapshot.taskPath) !== snapshot.todoContent)
+    throw new Error(`Project task content changed during migration: ${snapshot.taskPath}`);
   await ensureAdapterFolder(app, PROJECT_MIGRATION_BACKUP_FOLDER);
   if (!await app.vault.adapter.exists(snapshot.backupPath)) {
     assertLegacyTodoWriteAllowed(app.vault.adapter);
@@ -243,8 +277,7 @@ export const ensureProjectStorageMigration = trackVaultOperation('project-storag
   await ensureAdapterFolder(app, PROJECT_SIDECAR_FOLDER);
   assertLegacyTodoWriteAllowed(app.vault.adapter);
   await app.vault.adapter.write(snapshot.sidecarPath, stableJson(snapshot.sidecar));
-  await writeMarkdownFile(app, snapshot.taskPath, snapshot.todoContent, snapshot.projectId);
-  if (source !== migrationSource && source !== snapshot.bodyContent) throw new Error(`Project source changed during interrupted migration: ${file.path}`);
+  await writeMarkdownFile(app, snapshot.taskPath, snapshot.todoContent);
   await replaceLegacyMigrationSource(app, file, source, snapshot.bodyContent);
 
   const [writtenBody, writtenTodo, writtenSidecarRaw] = await Promise.all([
@@ -257,7 +290,7 @@ export const ensureProjectStorageMigration = trackVaultOperation('project-storag
   assertLegacyTodoWriteAllowed(app.vault.adapter);
   await app.vault.adapter.write(snapshot.sidecarPath, stableJson(snapshot.sidecar));
   return { changed: true, snapshot };
-});
+}
 
 export function legacyProjectWeights(metadata: Record<string, unknown>): ProjectSidecar['weights'] {
   const value = metadata['项目进度权重'] as ProjectSidecar['weights'] | undefined;
@@ -910,10 +943,11 @@ async function ensureCanonicalProjectTaskStorage(app: App, sidecar: ProjectSidec
   return canonical;
 }
 
-async function writeMarkdownFile(app: App, path: string, content: string, projectId: string): Promise<void> {
+async function writeMarkdownFile(app: App, path: string, content: string): Promise<void> {
   if (await app.vault.adapter.exists(path)) {
     const current = await readProjectTaskContent(app, path);
-    if (!current.includes(projectId)) throw new Error(`Project task store already belongs to another project: ${path}`);
+    if (current !== content) throw new Error(`Project task content changed during migration: ${path}`);
+    return;
   }
   await writeProjectTaskContent(app, path, content);
 }

@@ -1,0 +1,91 @@
+name: Verify plugin and publish tagged releases
+on:
+  push:
+    branches: [main, 'release-prep/**']
+    tags: ['[0-9]*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run typecheck
+      - if: runner.os == 'Windows'
+        run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            build/smart-workspace-desktop/main.js
+            build/smart-workspace-desktop/styles.css
+            build/smart-workspace-desktop/manifest.json
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-*
+      - name: Compare release files byte for byte
+        run: |
+          for file in main.js styles.css manifest.json; do
+            cmp "plugin-Windows/$file" "plugin-Linux/$file"
+          done
+
+  publish:
+    needs: compare
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require the maintainer-confirmed Obsidian preview for this release commit
+        env:
+          PREVIEW: ${{ vars.OBSIDIAN_PREVIEW_RESULT }}
+        run: |
+          set -euo pipefail
+          jq -en --argjson preview "$PREVIEW" --arg sha "$(git rev-parse HEAD)" \
+            '$preview == {sha: $sha, errors: 0, warnings: 0}'
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-Linux
+          path: plugin
+      - name: Verify release version
+        run: test "$(jq -r .version plugin/manifest.json)" = "$GITHUB_REF_NAME"
+      - uses: actions/attest@v4
+        with:
+          create-storage-record: false
+          subject-path: |
+            plugin/main.js
+            plugin/styles.css
+            plugin/manifest.json
+      - name: Publish verified plugin files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" plugin/{main.js,styles.css,manifest.json} \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Smart WorkSpace $GITHUB_REF_NAME"

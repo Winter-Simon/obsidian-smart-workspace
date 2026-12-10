@@ -1,3 +1,5 @@
+import { uiLanguage } from "../i18n/language";
+import { t } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { rendererCommands, isRendererRecord, resolveDesktopRuntime, type DesktopRuntime } from "../utils/desktop-runtime";
@@ -16,7 +18,7 @@ import { focusMetricLiveText, type FocusMetricSnapshot } from "./metric-preview"
 export type FocusFloatDensity = "standard" | "compact" | "sidebar" | "orb";
 export type FocusMiniDensity = Exclude<FocusFloatDensity, "standard">;
 export type FocusFloatDockSide = "left" | "right";
-export interface FloatPreferences extends FocusTimerSizePreferences { enabled: boolean; topmost: boolean; rememberPosition: boolean; position?: { x: number; y: number }; density?: FocusFloatDensity; defaultDensity?: FocusFloatDensity; lastMiniDensity?: FocusMiniDensity; stopwatchReferenceMinutes?: number; dockSide?: FocusFloatDockSide; glyph?: string; fontBody?: string; fontNumeric?: string; orbSize?: number; orbFollowTheme?: boolean; orbAppearance?: FocusOrbAppearance; }
+export interface FloatPreferences extends FocusTimerSizePreferences { enabled: boolean; topmost: boolean; rememberPosition: boolean; position?: { x: number; y: number }; density?: FocusFloatDensity; defaultDensity?: FocusFloatDensity; lastMiniDensity?: FocusMiniDensity; stopwatchReferenceMinutes?: number; dockSide?: FocusFloatDockSide; glyph?: string; iconMode?: 'project' | 'default'; iconImage?: string; fontBody?: string; fontNumeric?: string; orbSize?: number; orbFollowTheme?: boolean; orbAppearance?: FocusOrbAppearance; }
 export interface FloatBridge {
   preferences(): FloatPreferences;
   plan(): FocusPlan;
@@ -40,7 +42,7 @@ export interface FloatBridge {
   reminderAction?(sessionId: string, kind: StopwatchReminderKind, action: "done" | "snooze" | "break"): Promise<void>;
 }
 
-import { FOCUS_FLOAT_HTML, FOCUS_ORB_SIZE } from "./desktop-view";
+import { focusFloatHtml, FOCUS_ORB_SIZE } from "./desktop-view";
 import { normalizeFocusOrbSize, normalizeFocusOrbAppearance, type FocusOrbAppearance } from "./orb-appearance";
 import { FOCUS_ORB_DETAIL_HTML, focusOrbDetailSize } from "./desktop-orb-details";
 import { FOCUS_RAIL_THICKNESS, normalizeFocusTimerDimension } from "./timer-window-size";
@@ -450,7 +452,7 @@ export class FocusDesktopFloat {
       win.webContents.on("will-navigate", (event) => event.preventDefault());
       win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       win.webContents.on("render-process-gone", () => { if (this.window === win) this.destroyNativeWindow(); });
-      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(FOCUS_FLOAT_HTML)}`);
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(focusFloatHtml(uiLanguage()))}`);
       if (this.disposed) { win.destroy(); return; }
       this.timer = window.setInterval(() => void this.poll(), orbWindow ? 50 : 100);
       // Whole-card hover (including the vertical island) is a DOM projection.
@@ -634,20 +636,20 @@ export class FocusDesktopFloat {
       && active.session.source.projectId === this.projectMetric.projectId
       && active.session.source.metricId === this.projectMetric.metricId
       ? focusMetricLiveText(this.projectMetric, this.focus.seconds) : "";
-    const iconSession = active?.session.id ?? "";
+    const source = active?.session.source ?? this.draft.source;
+    const iconSession = prefs.iconMode === 'default' ? '' : JSON.stringify([active?.session.id, source.projectId]);
     if (iconSession !== this.orbProjectIconSession) {
       this.orbProjectIconSession = iconSession;
       this.orbProjectIcon = "";
-      const source = active?.session.source;
-      if (source?.projectId && this.bridge.projectIcon) {
+      if (iconSession && source.projectId && this.bridge.projectIcon) {
         void this.bridge.projectIcon(source).then(svg => {
           if (this.disposed || this.orbProjectIconSession !== iconSession) return;
           this.orbProjectIcon = svg ?? "";
-          if (this.nativeOrbWindow) void this.paint().catch(() => {});
+          void this.paint().catch(() => {});
         }).catch(() => {});
       }
     }
-    const payload = { todoBudget, ending: this.ending, orbSize: this.nativeOrbSize, orbFollowTheme: prefs.orbFollowTheme !== false, orbAppearance: normalizeFocusOrbAppearance(prefs.orbAppearance), orbProgress: orbProgress?.percent ?? 0, orbProgressHint: orbProgress?.hint ?? '', orbProgressDetail: orbProgress?.detail ?? '', orbProjectIcon: this.orbProjectIcon, hasProject: Boolean(active?.session.source.projectId), trace, metric, orbTheme: this.nativeOrbWindow ? this.orbTheme : null, reminder: !this.ending && this.reminder?.sessionId === active?.session.id ? this.reminder?.kind ?? null : null, mode: active?.session.plan.mode ?? null, active: Boolean(active), density: this.density, dockSide: this.dockSide, dark: activeDocument.body.classList.contains("theme-dark"), glyph: prefs.glyph ?? "🍅", fontBody: prefs.fontBody ?? "", fontNumeric: prefs.fontNumeric ?? "", pinIcon: this.bridge.pinIcon?.() ?? "", subject: active?.session.subject ?? "", context: active ? focusSourcePresentation(active.session.source).label : "自由专注", clock: this.focus.clock, state: lifecycle === "recovering" ? "请在 Obsidian 确认中断恢复" : checkpoint ? "目标已到 · 仍在计时" : awaiting ? "" : lifecycle === "paused" ? "暂停中" : phase?.kind === "long-break" ? "长休息" : phase?.kind === "short-break" ? "短休息" : active?.session.plan.mode === "stopwatch" ? "正向" : "专注中", roundNumber: roundCompleted ? active!.session.segments.filter(s => s.kind === "focus").length : visual.round, breakAlreadyEnded: fallbackCompleted && !phase && active?.session.segments.at(-1)?.kind !== "focus", roundCompleted, completedSeconds: roundCompleted ? lastRound?.actualSeconds ?? 0 : 0, visualKind: visual.kind, smartFeedback: visual.smartFeedback, smartLabel: visual.smartLabel ? visual.label : "", manualPaused: visual.manualPaused, stateIcon: this.bridge.stateIcon?.(visual.icon) ?? "", roundFallback: this.bridge.globalCheckpointAvailable?.() === false, breakAttention: Date.now() < this.breakAttentionUntil, phaseKind: phase?.kind ?? "focus", phaseMinutes, paused: lifecycle === "paused", break: Boolean(phase && phase.kind !== "focus"), awaiting, recovery: lifecycle === "recovering", checkpoint, topmost: this.pinned, hasContext: Boolean(active?.session.source.todoPath || active?.session.source.projectId), initialize, targetsChanged, draftChanged, draft: this.draft, targets: active ? null : this.targets, error: this.error };
+    const payload = { todoBudget, ending: this.ending, orbSize: this.nativeOrbSize, orbFollowTheme: prefs.orbFollowTheme !== false, orbAppearance: normalizeFocusOrbAppearance(prefs.orbAppearance), orbProgress: orbProgress?.percent ?? 0, orbProgressHint: orbProgress?.hint ?? '', orbProgressDetail: orbProgress?.detail ?? '', orbProjectIcon: this.orbProjectIcon, iconImage: prefs.iconImage, hasProject: Boolean(active?.session.source.projectId), trace, metric, orbTheme: this.nativeOrbWindow ? this.orbTheme : null, reminder: !this.ending && this.reminder?.sessionId === active?.session.id ? this.reminder?.kind ?? null : null, mode: active?.session.plan.mode ?? null, active: Boolean(active), density: this.density, dockSide: this.dockSide, dark: activeDocument.body.classList.contains("theme-dark"), glyph: prefs.glyph ?? "🍅", fontBody: prefs.fontBody ?? "", fontNumeric: prefs.fontNumeric ?? "", pinIcon: this.bridge.pinIcon?.() ?? "", subject: active?.session.subject ?? "", context: active ? focusSourcePresentation(active.session.source).label : t('focus.noAssociation'), clock: this.focus.clock, state: lifecycle === "recovering" ? t('focus.recovery') : checkpoint ? t('focus.goalReached') : awaiting ? "" : lifecycle === "paused" ? t('focus.paused') : phase?.kind === "long-break" ? t('focus.longBreak') : phase?.kind === "short-break" ? t('focus.shortBreak') : active?.session.plan.mode === "stopwatch" ? t('focus.stopwatch') : t('focus.working'), roundNumber: roundCompleted ? active!.session.segments.filter(s => s.kind === "focus").length : visual.round, breakAlreadyEnded: fallbackCompleted && !phase && active?.session.segments.at(-1)?.kind !== "focus", roundCompleted, completedSeconds: roundCompleted ? lastRound?.actualSeconds ?? 0 : 0, visualKind: visual.kind, smartFeedback: visual.smartFeedback, smartLabel: visual.smartLabel ? visual.label : "", manualPaused: visual.manualPaused, stateIcon: this.bridge.stateIcon?.(visual.icon) ?? "", roundFallback: this.bridge.globalCheckpointAvailable?.() === false, breakAttention: Date.now() < this.breakAttentionUntil, phaseKind: phase?.kind ?? "focus", phaseMinutes, paused: lifecycle === "paused", break: Boolean(phase && phase.kind !== "focus"), awaiting, recovery: lifecycle === "recovering", checkpoint, topmost: this.pinned, hasContext: Boolean(active?.session.source.todoPath || active?.session.source.projectId), initialize, targetsChanged, draftChanged, draft: this.draft, targets: active ? null : this.targets, error: this.error };
     const script = `window.render(${JSON.stringify(payload)})`;
     if (!probe) await this.waitForRenderer(this.window.webContents.executeJavaScript(script));
     else {

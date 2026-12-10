@@ -1,8 +1,8 @@
 /* The native settings group wraps the entire custom editor in a single row. */
-.setting-group > .setting-items:has(> .sws-settings-editor-row > .sws-active-settings) {
+.setting-group > .setting-items.sws-settings-editor-group {
   background:transparent; border:0; border-radius:0; box-shadow:none;
 }
-.setting-group .setting-item.sws-settings-editor-row:has(> .sws-active-settings) {
+.setting-group .setting-item.sws-settings-editor-row {
   padding:0; background:transparent; border:0; box-shadow:none;
 }
 .sws-active-settings {
@@ -137,7 +137,7 @@
 .sws-active-settings-pane[data-category=appearance] .setting-item:not(.setting-item-heading) { align-items:center; padding-block:4px; }
 .sws-settings-fold { border-bottom:1px solid var(--background-modifier-border); }
 .sws-settings-fold > summary { cursor:pointer; padding:9px 3px; font-weight:600; }
-.sws-active-settings [data-unavailable=true] { display:none !important; }
+.setting-item.sws-settings-editor-row .sws-active-settings [data-unavailable=true] { display:none; }
 .sws-palette-comparison { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0; }
 .sws-palette-sample > strong { font-size:11px;color:var(--text-muted); }
 .sws-palette-frame { display:flex;background:var(--preview-canvas);border:1px solid var(--background-modifier-border);border-radius:8px;overflow:hidden;color:#222; }
@@ -149,4 +149,4 @@
 .sws-palette-card small {margin-inline-start:auto;color:var(--preview-zero);}
 @container (max-width:360px) { .sws-palette-comparison {grid-template-columns:1fr;} }
 
-.sws-active-settings-pane[data-category=calendar] .setting-item-control:has(input[type=color]) { justify-content: flex-end; }
+.sws-active-settings-pane[data-category=calendar] .sws-calendar-color-control { justify-content: flex-end; }

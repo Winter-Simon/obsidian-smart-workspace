@@ -41,4 +41,4 @@ summary { padding: 14px 20px; font-weight: 600; }
 .inside { padding: 0 20px 16px; }
 .inside label { margin-top: 0; }
 .inside button { margin-top: 10px; }
-[hidden] { display: none !important; }
+body [hidden] { display: none; }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-const sandbox = await fs.mkdtemp(join(tmpdir(), 'sws-reinstall-'));
+const sandbox = await fs.mkdtemp(join(await fs.realpath(tmpdir()), 'sws-reinstall-'));
 const profile = process.env.LOCALAPPDATA;
 try {
   const bundle = join(sandbox, 'environment.cjs');
@@ -61,6 +61,25 @@ try {
   const restored = await start();
   assert.deepEqual(restored.runtime.query.read(), expected);
   await restored.runtime.close();
+  // A partial sync must never replace already confirmed tasks with an empty vault.
+  const generationRoot = join(data, 'generations');
+  const [generation] = await fs.readdir(generationRoot);
+  const directory = join(generationRoot, generation);
+  const manifestName = (await fs.readdir(directory)).find(name => name.startsWith('complete-'));
+  assert.ok(manifestName);
+  const manifestPath = join(directory, manifestName);
+  const savedManifest = await fs.readFile(manifestPath);
+  const conflictPath = join(directory, 'sync-conflict.json');
+  await fs.writeFile(conflictPath, '{}');
+  await assert.rejects(start, /sync conflict/i);
+  assert.deepEqual(await fs.readFile(manifestPath), savedManifest);
+  await fs.unlink(conflictPath);
+  await fs.appendFile(manifestPath, ' ');
+  await assert.rejects(start, /checksum mismatch/i);
+  await fs.copyFile(join(backup, 'vault', '.smart-workspace', 'todos', 'generations', generation, manifestName), manifestPath);
+  const repaired = await start();
+  assert.deepEqual(repaired.runtime.query.read(), expected);
+  await repaired.runtime.close();
   await fs.rename(binding, join(sandbox, 'second-binding'));
   const recovered = await start();
   assert.equal(recovered.runtime.query.read()[0].title, 'Example');

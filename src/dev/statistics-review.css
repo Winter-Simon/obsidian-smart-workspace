@@ -34,7 +34,7 @@
 }
 .sws-p3-isolated[data-route="statistics"] .sws-p3-secondary.sws-statistics-review {
   display: grid; align-content: start; gap: 12px; flex: 1 1 0;
-  min-height: 0; padding: 4px 2px 12px; overflow: auto;
+  min-height: 0; padding: 4px 2px 12px; overflow: auto; scrollbar-gutter: stable; overflow-anchor: none;
   container: sws-statistics-review / inline-size;
 }
 .sws-statistics-review > .sws-sr-toolbar { justify-self: start; }
@@ -51,10 +51,13 @@
   --sws-record-heat-size: clamp(9px, calc((100cqi - 164px) / 53), 16px);
 }
 .sws-statistics-review .sws-record-calendar-id {
-  flex-wrap: wrap; gap: 0 12px;
+  flex-wrap: nowrap; gap: 0 12px;
+}
+.sws-statistics-review .sws-record-calendar-hint {
+  min-inline-size: 0; overflow: hidden; text-overflow: ellipsis;
 }
 .sws-statistics-review .sws-sr-grid {
-  display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(235px, 29%);
+  display: grid; align-items: stretch; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(235px, 29%);
 }
 .sws-statistics-review .sws-sr-headline {
   display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 8px;
@@ -65,12 +68,12 @@
   font-variant-numeric: tabular-nums;
 }
 .sws-statistics-review .sws-desk-plot {
-  margin-top: 8px; min-block-size: clamp(200px, 33vh, 340px); cursor: crosshair;
+  margin-top: 8px; block-size: clamp(200px, 33vh, 340px); min-block-size: 0; cursor: crosshair;
 }
 .sws-statistics-review .sws-desk-plot .day-point.is-selected { fill: var(--sws-trend-ink); }
 .sws-statistics-review .sws-sr-detail {
   display: flex; flex-direction: column; gap: 10px; min-height: 0;
-  max-block-size: clamp(300px, 50vh, 440px);
+  contain: size;
 }
 .sws-statistics-review .sws-sr-detail-body { overflow: auto; overscroll-behavior: contain; }
 .sws-statistics-review .sws-sr-detail-body > p, .sws-statistics-review .sws-sr-status {
@@ -100,6 +103,6 @@
 .sws-statistics-review .sws-sr-session strong { font-size: .9em; white-space: nowrap; }
 @container sws-statistics-review (max-width: 680px) {
   .sws-statistics-review .sws-sr-grid { grid-template-columns: minmax(0, 1fr); }
-  .sws-statistics-review .sws-desk-plot { min-block-size: clamp(168px, 27vh, 204px); }
-  .sws-statistics-review .sws-sr-detail { max-block-size: none; }
+  .sws-statistics-review .sws-desk-plot { block-size: clamp(168px, 27vh, 204px); }
+  .sws-statistics-review .sws-sr-detail { contain: none; max-block-size: 50vh; }
 }

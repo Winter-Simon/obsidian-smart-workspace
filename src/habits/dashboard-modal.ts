@@ -11,11 +11,21 @@ import { addDateOnlyDays, dateOnlyOrdinal, todayDateOnly, endOfDateOnlyWeek } fr
 import { habitStatistics, normalizeHabitRule, projectHabitCell, canEditHabitCell, type HabitCell, type HabitDefinition, type HabitGoal, type HabitSnapshot } from './model';
 import type { HabitDraft, HabitStore } from './store';
 import { habitLiquidPath } from './liquid-progress';
+import { t } from '../i18n/messages';
+import { uiDate } from '../i18n/language';
 
 const icons = ['sprout', 'book-open', 'dumbbell', 'moon', 'droplet', 'languages', 'footprints', 'heart', 'pen-line', 'repeat'];
 const dayLabel = (date: string) => date.slice(5).replace('-', '/');
-const statuses: Record<HabitCell['status'], string> = {
-  inactive:'未生效/停用', 'not-due':'非计划日', future:'未来日期', pending:'待完成', missed:'未完成', partial:'部分完成', completed:'已完成'
+const statusLabel = (status: HabitCell['status']): string => {
+  switch (status) {
+    case 'inactive': return t('habits.inactive');
+    case 'not-due': return t('habits.notDue');
+    case 'future': return t('habits.future');
+    case 'pending': return t('habits.pending');
+    case 'missed': return t('habits.missed');
+    case 'partial': return t('habits.partial');
+    case 'completed': return t('habits.completed');
+  }
 };
 const SVG = 'http://www.w3.org/2000/svg';
 let liquidClipSequence = 0;
@@ -51,7 +61,7 @@ export class HabitDashboardPage {
     this.headerToolbar = createDetachedEl(parent.ownerDocument, 'div');
     this.headerToolbar.className = 'sws-hb-weekbar';
     this.headerToolbar.setAttribute('role','group');
-    this.headerToolbar.setAttribute('aria-label','习惯周次与筛选');
+    this.headerToolbar.setAttribute('aria-label',t('habits.weekFilter'));
     void this.load();
   }
   attachHeader(context: HTMLElement): void {
@@ -90,8 +100,8 @@ export class HabitDashboardPage {
     catch (error) {
       if (!this.opened || !this.dashboardEl) return;
       this.frame();
-      this.errorEl?.setText('习惯档案读取失败：'+String(error));
-      createButton(this.dashboardEl,{text:'重试',onClick:()=>this.load()});
+      this.errorEl?.setText(t('habits.loadFailed',{error:String(error)}));
+      createButton(this.dashboardEl,{text:t('habits.retry'),onClick:()=>this.load()});
     }
   }
   private frame(): HTMLElement {
@@ -114,10 +124,10 @@ export class HabitDashboardPage {
     this.renderHeaderControls(days,weekEnd);
     const scroll = root.createDiv('sws-hb-scroll');
     const header = scroll.createDiv('sws-hb-grid');
-    header.createDiv({cls:'sws-hb-name-heading',text:'习惯名称'});
+    header.createDiv({cls:'sws-hb-name-heading',text:t('habits.nameHeading')});
     for (const date of days) {
       const day = header.createDiv('sws-hb-day'+(date===today?' is-today':''));
-      day.createSpan({text:'周'+['日','一','二','三','四','五','六'][new Date(dateOnlyOrdinal(date)*86400000).getUTCDay()]});
+      day.createSpan({text:uiDate(new Date(dateOnlyOrdinal(date)*86400000),{weekday:'short',timeZone:'UTC'})});
       day.createEl('strong',{text:date.slice(-2).replace(/^0/,'')});
       day.title=date;
     }
@@ -125,31 +135,31 @@ export class HabitDashboardPage {
     for(const habit of habits) {
       const row=scroll.createDiv('sws-hb-grid sws-hb-row');
       const labelCell=row.createDiv('sws-hb-label-cell');
-      const name=createButton(labelCell,{text:'',label:habit.name+'，编辑习惯',className:'sws-hb-label',onClick:()=>{if(!this.busy)this.editor(habit);}});
-      const icon=name.createSpan({cls:'sws-hb-habit-icon'}); setIcon(icon,habit.icon); name.createSpan({text:habit.name,cls:'sws-hb-habit-name'}); name.title=habit.name+' · 编辑';
-      const rowMenu=(event:MouseEvent)=>{event.preventDefault();if(this.busy)return;const last=habit.revisions.at(-1)!;const menu=new Menu();menu.addItem(item=>item.setTitle('编辑习惯').setIcon('pencil').onClick(()=>this.editor(habit)));menu.addItem(item=>item.setTitle(last.lifecycle==='active'?'停用':'重新启用').setIcon(last.lifecycle==='active'?'pause':'play').onClick(()=>this.run(()=>this.store.setLifecycle(habit.habitId,last.lifecycle==='active'?'paused':'active'),()=>this.render())));if(last.lifecycle!=='archived')menu.addItem(item=>item.setTitle('归档').setIcon('archive').onClick(()=>this.run(()=>this.store.setLifecycle(habit.habitId,'archived'),()=>this.render())));menu.showAtMouseEvent(event);};
+      const name=createButton(labelCell,{text:'',label:t('habits.editAccessible',{name:habit.name}),className:'sws-hb-label',onClick:()=>{if(!this.busy)this.editor(habit);}});
+      const icon=name.createSpan({cls:'sws-hb-habit-icon'}); setIcon(icon,habit.icon); name.createSpan({text:habit.name,cls:'sws-hb-habit-name'}); name.title=t('habits.editTitle',{name:habit.name});
+      const rowMenu=(event:MouseEvent)=>{event.preventDefault();if(this.busy)return;const last=habit.revisions.at(-1)!;const menu=new Menu();menu.addItem(item=>item.setTitle(t('habits.editAction')).setIcon('pencil').onClick(()=>this.editor(habit)));menu.addItem(item=>item.setTitle(last.lifecycle==='active'?t('habits.disable'):t('habits.reenable')).setIcon(last.lifecycle==='active'?'pause':'play').onClick(()=>this.run(()=>this.store.setLifecycle(habit.habitId,last.lifecycle==='active'?'paused':'active'),()=>this.render())));if(last.lifecycle!=='archived')menu.addItem(item=>item.setTitle(t('habits.archive')).setIcon('archive').onClick(()=>this.run(()=>this.store.setLifecycle(habit.habitId,'archived'),()=>this.render())));menu.showAtMouseEvent(event);};
       name.addEventListener('contextmenu',rowMenu);
-      const rowAction=createIconButton(labelCell,{icon:'ellipsis',label:habit.name+' 的操作',className:'sws-hb-row-menu',onClick:rowMenu}); rowAction.title=habit.name+' 的操作';
+      const rowAction=createIconButton(labelCell,{icon:'ellipsis',label:t('habits.rowActions',{name:habit.name}),className:'sws-hb-row-menu',onClick:rowMenu}); rowAction.title=t('habits.rowActions',{name:habit.name});
       for(const date of days) {
         const wrap=row.createDiv('sws-hb-cell-wrap');
         const button=createButton(wrap,{text:'',className:'sws-hb-cell',onClick:()=>this.onCell(habit.habitId,date,button)});
         this.paintCell(button,habit.habitId,date);
       }
     }
-    if(!habits.length) root.createDiv({cls:'sws-hb-meta sws-hb-empty',text:this.showInactive?'暂无习惯记录':'还没有习惯'});
+    if(!habits.length) root.createDiv({cls:'sws-hb-meta sws-hb-empty',text:this.showInactive?t('habits.emptyInactive'):t('habits.empty')});
     const footer=root.createDiv('sws-hb-footer');
-    const add=this.iconAction(footer,'plus','新建习惯',()=>this.editor(),this.busy); add.classList.add('sws-hb-add');
+    const add=this.iconAction(footer,'plus',t('habits.create'),()=>this.editor(),this.busy); add.classList.add('sws-hb-add');
   }
   private renderHeaderControls(days:string[],weekEnd:string):void {
     const toolbar = this.headerToolbar;
     const focused = toolbar.contains(toolbar.ownerDocument.activeElement) ? (toolbar.ownerDocument.activeElement as HTMLElement).dataset.habitHeaderAction : undefined;
     toolbar.empty();
     const nav = toolbar.createDiv('sws-hb-nav');
-    this.iconAction(nav,'chevron-left','上一周',()=>this.navigate(-7),this.busy).dataset.habitHeaderAction='previous';
+    this.iconAction(nav,'chevron-left',t('habits.previousWeek'),()=>this.navigate(-7),this.busy).dataset.habitHeaderAction='previous';
     nav.createSpan({cls:'sws-hb-range',text:dayLabel(days[0])+' – '+dayLabel(days[6])});
-    this.iconAction(nav,'chevron-right','下一周',()=>this.navigate(7),this.busy||this.end>=weekEnd).dataset.habitHeaderAction='next';
-    this.iconAction(nav,'calendar-days','返回本周',()=>{if(!this.busy){this.end=endOfDateOnlyWeek(todayDateOnly())!;this.render();}},this.busy||this.end===weekEnd).dataset.habitHeaderAction='current';
-    const filter = this.iconAction(toolbar,this.showInactive?'archive-restore':'archive',this.showInactive?'隐藏停用及归档习惯':'显示停用及归档习惯',()=>{if(!this.busy){this.showInactive=!this.showInactive;this.render();}},this.busy);
+    this.iconAction(nav,'chevron-right',t('habits.nextWeek'),()=>this.navigate(7),this.busy||this.end>=weekEnd).dataset.habitHeaderAction='next';
+    this.iconAction(nav,'calendar-days',t('habits.currentWeek'),()=>{if(!this.busy){this.end=endOfDateOnlyWeek(todayDateOnly())!;this.render();}},this.busy||this.end===weekEnd).dataset.habitHeaderAction='current';
+    const filter = this.iconAction(toolbar,this.showInactive?'archive-restore':'archive',this.showInactive?t('habits.hideInactive'):t('habits.showInactive'),()=>{if(!this.busy){this.showInactive=!this.showInactive;this.render();}},this.busy);
     filter.classList.add('sws-hb-filter');
     filter.dataset.habitHeaderAction='archive';
     filter.setAttribute('aria-pressed',String(this.showInactive));
@@ -173,8 +183,8 @@ export class HabitDashboardPage {
     button.disabled=!canEditHabitCell(h,date,todayDateOnly(),backfill);
     button.classList.toggle('is-history-locked',date<todayDateOnly() && !backfill && ['completed','partial','missed'].includes(cell.status));
     const amount=cell.goal?.kind==='quantity' ? ' · '+(cell.value??0)+'/'+cell.goal.target+' '+cell.goal.unit : '';
-    const label=h.name+' · '+date+' · '+statuses[cell.status]+amount;
-    const hint=label+(button.classList.contains('is-history-locked')?' · 历史锁定（系统设置中开启自由打卡）':'');
+    const label=h.name+' · '+date+' · '+statusLabel(cell.status)+amount;
+    const hint=label+(button.classList.contains('is-history-locked')?' · '+t('habits.historyLocked'):'');
     button.setAttr('aria-label',hint);button.title=hint; if(button.parentElement)button.parentElement.title=hint;
     if(cell.goal?.kind==='boolean')button.setAttr('aria-pressed',String(cell.status==='completed'));else button.removeAttribute('aria-pressed');
     const doc=button.ownerDocument,svg=doc.createElementNS(SVG,'svg');
@@ -211,7 +221,7 @@ export class HabitDashboardPage {
     void this.run(()=>this.store.setValue(id,date,cell.status==='completed'?null:1),()=>this.paintCell(button,id,date)).finally(()=>{if(button.isConnected)this.paintCell(button,id,date);});
   }
   private editorActions(root:HTMLElement, actions: {label:string; cta?:boolean; onClick:()=>void}[]):void {
-    const footer=root.createDiv({cls:'sws-hb-footer-actions',attr:{role:'group','aria-label':'操作'}});
+    const footer=root.createDiv({cls:'sws-hb-footer-actions',attr:{role:'group','aria-label':t('habits.actions')}});
     for(const action of actions) {
       createButton(footer,{text:action.label,className:'sws-hb-action '+(action.cta?'is-primary':'is-secondary'),onClick:action.onClick});
     }
@@ -223,36 +233,36 @@ export class HabitDashboardPage {
     const root=this.editFrame(this.snapshot!.definitions.find(h=>h.habitId===id)!.name+' · '+date);
     const section=createModalSection(root,{className:'sws-hb-section'});
     const field=section.createDiv('sws-hb-quantity sws-hb-checkin-quantity');
-    const input=field.createEl('input',{type:'number',value:String(cell.value??0),attr:{min:'0',step:'any','aria-label':'当前数量'}});
+    const input=field.createEl('input',{type:'number',value:String(cell.value??0),attr:{min:'0',step:'any','aria-label':t('habits.currentQuantity')}});
     field.createSpan({text:' / '+goal.target+' '+goal.unit});
-    const submit=()=>{if(!input.value.trim()||!input.validity.valid){this.errorEl?.setText('请输入有效数量');return;}void this.run(()=>this.store.setValue(id,date,input.valueAsNumber),()=>this.render());};
-    this.editorActions(root,[{label:'取消',onClick:()=>{if(!this.busy)this.render();}},{label:'清除打卡',onClick:handleAsyncAction(()=>this.run(()=>this.store.setValue(id,date,null),()=>this.render()))},{label:'保存',cta:true,onClick:submit}]);
+    const submit=()=>{if(!input.value.trim()||!input.validity.valid){this.errorEl?.setText(t('habits.validQuantity'));return;}void this.run(()=>this.store.setValue(id,date,input.valueAsNumber),()=>this.render());};
+    this.editorActions(root,[{label:t('habits.cancel'),onClick:()=>{if(!this.busy)this.render();}},{label:t('habits.clearCheckin'),onClick:handleAsyncAction(()=>this.run(()=>this.store.setValue(id,date,null),()=>this.render()))},{label:t('habits.save'),cta:true,onClick:submit}]);
     input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});input.focus();input.select();
   }
   private editor(habit?:HabitDefinition):void {
     if(this.busy||!this.snapshot)return;
     const today=todayDateOnly(), prior=habit?.revisions.at(-1);
-    const root=this.editFrame(habit?'编辑习惯':'新建习惯');
+    const root=this.editFrame(habit?t('habits.editAction'):t('habits.create'));
     const body=root.createDiv('sws-hb-editor');
     const identity=createModalSection(body,{className:'sws-hb-section sws-hb-identity'});
     const iconRow=identity.createDiv('sws-hb-icon-picker');
     const iconHead=iconRow.createDiv('sws-hb-icon-head');
     let icon=habit?.icon??'sprout';
-    const iconPreview=createIconButton(iconHead,{icon,label:'选择习惯图标',onClick:()=>{browser.hidden=!browser.hidden;iconPreview.setAttribute('aria-expanded',String(!browser.hidden));if(!browser.hidden)search.focus();}});
-    iconPreview.title='选择习惯图标';
+    const iconPreview=createIconButton(iconHead,{icon,label:t('habits.chooseIcon'),onClick:()=>{browser.hidden=!browser.hidden;iconPreview.setAttribute('aria-expanded',String(!browser.hidden));if(!browser.hidden)search.focus();}});
+    iconPreview.title=t('habits.chooseIcon');
     iconPreview.setAttribute('aria-expanded','false');
-    const nameInput=iconHead.createEl('input',{type:'text',value:habit?.name??'',cls:'sws-hb-name-input',attr:{'aria-label':'习惯名称',placeholder:'习惯名称',maxlength:'160'}});
+    const nameInput=iconHead.createEl('input',{type:'text',value:habit?.name??'',cls:'sws-hb-name-input',attr:{'aria-label':t('habits.habitName'),placeholder:t('habits.habitName'),maxlength:'160'}});
     const browser=iconRow.createDiv('sws-hb-icon-browser');browser.hidden=true;
-    const search=browser.createEl('input',{type:'search',attr:{placeholder:'搜索图标','aria-label':'搜索图标'}});
+    const search=browser.createEl('input',{type:'search',attr:{placeholder:t('habits.searchIcons'),'aria-label':t('habits.searchIcons')}});
     const grid=browser.createDiv('sws-project-icon-grid sws-hb-icons');
     const draw=()=>{grid.empty();const choices=search.value.trim()?filterProjectIconIds(getIconIds(),'all',search.value).slice(0,80):[...new Set([...icons,...filterProjectIconIds(getIconIds(),'common',''),icon])];for(const choice of choices){const btn=createIconButton(grid,{icon:choice,label:choice,className:'sws-hb-icon-choice',onClick:()=>{icon=choice;iconPreview.empty();setIcon(iconPreview,choice);browser.hidden=true;iconPreview.setAttribute('aria-expanded','false');iconPreview.focus();}});btn.setAttribute('aria-pressed',String(choice===icon));}};
     search.addEventListener('input',draw);draw();
     const target=identity.createDiv('sws-hb-target');
     const kind=target.createDiv('sws-hb-kind');
-    kind.createSpan({cls:'sws-hb-row-label',text:'完成方式'});
+    kind.createSpan({cls:'sws-hb-row-label',text:t('habits.completionMethod')});
     let goalKind:'boolean'|'quantity'=prior?.goal.kind??'boolean';
-    const switcher=createSegmentedControl<'boolean'|'quantity'>(kind,{label:'完成方式',active:goalKind,items:[{id:'boolean',label:'普通'},{id:'quantity',label:'数量型'}],onChange:next=>{goalKind=next;setQuantityExpanded(next==='quantity');for(const [id,btn] of switcher.buttons){btn.toggleClass('is-active',id===next);btn.setAttr('aria-pressed',String(id===next));}}});
-    for(const [id,btn] of switcher.buttons){ const label=id==='boolean'?'普通打卡':'数量型目标'; btn.empty(); setIcon(btn,id==='boolean'?'circle-check':'trending-up'); btn.setAttribute('aria-label',label); btn.title=label; }
+    const switcher=createSegmentedControl<'boolean'|'quantity'>(kind,{label:t('habits.completionMethod'),active:goalKind,items:[{id:'boolean',label:t('habits.normal')},{id:'quantity',label:t('habits.quantity')}],onChange:next=>{goalKind=next;setQuantityExpanded(next==='quantity');for(const [id,btn] of switcher.buttons){btn.toggleClass('is-active',id===next);btn.setAttr('aria-pressed',String(id===next));}}});
+    for(const [id,btn] of switcher.buttons){ const label=id==='boolean'?t('habits.simpleCheckin'):t('habits.quantityGoal'); btn.empty(); setIcon(btn,id==='boolean'?'circle-check':'trending-up'); btn.setAttribute('aria-label',label); btn.title=label; }
     const expansion=target.createDiv('sws-hb-quantity-expand');
     const quantities=expansion.createDiv('sws-hb-quantity');
     const setQuantityExpanded=(expanded:boolean)=>{
@@ -261,21 +271,21 @@ export class HabitDashboardPage {
       expansion.setAttribute('aria-hidden',String(!expanded));
       quantities.querySelectorAll('input').forEach(input=>{input.disabled=!expanded;});
     };
-    const amountField=quantities.createEl('label'); amountField.createSpan({text:'目标',cls:'sws-hb-field-label'});
+    const amountField=quantities.createEl('label'); amountField.createSpan({text:t('habits.goal'),cls:'sws-hb-field-label'});
     const amountControl=amountField.createSpan({cls:'sws-hb-amount-control'});
-    const amount=amountControl.createEl('input',{type:'number',value:String(prior?.goal.kind==='quantity'?prior.goal.target:1),attr:{min:'0',step:'any','aria-label':'目标数量'}});
-    const unitField=quantities.createEl('label'); const unitLabel=unitField.createSpan({text:'单位',cls:'sws-hb-field-label sws-hb-unit-label'});
-    const unit=unitField.createEl('input',{type:'text',value:prior?.goal.kind==='quantity'?prior.goal.unit:'',attr:{placeholder:'单位','aria-label':'单位'}});
-    const syncUnit=()=>{const text=unit.value.trim()||'单位';unitLabel.setText(text);unitLabel.title=text;};
+    const amount=amountControl.createEl('input',{type:'number',value:String(prior?.goal.kind==='quantity'?prior.goal.target:1),attr:{min:'0',step:'any','aria-label':t('habits.targetQuantity')}});
+    const unitField=quantities.createEl('label'); const unitLabel=unitField.createSpan({text:t('habits.unit'),cls:'sws-hb-field-label sws-hb-unit-label'});
+    const unit=unitField.createEl('input',{type:'text',value:prior?.goal.kind==='quantity'?prior.goal.unit:'',attr:{placeholder:t('habits.unit'),'aria-label':t('habits.unit')}});
+    const syncUnit=()=>{const text=unit.value.trim()||t('habits.unit');unitLabel.setText(text);unitLabel.title=text;};
     unit.addEventListener('input',syncUnit);syncUnit();
     setQuantityExpanded(goalKind==='quantity');
-    const schedule=createModalSection(body,{title:'执行计划',className:'sws-hb-section sws-hb-schedule'});
+    const schedule=createModalSection(body,{title:t('habits.schedule'),className:'sws-hb-section sws-hb-schedule'});
     const recurrence=this.recurrence=new RecurrenceEditor(schedule,prior?.rule??normalizeHabitRule({kind:'daily'},today),today,false,true);
     if(habit){
       const stats=habitStatistics(habit,this.snapshot.records,addDateOnlyDays(today,-29)!,today);
       const meta=body.createDiv('sws-hb-edit-meta');
-      meta.createDiv({cls:'sws-hb-meta',text:'最近30天 '+stats.completed+'/'+stats.due+' · '+(stats.rate===null?'暂无统计':Math.round(stats.rate*100)+'%')});
-      const hint=meta.createSpan({cls:'sws-hb-setting-glyph',attr:{title:'修改周期和目标不重算历史记录；今天已有记录时明日起生效','aria-label':'目标修订规则'}});setIcon(hint,'info');
+      meta.createDiv({cls:'sws-hb-meta',text:t('habits.lastThirtyDays',{completed:stats.completed,due:stats.due,rate:stats.rate===null?t('habits.noStats'):Math.round(stats.rate*100)+'%'})});
+      const hint=meta.createSpan({cls:'sws-hb-setting-glyph',attr:{title:t('habits.revisionRule'),'aria-label':t('habits.revisionRule')}});setIcon(hint,'info');
     }
     const submit=()=>{
       if(this.busy)return;
@@ -287,7 +297,7 @@ export class HabitDashboardPage {
       }catch(error){this.errorEl?.setText(String(error));return;}
       void this.run(()=>habit?this.store.edit(habit.habitId,draft):this.store.create(draft),()=>this.render());
     };
-    this.editorActions(root,[{label:'取消',onClick:()=>{if(!this.busy)this.render();}},{label:habit?'保存':'创建习惯',cta:true,onClick:submit}]);
+    this.editorActions(root,[{label:t('habits.cancel'),onClick:()=>{if(!this.busy)this.render();}},{label:habit?t('habits.save'):t('habits.createHabit'),cta:true,onClick:submit}]);
     nameInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});nameInput.focus();
   }
 }
