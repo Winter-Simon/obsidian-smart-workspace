@@ -8,15 +8,17 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![展开今日待办侧栏，从任务启动番茄钟并打开桌面气泡](images/showcase/zh-CN/overview.gif)
 
-[查看今日待办静图](images/showcase/zh-CN/overview.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/overview.mp4)
+[查看今日待办静图](images/showcase/zh-CN/overview.png) · [下载原始分辨率视频](images/showcase/zh-CN/overview.mp4)
 
 ## 全局闪念
 
 按下全局快捷键，浮窗打开后就能直接输入。保存后，浮窗收起，焦点回到刚才的窗口。这条记录会写入当天日记的「闪念」段落，段落标题和时间格式都可以调整。
 
+演示使用的快捷键为 Ctrl + Alt + Shift + F9。
+
 ![在 GitHub 页面按下全局快捷键，保存闪念并在 Obsidian 日记中查看记录](images/showcase/zh-CN/capture.gif)
 
-[查看闪念静图](images/showcase/zh-CN/capture.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/capture.mp4)
+[查看闪念静图](images/showcase/zh-CN/capture.png) · [下载原始分辨率视频](images/showcase/zh-CN/capture.mp4)
 
 ## 日历待办
 
@@ -24,7 +26,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![从完整月历点开一天，再切换日期查看右栏安排](images/showcase/zh-CN/calendar.gif)
 
-[查看日历静图](images/showcase/zh-CN/calendar.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/calendar.mp4)
+[查看日历静图](images/showcase/zh-CN/calendar.png) · [下载原始分辨率视频](images/showcase/zh-CN/calendar.mp4)
 
 ## 番茄钟与智能专注
 
@@ -34,13 +36,15 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 ![打开全局规则禁止的网站，智能专注观察五秒后中断计时](images/showcase/zh-CN/focus.gif)
 
-[查看智能专注静图](images/showcase/zh-CN/focus.png) · [下载 60 fps 高清视频](images/showcase/zh-CN/focus.mp4)
+[查看智能专注静图](images/showcase/zh-CN/focus.png) · [下载原始分辨率视频](images/showcase/zh-CN/focus.mp4)
 
 ## 项目与进度
 
 项目待办页左侧可以放参考资料、工作笔记和上次做到哪一步，右侧是待办和任务详情。只想处理任务时，可以收起左栏。项目总览按你选定的待办和数值指标计算进度。
 
-![项目总览，以及项目资料、待办与详情并排的工作区](images/showcase/zh-CN/projects.png)
+![项目资料、待办与详情并排显示的工作区](images/showcase/zh-CN/projects.png)
+
+[查看项目总览](images/showcase/zh-CN/project-overview.png)
 
 回看近 30 天的项目数据时，热力图标出哪些天有记录，柱形图方便比较每天的记录量，趋势图则显示这段时间的累计变化。
 
@@ -52,7 +56,7 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 给待办选好提醒时间和收件人，发送前可以预览邮件主题和正文。邮件通过你配置的 SMTP 账户发送。要按时发出提醒，请保持 Obsidian 和当前库打开；已过期的提醒不会自动补发。
 
-![待办提醒设置与对应的邮件预览](images/showcase/zh-CN/reminders.png)
+<img src="images/showcase/zh-CN/reminders.png" alt="待办提醒设置与对应的邮件预览" width="520">
 
 ## 规划、习惯与统计
 

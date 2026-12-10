@@ -19,13 +19,13 @@ Open the command palette and choose Smart WorkSpace's **Today** command. Create 
 
 ![Open the Today sidebar and start a Pomodoro from the selected task](docs/images/showcase/en/overview.gif)
 
-[View the Today still](docs/images/showcase/en/overview.png) · [Download 60 fps HD video](docs/images/showcase/en/overview.mp4)
+[View the Today still](docs/images/showcase/en/overview.png) · [Download the original-resolution video](docs/images/showcase/en/overview.mp4)
 
 ## Quick capture
 
 Press your global shortcut and start typing in the floating window. When you save, the window closes and focus returns to the app you were using. Your entry appears under the quick capture heading in today’s daily note. You can customize the heading and timestamp format.
 
-This Windows recording uses a custom shortcut. The daily note also shows an English Pomodoro entry from a development build.
+This Windows recording uses Ctrl + Alt + Shift + F10. The daily note also shows an English Pomodoro entry from a development build.
 
 ![Use the global shortcut from GitHub, save a thought, and find it in the Obsidian daily note](docs/images/showcase/en/capture.gif)
 
@@ -37,7 +37,7 @@ Select a day in the monthly calendar to see its tasks and their projects in the 
 
 ![Click a day in the full month, then switch dates with the agenda sidebar open](docs/images/showcase/en/calendar.gif)
 
-[View the calendar still](docs/images/showcase/en/calendar.png) · [Download 60 fps HD video](docs/images/showcase/en/calendar.mp4)
+[View the calendar still](docs/images/showcase/en/calendar.png) · [Download the original-resolution video](docs/images/showcase/en/calendar.mp4)
 
 ## Pomodoro and Smart Focus
 
@@ -47,13 +47,15 @@ The demo uses the Smart Focus extension on a mock Zhihu page with a global block
 
 ![Smart Focus observes a blocked site for five seconds and interrupts the Pomodoro](docs/images/showcase/en/focus.gif)
 
-[View the Smart Focus still](docs/images/showcase/en/focus.png) · [Download 60 fps HD video](docs/images/showcase/en/focus.mp4)
+[View the Smart Focus still](docs/images/showcase/en/focus.png) · [Download the original-resolution video](docs/images/showcase/en/focus.mp4)
 
 ## Projects and progress
 
 Keep reference material, working notes, and a reminder of where you left off in the left pane. Your tasks and their details sit on the right. Collapse the left pane when you want to work through the list. The project overview calculates progress from the tasks and numeric metrics you choose.
 
-![Project overview and a workspace showing reference notes, tasks, and task details side by side](docs/images/showcase/en/projects.png)
+![The project workspace with reference notes, tasks, and task details side by side](docs/images/showcase/en/projects.png)
+
+[View the project overview](docs/images/showcase/en/project-overview.png)
 
 Review the past 30 days in the project data view. The heatmap highlights days with entries, the bars compare how much you recorded each day, and the trend chart shows how the total changed over time.
 
@@ -65,7 +67,7 @@ Review the past 30 days in the project data view. The heatmap highlights days wi
 
 Choose a reminder time and a recipient, then preview the subject and message before sending. Reminders use your configured SMTP account. Keep Obsidian and the vault open for reminders to go out on time. Expired reminders are not resent automatically.
 
-![Task reminder settings alongside the email preview](docs/images/showcase/en/reminders.png)
+<img src="docs/images/showcase/en/reminders.png" alt="Task reminder settings and the email preview" width="520">
 
 ## Planner, habits, and statistics
 
