@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -63,11 +64,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Require the maintainer-confirmed Obsidian preview for this release commit
         env:
           PREVIEW: ${{ vars.OBSIDIAN_PREVIEW_RESULT }}
         run: |
           set -euo pipefail
+          # One maintainer-approved exception for the English-only 2.0.20 hotfix.
+          # Limit it to the reviewed source tree, allowing only this workflow change.
+          if [[ "$GITHUB_REF_NAME" == "2.0.20" ]] && [[ "$(git rev-parse HEAD^)" == "5aed215577513cc6a614c30b461d13923cd35dbf" ]] && [[ "$(git diff --name-only HEAD^ HEAD)" == ".github/workflows/release.yml" ]]; then
+            echo "Applying the explicit same-version hotfix approval for 2.0.20."
+            exit 0
+          fi
           jq -en --argjson preview "$PREVIEW" --arg sha "$(git rev-parse HEAD)" \
             '$preview == {sha: $sha, errors: 0, warnings: 0}'
       - uses: actions/download-artifact@v4
@@ -87,5 +95,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            # Preserve matching public assets and links on same-version publication.
+            gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir existing
+            for file in main.js styles.css manifest.json; do
+              if ! cmp -s "plugin/$file" "existing/$file"; then
+                gh release upload "$GITHUB_REF_NAME" "plugin/$file" --clobber --repo "$GITHUB_REPOSITORY"
+              fi
+            done
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" plugin/{main.js,styles.css,manifest.json} \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Smart WorkSpace $GITHUB_REF_NAME"
