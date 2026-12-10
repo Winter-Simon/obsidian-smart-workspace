@@ -17,47 +17,59 @@ Requires Obsidian 1.15.1 or later on Windows.
 
 Open the command palette and choose Smart WorkSpace's **Today** command. Create a task and set its planned date. Open **Calendar** and select that date to find your task in the sidebar. Use the play button in **Today** to start a focus session.
 
-![The Today workspace with its task list and task details](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/overview.png)
+![Open the Today sidebar and start a Pomodoro from the selected task](docs/images/showcase/en/overview.gif)
+
+[View the Today still](docs/images/showcase/en/overview.png)
 
 ## Quick capture
 
 Press your global shortcut and start typing in the floating window. When you save, the window closes and focus returns to the app you were using. Your entry appears under the quick capture heading in today’s daily note. You can customize the heading and timestamp format.
 
-![A thought captured from the desktop and saved to the daily note](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/capture.png)
+![Use the global shortcut from GitHub, save a thought, and find it in the Obsidian daily note](docs/images/showcase/en/capture.gif)
+
+[View the quick capture still](docs/images/showcase/en/capture.png)
 
 ## Calendar
 
 Select a day in the monthly calendar to see its tasks and their projects in the sidebar. Pick a past date to revisit what you had planned, or a future date to see what’s coming up. You can set a reminder for a task from there.
 
-![The calendar zooms in on a scheduled day and shows its tasks in the sidebar](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/calendar.gif)
+![Click a day in the full month, then switch dates with the agenda sidebar open](docs/images/showcase/en/calendar.gif)
 
-[View the still calendar image](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/calendar.png)
+[View the calendar still](docs/images/showcase/en/calendar.png)
 
 ## Pomodoro and Smart Focus
 
-Press the play button beside a task to start a focus session. Set the number of rounds, the length of each round, and the breaks between them. Choose a horizontal bar, a vertical bar, or a circular bubble for the always-on-top timer. If you switch to an app or website on your blocklist, timing pauses and the bubble shows what triggered the interruption. Configure app rules in the plugin and pair the Smart Focus browser extension to use website rules.
+Press the play button beside a task to start a focus session. Set the number of rounds, the length of each round, and the breaks between them. Choose a horizontal bar, a vertical bar, or a circular bubble for the always-on-top timer. When you open a website blocked by your global Smart Focus rules, the timer shows an observation period, then interrupts the session if you stay on the site. The floating bubble shows what triggered the interruption. Configure app rules in the plugin and pair the Smart Focus browser extension to use website rules.
 
-![Pomodoro round settings and the three floating timer layouts](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/focus.png)
+The demo uses the Smart Focus extension on a mock Zhihu page with a global block rule and a five-second observation period.
+
+![Smart Focus observes a blocked site for five seconds and interrupts the Pomodoro](docs/images/showcase/en/focus.gif)
+
+[View the Smart Focus still](docs/images/showcase/en/focus.png)
 
 ## Projects and progress
 
 Keep reference material, working notes, and a reminder of where you left off in the left pane. Your tasks and their details sit on the right. Collapse the left pane when you want to work through the list. The project overview calculates progress from the tasks and numeric metrics you choose.
 
-![Project overview and a workspace showing reference notes, tasks, and task details side by side](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/projects.png)
+![Project overview and a workspace showing reference notes, tasks, and task details side by side](docs/images/showcase/en/projects.png)
 
 Review the past 30 days in the project data view. The heatmap highlights days with entries, the bars compare how much you recorded each day, and the trend chart shows how the total changed over time.
 
-![Thirty days of project activity shown as a heatmap, daily bars, and a cumulative trend](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/project-data.png)
+![Thirty days of project activity shown as a heatmap, daily bars, and a cumulative trend](docs/images/showcase/en/project-data.png)
 
 ## Email reminders
 
 Choose a reminder time and a recipient, then preview the subject and message before sending. Reminders use your configured SMTP account. Keep Obsidian and the vault open for reminders to go out on time. Expired reminders are not resent automatically.
 
-![Task reminder settings alongside the email preview](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/reminders.png)
+![Task reminder settings alongside the email preview](docs/images/showcase/en/reminders.png)
 
-## Installation and backups
+## Planner, habits, and statistics
 
-Open **Settings → Community plugins → Browse**, search for **Smart WorkSpace**, then install and enable it. To use website rules, export the Smart Focus extension from the Pomodoro browser pairing settings, load it in your browser, and confirm the pairing code.
+Use **Planner** to schedule overdue and unscheduled tasks against your daily capacity. Check off recurring habits in **Habits**, and open **Statistics** to review completed tasks and focus time.
+
+## Browser pairing and backups
+
+To use website rules, export the Smart Focus extension from the Pomodoro browser pairing settings, load it in your browser, and confirm the pairing code.
 
 To back up your tasks, close Obsidian and copy both your entire vault (including its configuration folder) and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore both copies on the same computer, under the same Windows account, with the vault at its original path.
 

@@ -6,45 +6,57 @@ Smart WorkSpace 把日记、待办和项目放在同一个 Obsidian 工作台里
 
 [安装插件](https://community.obsidian.md/plugins/smart-workspace-desktop) · [使用指南](../README.zh-CN.md) · [English](../README.md)
 
-![今日工作台里的待办列表与任务详情](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/overview.png)
+![展开今日待办侧栏，从任务启动番茄钟并打开桌面气泡](images/showcase/zh-CN/overview.gif)
+
+[查看今日待办静图](images/showcase/zh-CN/overview.png)
 
 ## 全局闪念
 
 按下全局快捷键，浮窗打开后就能直接输入。保存后，浮窗收起，焦点回到刚才的窗口。这条记录会写入当天日记的「闪念」段落，段落标题和时间格式都可以调整。
 
-![从桌面唤起闪念，保存到当天日记](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/capture.png)
+![在 GitHub 页面按下全局快捷键，保存闪念并在 Obsidian 日记中查看记录](images/showcase/zh-CN/capture.gif)
+
+[查看闪念静图](images/showcase/zh-CN/capture.png)
 
 ## 日历待办
 
 在月历上选一天，右侧就会列出当天的待办和所属项目。点过去的日期可以回看当时的安排，点未来的日期可以查看计划，也可以为待办设置提醒。
 
-![从完整月历放大到有安排的日期与当天待办](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/calendar.gif)
+![从完整月历点开一天，再切换日期查看右栏安排](images/showcase/zh-CN/calendar.gif)
 
-[查看静态月历](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/calendar.png)
+[查看日历静图](images/showcase/zh-CN/calendar.png)
 
 ## 番茄钟与智能专注
 
-点待办旁的播放键开始专注。你可以设定轮数、每轮时长和休息间隔，选择横条、竖条或圆形气泡作为桌面置顶时钟。切到禁止的应用或网站时，计时会中断，气泡会显示触发原因。应用规则可直接配置；网站规则需要配对 Smart Focus 浏览器扩展。
+点待办旁的播放键开始专注。你可以设定轮数、每轮时长和休息间隔，选择横条、竖条或圆形气泡作为桌面置顶时钟。在全局规则禁止的网站停留时，智能专注先进入观察状态。观察期结束后仍停留在该网站，计时会中断，气泡会显示触发原因。应用规则可直接配置；网站规则需要配对 Smart Focus 浏览器扩展。
 
-![番茄轮次设置，以及横向、纵向和气泡三种置顶时钟](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/focus.png)
+演示在模拟知乎页面上使用 Smart Focus 扩展，启用全局禁止规则，观察期设为 5 秒。
+
+![打开全局规则禁止的网站，智能专注观察五秒后中断计时](images/showcase/zh-CN/focus.gif)
+
+[查看智能专注静图](images/showcase/zh-CN/focus.png)
 
 ## 项目与进度
 
 项目待办页左侧可以放参考资料、工作笔记和上次做到哪一步，右侧是待办和任务详情。只想处理任务时，可以收起左栏。项目总览按你选定的待办和数值指标计算进度。
 
-![项目总览，以及项目资料、待办与详情并排的工作区](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/projects.png)
+![项目总览，以及项目资料、待办与详情并排的工作区](images/showcase/zh-CN/projects.png)
 
 回看近 30 天的项目数据时，热力图标出哪些天有记录，柱形图方便比较每天的记录量，趋势图则显示这段时间的累计变化。
 
-![同一演示项目近 30 天的热力图、记录柱形图和累计趋势](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/project-data.png)
+![同一演示项目近 30 天的热力图、记录柱形图和累计趋势](images/showcase/zh-CN/project-data.png)
 
 ## 邮件提醒
 
 给待办选好提醒时间和收件人，发送前可以预览邮件主题和正文。邮件通过你配置的 SMTP 账户发送。要按时发出提醒，请保持 Obsidian 和当前库打开；已过期的提醒不会自动补发。
 
-![待办提醒设置与对应的邮件预览](https://raw.githubusercontent.com/Winter-Simon/smart-workspace/main/docs/images/showcase/reminders.png)
+![待办提醒设置与对应的邮件预览](images/showcase/zh-CN/reminders.png)
 
-## 安装与备份
+## 规划、习惯与统计
+
+在「规划」里按每天的可用时长安排过期和未排期待办。在「习惯」里打卡，在「统计」里回看待办完成情况和专注时长。
+
+## 安装、浏览器配对与备份
 
 打开 **设置 → 第三方插件 → 浏览**，搜索 **Smart WorkSpace**，安装并启用。要配置网站规则，请从 **番茄钟 → 浏览器配对** 导出 Smart Focus 扩展，在浏览器中加载后核对配对码。
 
