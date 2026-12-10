@@ -1,4 +1,6 @@
 import { createDetachedEl } from "../ui/create-detached-el";
+import { t } from '../i18n/messages';
+import { uiDate } from '../i18n/language';
 /** Shared month picker: presentation only. The caller owns all Todo commands. */
 export interface SharedDatePickerOptions {
   anchor: HTMLElement;
@@ -30,7 +32,7 @@ const localToday = (): string => {
 };
 
 export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDatePickerHandle {
-  const { anchor, currentDate, minDate, maxDate, granularity, clearLabel = '清除日期', surface, dateInputLabel } = options;
+  const { anchor, currentDate, minDate, maxDate, granularity, clearLabel = t('date.clear'), surface, dateInputLabel } = options;
   const doc = anchor.ownerDocument;
   const win = doc.defaultView;
   if (!win) throw new Error('日期选择器必须挂载于活动文档');
@@ -44,7 +46,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   popup.className = 'sws-shared-date-picker';
   if (surface === 'flat') popup.classList.add('sws-shared-date-picker-flat');
   popup.setAttribute('role', 'dialog');
-  popup.setAttribute('aria-label', granularity === 'month' ? '选择月份' : '选择日期');
+  popup.setAttribute('aria-label', granularity === 'month' ? t('date.chooseMonth') : t('date.chooseDate'));
   popup.style.fontFamily = win.getComputedStyle(anchor).fontFamily;
   const swAccent = win.getComputedStyle(anchor).getPropertyValue("--smart-accent").trim();
   if (swAccent) popup.style.setProperty("--interactive-accent", swAccent);
@@ -84,15 +86,15 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
       let year = Number(month.slice(0, 4));
       const field = createDetachedEl(doc, 'input');
       field.type = 'number'; field.min = '100'; field.max = '9999';
-      field.setAttribute('aria-label', '年份');
-      const previous = makeButton(head, '‹', '上一年', () => setYear(year - 1));
+      field.setAttribute('aria-label', t('date.year'));
+      const previous = makeButton(head, '‹', t('date.previousYear'), () => setYear(year - 1));
       head.append(field);
-      const next = makeButton(head, '›', '下一年', () => setYear(year + 1));
+      const next = makeButton(head, '›', t('date.nextYear'), () => setYear(year + 1));
       const grid = createDetachedEl(doc, 'div');
       grid.className = 'sws-shared-date-grid sws-month-grid'; popup.append(grid);
       const monthDate = (m: number) => `${String(year).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
       const buttons = Array.from({ length: 12 }, (_, i) =>
-        makeButton(grid, `${i + 1}月`, '', () => finish(monthDate(i + 1))));
+        makeButton(grid, uiDate(new Date(Date.UTC(year, i, 1)), { month: 'long', timeZone: 'UTC' }), '', () => finish(monthDate(i + 1))));
       function setYear(value: number, syncField = true) {
         if (!Number.isInteger(value) || value < 100 || value > 9999) return;
         year = value;
@@ -101,7 +103,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
         buttons.forEach((button, i) => {
           const period = monthDate(i + 1).slice(0, 7);
           const selected = period === currentDate?.slice(0, 7);
-          button.setAttribute('aria-label', `${year}年${i + 1}月`);
+          button.setAttribute('aria-label', uiDate(new Date(Date.UTC(year, i, 1)), { month: 'long', timeZone: 'UTC' }));
           button.classList.toggle('is-selected', selected);
           button.setAttribute('aria-pressed', String(selected));
         });
@@ -116,7 +118,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
       };
       setYear(year);
       const footer = createDetachedEl(doc, 'div'); footer.className = 'sws-shared-date-footer'; popup.append(footer);
-      makeButton(footer, '回到本月', '回到本月', () => finish(today));
+      makeButton(footer, t('date.thisMonth'), t('date.thisMonth'), () => finish(today));
       position(); return;
     }
     if (dateInputLabel) {
@@ -133,7 +135,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
         const date = input.value.trim();
         if (!isDate(date) || (minDate && date < minDate) || (maxDate && date > maxDate)) {
           input.setAttribute('aria-invalid', 'true');
-          error.textContent = '请输入范围内的有效日期（YYYY-MM-DD）';
+          error.textContent = t('date.invalid');
           input.focus({ preventScroll: true }); position();
           return;
         }
@@ -145,7 +147,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
       });
       form.append(input);
       const submit = createDetachedEl(doc, 'button');
-      submit.type = 'submit'; submit.textContent = '确定'; form.append(submit, error);
+      submit.type = 'submit'; submit.textContent = t('date.confirm'); form.append(submit, error);
       form.addEventListener('submit', event => { event.preventDefault(); confirm(); });
       popup.append(form);
     }
@@ -154,22 +156,22 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
       date.setUTCMonth(date.getUTCMonth() + delta);
       month = date.toISOString().slice(0, 7);
       paint();
-      const control = popup.querySelector<HTMLButtonElement>(delta < 0 ? '[aria-label="上一月"]' : '[aria-label="下一月"]');
+      const control = popup.querySelector<HTMLButtonElement>(delta < 0 ? '[aria-label="' + t('date.previousMonth') + '"]' : '[aria-label="' + t('date.nextMonth') + '"]');
       (control?.disabled ? popup.querySelector<HTMLButtonElement>('button:not(:disabled)') : control)
         ?.focus({ preventScroll: true });
     };
-    const previous = makeButton(head, '‹', '上一月', () => shift(-1));
+    const previous = makeButton(head, '‹', t('date.previousMonth'), () => shift(-1));
     previous.disabled = !!minDate && month <= minDate.slice(0, 7);
     const caption = createDetachedEl(doc, 'strong');
     caption.textContent = month.replace('-', ' / ');
     head.append(caption);
-    makeButton(head, '›', '下一月', () => shift(1)).disabled = !!maxDate && month >= maxDate.slice(0, 7);
+    makeButton(head, '›', t('date.nextMonth'), () => shift(1)).disabled = !!maxDate && month >= maxDate.slice(0, 7);
     const grid = createDetachedEl(doc, 'div');
     grid.className = 'sws-shared-date-grid';
     popup.append(grid);
-    for (const day of ['一', '二', '三', '四', '五', '六', '日']) {
+    for (const day of ['planner.monday', 'planner.tuesday', 'planner.wednesday', 'planner.thursday', 'planner.friday', 'planner.saturday', 'planner.sunday'] as const) {
       const label = createDetachedEl(doc, 'span');
-      label.textContent = day;
+      label.textContent = t(day);
       grid.append(label);
     }
     const first = new Date(month + '-01T00:00:00Z');
@@ -178,7 +180,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
     for (let i = 0; i < offset; i++) grid.append(createDetachedEl(doc, 'span'));
     for (let day = 1; day <= days; day++) {
       const date = month + '-' + String(day).padStart(2, '0');
-      const button = makeButton(grid, String(day), '选择 ' + date, () => finish(date));
+      const button = makeButton(grid, String(day), t('date.chooseDate') + ' ' + date, () => finish(date));
       button.classList.toggle('is-selected', date === currentDate);
       button.classList.toggle('is-today', date === today);
       button.disabled = (!!minDate && date < minDate) || (!!maxDate && date > maxDate);

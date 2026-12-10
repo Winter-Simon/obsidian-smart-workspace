@@ -1,5 +1,6 @@
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { PRIMARY_NAV_ITEMS, renderPrimaryNavIcon, type PrimaryNavItem } from './header';
+import { t, type MessageKey } from '../i18n/messages';
 
 export type PrimaryWorkspaceLevel = PrimaryNavItem['id'];
 export type WorkspaceDestination = PrimaryWorkspaceLevel | 'inbox' | 'habits';
@@ -13,12 +14,23 @@ export const WORKSPACE_PAGES: readonly NavEntry<WorkspaceDestination>[] = [
   { id: 'habits', label: '习惯', icon: 'sprout' },
   { id: 'statistics', label: '统计', icon: 'chart-no-axes-combined' },
 ];
+const pageLabelKeys: Partial<Record<WorkspaceDestination, MessageKey>> = {
+  dispatch: 'navigation.today', inbox: 'navigation.tasks', week: 'navigation.planner',
+  calendar: 'navigation.calendar', projects: 'navigation.projects', habits: 'navigation.habits',
+  statistics: 'navigation.statistics',
+};
+
+export function workspacePageLabel(id: WorkspaceDestination, fallback: string): string {
+  const key = pageLabelKeys[id];
+  return key ? t(key) : fallback;
+}
+
 export function orderedWorkspacePages(order: unknown) {
   const saved: string[] = Array.isArray(order) ? order.filter((id: unknown): id is string => typeof id === "string") : [];
   const byId = new Map<string, NavEntry<WorkspaceDestination>>(WORKSPACE_PAGES.map(page => [page.id, page]));
   return [...new Set([...saved, ...byId.keys()])].flatMap(id => {
     const page = byId.get(id);
-    return page ? [page] : [];
+    return page ? [{ ...page, label: workspacePageLabel(page.id, page.label) }] : [];
   });
 }
 
@@ -39,7 +51,7 @@ export function createRibbonEntries<T extends WorkspaceDestination>(host: Primar
   const navigation = new Map<T, HTMLElement>();
   itemsToRegister.forEach((item) => {
     const installedName = ({ journey: '成就', week: '规划表', inbox: '待办箱' } as Record<string, string>)[item.id] ?? item.label;
-    const label = item.id === 'inbox' ? '待办' : item.id === 'week' ? '规划' : installedName;
+    const label = workspacePageLabel(item.id, item.id === 'inbox' ? '待办' : item.id === 'week' ? '规划' : installedName);
     // Plugin.addRibbonIcon derives the persisted ID from its title. Register
     // with the original name, then label only the native item owning this DOM.
     const action = host.addRibbonIcon(item.icon, `Smart WorkSpace · ${installedName}`, () => void host.navigate(item.id));

@@ -33,6 +33,7 @@ import { mountInspectorSmartFocus, type SmartFocusDefaults } from './smart-focus
 import { formatFocusDuration } from '../focus/time-projection';
 import { mountTodoInlineQuantity, type TodoInlineQuantityState } from './todo-inline-quantity';
 import type { SmartHomepageSettings } from '../settings/model';
+import { t } from '../i18n/messages';
 
 function isReminderPatch(request: TodoRequest): request is Extract<TodoRequest, { kind: 'patch' }> & { patch: { reminderAt: string } } {
   return request.kind === 'patch' && typeof request.patch.reminderAt === 'string' && Object.keys(request.patch).length === 1;
@@ -242,7 +243,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   const completeSummary = element('summary', complete);
   const completeChevron = element('span', completeSummary, 'sws-p3-completed-chevron');
   completeChevron.setAttribute('aria-hidden', 'true'); setIcon(completeChevron, 'chevron-right');
-  const completeCaption = element('span', completeSummary, '', '已完成');
+  const completeCaption = element('span', completeSummary, '', t('tasks.completed'));
   const completeLabel = element('span', completeSummary, 'sws-p3-completed-count', '0');
   const completeList = element('div', complete, 'sws-r1-today-group');
   const { split: splitter, inspector: aside } = createTodayInspectorPane(layout);
@@ -1430,7 +1431,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const completionIcon = element('span', completionStatus, 'sws-p3-inspector-completion-icon');
     completionIcon.setAttribute('aria-hidden', 'true');
     setIcon(completionIcon, 'check');
-    element('span', completionStatus, '', '已完成');
+    element('span', completionStatus, '', t('tasks.completed'));
     completionStatus.hidden = true;
     const importance = !calendarMode && !projectScoped
       ? button(titleRow, '设为重要', () => toggleImportance(todo.todoId), 'star') : null;
@@ -1517,13 +1518,13 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     };
     const metadata = element('div', body, 'sws-p3-inspector-properties');
     const dateRow = element('div', metadata, 'sws-p3-property');
-    fillInspectorHeading(element('span', dateRow), '计划日期', 'calendar-days');
+    fillInspectorHeading(element('span', dateRow), t('tasks.scheduledDate'), 'calendar-days');
     const dateControl = element('span', dateRow, 'sws-p3-date-property');
     const dateIcon = element('span', dateControl, 'sws-p3-date-icon');
     const dateLabel = element('span', dateControl, 'sws-p3-date-label');
     dateLabel.setAttribute('aria-hidden', 'true');
     const date = element('button', dateControl, 'sws-r1-today-date-direct sws-p3-date-input');
-    date.type = 'button'; date.setAttribute('aria-label', '计划日期');
+    date.type = 'button'; date.setAttribute('aria-label', t('tasks.scheduledDate'));
     let datePicker: SharedDatePickerHandle | null = null;
     date.addEventListener('click', () => {
       datePicker?.dispose();
@@ -1655,7 +1656,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       date.hidden = Boolean(nextDate);
       dateControl.classList.toggle('is-readonly', date.hidden);
       dateLabel.setAttribute('aria-hidden', String(!nextDate));
-      date.setAttribute('aria-label', current.scheduledDate ? `修改计划日期：${current.scheduledDate}` : '设置计划日期');
+      date.setAttribute('aria-label', current.scheduledDate ? t('tasks.changeScheduledDate', { date: current.scheduledDate }) : t('tasks.setScheduledDate'));
       projectPicker.update(current.projectId);
       const isToday = displayedDate === localToday();
       dateControl.dataset.isToday = String(isToday);
@@ -1790,7 +1791,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         }
         place(projectTimeline!, dateSections);
         projectTimeline!.hidden = !datedGroups.size;
-        completeCaption.textContent = done.some(todo => !todo.completed) ? '已完成 / 已结束' : '已完成';
+        completeCaption.textContent = done.some(todo => !todo.completed) ? t('tasks.completedOrEnded') : t('tasks.completed');
         place(completeList, done.map(todo => cards.get(todo.todoId)!.host));
         paintOrdinals(completeList);
         complete.hidden = done.length === 0;
@@ -1879,10 +1880,10 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const renderTodayProjection = projectScoped ? true
       : calendarMode ? calendarDay : !root.dataset.route || root.dataset.route === 'today' || inboxMode;
     if (!calendarMode && !projectScoped) {
-      pageTitle.textContent = inboxMode ? '待办箱' : '今日';
-      input.setAttribute('aria-label', inboxMode ? '新建未排期待办' : '新建今日待办');
-      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', inboxMode ? '添加未排期待办' : '添加今日待办');
-      empty.textContent = inboxMode ? '没有未排期任务。' : '还没有今日任务。从上方新建一项，开始今天的工作。';
+      pageTitle.textContent = inboxMode ? t('navigation.tasks') : t('navigation.today');
+      input.setAttribute('aria-label', inboxMode ? t('tasks.newUnscheduled') : t('tasks.newToday'));
+      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', inboxMode ? t('tasks.addUnscheduled') : t('tasks.addToday'));
+      empty.textContent = inboxMode ? t('tasks.noUnscheduled') : t('tasks.noToday');
     }
     if (projectScoped) {
       input.setAttribute('aria-label', '新建项目待办');

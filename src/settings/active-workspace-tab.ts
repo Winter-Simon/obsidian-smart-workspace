@@ -22,6 +22,8 @@ import { importTimerImage, normalizeTimerImage } from '../focus/timer-icon';
 import { renderFocusOrbPreview } from './focus-orb-preview';
 import { FOCUS_TIMER_DIMENSIONS, normalizeFocusTimerDimension } from '../focus/timer-window-size';
 import { mountStandaloneSmartFocusSettings, type SmartFocusSettingsHost } from './smart-focus-settings';
+import { isUiLanguage, UI_LANGUAGES, uiLanguage } from '../i18n/language';
+import { t } from '../i18n/messages';
 
 type Settings = SmartHomepageSettings;
 type NestedSetting = 'calendarColors' | 'lightSurfaceColors' | 'plannerCapacityByWeekday' | 'focusOrbAppearance';
@@ -60,6 +62,7 @@ const surfaceLabels: Record<LightSurfaceColorKey, string> = { canvas: '画布', 
 export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings> {
   const data = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const result: Partial<Settings> = {};
+  if (isUiLanguage(data.uiLanguage)) result.uiLanguage = data.uiLanguage;
   const diaryFolder = normalizeDiaryFolder(data.diaryFolder);
   if (diaryFolder !== undefined) result.diaryFolder = diaryFolder;
   if (typeof data.flashnoteFilename === 'string' && validFlashnoteFilename(data.flashnoteFilename)) result.flashnoteFilename = data.flashnoteFilename;
@@ -226,7 +229,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
   }
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [{
-      name: "工作台设置",
+      name: t('settings.workspace'),
       aliases: activeSettingsCategories.flatMap(category => [category.label, category.description]),
       render: setting => {
         setting.settingEl.empty();
@@ -253,10 +256,10 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     };
     applyTypography();
     const header = el.createDiv('sws-active-settings-header');
-    new Setting(header).setName('工作台设置').setHeading().setClass('sws-active-settings-title');
+    new Setting(header).setName(t('settings.workspace')).setHeading().setClass('sws-active-settings-title');
     const toolbar = header.createDiv('sws-active-settings-toolbar');
     const search = toolbar.createEl('input', { type: 'search', cls: 'sws-active-settings-search',
-      placeholder: '搜索设置', attr: { 'aria-label': '搜索设置' } });
+      placeholder: t('settings.search'), attr: { 'aria-label': t('settings.search') } });
     search.value = this.searchQuery;
     const status = toolbar.createSpan({ cls: 'sws-active-settings-status', text: '修改自动保存',
       attr: { role: 'status', 'aria-live': 'polite' } });
@@ -280,7 +283,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const panes = new Map<ActiveSettingsCategory, HTMLElement>();
     const navButtons = new Map<ActiveSettingsCategory, HTMLButtonElement>();
     for (const category of activeSettingsCategories) {
-      const button = subnav.createEl('button', { text: category.label, attr: { type: 'button' } });
+      const categoryLabel = category.id === 'general' ? t('settings.general') : category.label;
+      const button = subnav.createEl('button', { text: categoryLabel, attr: { type: 'button' } });
       button.onclick = () => choose(category.id);
       navButtons.set(category.id, button);
       const pane = content.createDiv('sws-active-settings-pane');
@@ -288,7 +292,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       pane.id = 'sws-settings-' + category.id;
       button.setAttribute('aria-controls', pane.id);
       pane.setAttribute('role', 'region');
-      pane.setAttribute('aria-label', category.label);
+      pane.setAttribute('aria-label', categoryLabel);
       panes.set(category.id, pane);
     }
     const noMatches = content.createDiv({ cls: 'sws-active-settings-no-match',
@@ -682,6 +686,18 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       }));
 
     const openingPane = panes.get('general')!;
+    const languageSetting = new Setting(openingPane).setName(t('settings.language'));
+    const updateLanguageDescription = () => languageSetting.setDesc(
+      this.read().uiLanguage && this.read().uiLanguage !== uiLanguage()
+        ? t('settings.languagePending') : t('settings.languageDescription'));
+    updateLanguageDescription();
+    languageSetting.addDropdown(field => field.addOptions(UI_LANGUAGES)
+      .setValue(current().uiLanguage)
+      .onChange(async value => {
+        if (!isUiLanguage(value)) return;
+        await save({ uiLanguage: value });
+        updateLanguageDescription();
+      }));
     new Setting(openingPane).setName('启动与标签').setHeading();
     for (const [key, label, description] of [
       ['openOnStartup', '启动时打开', 'Obsidian 启动后自动打开工作台。'],

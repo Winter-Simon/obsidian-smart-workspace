@@ -259,6 +259,7 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   recordZeroColor: managed("appearance", "appearance", "branding", "workspace-control", "由新工作台的外观设置调整项目记录的零值标记色。"),
   accentColor: tab("appearance", "appearance", "branding"),
   railFillColor: tab("appearance", "appearance", "branding"),
+  uiLanguage: managed("home", "common", "opening", "workspace-control", "由工作台设置的通用页调整界面语言。"),
   workspacePageOrder: tab("appearance", "appearance", "navigation-layout"),
   workspaceRibbonEnabled: tab("appearance", "appearance", "navigation-layout"),
   workspaceFloatEnabled: tab("appearance", "appearance", "navigation-layout"),

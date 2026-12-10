@@ -293,6 +293,7 @@ export interface SmartHomepageSettings {
   accentColor: string;
   recordZeroColor: string;
   railFillColor: string;
+  uiLanguage: import('../i18n/language').UiLanguage;
   workspacePageOrder: string[];
   workspaceRibbonEnabled: boolean;
   workspaceFloatEnabled: boolean;
@@ -564,6 +565,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   accentColor: "#140bc0",
   recordZeroColor: "#ba7832",
   railFillColor: "",
+  uiLanguage: 'zh-CN',
   workspacePageOrder: [],
   workspaceRibbonEnabled: true,
   workspaceFloatEnabled: false,

@@ -12,6 +12,7 @@ import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
 import type { PlannerSources } from './todo-workspace-routes';
 import { openTodoCreateDialog, openTodoReminderDialog, type TodoDialogHandle } from './todo-create-dialog';
 import type { PlannerColumnWidth } from '../settings/model';
+import { t } from '../i18n/messages';
 
 interface BoardOptions {
   onToggle?: (rootId: string, targetId: string) => Promise<void>;
@@ -92,7 +93,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   };
   const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
   const weekdayIndex = (date: string) => (new Date(date + 'T00:00:00.000Z').getUTCDay() + 6) % 7;
-  const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  const weekdays = ['planner.monday', 'planner.tuesday', 'planner.wednesday', 'planner.thursday', 'planner.friday', 'planner.saturday', 'planner.sunday'] as const;
   const weekdayKeys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
   const today = () => options.today();
   const notBeforeToday = (date: string) => date < today() ? today() : date;
@@ -100,8 +101,8 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   root.dataset.plannerSubview = 'week-board';
   const toolbar = node('div', root, 'sws-p3-planner-toolbar');
   const range = node('span', toolbar, 'sws-p3-planner-range');
-  button(toolbar, '回到今天', () => { closeCalendar(); goTo(today()); }, 'calendar-days').className = 'sws-p3-planner-current-week';
-  const jump = button(toolbar, '选择日期', () => {
+  button(toolbar, t('planner.today'), () => { closeCalendar(); goTo(today()); }, 'calendar-days').className = 'sws-p3-planner-current-week';
+  const jump = button(toolbar, t('planner.chooseDate'), () => {
     calendar.hidden = !calendar.hidden;
     jump.setAttribute('aria-expanded', String(!calendar.hidden));
     if (!calendar.hidden) { calendarMonth = anchor.slice(0, 7); paintCalendar(); }
@@ -150,7 +151,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   arrangementStatus.setAttribute('role', 'status');
   arrangementStatus.hidden = true;
   const arrangementList = node('ol', root, 'sws-p3-failure-list');
-  arrangementList.setAttribute('aria-label', '需要处理的排期');
+  arrangementList.setAttribute('aria-label', t('planner.arrangementLabel'));
   arrangementList.hidden = true;
   let arrangementSignature = '', arrangementNotice = '';
   function paintArrangementFeedback(): void {
@@ -296,12 +297,12 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       foldAnimations[1].onfinish = settleFold;
     }
     collapse.setAttribute('aria-expanded', String(!collapsed));
-    const label = collapsed ? '展开任务队列' : '收起任务队列';
+    const label = collapsed ? t('planner.expandQueue') : t('planner.collapseQueue');
     collapse.title = label;
     collapse.setAttribute('aria-label', label);
     setIcon(collapse, collapsed ? 'chevron-right' : 'chevron-left');
   };
-  const collapse = button(rail, '收起任务队列', () => {
+  const collapse = button(rail, t('planner.collapseQueue'), () => {
     detachDrag();
     const collapsed = !railClosed;
     applyRailCollapsed(collapsed);
@@ -309,13 +310,13 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   }, 'chevron-left');
   collapse.className = 'sws-p3-planner-rail-toggle';
   collapse.setAttribute('aria-expanded', 'true');
-  node('span', railHead, 'sws-p3-planner-rail-title', '待安排');
+  node('span', railHead, 'sws-p3-planner-rail-title', t('planner.inboxHeading'));
   const railTotal = node('span', railHead, 'sws-p3-planner-rail-total');
   const railBody = node('div', rail, 'sws-p3-planner-rail-body');
   applyRailCollapsed(readRailCollapsed(), false);
   const railError = node('div', rail, 'sws-p3-planner-error');
   railError.setAttribute('role', 'status'); railError.setAttribute('aria-live', 'polite');
-  const railEmpty = node('p', railBody, 'sws-p3-planner-rail-empty', '暂无未排期或逾期任务');
+  const railEmpty = node('p', railBody, 'sws-p3-planner-rail-empty', t('planner.noUnscheduled'));
   function createRailGroup(kind: 'unscheduled' | 'overdue', title: string): RailGroup {
     const details = node('details', railBody, 'sws-p3-planner-rail-group' + (kind === 'overdue' ? ' sws-p3-planner-overdue-details' : ''));
     details.dataset.plannerPendingKind = kind;
@@ -327,8 +328,8 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     return { details, summary, count, list, rows: new Map() };
   }
   const railGroups = {
-    overdue: createRailGroup('overdue', '逾期待重排'),
-    unscheduled: createRailGroup('unscheduled', '未排期'),
+    overdue: createRailGroup('overdue', t('planner.overdue')),
+    unscheduled: createRailGroup('unscheduled', t('planner.unscheduled')),
   };
   const railOrderKey = 'sws-planner-rail-order:' + options.preferenceKey;
   let railOrder: string[] = [];
@@ -1040,7 +1041,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     row.tabIndex = 0;
     if (mode === 'rail') row.dataset.plannerPendingKind = todo.scheduledDate === null ? 'unscheduled' : 'overdue';
     attachCardDrag(row, todo.todoId);
-    const check = button(row, (todo.completed ? '取消完成：' : '完成：') + todo.title, () => {
+    const check = button(row, t(todo.completed ? 'tasks.reopen' : 'tasks.complete', { task: todo.title }), () => {
       void (options.onToggle ? options.onToggle(todo.todoId, todo.todoId) : ui.toggle(todo.todoId, todo.todoId)).catch(error => saveError(error, feedback));
     }, todo.completed ? 'check-square' : 'square');
     check.className = 'sws-p3-planner-task-check'; check.setAttribute('aria-pressed', String(todo.completed));
@@ -1059,7 +1060,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const estimate = node('input', meta, 'sws-p3-planner-estimate-action');
     estimate.type = 'text';
     estimate.inputMode = 'numeric';
-    estimate.placeholder = '未估时';
+    estimate.placeholder = t('planner.noEstimate');
     estimate.title = '输入预计分钟数，留空清除';
     estimate.setAttribute('aria-label', '编辑预计用时（分钟）：' + todo.title);
     const display = todo.estimatedMinutes === null ? '' : minutes(todo.estimatedMinutes);
@@ -1130,13 +1131,13 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
         const item = button(menu, label, () => { closeMenu(); fn(); }, undefined, label);
         item.setAttribute('role', 'menuitem');
       };
-      action('安排今天', () => { void schedule(todo.todoId, today(), feedback).catch(() => {}); });
-      action('选择计划日期', () => chooseTodoDate(todo.todoId, row, feedback));
-      action('取消排期', () => { void schedule(todo.todoId, null, feedback).catch(() => {}); });
-      if (!current.projectId) action('设置所属项目', () => editProject(todo.todoId, row, feedback));
-      action(current.estimatedMinutes === null ? '设置预计用时' : '修改预计用时', () => estimate.focus({ preventScroll: true }));
+      action(t('planner.scheduleToday'), () => { void schedule(todo.todoId, today(), feedback).catch(() => {}); });
+      action(t('planner.chooseDate'), () => chooseTodoDate(todo.todoId, row, feedback));
+      action(t('planner.cancelSchedule'), () => { void schedule(todo.todoId, null, feedback).catch(() => {}); });
+      if (!current.projectId) action(t('planner.setProject'), () => editProject(todo.todoId, row, feedback));
+      action(current.estimatedMinutes === null ? t('planner.setEstimate') : t('planner.changeEstimate'), () => estimate.focus({ preventScroll: true }));
       const confirmed = readConfirmed();
-      if (confirmed) action(confirmed.reminderAt ? '修改提醒' : '设置提醒', () => {
+      if (confirmed) action(confirmed.reminderAt ? t('planner.changeReminder') : t('planner.setReminder'), () => {
         const latest = readConfirmed();
         if (!latest) return;
         todoDialog?.close();
@@ -1187,17 +1188,17 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const section = node('section', dateColumns, 'sws-p3-planner-day-card');
     const index = weekdayIndex(date);
     section.dataset.date = date; section.classList.toggle('is-today', date === today()); section.tabIndex = 0;
-    section.setAttribute('aria-label', weekdays[index] + ' ' + date + '，右键新建任务');
+    section.setAttribute('aria-label', t(weekdays[index]) + ' ' + date + ' · ' + t('tasks.newDay'));
     const head = node('header', section, 'sws-p3-planner-day-head');
     const line = node('div', head, 'sws-p3-planner-day-line');
-    const heading = node('span', line, 'sws-p3-planner-day-title', weekdays[index]);
+    const heading = node('span', line, 'sws-p3-planner-day-title', t(weekdays[index]));
     const dateLabel = node('span', line, 'sws-p3-planner-day-date', date.slice(5).replace('-', '/'));
     const capacity = node('span', head, 'sws-p3-planner-day-capacity');
-    const dateDrop = node('div', section, 'sws-p3-planner-drop-zone sws-p3-planner-date-zone', '安排日期');
-    dateDrop.setAttribute('aria-label', '拖到此处安排计划日期 ' + date);
+    const dateDrop = node('div', section, 'sws-p3-planner-drop-zone sws-p3-planner-date-zone', t('planner.dropDay'));
+    dateDrop.setAttribute('aria-label', t('planner.dropDate') + date);
     const active = node('div', section, 'sws-p3-planner-task-list');
     const completed = node('details', section, 'sws-p3-planner-completed');
-    const completedLabel = node('summary', completed, '', '已完成 (0)');
+    const completedLabel = node('summary', completed, '', t('tasks.completed') + ' (0)');
     const completedList = node('div', completed, 'sws-p3-planner-completed-list');
     const error = node('div', section, 'sws-p3-planner-error');
     error.setAttribute('role', 'status'); error.setAttribute('aria-live', 'polite');
@@ -1282,7 +1283,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       const activeCount = daily.filter(item => !item.completed).length;
       const completedCount = daily.length - activeCount;
       day.completed.hidden = completedCount === 0;
-      day.completedLabel.textContent = '已完成 (' + completedCount + ')';
+      day.completedLabel.textContent = t('tasks.completed') + ' (' + completedCount + ')';
     }
     return changed;
   }
@@ -1312,7 +1313,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const fill = (group: RailGroup, kind: 'unscheduled' | 'overdue', entries: Todo[]) => {
       group.details.hidden = entries.length === 0;
       group.count.textContent = String(entries.length);
-      group.summary.setAttribute('aria-label', (kind === 'unscheduled' ? '未排期' : '逾期待重排') + ' ' + entries.length + ' 项');
+      group.summary.setAttribute('aria-label', (kind === 'unscheduled' ? t('planner.unscheduled') : t('planner.overdue')) + ' ' + entries.length);
       const present = new Set(entries.map(todo => todo.todoId));
       for (const [id, row] of group.rows) if (!present.has(id)) {
         row.element.remove();

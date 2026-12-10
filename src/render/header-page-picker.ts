@@ -1,5 +1,6 @@
 import { Menu, setIcon } from 'obsidian';
-import { WORKSPACE_PAGES, orderedWorkspacePages, type WorkspaceDestination } from './primary-ribbon-navigation';
+import { WORKSPACE_PAGES, orderedWorkspacePages, workspacePageLabel, type WorkspaceDestination } from './primary-ribbon-navigation';
+import { t } from '../i18n/messages';
 
 const pages = WORKSPACE_PAGES.map(page => ({
   ...page,
@@ -18,7 +19,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   const name = trigger.createSpan();
   setIcon(trigger.createSpan({ cls: 'sws-picker-chevron', attr: { 'aria-hidden': 'true' } }), 'chevron-down');
   const more = group.createEl('button', {cls: 'sws-header-tools-toggle', attr: {
-    type: 'button', 'aria-label': '展开页面工具', 'aria-expanded': 'false',
+    type: 'button', 'aria-label': t('navigation.showTools'), 'aria-expanded': 'false',
   }});
   setIcon(more, 'sliders-horizontal');
   const tools = group.createDiv('sws-header-tool-slot');
@@ -95,8 +96,9 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     selected = id;
     glyph.replaceChildren();
     setIcon(glyph, page.icon);
-    name.textContent = page.label;
-    trigger.setAttribute('aria-label', page.label + '，切换工作台页面');
+    const label = workspacePageLabel(page.id, page.label);
+    name.textContent = label;
+    trigger.setAttribute('aria-label', t('navigation.switchPage', { page: label }));
   }
   // Obsidian dismisses an outside menu on mousedown, before the button's click.
   // Remember whether this specific press began on an already-open picker.
