@@ -38,6 +38,48 @@ jobs:
             build/smart-workspace-desktop/styles.css
             build/smart-workspace-desktop/manifest.json
 
+  obsidian-lint-diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Install the official Obsidian ESLint rules temporarily
+        run: npm install --no-save --package-lock=false eslint@9.39.4 eslint-plugin-obsidianmd@0.6.0
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Create a temporary Obsidian lint configuration
+        run: |
+          cat > eslint.config.mjs <<'EOF'
+          import { defineConfig, globalIgnores } from "eslint/config";
+          import obsidianmd from "eslint-plugin-obsidianmd";
+
+          export default defineConfig([
+            globalIgnores([
+              "node_modules", "build", "pkg", "test-vault", ".obsidian", "automation",
+              "*.test.*", "*.tests.*", "*.spec.*", "*.specs.*", "test", "tests",
+              "__tests__", "testUtils", "e2e-tests", "mocks", "__mocks__", "*.cjs",
+              "*.mjs", "*.cts", "*.mts", "vite", "scripts", "docs", "i18n",
+              "i18next", "locale", "locales", "translations", "l10n"
+            ]),
+            ...obsidianmd.configs.recommended,
+            {
+              languageOptions: {
+                parserOptions: { projectService: true }
+              }
+            }
+          ]);
+          EOF
+      - name: Run official Obsidian ESLint rules (diagnostic only)
+        continue-on-error: true
+        run: npx eslint . --format stylish
+
   compare:
     needs: build
     runs-on: ubuntu-latest
@@ -68,8 +110,19 @@ jobs:
           PREVIEW: ${{ vars.OBSIDIAN_PREVIEW_RESULT }}
         run: |
           set -euo pipefail
-          jq -en --argjson preview "$PREVIEW" --arg sha "$(git rev-parse HEAD)" \
-            '$preview == {sha: $sha, errors: 0, warnings: 0}'
+          sha="$(git rev-parse HEAD)"
+          preview_sha="$(jq -r '.sha // empty' <<<"$PREVIEW")"
+          errors="$(jq -r '.errors // "missing"' <<<"$PREVIEW")"
+          warnings="$(jq -r '.warnings // "missing"' <<<"$PREVIEW")"
+          if [[ "$preview_sha" != "$sha" ]]; then
+            echo "::error::Obsidian preview SHA mismatch: expected $sha, got ${preview_sha:-<missing>}."
+            exit 1
+          fi
+          if [[ "$errors" != "0" || "$warnings" != "0" ]]; then
+            echo "::error::Obsidian preview is not clean: errors=$errors warnings=$warnings."
+            exit 1
+          fi
+          echo "Obsidian preview verified for $sha."
       - uses: actions/download-artifact@v4
         with:
           name: plugin-Linux
@@ -98,19 +151,54 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Verify the published 2.0.20 hotfix against its original CI build
+      - name: Verify the exact 2.0.20 tag and successful original CI build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sha=5aed215577513cc6a614c30b461d13923cd35dbf
-          run=48541038246
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/2.0.20" --jq .object.sha)" = "$sha"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = "$sha"
+          tag_sha=2b93e8900ef6e184e3558c37f43951e370a8dd3c
+          run=48543428120
+
+          actual_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/2.0.20" --jq .object.sha)"
+          test "$actual_tag_sha" = "$tag_sha"
+
+          run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run")"
+          test "$(jq -r .head_sha <<<"$run_json")" = "$tag_sha"
+          test "$(jq -r .head_branch <<<"$run_json")" = "2.0.20"
+          test "$(jq -r .event <<<"$run_json")" = "push"
+          test "$(jq -r .conclusion <<<"$run_json")" = "success"
+
+          linux_digest=sha256:c4574b89208b3838bacb294b6c1db0855386797c8a46e186ff15db5cc2dfc5df
+          windows_digest=sha256:9370a2cbe703a74c5fe124db2cc5a505df8e93d1dffdee090b316500f1f07ede
+          for artifact in plugin-Linux plugin-Windows; do
+            artifact_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq ".artifacts[] | select(.name == \"$artifact\")")"
+            test -n "$artifact_json"
+            test "$(jq -r .expired <<<"$artifact_json")" = "false"
+            if [[ "$artifact" == "plugin-Linux" ]]; then
+              test "$(jq -r .digest <<<"$artifact_json")" = "$linux_digest"
+            else
+              test "$(jq -r .digest <<<"$artifact_json")" = "$windows_digest"
+            fi
+          done
+
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n plugin-Linux -D linux
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n plugin-Windows -D windows
-          gh release download 2.0.20 -R "$GITHUB_REPOSITORY" -D published
+
           for file in main.js styles.css manifest.json; do
             cmp "linux/$file" "windows/$file"
+          done
+          test "$(jq -r .version linux/manifest.json)" = "2.0.20"
+          test "$(jq -r .id linux/manifest.json)" = "smart-workspace-desktop"
+
+      - name: Verify existing 2.0.20 GitHub Release assets without modifying the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view 2.0.20 --repo "$GITHUB_REPOSITORY" >/dev/null
+          mkdir -p published
+          gh release download 2.0.20 -R "$GITHUB_REPOSITORY" -D published
+          for file in main.js styles.css manifest.json; do
+            test -f "published/$file"
             cmp "linux/$file" "published/$file"
           done
