@@ -38,6 +38,48 @@ jobs:
             build/smart-workspace-desktop/styles.css
             build/smart-workspace-desktop/manifest.json
 
+  obsidian-lint-diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Install the official Obsidian ESLint rules temporarily
+        run: npm install --no-save --package-lock=false eslint@9.39.4 eslint-plugin-obsidianmd@0.6.0
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Create a temporary Obsidian lint configuration
+        run: |
+          cat > eslint.config.mjs <<'EOF'
+          import { defineConfig, globalIgnores } from "eslint/config";
+          import obsidianmd from "eslint-plugin-obsidianmd";
+
+          export default defineConfig([
+            globalIgnores([
+              "node_modules", "build", "pkg", "test-vault", ".obsidian", "automation",
+              "*.test.*", "*.tests.*", "*.spec.*", "*.specs.*", "test", "tests",
+              "__tests__", "testUtils", "e2e-tests", "mocks", "__mocks__", "*.cjs",
+              "*.mjs", "*.cts", "*.mts", "vite", "scripts", "docs", "i18n",
+              "i18next", "locale", "locales", "translations", "l10n"
+            ]),
+            ...obsidianmd.configs.recommended,
+            {
+              languageOptions: {
+                parserOptions: { projectService: true }
+              }
+            }
+          ]);
+          EOF
+      - name: Run official Obsidian ESLint rules (diagnostic only)
+        continue-on-error: true
+        run: npx eslint . --format stylish
+
   compare:
     needs: build
     runs-on: ubuntu-latest
