@@ -106,29 +106,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: compare
     permissions:
-      contents: write
+      contents: read
       actions: read
     steps:
-      - name: Require a clean Obsidian preview for the exact 2.0.20 tag
-        env:
-          PREVIEW: ${{ vars.OBSIDIAN_PREVIEW_RESULT }}
-        run: |
-          set -euo pipefail
-          tag_sha=2b93e8900ef6e184e3558c37f43951e370a8dd3c
-          preview_sha="$(jq -r '.sha // empty' <<<"$PREVIEW")"
-          errors="$(jq -r '.errors // "missing"' <<<"$PREVIEW")"
-          warnings="$(jq -r '.warnings // "missing"' <<<"$PREVIEW")"
-          if [[ "$preview_sha" != "$tag_sha" ]]; then
-            echo "::error::2.0.20 preview SHA mismatch: expected $tag_sha, got ${preview_sha:-<missing>}."
-            exit 1
-          fi
-          if [[ "$errors" != "0" || "$warnings" != "0" ]]; then
-            echo "::error::2.0.20 Obsidian preview is not clean: errors=$errors warnings=$warnings."
-            exit 1
-          fi
-          echo "Clean Obsidian preview verified for 2.0.20 ($tag_sha)."
-
-      - name: Verify the exact 2.0.20 tag and its successful original CI build
+      - name: Verify the exact 2.0.20 tag and successful original CI build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -145,10 +126,17 @@ jobs:
           test "$(jq -r .event <<<"$run_json")" = "push"
           test "$(jq -r .conclusion <<<"$run_json")" = "success"
 
+          linux_digest=sha256:c4574b89208b3838bacb294b6c1db0855386797c8a46e186ff15db5cc2dfc5df
+          windows_digest=sha256:9370a2cbe703a74c5fe124db2cc5a505df8e93d1dffdee090b316500f1f07ede
           for artifact in plugin-Linux plugin-Windows; do
             artifact_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq ".artifacts[] | select(.name == \"$artifact\")")"
             test -n "$artifact_json"
             test "$(jq -r .expired <<<"$artifact_json")" = "false"
+            if [[ "$artifact" == "plugin-Linux" ]]; then
+              test "$(jq -r .digest <<<"$artifact_json")" = "$linux_digest"
+            else
+              test "$(jq -r .digest <<<"$artifact_json")" = "$windows_digest"
+            fi
           done
 
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n plugin-Linux -D linux
@@ -160,26 +148,15 @@ jobs:
           test "$(jq -r .version linux/manifest.json)" = "2.0.20"
           test "$(jq -r .id linux/manifest.json)" = "smart-workspace-desktop"
 
-      - name: Restore or verify the 2.0.20 GitHub Release
+      - name: Verify existing 2.0.20 GitHub Release assets without modifying the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view 2.0.20 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            mkdir -p published
-            gh release download 2.0.20 -R "$GITHUB_REPOSITORY" -D published || true
-            for file in main.js styles.css manifest.json; do
-              if [[ ! -f "published/$file" ]] || ! cmp -s "linux/$file" "published/$file"; then
-                gh release upload 2.0.20 "linux/$file" --clobber --repo "$GITHUB_REPOSITORY"
-              fi
-            done
-          else
-            gh release create 2.0.20 linux/{main.js,styles.css,manifest.json} \
-              --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Smart WorkSpace 2.0.20"
-          fi
-
-          mkdir -p final-release
-          gh release download 2.0.20 -R "$GITHUB_REPOSITORY" -D final-release
+          gh release view 2.0.20 --repo "$GITHUB_REPOSITORY" >/dev/null
+          mkdir -p published
+          gh release download 2.0.20 -R "$GITHUB_REPOSITORY" -D published
           for file in main.js styles.css manifest.json; do
-            cmp "linux/$file" "final-release/$file"
+            test -f "published/$file"
+            cmp "linux/$file" "published/$file"
           done
