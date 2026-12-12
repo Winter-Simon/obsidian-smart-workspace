@@ -1,0 +1,211 @@
+name: Restore verified 2.0.20 release
+
+on:
+  push:
+    branches:
+      - fix/release-action-2.0.20
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-verified-2.0.20
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2.0.20
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Install locked dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Type-check
+        run: npm run typecheck
+      - name: Run Windows regression tests
+        if: runner.os == 'Windows'
+        run: npm test
+      - name: Build the exact 2.0.20 tag
+        run: npm run build
+      - name: Verify package and manifest versions
+        run: node -e "const p=require('./package.json');const m=require('./manifest.json');if(p.version!=='2.0.20'||m.version!=='2.0.20'||m.id!=='smart-workspace-desktop')process.exit(1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-plugin-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            build/smart-workspace-desktop/main.js
+            build/smart-workspace-desktop/styles.css
+            build/smart-workspace-desktop/manifest.json
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: recovery-plugin-*
+          path: recovery-artifacts
+          merge-multiple: false
+      - name: Compare Windows and Linux build outputs
+        run: |
+          set -euo pipefail
+          for file in main.js styles.css manifest.json; do
+            cmp "recovery-artifacts/recovery-plugin-Windows/$file" "recovery-artifacts/recovery-plugin-Linux/$file"
+          done
+
+  restore-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/release-action-2.0.20'
+    needs: compare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2.0.20
+          persist-credentials: false
+      - name: Verify immutable tag and original successful CI provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          expected_sha=2b93e8900ef6e184e3558c37f43951e370a8dd3c
+          original_run=48543428120
+          linux_digest=sha256:c4574b89208b3838bacb294b6c1db0855386797c8a46e186ff15db5cc2dfc5df
+          windows_digest=sha256:9370a2cbe703a74c5fe124db2cc5a505df8e93d1dffdee090b316500f1f07ede
+
+          actual_tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/2.0.20" --jq .object.sha)"
+          test "$actual_tag_sha" = "$expected_sha"
+          test "$(git rev-parse HEAD)" = "$expected_sha"
+
+          run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$original_run")"
+          jq -e --arg sha "$expected_sha" '
+            .head_sha == $sha and
+            .head_branch == "2.0.20" and
+            .event == "push" and
+            .conclusion == "success"
+          ' <<<"$run_json" >/dev/null
+
+          jobs_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$original_run/jobs?per_page=100")"
+          for job in "build (ubuntu-latest)" "build (windows-latest)" "compare" "publish"; do
+            jq -e --arg name "$job" '
+              [.jobs[] | select(.name == $name and .conclusion == "success")] | length == 1
+            ' <<<"$jobs_json" >/dev/null
+          done
+
+          artifacts_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$original_run/artifacts?per_page=100")"
+          jq -e --arg name "plugin-Linux" --arg digest "$linux_digest" '
+            [.artifacts[] | select(.name == $name and .expired == false and .digest == $digest)] | length == 1
+          ' <<<"$artifacts_json" >/dev/null
+          jq -e --arg name "plugin-Windows" --arg digest "$windows_digest" '
+            [.artifacts[] | select(.name == $name and .expired == false and .digest == $digest)] | length == 1
+          ' <<<"$artifacts_json" >/dev/null
+
+          echo "Verified tag $expected_sha and original successful build $original_run."
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: recovery-plugin-*
+          path: current-build
+          merge-multiple: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-Linux
+          path: original/linux
+          repository: ${{ github.repository }}
+          run-id: 48543428120
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-Windows
+          path: original/windows
+          repository: ${{ github.repository }}
+          run-id: 48543428120
+          github-token: ${{ github.token }}
+
+      - name: Compare fresh build with original release artifacts
+        run: |
+          set -euo pipefail
+          test "$(jq -r .version original/linux/manifest.json)" = "2.0.20"
+          test "$(jq -r .id original/linux/manifest.json)" = "smart-workspace-desktop"
+          for file in main.js styles.css manifest.json; do
+            cmp "original/linux/$file" "original/windows/$file"
+            cmp "current-build/recovery-plugin-Linux/$file" "original/linux/$file"
+            cmp "current-build/recovery-plugin-Windows/$file" "original/linux/$file"
+          done
+          sha256sum original/linux/main.js original/linux/styles.css original/linux/manifest.json
+
+      - name: Restore or repair the 2.0.20 GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest_before="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [[ "$latest_before" != "2.0.19" && "$latest_before" != "2.0.20" ]]; then
+            echo "::error::Refusing to change Latest because the current latest release is $latest_before."
+            exit 1
+          fi
+
+          if release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/2.0.20" 2>release-query.err)"; then
+            echo "Release record exists; checking its three installable assets."
+          else
+            if ! grep -q "404" release-query.err; then
+              cat release-query.err
+              exit 1
+            fi
+            echo "Release record is missing; recreating it from the verified original build."
+            gh release create 2.0.20 \
+              original/linux/main.js original/linux/styles.css original/linux/manifest.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --title "Smart WorkSpace 2.0.20" \
+              --generate-notes
+          fi
+
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/2.0.20")"
+          for file in main.js styles.css manifest.json; do
+            expected="sha256:$(sha256sum "original/linux/$file" | cut -d' ' -f1)"
+            actual="$(jq -r --arg name "$file" '[.assets[] | select(.name == $name)][0].digest // empty' <<<"$release_json")"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "Restoring $file (expected $expected; found ${actual:-missing})."
+              gh release upload 2.0.20 "original/linux/$file" --clobber --repo "$GITHUB_REPOSITORY"
+            else
+              echo "$file already matches the verified build."
+            fi
+          done
+
+          gh release edit 2.0.20 --latest --repo "$GITHUB_REPOSITORY"
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/2.0.20")"
+          jq -e '
+            .tag_name == "2.0.20" and
+            .draft == false and
+            .prerelease == false
+          ' <<<"$release_json" >/dev/null
+          for file in main.js styles.css manifest.json; do
+            expected="sha256:$(sha256sum "original/linux/$file" | cut -d' ' -f1)"
+            actual="$(jq -r --arg name "$file" '[.assets[] | select(.name == $name)][0].digest // empty' <<<"$release_json")"
+            test "$actual" = "$expected"
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "2.0.20"
+
+          {
+            echo "## Smart WorkSpace 2.0.20 release verified"
+            echo
+            echo "- Source tag: `2b93e8900ef6e184e3558c37f43951e370a8dd3c`"
+            echo "- Original successful build: [#48543428120](https://github.com/$GITHUB_REPOSITORY/actions/runs/48543428120)"
+            echo "- Windows/Linux/fresh-build outputs are byte-identical."
+            echo "- Release assets main.js, styles.css, and manifest.json match the original build SHA-256."
+          } >> "$GITHUB_STEP_SUMMARY"
