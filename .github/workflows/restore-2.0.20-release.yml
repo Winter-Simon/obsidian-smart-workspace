@@ -204,7 +204,7 @@ jobs:
           {
             echo "## Smart WorkSpace 2.0.20 release verified"
             echo
-            echo "- Source tag: `2b93e8900ef6e184e3558c37f43951e370a8dd3c`"
+            echo "- Source tag SHA: 2b93e8900ef6e184e3558c37f43951e370a8dd3c"
             echo "- Original successful build: [#48543428120](https://github.com/$GITHUB_REPOSITORY/actions/runs/48543428120)"
             echo "- Windows/Linux/fresh-build outputs are byte-identical."
             echo "- Release assets main.js, styles.css, and manifest.json match the original build SHA-256."
