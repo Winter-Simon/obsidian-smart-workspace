@@ -68,8 +68,19 @@ jobs:
           PREVIEW: ${{ vars.OBSIDIAN_PREVIEW_RESULT }}
         run: |
           set -euo pipefail
-          jq -en --argjson preview "$PREVIEW" --arg sha "$(git rev-parse HEAD)" \
-            '$preview == {sha: $sha, errors: 0, warnings: 0}'
+          sha="$(git rev-parse HEAD)"
+          preview_sha="$(jq -r '.sha // empty' <<<"$PREVIEW")"
+          errors="$(jq -r '.errors // "missing"' <<<"$PREVIEW")"
+          warnings="$(jq -r '.warnings // "missing"' <<<"$PREVIEW")"
+          if [[ "$preview_sha" != "$sha" ]]; then
+            echo "::error::Obsidian preview SHA mismatch: expected $sha, got ${preview_sha:-<missing>}."
+            exit 1
+          fi
+          if [[ "$errors" != "0" || "$warnings" != "0" ]]; then
+            echo "::error::Obsidian preview is not clean: errors=$errors warnings=$warnings."
+            exit 1
+          fi
+          echo "Obsidian preview verified for $sha."
       - uses: actions/download-artifact@v4
         with:
           name: plugin-Linux
@@ -98,6 +109,25 @@ jobs:
       contents: write
       actions: read
     steps:
+      - name: Require a clean Obsidian preview for the exact 2.0.20 tag
+        env:
+          PREVIEW: ${{ vars.OBSIDIAN_PREVIEW_RESULT }}
+        run: |
+          set -euo pipefail
+          tag_sha=2b93e8900ef6e184e3558c37f43951e370a8dd3c
+          preview_sha="$(jq -r '.sha // empty' <<<"$PREVIEW")"
+          errors="$(jq -r '.errors // "missing"' <<<"$PREVIEW")"
+          warnings="$(jq -r '.warnings // "missing"' <<<"$PREVIEW")"
+          if [[ "$preview_sha" != "$tag_sha" ]]; then
+            echo "::error::2.0.20 preview SHA mismatch: expected $tag_sha, got ${preview_sha:-<missing>}."
+            exit 1
+          fi
+          if [[ "$errors" != "0" || "$warnings" != "0" ]]; then
+            echo "::error::2.0.20 Obsidian preview is not clean: errors=$errors warnings=$warnings."
+            exit 1
+          fi
+          echo "Clean Obsidian preview verified for 2.0.20 ($tag_sha)."
+
       - name: Verify the exact 2.0.20 tag and its successful original CI build
         env:
           GH_TOKEN: ${{ github.token }}
