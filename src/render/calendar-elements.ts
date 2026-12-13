@@ -1,4 +1,4 @@
-import { uiDate } from "../i18n/language";
+import { uiDate, uiLanguage } from "../i18n/language";
 import { t } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import { iconButton } from "./shared";
@@ -22,7 +22,7 @@ export function createCalendarOverviewElements(parent: HTMLElement) {
   const weekdays = root.createDiv("sws-calendar-overview-weekdays");
   for (let index = 0; index < 7; index++) {
     const date = new Date(Date.UTC(2024, 0, 1 + index));
-    weekdays.createSpan({ text: uiDate(date, { weekday: "short", timeZone: "UTC" }), cls: index >= 5 ? "is-weekend" : "" });
+    weekdays.createSpan({ text: uiDate(date, { weekday: uiLanguage() === "zh-CN" ? "narrow" : "short", timeZone: "UTC" }), cls: index >= 5 ? "is-weekend" : "" });
   }
   const viewport = root.createDiv({ cls: "sws-calendar-week-scroll", attr: { tabindex: "0", role: "region", "aria-label": t("calendar.scroll") } });
   const grid = viewport.createDiv("sws-calendar-overview-grid"); return { root, weekdays, viewport, grid };

@@ -12,7 +12,7 @@ import { habitStatistics, normalizeHabitRule, projectHabitCell, canEditHabitCell
 import type { HabitDraft, HabitStore } from './store';
 import { habitLiquidPath } from './liquid-progress';
 import { t } from '../i18n/messages';
-import { uiDate } from '../i18n/language';
+import { uiDate, uiLanguage } from '../i18n/language';
 
 const icons = ['sprout', 'book-open', 'dumbbell', 'moon', 'droplet', 'languages', 'footprints', 'heart', 'pen-line', 'repeat'];
 const dayLabel = (date: string) => date.slice(5).replace('-', '/');
@@ -127,7 +127,7 @@ export class HabitDashboardPage {
     header.createDiv({cls:'sws-hb-name-heading',text:t('habits.nameHeading')});
     for (const date of days) {
       const day = header.createDiv('sws-hb-day'+(date===today?' is-today':''));
-      day.createSpan({text:uiDate(new Date(dateOnlyOrdinal(date)*86400000),{weekday:'short',timeZone:'UTC'})});
+      day.createSpan({text:uiDate(new Date(dateOnlyOrdinal(date)*86400000),{weekday:uiLanguage() === 'zh-CN' ? 'narrow' : 'short',timeZone:'UTC'})});
       day.createEl('strong',{text:date.slice(-2).replace(/^0/,'')});
       day.title=date;
     }

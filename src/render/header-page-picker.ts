@@ -27,49 +27,99 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   tools.append(context);
   const actions = header.querySelector<HTMLElement>('.sws-header-actions')!;
   const brand = header.querySelector<HTMLElement>('.smart-homepage-identity')!;
+  const wordmark = brand.querySelector<HTMLElement>('.sws-app-wordmark');
+  const brandTitle = brand.querySelector<HTMLElement>('.sws-app-header-title');
+  let pickerShift = 0;
+  function setLength(element: HTMLElement, property: string, length: number) {
+    const value = length + 'px';
+    if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value);
+  }
   function closeTools() {
     tools.classList.remove('is-open');
     tools.style.removeProperty('left');
-    tools.style.removeProperty('top');
+    tools.style.removeProperty('max-width');
     more.setAttribute('aria-expanded', 'false');
     tools.inert = group.classList.contains('is-tools-folded');
   }
   function positionTools() {
-    const bounds = more.getBoundingClientRect();
-    const viewport = doc.documentElement.clientWidth;
-    tools.style.left = Math.max(6, Math.min(bounds.left, viewport - tools.getBoundingClientRect().width - 6)) + 'px';
-    tools.style.top = bounds.bottom + 3 + 'px';
+    const pane = header.getBoundingClientRect();
+    const left = Math.max(0, pane.left) + 6;
+    const right = Math.min(doc.documentElement.clientWidth, pane.right) - 6;
+    const scale = header.offsetWidth ? pane.width / header.offsetWidth : 1;
+    tools.style.maxWidth = Math.max(0, (right - left) / scale) + 'px';
+    const anchor = more.getBoundingClientRect().left;
+    const panelLeft = Math.max(left, Math.min(anchor, right - tools.getBoundingClientRect().width));
+    tools.style.left = (panelLeft - group.getBoundingClientRect().left) / scale + 'px';
   }
   function fitTools() {
-    if (tools.classList.contains('is-open')) { positionTools(); return; }
-    // Measure the leading controls in their original toolbar. Keeping the nodes in
-    // place preserves their event handlers, focus and popup anchors across routes.
+    const wasOpen = tools.classList.contains('is-open');
+    // Measure the original single-row toolbar even while its popover is open.
+    if (wasOpen) tools.classList.remove('is-open');
     const leading = context.querySelector<HTMLElement>(
       '.sws-project-v3-unified-header > .sws-project-v3-identity, .sws-header-calendar-navigation, .sws-sr-switch:first-child, .sws-hb-nav, .sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle');
-    const picker = trigger.getBoundingClientRect();
-    const masthead = brand.querySelector('.sws-masthead-brand')?.getBoundingClientRect();
-    const brandEnd = Math.min(brand.getBoundingClientRect().right, masthead?.right ?? 0);
-    const projectTitle = context.querySelector<HTMLElement>('.sws-project-title-stack');
-    if (leading?.contains(projectTitle ?? null) && projectTitle) {
-      const reserved = leading.getBoundingClientRect().right - context.getBoundingClientRect().left
-        - projectTitle.getBoundingClientRect().width;
-      const limit = Math.max(80, Math.floor(picker.left - brandEnd - reserved - 12)) + 'px';
-      if (context.style.getPropertyValue('--sws-project-title-limit') !== limit)
-        context.style.setProperty('--sws-project-title-limit', limit);
+    const slot = group.getBoundingClientRect();
+    const picker = pill.getBoundingClientRect();
+    const scale = group.offsetWidth ? slot.width / group.offsetWidth : 1;
+    if (!scale || !slot.width) {
+      if (wasOpen) tools.classList.add('is-open');
+      return;
     }
-    const rect = context.getBoundingClientRect();
-    const lead = leading?.getBoundingClientRect();
-    const start = lead ? picker.left - 6 - (lead.right - rect.left) : picker.right + 6;
-    const offset = (start - picker.left) + 'px';
-    const folded = rect.width > 0 &&
-      (start < brandEnd + 4 || start + rect.width > actions.getBoundingClientRect().left - 4);
-    if (group.style.getPropertyValue('--sws-tools-offset') !== offset) group.style.setProperty('--sws-tools-offset', offset);
+    const gap = 6 * scale;
+    const edgeGap = 4 * scale;
+    setLength(group, '--sws-tools-gap', (picker.width + 2 * gap) / scale);
+    setLength(group, '--sws-toggle-offset', (picker.right + gap - slot.left) / scale);
+
+    const brandStart = brand.getBoundingClientRect().left;
+    const textEnd = Math.max(brandStart, wordmark?.getBoundingClientRect().right ?? brandStart,
+      brandTitle?.getBoundingClientRect().right ?? brandStart);
+    const actionsStart = actions.getBoundingClientRect().left;
+    const available = actionsStart - textEnd - 2 * edgeGap;
+    const measure = () => {
+      const rect = context.getBoundingClientRect();
+      const lead = leading?.getBoundingClientRect();
+      const before = lead?.width ? lead.right - rect.left + gap : -picker.width - gap;
+      return { before, after: rect.width ? Math.max(picker.width, rect.width - before) : picker.width };
+    };
+
+    context.style.removeProperty('--sws-project-title-limit');
+    let { before, after } = measure();
+    const projectTitle = context.querySelector<HTMLElement>('.sws-project-title-stack');
+    if (projectTitle && before + after > available) {
+      const titleWidth = projectTitle.getBoundingClientRect().width / scale;
+      const limit = Math.max(80, Math.floor(titleWidth - (before + after - available) / scale));
+      if (limit < titleWidth) {
+        setLength(context, '--sws-project-title-limit', limit);
+        ({ before, after } = measure());
+      }
+    }
+
+    const folded = context.getBoundingClientRect().width > 0 && Math.max(0, before) + after > available;
+    const rowBefore = folded ? 0 : Math.max(0, before);
+    const rowAfter = folded ? picker.width + gap + 28 * scale : after;
+    const center = picker.left - pickerShift * scale;
+    brand.style.removeProperty('--sws-brand-width');
+    const min = brand.getBoundingClientRect().right + edgeGap + rowBefore;
+    const max = actionsStart - edgeGap - rowAfter;
+    const pickerLeft = Math.min(Math.max(center, min), max);
+    pickerShift = (pickerLeft - center) / scale;
+    setLength(group, '--sws-picker-shift', pickerShift);
+    setLength(group, '--sws-tools-offset', (picker.left - before - slot.left) / scale);
+    setLength(brand, '--sws-brand-width', Math.max(0, (pickerLeft - rowBefore - edgeGap - brandStart) / scale));
     group.classList.toggle('is-tools-folded', folded);
     more.hidden = !folded;
-    tools.inert = folded;
+    if (wasOpen && folded) {
+      tools.classList.add('is-open');
+      positionTools();
+    } else {
+      const restoreFocus = wasOpen && tools.contains(doc.activeElement);
+      closeTools();
+      if (restoreFocus) trigger.focus();
+    }
   }
   const observer = new ResizeObserver(fitTools);
-  for (const element of [header, context, actions, trigger, brand]) observer.observe(element);
+  for (const element of [header, context, actions, pill, brand]) observer.observe(element);
+  if (wordmark) observer.observe(wordmark);
+  if (brandTitle) observer.observe(brandTitle);
   function syncContext() {
     context.classList.toggle('sws-empty-tools', !context.querySelector(':scope > :not(.sws-page-context-glyph,.sws-page-context-title):not(:empty)'));
     context.classList.toggle('sws-project-heading', !!context.querySelector(':scope > .sws-project-masthead-identity'));
@@ -111,6 +161,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     setIcon(glyph, page.icon);
     const label = workspacePageLabel(page.id, page.label);
     name.textContent = label;
+    fitTools();
     trigger.setAttribute('aria-label', t('navigation.switchPage', { page: label }));
   }
   // Obsidian dismisses an outside menu on mousedown, before the button's click.
@@ -145,6 +196,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     header.classList.remove('sws-has-page-picker');
     context.classList.remove('sws-empty-tools', 'sws-project-heading');
     context.style.removeProperty('--sws-project-title-limit');
+    brand.style.removeProperty('--sws-brand-width');
     header.insertBefore(context, group); group.remove();
   } };
 }

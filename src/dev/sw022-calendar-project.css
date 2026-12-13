@@ -398,7 +398,7 @@
  width:100%; max-inline-size:100%; flex-wrap:wrap; justify-content:start;
 }
 .smart-homepage-root .is-project-header .sws-header-tool-slot.is-open .sws-project-title-stack {
- max-inline-size:min(360px, max(80px, calc(100vw - 100px)));
+ max-inline-size:360px;
 }
 .smart-homepage-root .is-project-header .sws-project-v4-tabs {flex:none;width:auto;}
 .smart-homepage-root .is-project-header .sws-project-segmented-tabs.sws-workspace-tabs {display:inline-flex;flex-wrap:nowrap;align-items:center;gap:2px;width:auto;margin:0;padding:0;border:0;background:transparent;box-shadow:none;}
@@ -411,13 +411,13 @@
 .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab:is(.is-active,[aria-selected="true"]) {color:var(--interactive-accent);background:color-mix(in srgb,var(--interactive-accent) 10%,var(--background-primary));font-weight:650;}
 .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab:hover:not(.is-active) {background:var(--background-modifier-hover);color:var(--text-normal);}
 @container smart-homepage-page (max-width:940px) {
- .smart-homepage-root .is-project-header .sws-homepage-inline-brand {display:none;}
+ .smart-homepage-root .is-project-header:not(.sws-has-page-picker) .sws-homepage-inline-brand {display:none;}
  .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab {min-width:36px;padding-inline:5px;}
  .smart-homepage-root .is-project-header .sws-page-context[data-sw022-project-context] {justify-content:start;overflow-x:auto;scrollbar-width:none;}
  .smart-homepage-root .is-project-header .sws-project-v3-unified-header {flex:none;width:max-content;max-width:none;justify-content:start;}
 }
 @media (max-width:720px) {
- .smart-homepage-root .is-project-header .sws-homepage-inline-brand {display:none;}
+ .smart-homepage-root .is-project-header:not(.sws-has-page-picker) .sws-homepage-inline-brand {display:none;}
  .smart-homepage-root .is-project-header .sws-page-context[data-sw022-project-context] {justify-content:start;overflow-x:auto;scrollbar-width:none;}
  .smart-homepage-root .is-project-header .sws-project-v3-unified-header {flex:none;width:max-content;max-width:none;justify-content:start;}
  .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab {min-width:36px;padding-inline:5px;}
