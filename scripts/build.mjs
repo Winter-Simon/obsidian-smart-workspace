@@ -56,3 +56,7 @@ const notices = await bundledLicenses([main]);
 await writeFile(join(output, 'THIRD-PARTY-NOTICES.txt'), notices);
 const license = await readText('LICENSE');
 await writeFile(join(output, 'main.js'), '\n/*!\n' + (license + '\n' + notices).replaceAll('*/', '* /') + '\n*/\n', { flag: 'a' });
+// Also expose the production plugin files at the repository root for public review tools.
+for (const file of ['main.js', 'styles.css']) {
+  await copyFile(join(output, file), file);
+}
