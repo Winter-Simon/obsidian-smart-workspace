@@ -1,15 +1,21 @@
 import { normalizeDiaryFolder } from './diary-folder';
 
-export async function readObsidianDiaryFolder(
-  adapter: { exists(path: string): Promise<boolean>; read(path: string): Promise<string> },
-  configDir: string,
-  requireSavedConfiguration = false,
-): Promise<string | undefined> {
+type ConfigReader = { exists(path: string): Promise<boolean>; read(path: string): Promise<string> };
+export async function readObsidianDiaryConfig(adapter: ConfigReader, configDir: string): Promise<{ folder?: string; format?: string }> {
   const path = `${configDir}/daily-notes.json`;
-  if (!await adapter.exists(path)) return requireSavedConfiguration ? undefined : '';
+  if (!await adapter.exists(path)) return {};
   const config: unknown = JSON.parse(await adapter.read(path));
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid daily notes configuration');
   const folder = (config as { folder?: unknown }).folder;
-  if (folder === undefined) return '';
-  return normalizeDiaryFolder(folder);
+  const format = (config as { format?: unknown }).format;
+  if (format != null && typeof format !== 'string') throw new Error('Invalid daily notes format');
+  return { folder: folder === undefined ? '' : normalizeDiaryFolder(folder), format: typeof format === 'string' ? format : undefined };
+}
+export async function readObsidianDiaryFolder(
+  adapter: ConfigReader,
+  configDir: string,
+  requireSavedConfiguration = false,
+): Promise<string | undefined> {
+  const config = await readObsidianDiaryConfig(adapter, configDir);
+  return !requireSavedConfiguration && !('folder' in config) ? '' : config.folder;
 }

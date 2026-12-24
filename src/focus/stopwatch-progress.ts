@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 /** The orb ring measures a task's explicit time goal, or a clearly labelled reference interval.
  * It never ends or completes a stopwatch session by itself.
  * The ten-minute history stamps remain independent of this display. */
@@ -19,11 +20,10 @@ export function stopwatchOrbProgress(
   if (explicitTodoGoalMinutes != null && Number.isFinite(goal) && goal > 0) {
     const rawPercent = seconds / (goal * 60) * 100;
     const percent = Math.min(100, rawPercent);
-    const label = `待办目标 ${goal} 分钟`;
     return {
       percent, kind: "goal", minutes: goal, completedReferences: 0,
-      detail: `目标${goal}分 · ${Math.round(percent)}%`,
-      hint: `${label} · 已用 ${Math.floor(seconds / 60)} 分钟 · ${Math.round(rawPercent)}%（只显示进度，不自动完成）`
+      detail: t('focus.goalDetail', { minutes: goal, percent: Math.round(percent) }),
+      hint: t('focus.goalHint', { minutes: goal, elapsed: Math.floor(seconds / 60), percent: Math.round(rawPercent) })
     };
   }
   const reference = Number.isFinite(referenceMinutes) && referenceMinutes > 0
@@ -36,7 +36,7 @@ export function stopwatchOrbProgress(
   const segmentNumber = offset === 0 && completed > 0 ? completed : completed + 1;
   return {
     percent, kind: "reference", minutes: reference, completedReferences: completed,
-    detail: completed > 0 ? `参考${reference}分 · 已满${completed}段` : `参考${reference}分 · 第1段`,
-    hint: `本次专注 · 参考每 ${reference} 分钟一段 · 已完成 ${completed} 段 · 第 ${segmentNumber} 段进度 ${Math.round(percent)}%（正向计时不断开）`
+    detail: t(completed > 0 ? 'focus.referenceDone' : 'focus.referenceFirst', { minutes: reference, count: completed }),
+    hint: t('focus.referenceHint', { minutes: reference, done: completed, segment: segmentNumber, percent: Math.round(percent) })
   };
 }

@@ -507,6 +507,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
       Object.assign(settings, patch);
       calendar?.applyDisplay(patch);
     },
+    updateKeyEvents(date: string, titles: string[]) { calendar?.updateKeyEvents(date, titles); },
     async refreshDiarySources() {
     calendar?.dispose();
     calendar = undefined;

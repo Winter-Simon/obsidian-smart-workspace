@@ -1,7 +1,6 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { mountReminderScheduleFields } from './reminder-schedule-fields';
-import { openReminderEditorDialog } from './reminder-editor-dialog';
 import { isFutureTodoReminder, nextWholeHourReminder, reminderDraftFromValue, serializeReminderDraft } from '../data/todo-reminder';
 import { t } from '../i18n/messages';
 
@@ -41,6 +40,22 @@ export interface TodoReminderDialogOptions {
 export interface TodoDialogHandle { close(): void }
 
 const styles = `
+.sws-v1-create-dialog .sws-calendar-create-line { display:flex; align-items:flex-end; gap:8px }
+.sws-calendar-create-line > label { flex:1; min-width:0 }
+.sws-v1-create-dialog .sws-calendar-create-line > button {
+  display:grid; place-items:center; flex:0 0 34px; height:34px; margin:0 0 2px;
+  padding:0; border:0; border-radius:7px; background:transparent; color:var(--text-muted); box-shadow:none;
+}
+.sws-calendar-create-line > button svg { width:17px; height:17px }
+.sws-v1-create-dialog .sws-calendar-create-line > button:is(:hover,[aria-expanded=true]) {
+  color:var(--interactive-accent); background:color-mix(in srgb,var(--interactive-accent) 9%,transparent);
+}
+.sws-v1-create-dialog .sws-reminder-schedule-fields[hidden] { display:none }
+.sws-v1-create-dialog .sws-reminder-schedule-fields:not([hidden]) { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:10px }
+@media (prefers-reduced-motion:no-preference) {
+  .sws-v1-create-dialog .sws-calendar-create-line + .sws-reminder-schedule-fields:not([hidden]) { animation:sws-reminder-open 140ms ease-out }
+  @keyframes sws-reminder-open { from {opacity:0; transform:translateY(-5px)} }
+}
 .sws-v1-create-reminder > summary { display:flex; align-items:center; gap:8px; min-height:32px; padding:4px 8px; border-radius:7px; list-style:none; color:var(--text-muted); cursor:pointer }
 .sws-v1-create-reminder > summary::-webkit-details-marker { display:none }
 .sws-v1-create-reminder > summary:hover,.sws-v1-create-reminder[open] > summary { background:var(--background-modifier-hover); color:var(--text-normal) }
@@ -105,79 +120,44 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
   const now = options.now ?? (() => new Date());
   const ui = mountDialog(options.anchor, t('create.heading', { date: options.date }));
   const title = field(ui.doc, ui.body, t('create.taskName'), 'text'); title.required = true; title.maxLength = 240;
+  const fields = createDetachedEl(ui.doc, 'div');
+  fields.className = 'sws-reminder-schedule-fields';
+  let reminderEnabled: () => boolean;
   if (options.sharedReminderEditor) {
+    const line = createDetachedEl(ui.doc, 'div');
+    line.className = 'sws-calendar-create-line';
     const trigger = createDetachedEl(ui.doc, 'button');
     trigger.type = 'button';
     trigger.className = 'sws-p3-reminder-shortcut';
-    trigger.setAttribute('aria-label', t('create.reminder'));
-    trigger.textContent = t('create.setReminder');
-    ui.body.append(trigger, ui.error);
-    let reminderAt = '';
-    let reminderDialog: ReturnType<typeof openReminderEditorDialog> | null = null;
-    const setReminder = (value: string) => {
-      reminderAt = value;
-      trigger.textContent = value ? value.replace(' ', ' · ') : t('create.setReminder');
-      trigger.classList.toggle('has-reminder', Boolean(value));
+    setIcon(trigger, 'bell');
+    line.append(title.parentElement!, trigger);
+    ui.body.append(line, fields);
+    const showFields = (show: boolean) => {
+      const top = ui.dialog.getBoundingClientRect().top;
+      fields.hidden = !show;
+      trigger.setAttribute('aria-expanded', String(show));
+      trigger.title = t(show ? 'create.clearReminder' : 'create.reminder');
+      trigger.setAttribute('aria-label', trigger.title);
+      // Keep the title still as the two fields unfold, unless the footer would clip.
+      ui.dialog.style.marginTop = show ? Math.max(0, Math.min(top,
+        ui.doc.documentElement.clientHeight - ui.dialog.offsetHeight - 12)) + 'px' : '';
       ui.error.textContent = '';
     };
-    trigger.addEventListener('click', () => {
-      if (reminderDialog) return;
-      reminderDialog = openReminderEditorDialog(trigger, (content, footer, close) => {
-        const section = createDetachedEl(ui.doc, 'div');
-        section.className = 'sws-p3-reminder sws-p3-reminder-task';
-        const heading = createDetachedEl(ui.doc, 'h3'); heading.textContent = t('create.reminder');
-        const body = createDetachedEl(ui.doc, 'div'); body.className = 'sws-p3-reminder-body';
-        const grid = createDetachedEl(ui.doc, 'div'); grid.className = 'sws-p3-reminder-schedule-grid';
-        const error = createDetachedEl(ui.doc, 'p');
-        error.className = 'sws-p3-reminder-error'; error.setAttribute('role', 'alert');
-        body.append(grid, error); section.append(heading, body); content.prepend(section);
-        const initial = reminderDraftFromValue(reminderAt) ?? nextWholeHourReminder(now());
-        let date: string | null = initial.date;
-        const schedule = mountReminderScheduleFields(grid, { date: () => date, onDate: value => { date = value; }, time: initial.time, now });
-        const action = (label: string, handler: () => void) => {
-          const control = createDetachedEl(ui.doc, 'button');
-          control.type = 'button'; control.textContent = label; control.addEventListener('click', handler);
-          return control;
-        };
-        if (reminderAt) footer.prepend(action(t('create.clearReminder'), () => { setReminder(''); close(); }));
-        const save = action(t('create.saveReminder'), () => {
-          const result = date && serializeReminderDraft({ date, time: schedule.time.value });
-          if (!result || !isFutureTodoReminder(result, now())) {
-            error.textContent = !result ? t('create.invalidReminder') : schedule.time.disabled
-              ? t('create.futureReminder') : t('create.pastReminder');
-            (!result || schedule.time.disabled ? schedule.date : schedule.time).focus();
-            return;
-          }
-          setReminder(result); close();
-        });
-        save.className = 'mod-cta'; footer.append(save);
-        return () => { schedule.dispose(); reminderDialog = null; };
-      });
-    });
-    ui.ownFields(() => reminderDialog?.close(false));
-    ui.body.addEventListener('submit', event => {
-      event.preventDefault();
-      const name = title.value.trim();
-      if (!name) { ui.error.textContent = t('create.enterTask'); title.focus(); return; }
-      if (reminderAt && !isFutureTodoReminder(reminderAt, now())) {
-        ui.error.textContent = t('create.pastReminder'); trigger.focus(); return;
-      }
-      void ui.commit(() => options.onSubmit({ title: name, reminderAt }), title);
-    });
-    title.focus({ preventScroll: true });
-    return { close: ui.close };
+    showFields(false);
+    trigger.addEventListener('click', () => showFields(fields.hidden));
+    reminderEnabled = () => !fields.hidden;
+  } else {
+    const disclosure = createDetachedEl(ui.doc, 'details');
+    disclosure.className = 'sws-v1-create-reminder';
+    const reminderRow = createDetachedEl(ui.doc, 'summary');
+    reminderRow.addEventListener('click', event => { if (ui.body.hasAttribute('aria-busy')) event.preventDefault(); });
+    const bell = createDetachedEl(ui.doc, 'span');
+    bell.setAttribute('aria-hidden', 'true');
+    setIcon(bell, 'bell');
+    reminderRow.append(bell, t('create.setReminder'));
+    disclosure.append(reminderRow, fields); ui.body.append(disclosure);
+    reminderEnabled = () => disclosure.open;
   }
-  const disclosure = createDetachedEl(ui.doc, 'details');
-  disclosure.className = 'sws-v1-create-reminder';
-  const reminderRow = createDetachedEl(ui.doc, 'summary');
-  reminderRow.addEventListener('click', event => { if (ui.body.hasAttribute('aria-busy')) event.preventDefault(); });
-  const bell = createDetachedEl(ui.doc, 'span');
-  bell.setAttribute('aria-hidden', 'true');
-  setIcon(bell, 'bell');
-  reminderRow.append(bell, t('create.setReminder'));
-  const fields = createDetachedEl(ui.doc, 'div');
-  fields.className = 'sws-reminder-schedule-fields';
-  disclosure.append(reminderRow, fields); ui.body.append(disclosure);
   const initial = nextWholeHourReminder(now());
   let pickedDate: string | null = initial.date;
   const reminder = mountReminderScheduleFields(fields, { date: () => pickedDate, onDate: value => { pickedDate = value; }, time: initial.time, now });
@@ -185,7 +165,7 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
   ui.body.append(ui.error);
   ui.body.addEventListener('submit', event => {
     event.preventDefault();
-    const name = title.value.trim(), reminderAt = disclosure.open
+    const name = title.value.trim(), reminderAt = reminderEnabled()
       ? pickedDate && serializeReminderDraft({ date: pickedDate, time: reminder.time.value }) : '';
     if (!name) { ui.error.textContent = t('create.enterTask'); title.focus(); return; }
     if (reminderAt === null) { ui.error.textContent = t('create.invalidDate'); reminder.date.focus(); return; }

@@ -85,11 +85,11 @@ export class FocusStartModal extends Modal {
         const label = timingFields.createDiv("sws-focus-timing-field");
         label.createSpan({ text: field.label });
         const value = label.createSpan("sws-focus-timing-value sws-focus-stepper");
-        const decrement = value.createEl("button", { text: "−", cls: "sws-focus-stepper-button", attr: { type: "button", "aria-label": `${field.label}减少` } });
+        const decrement = value.createEl("button", { text: "−", cls: "sws-focus-stepper-button", attr: { type: "button", "aria-label": t('focus.decrease', { field: field.label }) } });
         const input = value.createEl("input", { type: "number", attr: { min: "1", max: String(field.max ?? 360), step: "1", "aria-label": field.label } });
         input.value = String(this.plan[field.key]);
         input.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
-        const increment = value.createEl("button", { text: "+", cls: "sws-focus-stepper-button", attr: { type: "button", "aria-label": `${field.label}增加` } });
+        const increment = value.createEl("button", { text: "+", cls: "sws-focus-stepper-button", attr: { type: "button", "aria-label": t('focus.increase', { field: field.label }) } });
         if (field.unit) value.createSpan({ text: field.unit, cls: "sws-focus-stepper-unit" });
         const commit = (candidate: number) => {
           const next = Math.max(1, Math.min(field.max ?? 360, Math.round(candidate) || 1));
@@ -168,7 +168,7 @@ export class FocusStartModal extends Modal {
     const updateTrigger = () => {
       const match = choices.find(choice => choice.id === currentId());
       const ambiguous = this.source.projectId && !this.source.metricId && focusProjectMetricOptions(groups, this.source.projectId).length > 1;
-      triggerText.setText(match?.title ?? (ambiguous ? "请选择累计指标" : focusSourceContext(this.source)));
+      triggerText.setText(match?.title ?? (ambiguous ? t('focus.chooseMetric') : focusSourceContext(this.source)));
     };
     const titleFor = (choice: FocusTargetChoice) =>
       choice.source.kind === "project" && choice.source.metricId && choice.title.includes(" · ")
@@ -215,34 +215,34 @@ export class FocusStartModal extends Modal {
         const group = projects.find(item => item.projectId === detail);
         if (group) {
           const back = results.createEl("button", { text: "‹  " + group.title, cls: "sws-focus-picker-back",
-            attr: { type: "button", "aria-label": "返回项目列表" } });
+            attr: { type: "button", "aria-label": t('focus.backToProjects') } });
           back.addEventListener("click", () => { detail = null; render(); search.focus(); });
-          group.choices.forEach(choice => option(choice.id, titleFor(choice), choice.meta ?? "计入此指标"));
+          group.choices.forEach(choice => option(choice.id, titleFor(choice), choice.meta ?? t('focus.trackMetric')));
         }
       } else if (query) {
         choices.filter(choice => focusPickerMatches(query, choice.title, choice.meta, choice.source.projectNameSnapshot, choice.subject))
           .forEach(choice => option(choice.id, choice.title, choice.meta ?? ""));
       } else if (tab === "recent" || tab === "today") {
-        option("free", "自由专注", "不关联项目或待办");
+        option("free", t('focus.noAssociation'), t('focus.unlinkedHint'));
         (tab === "recent" ? recent : groups.todos).forEach(choice => option(choice.id, choice.title, choice.meta ?? ""));
       } else {
-        option("free", "自由专注", "不关联项目或待办");
+        option("free", t('focus.noAssociation'), t('focus.unlinkedHint'));
         projects.forEach(group => {
           if (group.choices.length === 1) {
             const choice = group.choices[0];
-            option(choice.id, group.title, choice.source.metricId ? "累计 · " + titleFor(choice) : "");
+            option(choice.id, group.title, choice.source.metricId ? t('focus.accrue') + ' · ' + titleFor(choice) : "");
           } else {
             const button = results.createEl("button", { cls: "sws-focus-source-option sws-focus-picker-project",
-              attr: { type: "button", "aria-label": group.title + "，选择累计指标" } });
+              attr: { type: "button", "aria-label": group.title + ' · ' + t('focus.chooseMetric') } });
             const copy = button.createSpan("sws-focus-source-option-copy");
             copy.createSpan({ text: group.title, cls: "sws-focus-source-option-title" });
-            copy.createSpan({ text: group.choices.length + " 个时间指标", cls: "sws-focus-source-option-meta" });
+            copy.createSpan({ text: t('focus.metricCount', { count: group.choices.length }), cls: "sws-focus-source-option-meta" });
             setIcon(button.createSpan({ cls: "sws-focus-picker-chevron", attr: { "aria-hidden": "true" } }), "chevron-right");
             button.addEventListener("click", () => { detail = group.projectId; render(); search.focus(); });
           }
         });
       }
-      if (!results.childElementCount) results.createDiv({ text: query ? "没有匹配的项目或待办" : "暂无记录", cls: "sws-focus-picker-empty" });
+      if (!results.childElementCount) results.createDiv({ text: t(query ? 'focus.noMatches' : 'focus.noResults'), cls: "sws-focus-picker-empty" });
       results.scrollTop = 0;
     };
     tabButtons.forEach(item => item.button.addEventListener("click", () => {
@@ -278,14 +278,14 @@ export class FocusStartModal extends Modal {
   }
   private async submit(button: HTMLButtonElement): Promise<void> {
     if (this.submitting) return;
-    if (!this.subject.trim()) { new Notice("请输入本次专注事项。"); return; }
+    if (!this.subject.trim()) { new Notice(t('focus.enterTask')); return; }
     if (this.source.projectId && !this.source.metricId) {
       const candidates = focusProjectMetricOptions(this.targets ?? { projects: [], todos: [] }, this.source.projectId);
-      if (candidates.length > 1) { new Notice("请选择本次专注要累计的项目时间指标。"); return; }
+      if (candidates.length > 1) { new Notice(t('focus.metricRequired')); return; }
     }
     this.submitting = true; button.disabled = true;
     try { await this.onSubmit({ subject: this.subject.trim(), source: structuredClone(this.source), plan: { ...this.plan, mode: this.mode } }); this.close(); }
-    catch (error) { new Notice(error instanceof Error ? error.message : "无法开始专注。"); button.disabled = false; this.submitting = false; }
+    catch (error) { new Notice(error instanceof Error ? error.message : t('focus.startFailed')); button.disabled = false; this.submitting = false; }
   }
   onClose(): void { this.sourcePickerCleanup?.(); this.sourcePickerCleanup = undefined; this.modalEl.removeClass("sws-focus-launch-modal"); this.contentEl.empty(); }
 }
@@ -307,25 +307,38 @@ function matchingFocusTargetId(choices: FocusTargetChoice[], source: FocusSource
 }
 
 function focusSourceContext(source: FocusSource): string {
-  if (source.kind === "todo") return source.projectNameSnapshot ? "今日待办 · " + source.projectNameSnapshot : "今日待办";
-  if (source.kind === "weekly-focus") return source.projectNameSnapshot ? "本周推进 · " + source.projectNameSnapshot : "本周推进";
-  if (source.kind === "project") return source.projectNameSnapshot ? "项目 · " + source.projectNameSnapshot : "项目";
-  return "自由专注";
+  if (source.kind === 'free') return t('focus.noAssociation');
+  const label = t(source.kind === 'todo' ? 'focus.todayTasks' : source.kind === 'weekly-focus' ? 'focus.weeklySource' : 'focus.projectSource');
+  return [label, source.projectNameSnapshot].filter(Boolean).join(' · ');
 }
 
 /** Explicit recovery choice prevents a sleep/crash gap becoming silent focus time. */
 export class FocusRecoveryModal extends Modal {
   constructor(app: Modal["app"], private onChoose: (choice: FocusRecoveryChoice) => Promise<void>, private onClosed: () => void = () => {}) { super(app); }
   onOpen(): void {
-    this.modalEl.addClass("sws-modal-surface");
-    this.contentEl.addClass("smart-workspace-modal", "sws-focus-recovery-modal");
-    this.contentEl.createEl("h2", { text: "恢复专注记录" });
-    this.contentEl.createDiv({ text: "检测到应用中断或电脑休眠。请选择如何处理这段间隔；不会自动计入专注。" });
-    const actions = this.contentEl.createDiv("smart-homepage-settings-modal-actions");
-    ([ ["count-gap", "继续计入"], ["pause-gap", "中断视为暂停"], ["end-at-heartbeat", "结束于上次活动"], ["discard", "放弃本次"] ] as Array<[FocusRecoveryChoice, string]>).forEach(([choice, label]) => {
-      const button = actions.createEl("button", { text: label, cls: choice === "discard" ? "mod-warning" : "" });
-      button.addEventListener("click", handleAsyncAction(async () => { actions.querySelectorAll("button").forEach((item) => item.disabled = true); try { await this.onChoose(choice); this.close(); } catch (error) { new Notice(error instanceof Error ? error.message : "恢复失败。"); actions.querySelectorAll("button").forEach((item) => item.disabled = false); } }));
-    });
+    this.modalEl.addClass('sws-modal-surface', 'sws-focus-prompt');
+    this.setTitle(t('focus.recoverTitle'));
+    this.contentEl.createEl('p', { cls: 'sws-focus-prompt-description', text: t('focus.recoverHint') });
+    const actions = this.contentEl.createDiv('sws-focus-prompt-choices');
+    const choices: [FocusRecoveryChoice, string, string][] = [
+      ['pause-gap', 'pause', t('focus.pauseGap')],
+      ['count-gap', 'timer', t('focus.countGap')],
+      ['end-at-heartbeat', 'square', t('focus.endAtLast')],
+      ['discard', 'trash-2', t('focus.discardSession')],
+    ];
+    for (const [choice, icon, label] of choices) {
+      const button = actions.createEl('button', { attr: { type: 'button', 'data-choice': choice } });
+      setIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
+      button.createSpan({ text: label });
+      button.addEventListener('click', handleAsyncAction(async () => {
+        actions.querySelectorAll('button').forEach(item => item.disabled = true);
+        try { await this.onChoose(choice); this.close(); }
+        catch (error) {
+          new Notice(error instanceof Error ? error.message : t('focus.recoverError'));
+          actions.querySelectorAll('button').forEach(item => item.disabled = false);
+        }
+      }));
+    }
   }
   onClose(): void { this.contentEl.empty(); this.onClosed(); }
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import type { ActiveFocusState, FocusPhase, FocusPhaseKind, FocusPlan, FocusSession } from "./types";
 import { closeSmartPhase, phasePauseIntervals } from "./smart-focus-clock";
 
@@ -39,15 +40,22 @@ export function effectiveSeconds(active: ActiveFocusState, now: number): number 
   return active.session.effectiveFocusSeconds + (active.phase?.kind === "focus" ? phaseSeconds(active.phase, active.recoveryRequired ? active.lastHeartbeatAt : now) : 0);
 }
 export function focusClock(active: ActiveFocusState, now: number): string {
+  if (active.recoveryRequired) return t('focus.recovering');
+  const clock = focusTimerDigits(active, now);
+  return clock && active.phase?.kind !== 'focus' ? t('focus.rest') + ' · ' + clock : clock;
+}
+
+/** A suspended session displays its last confirmed time, never the sleep interval. */
+export function focusTimerDigits(active: ActiveFocusState, now: number): string {
   const phase = active.phase;
-  if (active.recoveryRequired) return "需要恢复";
+  if (active.recoveryRequired) now = active.lastHeartbeatAt;
   if (!phase) return "";
   const elapsed = phaseSeconds(phase, now);
   // Keep stopwatch time cumulative when resuming focus after a voluntary break.
   const delta = phase.plannedSeconds === null && active.session.plan.mode === "stopwatch" ? effectiveSeconds(active, now) : phase.plannedSeconds === null ? elapsed : phase.plannedSeconds - elapsed;
   const seconds = Math.floor(Math.abs(delta));
   const clock = `${delta < 0 ? "+" : ""}${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  return `${phase.kind !== "focus" ? "休息 · " : ""}${clock}`;
+  return clock;
 }
 
 /** Allocate actual focus intervals, excluding each pause, across local midnight boundaries. */

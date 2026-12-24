@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 
@@ -116,31 +117,31 @@ export function createTodayInspectorChildRow(parent: HTMLElement, initial: Today
   const update = (state: TodayInspectorChildRowState): void => {
     row.classList.toggle('is-complete', state.completed);
     row.style.paddingInlineStart = state.depth === undefined ? '' : `${Math.max(0, state.depth - 1) * 11}px`;
-    toggle.setAttribute('aria-label', `${state.completed ? '重开' : '完成'}：${state.title}`);
-    toggle.title = `${state.completed ? '重开' : '完成'}：${state.title}`;
+    toggle.title = t(state.completed ? 'tasks.reopen' : 'tasks.complete', { task: state.title });
+    toggle.setAttribute('aria-label', toggle.title);
     toggle.setAttribute('aria-pressed', String(state.completed));
     toggle.disabled = state.canComplete === false;
     setIcon(toggle, state.completed ? 'check-circle' : 'circle');
 
     if (titleInput) {
       titleInput.classList.toggle('is-complete', state.completed);
-      titleInput.setAttribute('aria-label', `编辑子任务：${state.title}`);
+      titleInput.setAttribute('aria-label', t('tasks.editChild') + ' · ' + state.title);
       if (doc.activeElement !== titleInput && titleInput.dataset.dirty !== 'true') titleInput.value = state.title;
     } else if (titleText) {
       titleText.textContent = state.title;
       titleText.classList.toggle('is-complete', state.completed);
     }
 
-    moveUp.setAttribute('aria-label', `上移子任务：${state.title}`);
-    moveUp.title = `上移子任务：${state.title}`;
-    moveDown.setAttribute('aria-label', `下移子任务：${state.title}`);
-    moveDown.title = `下移子任务：${state.title}`;
+    moveUp.title = t('tasks.moveChildUp') + ' · ' + state.title;
+    moveUp.setAttribute('aria-label', moveUp.title);
+    moveDown.title = t('tasks.moveChildDown') + ' · ' + state.title;
+    moveDown.setAttribute('aria-label', moveDown.title);
     moveUp.hidden = state.canMove !== true;
     moveDown.hidden = state.canMove !== true;
     moveUp.disabled = state.moveUpDisabled === true;
     moveDown.disabled = state.moveDownDisabled === true;
-    remove.setAttribute('aria-label', `删除子任务：${state.title}`);
-    remove.title = `删除子任务：${state.title}`;
+    remove.title = t('tasks.deleteChild') + ' · ' + state.title;
+    remove.setAttribute('aria-label', remove.title);
     remove.hidden = state.canDelete !== true;
   };
 

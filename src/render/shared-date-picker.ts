@@ -4,6 +4,7 @@ import { uiDate } from '../i18n/language';
 /** Shared month picker: presentation only. The caller owns all Todo commands. */
 export interface SharedDatePickerOptions {
   anchor: HTMLElement;
+  popupParent?: HTMLElement;
   currentDate: string | null;
   minDate?: string;
   maxDate?: string;
@@ -16,7 +17,8 @@ export interface SharedDatePickerOptions {
   onConfirm(date: string | null): void;
 }
 export interface SharedDatePickerHandle {
-  close(): void;
+  readonly popup: HTMLElement;
+  close(restoreFocus?: boolean): void;
   dispose(): void;
 }
 
@@ -51,7 +53,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   const swAccent = win.getComputedStyle(anchor).getPropertyValue("--smart-accent").trim();
   if (swAccent) popup.style.setProperty("--interactive-accent", swAccent);
   popup.tabIndex = -1;
-  (anchor.closest('dialog[open]') ?? doc.body).append(popup);
+  (options.popupParent ?? anchor.closest('dialog[open]') ?? doc.body).append(popup);
   const makeButton = (parent: HTMLElement, text: string, label: string, onClick: () => void) => {
     const button = createDetachedEl(doc, 'button');
     button.type = 'button';
@@ -226,5 +228,5 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   win.addEventListener('resize', position);
   win.addEventListener('scroll', position, true);
   popup.focus({ preventScroll: true });
-  return { close, dispose };
+  return { popup, close, dispose };
 }

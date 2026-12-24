@@ -34,7 +34,7 @@ export interface ProjectCanonicalPanel {
   dispose(): void;
 }
 export type ProjectExecutionFocusOptions = Pick<TodoWorkspaceViewOptions,
-  'projects' | 'onFocus' | 'confirmedTodoFocus' | 'confirmedFocusSessions' | 'confirmedFocusHistory' | 'retryFocusHistory' | 'subscribeFocusHistory' | 'smartFocusSettings'> & { onFocusProject?: (projectId: string, metricId?: string) => void };
+  'projects' | 'noteActions' | 'onFocus' | 'confirmedTodoFocus' | 'confirmedFocusSessions' | 'confirmedFocusHistory' | 'retryFocusHistory' | 'subscribeFocusHistory' | 'smartFocusSettings'> & { onFocusProject?: (projectId: string, metricId?: string) => void };
 
 // SW-013: a Project execution page keeps its unconfirmed description drafts and
 // its acknowledged transfer-undo token on the shared Presenter across remounts,
@@ -194,6 +194,7 @@ export function mountProjectExecutionSurface(
       // Commit the shared draft session before releasing it. A rejected flush
       // keeps the snapshot above, so the next mount can still retry it.
       void current.flush()
+        .then(() => { if (session.drafts === drafts) session.drafts = current.snapshotDrafts(); })
         .catch(error => report(error instanceof Error ? error.message : String(error)))
         .finally(() => current.dispose());
     },

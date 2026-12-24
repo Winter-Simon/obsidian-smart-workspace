@@ -12,6 +12,7 @@ export interface ProjectTodoRow {
   group: ProjectTodoGroup;
   date: string | null;
   preview: boolean;
+  previewSeriesId?: string;
   waiting: boolean;
   detail: string;
 }
@@ -37,7 +38,7 @@ export function projectTodoRows(todos: readonly Todo[], today: string, infoFor: 
     group.info ??= info;
     series.set(seriesId, group);
   }
-  for (const { items, info } of series.values()) {
+  for (const [seriesId, { items, info }] of series) {
     const dated = [...items].sort((a, b) => ascending(scheduled(b), scheduled(a)));
     const pending = dated.filter(todo => {
       const date = scheduled(todo);
@@ -55,17 +56,22 @@ export function projectTodoRows(todos: readonly Todo[], today: string, infoFor: 
     const row = rowFor(todo, preview ? nextDate : scheduled(todo));
     if (preview) {
       row.preview = true;
+      row.previewSeriesId = seriesId;
       row.group = nextDate === today ? 'today' : 'upcoming';
     } else if (!pending.includes(todo) && todo.occurrence) row.group = 'completed';
     row.waiting = preview || row.group === 'upcoming';
     if (row.group === 'completed' && !todo.completed) row.detail = t(todo.occurrence?.skippedAt ? 'projects.timeline.skipped' : 'projects.timeline.missed');
     rows.push(row);
   }
+  // Recurring rows are collected separately. Restore the canonical project
+  // order within each date, including ties between regular and recurring rows.
+  const rank = new Map(todos.map((todo, index) => [todo.todoId, index]));
   return rows.sort((a, b) => {
     const groupOrder = projectTodoGroups.indexOf(a.group) - projectTodoGroups.indexOf(b.group);
     if (groupOrder) return groupOrder;
     if (a.group === 'completed') return ascending(b.todo.completedAt ?? b.date, a.todo.completedAt ?? a.date);
-    return a.group === 'overdue' ? ascending(b.date, a.date) : ascending(a.date, b.date);
+    const byDate = a.group === 'overdue' ? ascending(b.date, a.date) : ascending(a.date, b.date);
+    return byDate || rank.get(a.todo.todoId)! - rank.get(b.todo.todoId)!;
   });
 }
 

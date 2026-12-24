@@ -1,4 +1,5 @@
 import { t } from "../i18n/messages";
+import { ScreenResumePrompt } from "./screen-resume";
 import { resolveDesktopRuntime } from "../utils/desktop-runtime";
 import type { FocusStartProbe } from "./start-latency-probe";
 import { FocusCheckpointModal } from "../actions/focus-checkpoint";
@@ -94,6 +95,8 @@ export class FocusCoordinator {
   private screenPausedSession: string | null = null;
   private screenOff = false;
   private screenResumePromptOpen = false;
+  private readonly resumePrompt = new ScreenResumePrompt();
+  private resumeFallback?: Modal;
   private claimingStopwatchReminder = false;
   private nextHeartbeatDeadline = 0;
   private persistenceWarningVisible = false;
@@ -240,7 +243,7 @@ export class FocusCoordinator {
       },
       fallback: (draft, targets) => {
         bringObsidianToFront();
-        new Notice("桌面专注窗口不可用，已切换到应用内控制。");
+        new Notice(t('focus.windowUnavailable'));
         this.host.openLauncher(draft.source, draft.subject, true, draft.plan, targets ?? undefined);
       },
       started: async (plan) => {
@@ -270,7 +273,7 @@ export class FocusCoordinator {
       await this.journal.migrateLegacy([...(await this.store.history(true)), ...(storedActive ? [storedActive.session] : [])]);
     } catch (error) {
       console.error("[Smart WorkSpace] Focus journal repair pending", error);
-      new Notice("旧专注标记清理待重试；日记原文与备份已保留。");
+      new Notice(t('focus.journalCleanup'));
     }
 
     if (this.disposed) return;
@@ -295,10 +298,10 @@ export class FocusCoordinator {
       const active = this.controller.active;
       if (event === "persistence-pending" && !this.persistenceWarningVisible) {
         this.persistenceWarningVisible = true;
-        new Notice("专注状态保存失败；当前修改已保留，系统将自动重试。请暂时不要强制关闭 Obsidian。");
+        new Notice(t('focus.savePending'));
       } else if (event === "persistence-saved" && this.persistenceWarningVisible) {
         this.persistenceWarningVisible = false;
-        new Notice("专注状态已恢复保存。");
+        new Notice(t('focus.saveRestored'));
       }
       if (event === "tick") {
         if (active?.session.plan.mode === "classic" && active.phase?.kind === "focus" && active.phase.notified)
@@ -324,7 +327,7 @@ export class FocusCoordinator {
       if (event === "break-target") {
         const round = focusRoundNumber(this.controller.active);
         const visibleAttention = Boolean(this.checkpointModal) || (this.desktopFloat?.notifyBreakComplete() ?? false);
-        if (!visibleAttention) new Notice(`休息结束${round ? ` · 第 ${round} 轮` : ""}。`);
+        if (!visibleAttention) new Notice(round ? t('focus.breakRound', { round }) : t('focus.breakEnd'));
       }
       if (event === "recovery") this.openRecovery();
     });
@@ -332,7 +335,7 @@ export class FocusCoordinator {
     // this subscription existed. Surface that durable pending state immediately.
     if (this.controller.persistencePending && !this.persistenceWarningVisible) {
       this.persistenceWarningVisible = true;
-      new Notice("专注状态保存失败；当前修改已保留，系统将自动重试。请暂时不要强制关闭 Obsidian。");
+      new Notice(t('focus.savePending'));
     }
     if (this.controller.lifecycle === "recovering") this.openRecovery();
     this.syncSmartTracking();
@@ -376,7 +379,7 @@ export class FocusCoordinator {
       const event = await this.controller.claimStopwatchReminder(stand, rest);
       if (!event || this.disposed) return;
       const shown = await this.desktopFloat?.offerStopwatchReminder(event.sessionId, event.kind);
-      if (!shown) new Notice(event.kind === "stand" ? "已持续专注，建议起身活动 1–2 分钟。" : "已持续专注较久，建议主动休息 5 分钟。", 9000);
+      if (!shown) new Notice(t(event.kind === 'stand' ? 'focus.standDescription' : 'focus.restDescription'), 9000);
     } catch (error) {
       console.warn("[Smart WorkSpace] Stopwatch reminder unavailable", error);
     } finally { this.claimingStopwatchReminder = false; }
@@ -403,7 +406,7 @@ export class FocusCoordinator {
     if (this.disposed || this.screenResumePromptOpen) return;
     await this.screenPauseTask;
     const sessionId = this.screenPausedSession;
-    if (this.disposed || this.screenOff || !sessionId) return;
+    if (this.disposed || this.screenOff || this.screenResumePromptOpen || !sessionId) return;
     if (this.controller.active?.session.id !== sessionId || this.controller.lifecycle !== "paused") {
       this.screenPausedSession = null;
       return;
@@ -422,26 +425,20 @@ export class FocusCoordinator {
   }
 
   private async askScreenResume(): Promise<boolean> {
-    // Prefer a real OS dialog: the user may have switched away from Obsidian.
     try {
-      const dialog = resolveDesktopRuntime()?.dialog;
-      if (dialog?.showMessageBox) {
-        const result = await dialog.showMessageBox({
-          type: "question", title: "Smart WorkSpace · 专注",
-          message: "屏幕已恢复，是否继续专注计时？",
-          detail: "休眠或锁屏期间的时间不会计入专注。",
-          buttons: ["保持暂停", "继续计时"], defaultId: 0, cancelId: 0, noLink: true
-        });
-        return (typeof result === "number" ? result : result?.response) === 1;
-      }
+      const runtime = resolveDesktopRuntime();
+      if (runtime?.BrowserWindow) return await this.resumePrompt.ask(runtime, activeDocument.body.classList.contains('theme-dark'));
     } catch (error) {
-      console.warn("[Smart WorkSpace] Native resume prompt unavailable", error);
+      console.warn('[Smart WorkSpace] Desktop resume prompt unavailable', error);
     }
+    if (this.disposed || this.screenOff) return false;
     bringObsidianToFront();
     return new Promise<boolean>((resolve) => {
       const modal = new Modal(this.host.app);
-      modal.setTitle("屏幕已恢复");
-      modal.contentEl.createEl("p", { text: "专注已自动暂停。是否继续计时？" });
+      this.resumeFallback = modal;
+      modal.modalEl.addClass('sws-modal-surface', 'sws-focus-prompt');
+      modal.setTitle(t('focus.resumeTitle'));
+      modal.contentEl.createEl("p", { cls: 'sws-focus-prompt-description', text: t('focus.resumeHint') });
       const actions = modal.contentEl.createDiv({ cls: "modal-button-container" });
       let settled = false;
       const choose = (continueFocus: boolean) => {
@@ -450,11 +447,14 @@ export class FocusCoordinator {
         modal.close();
         resolve(continueFocus);
       };
-      actions.createEl("button", { text: "保持暂停" }).addEventListener("click", () => choose(false));
-      const resume = actions.createEl("button", { text: "继续计时" });
+      actions.createEl("button", { text: t('focus.stayPaused') }).addEventListener("click", () => choose(false));
+      const resume = actions.createEl("button", { text: t('focus.roundContinue') });
       resume.addClass("mod-cta");
       resume.addEventListener("click", () => choose(true));
-      modal.onClose = () => choose(false);
+      modal.onClose = () => {
+        this.resumeFallback = undefined;
+        if (!settled) { settled = true; resolve(false); }
+      };
       modal.open();
     });
   }
@@ -497,7 +497,7 @@ export class FocusCoordinator {
     // write must not delay the first visible Focus frame after a durable start.
     void this.rememberPlan(plan).catch(error => {
       console.error("[Smart WorkSpace] Focus plan preference save failed", error);
-      new Notice("专注已启动，但方案偏好未保存；本次计时不受影响。", 5000);
+      new Notice(t('focus.preferenceFailed'), 5000);
     });
   }
 
@@ -717,8 +717,8 @@ export class FocusCoordinator {
     const sessionId = active.session.id;
     bringObsidianToFront();
     const modal = new Modal(this.host.app);
-    modal.setTitle("本次智能专注");
-    modal.contentEl.createEl("p",{text:"临时规则优先于待办和全局规则，结束本次专注后失效；不会修改原设置。"});
+    modal.setTitle(t('focus.sessionRules'));
+    modal.contentEl.createEl("p",{text:t('focus.sessionOverrideHint')});
     const editor = mountSmartFocusRuleEditor(modal.contentEl,{
       scope:"session",
       readCatalog:()=>this.host.settings().smartFocusCatalog,
@@ -728,7 +728,7 @@ export class FocusCoordinator {
         return {enabled:this.host.settings().smartFocusEnabled,rules:{...smartFocusDefaults(this.host.settings()),todoRules:todo?.rules},todo};
       },
       save:async value=>{
-        if (!await this.controller.setSmartFocusSessionOverride(sessionId,value)) throw Error("专注会话已改变");
+        if (!await this.controller.setSmartFocusSessionOverride(sessionId,value)) throw Error(t('focus.sessionChanged'));
       }
     });
     editor.update(normalizeSmartFocusOverride(active.smartFocus?.session));
@@ -750,7 +750,7 @@ export class FocusCoordinator {
       const checkpoint = this.reopenPendingCheckpoint();
       if (choice === "discard") this.host.trace({ event: "focus-cancel", surface: "focus", category: "execution", action: "recovery-discard", result: "cancel" });
       if (!checkpoint && choice !== "discard" && choice !== "end-at-heartbeat") await this.desktopFloat?.show();
-      if (!checkpoint) new Notice(choice === "discard" ? "已放弃本次专注。" : "专注记录已恢复处理。");
+      if (!checkpoint) new Notice(t(choice === 'discard' ? 'focus.discarded' : 'focus.recovered'));
     }, () => { this.recoveryModalOpen = false; }).open();
   }
 
@@ -766,6 +766,8 @@ export class FocusCoordinator {
     if (this.disposed) return;
     this.disposed = true;
     this.smartTracker.dispose();
+    this.resumePrompt.close();
+    this.resumeFallback?.close();
     this.stopScreenPowerEvents?.();
     this.stopScreenPowerEvents = null;
     this.screenPausedSession = null;
@@ -821,7 +823,7 @@ export class FocusCoordinator {
           const patch = choice === "end" && active.session.source.owner !== "workspace-v1" ? await this.host.resolveEndSourcePatch() : {};
           const settlementNote = note;
           const applied = await this.controller.checkpoint(active.session.id, segment.endedAt, choice, settlementNote, patch);
-          if (!applied) throw new Error("本轮状态已改变，请关闭后打开当前专注。");
+          if (!applied) throw new Error(t('focus.roundChanged'));
           this.pendingCheckpointKey = "";
           if (choice === "end") {
             const session = (await this.store.history()).find(s => s.id === active.session.id);
@@ -858,7 +860,7 @@ export class FocusCoordinator {
         try {
           const patch = choice === "end" && active.session.source.owner !== "workspace-v1" ? await this.host.resolveEndSourcePatch() : {};
           const applied = await this.controller.checkpoint(active.session.id, segment.endedAt, choice, note, patch);
-          if (!applied) throw new Error("本轮状态已改变，请关闭后打开当前专注。");
+          if (!applied) throw new Error(t('focus.roundChanged'));
           this.pendingCheckpointKey = "";
           if (choice === "end") {
             const session = (await this.store.history()).find(s => s.id === active.session.id);
@@ -896,7 +898,7 @@ export class FocusCoordinator {
         this.checkpointModal = null;
         this.globalCheckpointAvailable = false;
         const shown = await this.desktopFloat?.show();
-        if (!shown) new Notice("本轮已保存，请打开专注查看本轮记录。");
+        if (!shown) new Notice(t('focus.openSavedRound'));
       }
     }
   }

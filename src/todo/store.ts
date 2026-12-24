@@ -302,8 +302,23 @@ function assertNoTimeBlockConflict(state: TodoState, changedTodoId: string | nul
   }
 }
 
+/** Small detached rows for read-only secondary projections. Never expose store objects. */
+export type TodoOverview = Pick<Todo, 'todoId' | 'title' | 'completed' | 'completedAt' | 'scheduledDate' | 'projectId' | 'description' | 'deleted' | 'compatibility'>;
+function overview(todo: Todo): TodoOverview {
+  const { todoId, title, completed, completedAt, scheduledDate, projectId, description, deleted, compatibility } = todo;
+  return { todoId, title, completed, completedAt, scheduledDate, projectId, description, deleted,
+    compatibility: Object.keys(compatibility).length ? copy(compatibility) : {} };
+}
 /** New engine only: no legacy reader, migration, Vault path or runtime enablement. */
 export class TodoStore {
+  private observers = new Set<(row: TodoOverview) => void>();
+  visitRoots(visit: (row: TodoOverview) => void): void {
+    for (const todo of this.state.todos.values()) visit(overview(todo));
+  }
+  onVerifiedRoot(visit: (row: TodoOverview) => void): () => void {
+    this.observers.add(visit);
+    return () => this.observers.delete(visit);
+  }
   private state = emptyState();
   private commands = new Map<string, SealedCommand>();
   private refreshQueue: Promise<void> = Promise.resolve();
@@ -341,6 +356,7 @@ export class TodoStore {
       const waiting = [...events.values()].filter(event => !this.commands.has(event.eventId))
         .sort((a, b) => a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0);
       let state = this.state, indexProjection = this.index;
+      const changed = this.observers.size ? new Set<string>() : null;
       const seen = new Set(this.commands.keys()), applied = [...this.applied], versions = new Map(this.causalVersions);
       const appliedCommands = waiting.length;
       const ancestorsOf = (parents: string[]): Set<string> => {
@@ -416,6 +432,7 @@ export class TodoStore {
         for (const part of effect.smartFocusCleanup ?? [effect]) {
           const before = part.todoId ? prior.todos.get(part.todoId) ?? null : null;
           const after = part.todoId ? state.todos.get(part.todoId) ?? null : null;
+          if (after && before !== after) changed?.add(after.todoId);
           if (before || after || part.orders.length) indexProjection = indexProjection.withChange(before, after,
             part.orders.map(order => ({ key: orderKey(order), after: state.orders.get(orderKey(order)) ?? [] })));
         }
@@ -425,6 +442,10 @@ export class TodoStore {
       this.state = state; this.commands = events; this.rawCommands = rawCommands; this.verifiedCommandSource = source;
       this.applied = applied; this.causalVersions = versions; this.index = indexProjection;
       this.stats = { sourceCommands: events.size, decodedCommands, appliedCommands, historicalCommands, causalSnapshots: versions.size };
+      if (changed) for (const id of changed) for (const visit of this.observers) {
+        try { visit(overview(state.todos.get(id)!)); }
+        catch (error) { console.error('[Todo] Secondary projection failed', error); }
+      }
     });
     this.refreshQueue = work.catch(() => {});
     return work;

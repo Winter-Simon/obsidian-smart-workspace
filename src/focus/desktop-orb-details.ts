@@ -1,3 +1,5 @@
+import { uiLanguage } from '../i18n/language';
+import { t } from '../i18n/messages';
 import { FOCUS_COMPACT_PAUSE_SVG, FOCUS_COMPACT_PLAY_SVG, FOCUS_COMPACT_STOP_SVG, FOCUS_BUDGET_ICON, FOCUS_TITLE_WEIGHT, FOCUS_TITLE_SIZE, FOCUS_TITLE_SMALL_SIZE } from "./compact-control-icons";
 
 /** One continuous outline; the asymmetric tail aims at the orb rather than exposing a rotated square. */
@@ -23,10 +25,11 @@ export const FOCUS_ORB_BUDGET_DETAIL_SIZE = { width: 148, height: 110 } as const
 /** Size only changes on content/feedback boundaries, not each timer tick. */
 export function focusOrbDetailSize(subject:string,budget:boolean,status:boolean):{width:number;height:number}{
   const base=budget?FOCUS_ORB_BUDGET_DETAIL_SIZE:FOCUS_ORB_DETAIL_SIZE;
-  const units=Array.from(subject||"自由专注").reduce((sum,char)=>sum+(char.charCodeAt(0) <= 127?.55:1),0);
+  const units=Array.from(subject||t("focus.noAssociation")).reduce((sum,char)=>sum+(char.charCodeAt(0) <= 127?.55:1),0);
   return {width:base.width,height:base.height+(units>(budget?8.5:7.5)?16:0)+(status?15:0)};
 }
-export const FOCUS_ORB_DETAIL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+export function focusOrbDetailHtml(): string {
+  return `<!doctype html><html lang="${uiLanguage()}"><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden}
 body{padding:14px 3px;font:12px var(--focus-font-body,"Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif)}
@@ -71,16 +74,16 @@ body[data-visible=true] .actions button:last-child{animation:button-rise 220ms 1
 @keyframes button-rise{0%{opacity:0;transform:translateY(calc(var(--offset,-5px) * 2)) scale(.72)}64%{opacity:1;transform:translateY(calc(var(--offset,-5px) * -.5)) scale(1.10)}84%{opacity:1;transform:translateY(0) scale(.98)}100%{opacity:1;transform:none}}
 body[data-visible=true] .actions button:active{filter:brightness(.92)}
 @media(prefers-reduced-motion:reduce){.panel,#subject,#todo-budget,.actions button,body[data-visible=true] :is(.panel,#subject,#todo-budget,.actions button){animation:none;transition:none;transform:none}body[data-visible=true] :is(#subject,#todo-budget,.actions button){opacity:1}}
-</style></head><body><section class="panel" aria-label="专注快捷控制">
+</style></head><body><section class="panel" aria-label="${t('focus.quickControls')}">
 <svg class="bubble-outline" id="bubble-outline" aria-hidden="true"><path id="bubble-path"/></svg>
-<div class="identity"><div id="subject">自由专注</div><div id="smart-status" hidden></div></div>
+<div class="identity"><div id="subject">${t('focus.noAssociation')}</div><div id="smart-status" hidden></div></div>
 <div id="todo-budget" hidden><span id="budget-icon">${FOCUS_BUDGET_ICON}</span><span id="budget-value"></span></div>
-<nav class="actions" aria-label="专注快捷操作">
-<button id="pause" type="button" data-action="pause" aria-label="暂停">
+<nav class="actions" aria-label="${t('focus.quickActions')}">
+<button id="pause" type="button" data-action="pause" aria-label="${t('focus.pause')}">
 <span class="icon-pause" aria-hidden="true">${FOCUS_COMPACT_PAUSE_SVG}</span>
 <span class="icon-play" aria-hidden="true">${FOCUS_COMPACT_PLAY_SVG}</span>
 </button>
-<button id="stop" type="button" data-action="end" aria-label="结束专注">${FOCUS_COMPACT_STOP_SVG}</button>
+<button id="stop" type="button" data-action="end" aria-label="${t('focus.endFocus')}">${FOCUS_COMPACT_STOP_SVG}</button>
 </nav></section><script>
 (()=>{
 window.commands=[];
@@ -97,16 +100,19 @@ window.render=p=>{
   panel.style.setProperty('--ink',theme.ink||(p.dark?'#f2f0f5':'#292630'));
   panel.style.setProperty('--accent',theme.accent||(p.dark?'#bb9cf5':'#7448f0'));
   tail=Math.max(6,Math.min(18,Number(p.orbAppearance?.bubbleTailSize)||12));panel.style.setProperty('--budget-font',p.fontNumeric||'Calibri,Arial,sans-serif');
-  const subject=document.getElementById('subject');subject.textContent=p.subject||'自由专注';subject.setAttribute('title',[p.subject,p.smartLabel].filter(Boolean).join(' · '));panel.style.setProperty('--focus-title-size',Array.from(p.subject||'').length>9?'${FOCUS_TITLE_SMALL_SIZE}px':'${FOCUS_TITLE_SIZE}px');
-  const status=document.getElementById('smart-status'),statusLabel=p.smartLabel||(p.manualPaused?'已暂停':'');status.textContent=statusLabel;status.hidden=!statusLabel;status.title=statusLabel;document.body.dataset.smartFeedback=p.smartFeedback||(p.manualPaused?'paused':'');panel.style.setProperty('--smart-color',p.smartFeedback==='interrupted'?(p.dark?'#f08484':'#c84e4e'):p.manualPaused?'var(--ink)':(p.dark?'#e4b18b':'#a96943'));
-  const budget=document.getElementById('todo-budget');budget.hidden=!p.todoBudget;const raw=p.todoBudget?.text||'';document.getElementById('budget-value').textContent=raw.replace(/^剩余 |^超时 /,'').replace('额度已用尽','00:00').replace('额度暂不可用','—');budget.setAttribute('aria-label',raw);budget.setAttribute('title',raw);budget.dataset.unknown=String(raw==='额度暂不可用');budget.dataset.overtime=String(Boolean(p.todoBudget?.overtime));document.body.dataset.budget=String(Boolean(p.todoBudget));panel.style.setProperty('--danger',p.dark?'#e4b18b':'#a96943');drawOutline();
+  const subject=document.getElementById('subject');subject.textContent=p.subject||${JSON.stringify(t('focus.noAssociation'))};subject.setAttribute('title',[p.subject,p.smartLabel].filter(Boolean).join(' · '));panel.style.setProperty('--focus-title-size',Array.from(p.subject||'').length>9?'${FOCUS_TITLE_SMALL_SIZE}px':'${FOCUS_TITLE_SIZE}px');
+  const status=document.getElementById('smart-status'),statusLabel=p.recovery?${JSON.stringify(t('focus.recovering'))}:
+    p.smartLabel||(p.manualPaused?${JSON.stringify(t('focus.isPaused'))}:p.roundCompleted?${JSON.stringify(t('focus.roundSaved'))}:p.awaiting?${JSON.stringify(t('focus.awaiting'))}:'');status.textContent=statusLabel;status.hidden=!statusLabel;status.title=statusLabel;document.body.dataset.smartFeedback=p.smartFeedback||(p.manualPaused?'paused':'');panel.style.setProperty('--smart-color',p.smartFeedback==='interrupted'?(p.dark?'#f08484':'#c84e4e'):p.manualPaused?'var(--ink)':(p.dark?'#e4b18b':'#a96943'));
+  const budget=document.getElementById('todo-budget');budget.hidden=!p.todoBudget;const raw=p.todoBudget?.text||'';document.getElementById('budget-value').textContent=p.todoBudget?.compact||'';budget.setAttribute('aria-label',raw);budget.setAttribute('title',raw);budget.dataset.unknown=String(p.todoBudget?.usedSeconds===null);budget.dataset.overtime=String(Boolean(p.todoBudget?.overtime));document.body.dataset.budget=String(Boolean(p.todoBudget));panel.style.setProperty('--danger',p.dark?'#e4b18b':'#a96943');drawOutline();
   const pause=document.getElementById('pause'),stop=document.getElementById('stop');
   const manualPaused=p.manualPaused??p.paused;pause.dataset.paused=String(Boolean(manualPaused));
-  const pauseLabel=manualPaused?'继续专注计时':'暂停专注计时';
+  const pauseLabel=manualPaused?${JSON.stringify(t('focus.roundContinue'))}:${JSON.stringify(t('focus.pauseTimer'))};
   pause.setAttribute('aria-label',pauseLabel);
   pause.title=pauseLabel;
+  stop.title=stop.getAttribute('aria-label');
   pause.disabled=Boolean(p.recovery||p.awaiting||p.roundCompleted||p.ending);
   stop.disabled=Boolean(p.recovery||p.ending);
 };
 })();
 </script></body></html>`;
+}

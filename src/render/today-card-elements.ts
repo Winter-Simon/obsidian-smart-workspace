@@ -210,7 +210,7 @@ export function bindTodayTaskCardBehavior(
         setIcon(parts.check, state.completed ? 'check-square' : 'square');
       }
       if (parts.title.textContent !== state.title) parts.title.textContent = state.title;
-      parts.body.setAttribute('aria-label', `查看任务：${state.title}`);
+      parts.body.setAttribute('aria-label', t('tasks.viewNamed', { task: state.title }));
       parts.body.title = state.title;
 
       previousCompleted = state.completed;

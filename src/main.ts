@@ -3693,7 +3693,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
   async updateGlobalFocusShortcut(raw: string): Promise<boolean> {
     const accelerator = normalizeGlobalShortcut(raw);
-    if (!accelerator) { new Notice("快捷键格式无效，请使用 Alt+L 或 Ctrl+Alt+F。", 5000); return false; }
+    if (!accelerator) { new Notice(t("focus.shortcutInvalid"), 5000); return false; }
     if (this.settings.globalFocusShortcutEnabled) {
       const result = this.globalFocusShortcut.replace(accelerator, () => this.openGlobalFocusShortcut());
       if (!result.ok) { this.noticeFocusShortcutFailure(result.reason); return false; }
@@ -3714,7 +3714,8 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private noticeFocusShortcutFailure(reason?: "unsupported" | "invalid" | "unavailable"): void {
-    new Notice(reason === "unsupported" ? "当前平台不支持全局专注快捷键。" : reason === "invalid" ? "全局专注快捷键格式无效。" : "全局专注快捷键无法注册，可能已被其他程序占用。", 6000);
+    new Notice(t(reason === "unsupported" ? "focus.shortcutUnsupported"
+      : reason === "invalid" ? "focus.shortcutInvalid" : "focus.shortcutConflict"), 6000);
   }
 
   private noticeGlobalShortcutFailure(reason?: "unsupported" | "invalid" | "unavailable"): void {

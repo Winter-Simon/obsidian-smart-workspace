@@ -7,6 +7,8 @@ export interface TodayProjectPickerOptions {
   projects: readonly TodayProjectOption[];
   value: string | null;
   compact?: boolean;
+  /** Keep portalled choices inside the caller's modal focus boundary. */
+  popupParent?: HTMLElement;
   onChange(value: string | null): void;
   onDismiss?(): void;
 }
@@ -34,7 +36,7 @@ export function mountTodayProjectPicker(host: HTMLElement, options: TodayProject
   list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', t('tasks.chooseProject'));
   trigger.setAttribute('aria-controls', list.id); list.hidden = true;
   container.append(trigger);
-  doc.body.append(list); // Portal prevents Inspector overflow clipping.
+  (options.popupParent ?? doc.body).append(list); // Avoid clipping by the inspector or form.
   let current = options.value;
   let opened = false;
   const win = doc.defaultView!;
@@ -168,7 +170,10 @@ export function mountTodayProjectPicker(host: HTMLElement, options: TodayProject
   update(current);
   return {
     open,
+    close,
     update,
+    trigger,
+    list,
     dispose() { close(false, false); doc.removeEventListener('pointerdown', onPointerDown, true); doc.removeEventListener('focusin', onFocusIn, true); list.remove(); container.remove(); },
   };
 }

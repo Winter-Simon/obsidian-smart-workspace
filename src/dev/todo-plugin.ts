@@ -1,6 +1,6 @@
 import type { CalendarDisplayPatch } from '../render/todo-calendar';
 import { InteractionTraceService, readRecentInteractionTrace, type InteractionTraceInput } from '../data/interaction-trace';
-import { Component, FileSystemAdapter, ItemView, MarkdownRenderer, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
+import { Component, FileSystemAdapter, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
 import { migrateThoughtMetadata } from '../thoughts/library';
 import { join, resolve } from 'node:path';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
@@ -18,8 +18,12 @@ import { mountHeaderPagePicker } from '../render/header-page-picker';
 import { createRibbonEntries, WORKSPACE_PAGES, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
 import { setUiLanguage } from '../i18n/language';
 import { t } from '../i18n/messages';
-import { diaryDatePath } from '../utils/date';
-import { todayDateOnly } from '../utils/date';
+import { formatDate, todayDateOnly } from '../utils/date';
+import { DiaryPaths } from '../notes/diary-paths';
+import { NoteActions } from '../notes/actions';
+import { refreshReviews, registerReview } from '../notes/review-view';
+import { KeyEventDialog, NoteWarning } from '../notes/dialogs';
+
 import { HabitStore } from '../habits/store';
 import { HabitFilePersistence } from '../habits/file-persistence';
 import { HabitDashboardPage } from '../habits/dashboard-modal';
@@ -28,7 +32,7 @@ import { saveDiaryKeyEvent, loadDiaryHistoryForDate, loadDiaryKeyEventsForDate }
 import { loadCalendarProjectDeadlinesReadOnly } from '../data/calendar-project-deadlines';
 import { DEFAULT_SETTINGS } from '../settings/model';
 import { ActiveWorkspaceSettingsTab, mergeActiveWorkspaceSettings, normalizeActiveWorkspaceSettings, type ActiveWorkspaceSettingsPatch } from '../settings/active-workspace-tab';
-import { readObsidianDiaryFolder } from '../settings/obsidian-diary-folder';
+import { readObsidianDiaryConfig } from '../settings/obsidian-diary-folder';
 import { cleanWorkspaceCalendarSettings, readFocusSettingsFallback } from '../settings/focus-settings-fallback';
 import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS } from '../settings/workspace-typography';
 import { isBrandingImagePath } from '../data/branding';
@@ -74,8 +78,10 @@ class IsolatedTodoView extends ItemView {
     const display = calendarSettings();
     const diaryFile = (date: string) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
-      const file = this.host.app.vault.getAbstractFileByPath(normalizePath(diaryDatePath(calendarSettings().diaryFolder, date)));
-      return file instanceof TFile ? file : null;
+      try {
+        const file = this.host.app.vault.getAbstractFileByPath(this.host.diaryPath(date));
+        return file instanceof TFile ? file : null;
+      } catch { return null; }
     };
     this.projectChoices = this.host.projects;
     this.mounted = mountInheritedTodoWorkspace(this.contentEl, this.host.runtime, {
@@ -87,6 +93,7 @@ class IsolatedTodoView extends ItemView {
       patchProjectHeader: () => this.projectSurface?.patchHeader() ?? false,
       initialDrafts: this.host.drafts,
       presenter: this.host.presenter,
+      noteActions: this.host.noteActions,
       appearance: {
         ...this.host.visualProfile.appearance,
         headerKicker: display.headerKicker,
@@ -131,7 +138,7 @@ class IsolatedTodoView extends ItemView {
       onNavigate: level => this.onWorkspaceNavigate(level),
       externalProjectSurface: true,
       saveCalendarDisplay: patch => this.host.saveCalendarDisplay(patch),
-      readCalendarHistory: date => loadDiaryHistoryForDate(this.host.app, calendarSettings(), date),
+      readCalendarHistory: async date => loadDiaryHistoryForDate(this.host.app, calendarSettings(), date, this.host.diaryPath(date)),
       getDiarySource: date => diaryFile(date)?.path ?? null,
       openDiarySource: path => {
         const file = this.host.app.vault.getAbstractFileByPath(path);
@@ -164,8 +171,8 @@ class IsolatedTodoView extends ItemView {
           throw error;
         }
       },
-      saveKeyEvent: (date, title, edit) => saveDiaryKeyEvent(this.host.app, calendarSettings(), date, title, edit),
-      readCalendarKeyEvents: date => loadDiaryKeyEventsForDate(this.host.app, calendarSettings(), date),
+      saveKeyEvent: async (date, title, edit) => saveDiaryKeyEvent(this.host.app, calendarSettings(), date, title, edit, this.host.diaryPath(date)),
+      readCalendarKeyEvents: async date => loadDiaryKeyEventsForDate(this.host.app, calendarSettings(), date, this.host.diaryPath(date)),
       readProjectDeadlines: () => loadCalendarProjectDeadlinesReadOnly(this.host.app, calendarSettings()),
     });
     const body = this.contentEl.querySelector<HTMLElement>('.sws-workspace-body')!;
@@ -198,6 +205,7 @@ class IsolatedTodoView extends ItemView {
         parent, this.host.app, this.host.projectWorkspaceData, this.host.presenter,
         this.host.projectSettings, this.host.legacyProjectHost, {
           onProjectRenamed: () => this.host.notifyProjectViews(),
+          noteActions: this.host.noteActions,
           projects: this.projectChoices,
           onFocus: id => this.host.runTodoFocusStart(id),
           onFocusProject: (id, metricId) => this.host.runFocusAction(bindings => bindings.onFocusProject(id, metricId)),
@@ -235,6 +243,7 @@ class IsolatedTodoView extends ItemView {
     if (this.projectSurface) applyWorkspaceTypography(this.projectSurface.root, this.host.workspaceSettings());
   }
   applyCalendarDisplay(patch: CalendarDisplayPatch): void { this.mounted?.applyCalendarDisplay(patch); }
+  updateKeyEvents(date: string, titles: string[]): void { this.mounted?.updateKeyEvents(date, titles); }
   async refreshDiarySources(): Promise<void> {
     await this.mounted?.flush();
     await this.mounted?.refreshDiarySources();
@@ -280,6 +289,7 @@ export default class IsolatedTodoPlugin extends Plugin {
 
   runtime!: TodoWorkspaceRuntime;
   presenter!: TodoWorkspacePresenter;
+  noteActions!: NoteActions;
   private todoRecurrenceClock: ReturnType<typeof startTodoRecurrenceClock> | null = null;
   private todoRecurrenceOpened = false;
   wakeTodoRecurrence(): Promise<void> {
@@ -369,6 +379,51 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
   visualProfile = { appearance: {} as Partial<SmartHomepageSettings>, hasBranding: false, referenceShellOnly: false };
   private obsidianDiaryFolder: string | undefined;
+  private diaryFormat?: string;
+  private diaryConfigInvalid = false;
+  diaryPaths(): DiaryPaths {
+    if (this.diaryConfigInvalid) throw new NoteWarning(t('notes.badPath'));
+    return new DiaryPaths(moment, this.workspaceSettings().diaryFolder, this.diaryFormat);
+  }
+  diaryPath(date: string): string {
+    return this.diaryPaths().path(date, path => !!this.app.vault.getAbstractFileByPath(path));
+  }
+  async openNoteTask(id: string): Promise<void> {
+    const view = await this.open('keep');
+    if (!view || !this.runtime.query.get(id)) return;
+    await view.navigate('dispatch');
+    view.openFocusTodoDetail(id);
+  }
+  private openingTaskEvent = false;
+  private taskEventDialog?: KeyEventDialog;
+  async recordTaskEvent(id: string): Promise<void> {
+    // Keyboard activation and double-clicks can arrive while the path is resolving.
+    if (this.stopping || this.openingTaskEvent || this.taskEventDialog) return;
+    this.openingTaskEvent = true;
+    try { await this.refreshDiaryConfig(); }
+    finally { this.openingTaskEvent = false; }
+    if (this.stopping) return;
+    const todo = this.runtime.query.get(id);
+    if (!todo?.completed || !todo.completedAt) return;
+    const date = formatDate(new Date(todo.completedAt));
+    let path: string;
+    try { path = this.diaryPath(date); }
+    catch { new Notice(t('notes.badPath')); return; }
+    const target = this.app.vault.getAbstractFileByPath(path);
+    const dialog = new KeyEventDialog(this.app, path, todo.title, async title => {
+      await this.refreshDiaryConfig();
+      const latest = this.runtime.query.get(id);
+      if (this.stopping || this.diaryConfigInvalid || this.presenter.isPending(id) || !latest?.completed || latest.completedAt !== todo.completedAt ||
+        this.diaryPath(date) !== path || this.app.vault.getAbstractFileByPath(path) !== target)
+        throw new NoteWarning(t('notes.eventChanged'));
+      const titles = await saveDiaryKeyEvent(this.app, this.workspaceSettings(), date, title, undefined, path);
+      for (const { view } of this.app.workspace.getLeavesOfType(viewType))
+        if (view instanceof IsolatedTodoView) view.updateKeyEvents(date, titles);
+      new Notice(t('notes.eventSaved', { date }));
+    }, () => { this.taskEventDialog = undefined; });
+    dialog.open();
+    this.taskEventDialog = dialog;
+  }
   hasFlashnoteDiary(): boolean {
     return this.visualProfile.appearance.diaryFolder !== undefined || this.obsidianDiaryFolder !== undefined;
   }
@@ -381,14 +436,28 @@ export default class IsolatedTodoPlugin extends Plugin {
       ...(this.activeProjectFolder !== undefined ? { projectFolder: this.activeProjectFolder } : {}) };
   }
 
+  // Re-read on explicit review and key-event actions, including a second
+  // check before a write. No timer or per-key reads of the configuration.
+  async refreshDiaryConfig(): Promise<void> {
+    const previous = this.workspaceSettings().diaryFolder, format = this.diaryFormat;
+    const invalid = this.diaryConfigInvalid;
+    await this.loadObsidianDiaryFolder();
+    if (this.stopping || (previous === this.workspaceSettings().diaryFolder &&
+      format === this.diaryFormat && invalid === this.diaryConfigInvalid)) return;
+    for (const { view } of this.app.workspace.getLeavesOfType(viewType)) {
+      if (view instanceof IsolatedTodoView) await view.refreshDiarySources();
+    }
+  }
   private async loadObsidianDiaryFolder(): Promise<void> {
     try {
-      this.obsidianDiaryFolder = await readObsidianDiaryFolder(this.app.vault.adapter, this.app.vault.configDir, true);
+      const config = await readObsidianDiaryConfig(this.app.vault.adapter, this.app.vault.configDir);
+      this.obsidianDiaryFolder = config.folder;
+      this.diaryFormat = config.format;
+      this.diaryConfigInvalid = 'folder' in config && config.folder === undefined && this.visualProfile.appearance.diaryFolder === undefined;
     } catch (error) {
+      this.diaryConfigInvalid = true;
       console.error('[Todo V1] Could not read Obsidian daily notes configuration', error);
-      if (this.visualProfile.appearance.diaryFolder === undefined) {
-        new Notice('无法读取 Obsidian 日记配置，请在工作台的「数据目录」中选择日记目录。');
-      }
+      new Notice(t('notes.configError'));
     }
   }
   brandingResourcePath(): string | null {
@@ -505,6 +574,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   readonly openProjectCreation?: () => void;
 
   notifyProjectViews(): void {
+    refreshReviews(this);
     const choices = this.projects;
     for (const { view } of this.app.workspace.getLeavesOfType(viewType)) {
       if (view instanceof IsolatedTodoView) view.refreshProjects(choices);
@@ -682,6 +752,8 @@ export default class IsolatedTodoPlugin extends Plugin {
     );
       this.addSettingTab(this.activeSettingsTab);
     }
+    this.noteActions = new NoteActions(this);
+    registerReview(this);
     this.registerWorkspaceEntries();
     this.navigation = createRibbonEntries<WorkspaceDestination>({
       leftRibbon: this.app.workspace.leftRibbon,
@@ -989,6 +1061,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   onunload(): void {
     if (this.stopping) return;
     this.stopping = true;
+    this.taskEventDialog?.close();
     this.todoRecurrenceClock?.dispose();
     this.todoRecurrenceClock = null;
     const habitDrain = this.habits?.sealAndDrain();

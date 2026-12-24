@@ -92,6 +92,25 @@
   --sws-modal-solid-surface: var(--sws-surface-raised);
 }
 
+.modal.sws-focus-prompt {
+  width:min(460px, calc(100vw - 32px)); padding:22px 24px; border-radius:16px;
+  font-family:var(--font-interface); color:var(--text-normal);
+}
+.sws-focus-prompt .modal-title { font-size:17px; font-weight:600; line-height:1.4; }
+.sws-focus-prompt .sws-focus-prompt-description {
+  margin:4px 0 18px; font-size:13px; line-height:1.6; color:var(--text-muted);
+}
+.sws-focus-prompt-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:8px; }
+.modal.sws-focus-prompt .sws-focus-prompt-choices button {
+  display:flex; align-items:center; justify-content:flex-start; gap:9px; min-height:40px;
+  height:auto; padding:9px 12px; white-space:normal; text-align:left; font-size:13px;
+  background:var(--background-secondary); color:var(--text-normal); border-radius:8px; box-shadow:none;
+}
+.modal.sws-focus-prompt .sws-focus-prompt-choices button:hover { background:var(--background-modifier-hover); }
+.sws-focus-prompt-choices button > span:first-child { display:flex; --icon-size:15px; color:var(--text-muted); }
+.modal.sws-focus-prompt .sws-focus-prompt-choices button[data-choice="discard"],
+.sws-focus-prompt-choices button[data-choice="discard"] > span:first-child { color:var(--text-error); }
+
 .sws-modal-header {
   display: grid;
   gap: var(--sws-space-1);
@@ -23792,27 +23811,28 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-project-metric-detail .sws-metric-overview { padding-bottom:.65rem; }
 .sws-project-metric-detail .sws-metric-reading { font-weight:600; }
 
-/* SW-046: Today/Inbox title-level importance; keep the button clear of long titles. */
-.sws-p3-product-layout .sws-p3-inspector-title-row.sws-p3-title-with-importance {
+/* Keep title actions aligned with the first line, even when a title wraps. */
+.sws-p3-product-layout .sws-p3-inspector-title-row:is(.sws-p3-title-with-importance, :has(> .sws-note-more)) {
   flex-wrap:nowrap; align-items:flex-start;
 }
-.sws-p3-product-layout .sws-p3-inspector-title-row.sws-p3-title-with-importance > textarea.sws-p3-inspector-title {
+.sws-p3-product-layout .sws-p3-inspector-title-row:is(.sws-p3-title-with-importance, :has(> .sws-note-more)) > textarea.sws-p3-inspector-title {
   flex:1 1 0; width:0; min-width:0;
 }
-.sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance {
+.sws-p3-product-layout .sws-p3-inspector-title-row > button:is(.sws-p3-inspector-importance, .sws-note-more) {
   display:inline-flex; flex:0 0 32px; width:32px; height:32px; min-width:32px;
   align-items:center; justify-content:center; padding:0; margin:2px 0 0;
   border:0; border-radius:6px; background:transparent; box-shadow:none;
   color:var(--text-muted); cursor:pointer; transition:color 150ms ease, background-color 150ms ease;
 }
 .sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance[hidden] { display:none; }
-.sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance:hover { background:var(--background-modifier-hover); }
-.sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance:focus-visible { outline:2px solid var(--interactive-accent); outline-offset:-2px; }
+.sws-p3-product-layout .sws-p3-inspector-title-row > button:is(.sws-p3-inspector-importance, .sws-note-more):hover { background:var(--background-modifier-hover); }
+.sws-p3-product-layout .sws-p3-inspector-title-row > button:is(.sws-p3-inspector-importance, .sws-note-more):focus-visible { outline:2px solid var(--interactive-accent); outline-offset:-2px; }
+.sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-note-more svg { width:18px; height:18px; }
 .sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance svg { width:19px; height:19px; fill:none; stroke:currentColor; }
 .sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance[aria-pressed="true"] { color:#ad805d; }
 .sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance[aria-pressed="true"] svg { fill:currentColor; }
 @media (prefers-reduced-motion:reduce) {
-  .sws-p3-product-layout .sws-p3-inspector-title-row > button.sws-p3-inspector-importance { transition:none; }
+  .sws-p3-product-layout .sws-p3-inspector-title-row > button:is(.sws-p3-inspector-importance, .sws-note-more) { transition:none; }
 }
 
 

@@ -804,7 +804,6 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         cls: 'sws-calendar-project-deadline sws-calendar-detail-deadline',
         attr: { type: 'button', 'data-project-deadline-id': deadline.id, 'aria-label': t('calendar.projectDeadline') + ' · ' + deadline.projectName + ' · ' + selectedDate }
       });
-      const glyph = button.createSpan('sws-p3-calendar-deadline-glyph'); setIcon(glyph, 'calendar-days');
       const copy = button.createSpan('sws-p3-calendar-deadline-copy');
       copy.createSpan({ text: t("calendar.projectDeadline"), cls: 'sws-p3-calendar-deadline-kind' });
       copy.createEl('strong', { text: deadline.projectName, cls: 'sws-p3-calendar-deadline-name' });
@@ -884,6 +883,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       historyBody?.remove(); historyBody = staging; body.append(staging); body.removeAttribute('aria-busy'); body.removeAttribute('inert'); presentSection(body, 'diary', animateModeChange);
     });
   }
+  let refreshEvents: ((date: string, titles: string[]) => void) | undefined;
   function renderEventForm(parent: HTMLElement, date: string, day: DiaryHistory) {
     const section = parent.createDiv('sws-diary-key-events');
     section.createEl('h4', { text: t("calendar.keyEvents") });
@@ -922,6 +922,9 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       });
       setMode(editing);
     }
+    refreshEvents = (current, titles) => {
+      if (date === current && section.isConnected) renderList(titles);
+    };
     renderList(day.keyEvents);
     field.onkeydown = event => {
       if (event.isComposing) return;
@@ -1018,6 +1021,17 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   }
   return {
     root, patchHeader, applyDisplay, openCurrentDay: () => openDay(selectedDate, 'items'), closeCurrentDay: closeDay,
+    updateKeyEvents(date: string, titles: string[]) {
+      if (disposed) return;
+      const row = dayRows.get(date);
+      if (row) {
+        row.readVersion++;
+        row.keyEventsLoaded = false;
+        row.keyEventsLoading = false;
+        if (row.day.isConnected) patchDay(date);
+      }
+      refreshEvents?.(date, titles);
+    },
     openDate(date: string) {
       controller.scrollToDate(date);
       openDay(date, 'items');

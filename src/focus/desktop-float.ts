@@ -1,5 +1,7 @@
 import { uiLanguage } from "../i18n/language";
 import { t } from "../i18n/messages";
+import { messages } from "../i18n/catalog";
+import { focusTimerDigits } from "./time";
 import { createDetachedEl } from "../ui/create-detached-el";
 import type { BrowserWindow, MenuItemConstructorOptions } from "electron";
 import { rendererCommands, isRendererRecord, resolveDesktopRuntime, type DesktopRuntime } from "../utils/desktop-runtime";
@@ -44,11 +46,11 @@ export interface FloatBridge {
 
 import { focusFloatHtml, FOCUS_ORB_SIZE } from "./desktop-view";
 import { normalizeFocusOrbSize, normalizeFocusOrbAppearance, type FocusOrbAppearance } from "./orb-appearance";
-import { FOCUS_ORB_DETAIL_HTML, focusOrbDetailSize } from "./desktop-orb-details";
-import { FOCUS_RAIL_THICKNESS, normalizeFocusTimerDimension } from "./timer-window-size";
+import { focusOrbDetailHtml, focusOrbDetailSize } from "./desktop-orb-details";
+import { FOCUS_RAIL_THICKNESS, focusReminderBounds, normalizeFocusTimerDimension } from "./timer-window-size";
 export { FOCUS_FLOAT_HTML } from "./desktop-view";
 
-export const FOCUS_FLOAT_WINDOW_TITLE = "Smart WorkSpace · 专注";
+export const FOCUS_FLOAT_WINDOW_TITLE = messages["focus.shell"][0];
 
 /** Resolved Obsidian colors must be sampled in its host document:
  * the separate Electron BrowserWindow does not inherit theme CSS variables. */
@@ -98,14 +100,27 @@ export function bindFocusHostLifecycleCleanup(cleanup: () => void, target: Focus
   };
 }
 
-/** Destroy native Focus windows orphaned by a vault/plugin renderer reload. */
+// All vaults share Electron's BrowserWindow list. A title alone never proves
+// ownership. A reload keeps the host webContents id within this app process.
+export function focusOwnerFragment(runtime: DesktopRuntime | null): string {
+  try {
+    const id = runtime?.getCurrentWebContents?.()?.id;
+    return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? "#sws-focus-owner-" + id : "";
+  } catch { return ""; }
+}
+
+/** Destroy only native Focus windows left by this host renderer. */
 export function destroyOrphanedFocusWindows(runtime: DesktopRuntime | null = resolveDesktopRuntime()): number {
+  const owner = focusOwnerFragment(runtime);
+  if (!owner) return 0;
   const windows = runtime?.BrowserWindow?.getAllWindows?.() ?? [];
   let destroyed = 0;
   for (const win of windows) {
     try {
       if (win?.isDestroyed?.()) continue;
-      if (win?.getTitle?.() !== FOCUS_FLOAT_WINDOW_TITLE) continue;
+      if (!messages["focus.shell"].some(title => title === win?.getTitle?.())) continue;
+      const url = win.webContents.getURL();
+      if (!url.startsWith("data:text/html;charset=utf-8,") || !url.endsWith(owner)) continue;
       // destroy() bypasses the old window's close-to-hide handler.
       win.destroy();
       destroyed++;
@@ -215,7 +230,7 @@ export class FocusDesktopFloat {
   private ending = false;
   private continuedPhase: number | null = null;
   private breakAttentionUntil = 0;
-  private reminder: { sessionId: string; kind: StopwatchReminderKind } | null = null;
+  private reminder: { sessionId: string; kind: StopwatchReminderKind; height?: number; origin?: { x: number; y: number } } | null = null;
   private reminderReturnDensity: FocusMiniDensity | null = null;
   private releaseAwake: (() => void) | null = null;
   private hostLifecycleCleanup: (() => void) | null = null;
@@ -341,9 +356,9 @@ export class FocusDesktopFloat {
     await this.ensureWindow(shouldBeOrb);
     return recreated;
   }
-  private async applyPresentationChange(): Promise<void> {
+  private async applyPresentationChange(restore?: { x: number; y: number }): Promise<void> {
     const recreated = await this.ensurePresentationWindow();
-    this.resize();
+    this.resize(restore);
     if (!this.hidden && !this.minimized) this.armPositionPersistence();
     await this.paint(recreated);
     if (recreated && !this.hidden && !this.minimized) this.window?.showInactive?.();
@@ -370,7 +385,7 @@ export class FocusDesktopFloat {
       // native orb surface needs per-pixel transparency and no Windows chrome/shadow.
       const win = new this.runtime.BrowserWindow({
         ...clampFloatPosition(position, monitor, initial.width, initial.height),
-        title: FOCUS_FLOAT_WINDOW_TITLE, width: initial.width, height: initial.height,
+        title: t("focus.shell"), width: initial.width, height: initial.height,
         ...(orbWindow ? { minWidth: this.nativeOrbSize, maxWidth: this.nativeOrbSize, minHeight: this.nativeOrbSize, maxHeight: this.nativeOrbSize } : {}),
         show: false,
         frame: false, transparent: orbWindow, roundedCorners: !orbWindow, hasShadow: !orbWindow,
@@ -412,8 +427,8 @@ export class FocusDesktopFloat {
         this.positionSettleTimer = null;
         this.nativeMoving = false;
         if (this.window !== win || win.isDestroyed()) return;
-        const [x, y] = win.getPosition();
         const bounds = win.getContentBounds?.();
+        const [x, y] = bounds ? [bounds.x, bounds.y] : win.getPosition();
         const fallback = this.density === "compact" || this.density === "sidebar"
           ? focusIslandBounds(this.density, this.bridge.preferences())
           : this.nativeOrbWindow ? { width: this.nativeOrbSize, height: this.nativeOrbSize } : { width: 380, height: 168 };
@@ -421,9 +436,14 @@ export class FocusDesktopFloat {
         const height = bounds?.height ?? fallback.height;
         const area = screen.getDisplayNearestPoint({ x, y }).workArea;
         const position = clampFloatPosition({ x, y }, area, width, height);
-        if (x !== position.x || y !== position.y) win.setPosition(position.x, position.y);
+        // Moving a frameless window via setPosition at fractional DPI can round
+        // its size up on every move event. A one-DIP difference is already settled.
+        if (Math.abs(x - position.x) > 1 || Math.abs(y - position.y) > 1) {
+          if (!this.nativeOrbWindow && win.setContentBounds) win.setContentBounds({ ...position, width, height });
+          else win.setPosition(position.x, position.y);
+        }
         const key = String(position.x) + "," + String(position.y);
-        if (!this.positionPersistenceArmed) {
+        if (!this.positionPersistenceArmed || this.reminder?.origin) {
           // Native creation, prewarm and initial layout are not user movement.
           this.lastSavedPosition = key;
           return;
@@ -441,6 +461,7 @@ export class FocusDesktopFloat {
       // events are debounced so dragging cannot trigger settings writes at frame rate.
       win.on("will-move", () => {
         if (this.nativeMoving) return;
+        if (this.reminder) this.reminder.origin = undefined;
         this.nativeMoving = true;
         if (this.positionSettleTimer) window.clearTimeout(this.positionSettleTimer);
         this.positionSettleTimer = null;
@@ -452,7 +473,7 @@ export class FocusDesktopFloat {
       win.webContents.on("will-navigate", (event) => event.preventDefault());
       win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       win.webContents.on("render-process-gone", () => { if (this.window === win) this.destroyNativeWindow(); });
-      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(focusFloatHtml(uiLanguage()))}`);
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(focusFloatHtml(uiLanguage()))}${focusOwnerFragment(this.runtime)}`);
       if (this.disposed) { win.destroy(); return; }
       this.timer = window.setInterval(() => void this.poll(), orbWindow ? 50 : 100);
       // Whole-card hover (including the vertical island) is a DOM projection.
@@ -477,7 +498,7 @@ export class FocusDesktopFloat {
       try { if (this.pinned && win.isVisible?.()) win.moveTop?.(); } catch { /* Native window can close during restore. */ }
     }
   }
-  private resize(): void {
+  private resize(restore?: { x: number; y: number }): void {
     const win = this.window;
     if (!win || win.isDestroyed() || !this.runtime) return;
     if (this.nativeOrbWindow) {
@@ -487,9 +508,9 @@ export class FocusDesktopFloat {
       // hundreds of pixels during a normal move (especially at high DPI).
       // The orb's resize path is therefore position-only.
       const [x, y] = win.getPosition();
-      const area = this.runtime.screen.getDisplayNearestPoint({ x, y }).workArea;
+      const area = this.runtime.screen.getDisplayNearestPoint(restore ?? { x, y }).workArea;
       this.enforceOrbBounds();
-      const next = clampFloatPosition({ x, y }, area, this.nativeOrbSize, this.nativeOrbSize);
+      const next = clampFloatPosition(restore ?? { x, y }, area, this.nativeOrbSize, this.nativeOrbSize);
       if (next.x !== x || next.y !== y) win.setPosition(next.x, next.y);
       return;
     }
@@ -497,33 +518,39 @@ export class FocusDesktopFloat {
     // Launcher mode changes are entirely local UI work: one stable envelope
     // prevents a delayed host resize from hitching Classic/Pomodoro/Stopwatch.
     const [x,y] = win.getPosition();
-    const area = this.runtime.screen.getDisplayNearestPoint({x,y}).workArea;
+    const area = this.runtime.screen.getDisplayNearestPoint(restore ?? {x,y}).workArea;
     const launcher = focusLauncherBounds(area);
     const active = this.focus.active;
     const island = Boolean(active && (this.density === "compact" || this.density === "sidebar"));
-    const bounds = !active ? launcher : island
+    const timer = !active ? launcher : island
       ? focusIslandBounds(this.density as FocusIsland, this.bridge.preferences())
       : { width: 380, height: 168 };
+    const reminder = active && this.reminder?.sessionId === active.session.id && !this.ending ? this.reminder : null;
+    const bounds = reminder ? focusReminderBounds(timer, uiLanguage(), reminder.height) : timer;
     const width = Math.min(bounds.width, area.width);
-    const height = Math.min(bounds.height + (this.reminder && active && !this.ending ? 112 : 0), area.height);
+    const height = Math.min(bounds.height, area.height);
     win.setMinimumSize?.(!active ? Math.min(540, width) : 48, !active ? Math.min(510, height) : 48);
     win.setResizable?.(false);
     win.setMaximizable?.(false);
-    // Transparent native orb uses Chromium per-pixel alpha for a smooth anti-aliased circle.
-    // setShape creates coarse one-DIP stair steps on HiDPI Windows and is not needed.
-    const setContentSize = (w: number, h: number) => {
-      if (win.setContentSize) win.setContentSize(w, h);
-      else win.setSize(w, h);
-    };
+    const anchor = restore ?? reminder?.origin ?? { x, y };
     const current = win.getContentBounds?.();
-    if (!current || !Number.isFinite(current.width) || !Number.isFinite(current.height) || Math.abs(current.width - width) > 1 || Math.abs(current.height - height) > 1) {
-      setContentSize(width, height);
+    const target = clampFloatPosition(anchor, area, width, height);
+    const needsSize = !current || !Number.isFinite(current.width) || !Number.isFinite(current.height) ||
+      Math.abs(current.width - width) > 1 || Math.abs(current.height - height) > 1;
+    if (win.setContentBounds) {
+      if (needsSize || x !== target.x || y !== target.y) win.setContentBounds({ ...target, width, height });
+    } else if (needsSize) {
+      if (win.setContentSize) win.setContentSize(width, height);
+      else win.setSize(width, height);
     }
-    // Windows rounds frameless content bounds at fractional display scales.
-    // Position the usable window by its measured size without aborting show().
+    // The Windows minimum can be larger than a 48px rail. Clamp using the
+    // actual size, without feeding rounded dimensions back into another move.
     const actual = win.getContentBounds?.();
-    const next = clampFloatPosition({ x, y }, area, actual?.width || width, actual?.height || height);
-    if (x !== next.x || y !== next.y) win.setPosition(next.x, next.y);
+    const next = clampFloatPosition(anchor, area, actual?.width || width, actual?.height || height);
+    if (Math.abs((actual?.x ?? x) - next.x) > 1 || Math.abs((actual?.y ?? y) - next.y) > 1) {
+      if (win.setContentBounds) win.setContentBounds({ ...next, width, height });
+      else win.setPosition(next.x, next.y);
+    }
   }
 
   private enforceOrbBounds(): void {
@@ -649,7 +676,7 @@ export class FocusDesktopFloat {
         }).catch(() => {});
       }
     }
-    const payload = { todoBudget, ending: this.ending, orbSize: this.nativeOrbSize, orbFollowTheme: prefs.orbFollowTheme !== false, orbAppearance: normalizeFocusOrbAppearance(prefs.orbAppearance), orbProgress: orbProgress?.percent ?? 0, orbProgressHint: orbProgress?.hint ?? '', orbProgressDetail: orbProgress?.detail ?? '', orbProjectIcon: this.orbProjectIcon, iconImage: prefs.iconImage, hasProject: Boolean(active?.session.source.projectId), trace, metric, orbTheme: this.nativeOrbWindow ? this.orbTheme : null, reminder: !this.ending && this.reminder?.sessionId === active?.session.id ? this.reminder?.kind ?? null : null, mode: active?.session.plan.mode ?? null, active: Boolean(active), density: this.density, dockSide: this.dockSide, dark: activeDocument.body.classList.contains("theme-dark"), glyph: prefs.glyph ?? "🍅", fontBody: prefs.fontBody ?? "", fontNumeric: prefs.fontNumeric ?? "", pinIcon: this.bridge.pinIcon?.() ?? "", subject: active?.session.subject ?? "", context: active ? focusSourcePresentation(active.session.source).label : t('focus.noAssociation'), clock: this.focus.clock, state: lifecycle === "recovering" ? t('focus.recovery') : checkpoint ? t('focus.goalReached') : awaiting ? "" : lifecycle === "paused" ? t('focus.paused') : phase?.kind === "long-break" ? t('focus.longBreak') : phase?.kind === "short-break" ? t('focus.shortBreak') : active?.session.plan.mode === "stopwatch" ? t('focus.stopwatch') : t('focus.working'), roundNumber: roundCompleted ? active!.session.segments.filter(s => s.kind === "focus").length : visual.round, breakAlreadyEnded: fallbackCompleted && !phase && active?.session.segments.at(-1)?.kind !== "focus", roundCompleted, completedSeconds: roundCompleted ? lastRound?.actualSeconds ?? 0 : 0, visualKind: visual.kind, smartFeedback: visual.smartFeedback, smartLabel: visual.smartLabel ? visual.label : "", manualPaused: visual.manualPaused, stateIcon: this.bridge.stateIcon?.(visual.icon) ?? "", roundFallback: this.bridge.globalCheckpointAvailable?.() === false, breakAttention: Date.now() < this.breakAttentionUntil, phaseKind: phase?.kind ?? "focus", phaseMinutes, paused: lifecycle === "paused", break: Boolean(phase && phase.kind !== "focus"), awaiting, recovery: lifecycle === "recovering", checkpoint, topmost: this.pinned, hasContext: Boolean(active?.session.source.todoPath || active?.session.source.projectId), initialize, targetsChanged, draftChanged, draft: this.draft, targets: active ? null : this.targets, error: this.error };
+    const payload = { todoBudget, ending: this.ending, orbSize: this.nativeOrbSize, orbFollowTheme: prefs.orbFollowTheme !== false, orbAppearance: normalizeFocusOrbAppearance(prefs.orbAppearance), orbProgress: orbProgress?.percent ?? 0, orbProgressHint: orbProgress?.hint ?? '', orbProgressDetail: orbProgress?.detail ?? '', orbProjectIcon: this.orbProjectIcon, iconImage: prefs.iconImage, hasProject: Boolean(active?.session.source.projectId), trace, metric, orbTheme: this.nativeOrbWindow ? this.orbTheme : null, reminder: !this.ending && this.reminder?.sessionId === active?.session.id ? this.reminder?.kind ?? null : null, mode: active?.session.plan.mode ?? null, active: Boolean(active), density: this.density, dockSide: this.dockSide, dark: activeDocument.body.classList.contains("theme-dark"), glyph: prefs.glyph ?? "🍅", fontBody: prefs.fontBody ?? "", fontNumeric: prefs.fontNumeric ?? "", pinIcon: this.bridge.pinIcon?.() ?? "", subject: active?.session.subject ?? "", context: active ? focusSourcePresentation(active.session.source).label : t('focus.noAssociation'), clock: active?.recoveryRequired ? focusTimerDigits(active, active.lastHeartbeatAt) : this.focus.clock, state: lifecycle === "recovering" ? t('focus.recovery') : checkpoint ? t('focus.goalReached') : awaiting ? "" : lifecycle === "paused" ? t('focus.paused') : phase?.kind === "long-break" ? t('focus.longBreak') : phase?.kind === "short-break" ? t('focus.shortBreak') : active?.session.plan.mode === "stopwatch" ? t('focus.stopwatch') : t('focus.working'), roundNumber: roundCompleted ? active!.session.segments.filter(s => s.kind === "focus").length : visual.round, breakAlreadyEnded: fallbackCompleted && !phase && active?.session.segments.at(-1)?.kind !== "focus", roundCompleted, completedSeconds: roundCompleted ? lastRound?.actualSeconds ?? 0 : 0, visualKind: visual.kind, smartFeedback: visual.smartFeedback, smartLabel: visual.smartLabel ? visual.label : "", manualPaused: visual.manualPaused, stateIcon: this.bridge.stateIcon?.(visual.icon) ?? "", roundFallback: this.bridge.globalCheckpointAvailable?.() === false, breakAttention: Date.now() < this.breakAttentionUntil, phaseKind: phase?.kind ?? "focus", phaseMinutes, paused: lifecycle === "paused", break: Boolean(phase && phase.kind !== "focus"), awaiting, recovery: lifecycle === "recovering", checkpoint, topmost: this.pinned, hasContext: Boolean(active?.session.source.todoPath || active?.session.source.projectId), initialize, targetsChanged, draftChanged, draft: this.draft, targets: active ? null : this.targets, error: this.error };
     const script = `window.render(${JSON.stringify(payload)})`;
     if (!probe) await this.waitForRenderer(this.window.webContents.executeJavaScript(script));
     else {
@@ -661,7 +688,7 @@ export class FocusDesktopFloat {
     }
     if (this.orbDetailWindow && !this.orbDetailWindow.isDestroyed?.()) {
       const details=this.orbDetailWindow;
-      const size=focusOrbDetailSize(payload.subject,Boolean(todoBudget),Boolean(payload.smartLabel||payload.manualPaused));
+      const size=focusOrbDetailSize(payload.subject,Boolean(todoBudget),Boolean(payload.smartLabel||payload.manualPaused||payload.recovery||payload.awaiting||payload.roundCompleted));
       let anchorScript="";
       try{
         const current=details.getBounds();
@@ -676,7 +703,9 @@ export class FocusDesktopFloat {
   }
   async offerStopwatchReminder(sessionId: string, kind: StopwatchReminderKind): Promise<boolean> {
     if (this.disposed || !this.isAttentionVisible() || this.focus.active?.session.id !== sessionId) return false;
-    this.reminder = { sessionId, kind };
+    const position = this.window?.getPosition?.();
+    this.reminder = { sessionId, kind, origin: this.reminder?.origin ??
+      (position ? { x: position[0], y: position[1] } : undefined) };
     if (this.density === "sidebar" || this.density === "orb") {
       this.reminderReturnDensity = this.density;
       this.density = "compact";
@@ -763,10 +792,10 @@ export class FocusDesktopFloat {
     try {
       const active = this.focus.active;
       const detailSize=focusOrbDetailSize(active?.session.subject??"",Boolean(active&&todoBudgetEstimate(active.session.source)!==null),
-        Boolean(active?.phase?.smart?.state.kind==="interrupted"||active?.phase?.smart?.state.kind==="grace"||active?.phase?.pausedAt!=null));
+        Boolean(active?.recoveryRequired||!active?.phase||active?.phase?.smart?.state.kind==="interrupted"||active?.phase?.smart?.state.kind==="grace"||active?.phase?.pausedAt!=null));
       const {target}=this.orbDetailPlacement(detailSize);
       const details = new this.runtime.BrowserWindow({
-        ...target, ...detailSize, title: FOCUS_FLOAT_WINDOW_TITLE,
+        ...target, ...detailSize, title: t("focus.shell"),
         show: false, frame: false, transparent: true, roundedCorners: false, hasShadow: false,
         resizable: false, maximizable: false, skipTaskbar: true, focusable: true,
         alwaysOnTop: this.pinned, backgroundColor: "#00000000",
@@ -781,7 +810,7 @@ export class FocusDesktopFloat {
       this.bindNativeContextMenu(details);
       details.webContents.on("will-navigate", (event) => event.preventDefault());
       details.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-      this.orbDetailReady = Promise.resolve(details.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(FOCUS_ORB_DETAIL_HTML)}`)).then(async () => {
+      this.orbDetailReady = Promise.resolve(details.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(focusOrbDetailHtml())}`)).then(async () => {
         if (this.orbDetailWindow !== details || !this.nativeOrbWindow || this.hidden || this.minimized || this.nativeMoving || this.disposed) return;
         await this.paint();
         if (this.orbDetailWindow === details) {
@@ -902,6 +931,15 @@ export class FocusDesktopFloat {
             if (active && segment && await this.focus.checkpoint(active.session.id, segment.endedAt, command.action === "round-break" ? "break" : "continue")) this.fallbackRoundAcknowledged = `${active.session.id}:${segment.endedAt}`;
             break;
           }
+          case "reminder-size": {
+            const height = command.height;
+            if (this.reminder && this.reminder.sessionId === sessionId && !this.ending &&
+              typeof height === "number" && Number.isFinite(height) && height > 0 && height !== this.reminder.height) {
+              this.reminder.height = height;
+              this.resize();
+            }
+            break;
+          }
           case "reminder-done":
           case "reminder-snooze":
           case "reminder-break": {
@@ -909,7 +947,7 @@ export class FocusDesktopFloat {
             if (!reminder || this.focus.active?.session.id !== reminder.sessionId) break;
             this.reminder = null;
             if (this.reminderReturnDensity) { this.density = this.reminderReturnDensity; this.reminderReturnDensity = null; }
-            await this.applyPresentationChange();
+            await this.applyPresentationChange(reminder.origin);
             await this.bridge.reminderAction?.(reminder.sessionId, reminder.kind, command.action === "reminder-snooze" ? "snooze" : command.action === "reminder-break" ? "break" : "done");
             break;
           }
@@ -1018,24 +1056,24 @@ export class FocusDesktopFloat {
     const enqueue = (action: string) => this.menuCommands.push({ sessionId: active.session.id, action });
     const item = (label: string, action: string) => ({ label, click: () => enqueue(action) });
     const template: MenuItemConstructorOptions[] = [
-      ...([["横向", "compact"], ["纵向", "sidebar"], ["圆形", "orb"]] as const)
+      ...([[t("focus.horizontal"), "compact"], [t("focus.vertical"), "sidebar"], [t("focus.circle"), "orb"]] as const)
         .map(([label, action]) => ({ ...item(label, action), type: "radio" as const, checked: this.density === action })),
       { type: "separator" },
-      ...(recovering ? [item("恢复专注", "recover")] : [
-        ...(checkpoint ? [item("继续计时", "continue")] : []),
-        fallbackRound ? item("继续专注", "round-continue") :
-          awaiting ? item("继续专注", "next") : item(phase?.pausedAt != null ? "继续" : "暂停", "pause"),
-        ...(fallbackRound ? phase ? [] : [{ ...item("开始休息", "round-break"),
-          enabled: active.session.segments.at(-1)?.kind === "focus" }] : !awaiting ? [item(checkpoint ? "开始休息" : phase?.kind === "focus" ? "休息" : "跳过休息", "next")] : []),
-        ...(!fallbackRound && active.session.segments.some(segment => segment.kind === "focus") ? [item("查看本轮记录", "checkpoint")] : []),
-        item("结束专注", "end")
+      ...(recovering ? [item(t("focus.recover"), "recover")] : [
+        ...(checkpoint ? [item(t("focus.roundContinue"), "continue")] : []),
+        fallbackRound ? item(t("focus.continue"), "round-continue") :
+          awaiting ? item(t("focus.continue"), "next") : item(phase?.pausedAt != null ? t("focus.continue") : t("focus.pause"), "pause"),
+        ...(fallbackRound ? phase ? [] : [{ ...item(t("focus.startRest"), "round-break"),
+          enabled: active.session.segments.at(-1)?.kind === "focus" }] : !awaiting ? [item(checkpoint ? t("focus.startRest") : phase?.kind === "focus" ? t("focus.rest") : t("focus.skipBreak"), "next")] : []),
+        ...(!fallbackRound && active.session.segments.some(segment => segment.kind === "focus") ? [item(t("focus.viewRound"), "checkpoint")] : []),
+        item(t("focus.endFocus"), "end")
       ]),
       { type: "separator" },
-      ...(!recovering && this.bridge.editSmartFocus ? [item("本次智能专注", "smart-focus")] : []),
-      item("设置", "settings"),
+      ...(!recovering && this.bridge.editSmartFocus ? [item(t("focus.sessionRules"), "smart-focus")] : []),
+      item(t("focus.settings"), "settings"),
       { type: "separator" },
-      { ...item("置顶", "pin"), type: "checkbox", checked: this.pinned },
-      ...(active.session.source.todoPath || active.session.source.projectId ? [item("打开关联事项", "context")] : [])
+      { ...item(t("focus.alwaysOnTop"), "pin"), type: "checkbox", checked: this.pinned },
+      ...(active.session.source.todoPath || active.session.source.projectId ? [item(t("focus.openContext"), "context")] : [])
     ];
     this.menuOpen = true;
     try {

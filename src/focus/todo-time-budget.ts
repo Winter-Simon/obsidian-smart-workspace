@@ -1,7 +1,8 @@
+import { t } from '../i18n/messages';
 import type { FocusSession, FocusSource } from "./types";
 
 export interface TodoTimeBudget { estimateSeconds: number; priorSeconds: number | null; todoId?: string; }
-export interface TodoTimeBudgetView { text: string; overtime: boolean; usedSeconds: number | null; remainingSeconds: number | null; overtimeSeconds: number | null; percent: number | null; }
+export interface TodoTimeBudgetView { text: string; compact: string; overtime: boolean; usedSeconds: number | null; remainingSeconds: number | null; overtimeSeconds: number | null; percent: number | null; }
 export function todoBudgetEstimate(source: FocusSource): number | null {
   const minutes = source.estimatedMinutes;
   return source.kind === "todo" && typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0 && Number.isFinite(minutes * 60) ? minutes * 60 : null;
@@ -30,11 +31,13 @@ export function todoTimeBudgetView(session: Pick<FocusSession, "source" | "todoB
   const snapshot = session.todoBudget;
   const prior = snapshot?.priorSeconds;
   if (!snapshot || snapshot.estimateSeconds !== estimate || !session.source.todoId || snapshot.todoId !== session.source.todoId || prior == null || !Number.isFinite(prior) || prior < 0 || !Number.isFinite(liveSeconds) || liveSeconds < 0)
-    return { text: "额度暂不可用", overtime: false, usedSeconds: null, remainingSeconds: null, overtimeSeconds: null, percent: null };
+    return { text: t("focus.budgetUnknown"), compact: "—", overtime: false, usedSeconds: null, remainingSeconds: null, overtimeSeconds: null, percent: null };
   const usedSeconds = prior + liveSeconds;
-  if (!Number.isFinite(usedSeconds)) return { text: "额度暂不可用", overtime: false, usedSeconds: null, remainingSeconds: null, overtimeSeconds: null, percent: null };
+  if (!Number.isFinite(usedSeconds)) return { text: t("focus.budgetUnknown"), compact: "—", overtime: false, usedSeconds: null, remainingSeconds: null, overtimeSeconds: null, percent: null };
   const remainingSeconds = Math.max(0, estimate - usedSeconds);
   const overtimeSeconds = Math.max(0, usedSeconds - estimate);
-  const text = overtimeSeconds > 0 ? "超时 +" + duration(Math.ceil(overtimeSeconds)) : remainingSeconds > 0 ? "剩余 " + duration(Math.ceil(remainingSeconds)) : "额度已用尽";
-  return { text, overtime: overtimeSeconds > 0, usedSeconds, remainingSeconds, overtimeSeconds, percent: Math.min(100, 100 * usedSeconds / estimate) };
+  const time = duration(Math.ceil(overtimeSeconds || remainingSeconds));
+  const compact = overtimeSeconds > 0 ? '+' + time : remainingSeconds > 0 ? time : '00:00';
+  const text = t(overtimeSeconds > 0 ? 'focus.budgetOver' : remainingSeconds > 0 ? 'focus.budgetRemaining' : 'focus.budgetUsed', { time });
+  return { text, compact, overtime: overtimeSeconds > 0, usedSeconds, remainingSeconds, overtimeSeconds, percent: Math.min(100, 100 * usedSeconds / estimate) };
 }

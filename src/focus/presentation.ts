@@ -24,11 +24,11 @@ export function focusVisualState(active: ActiveFocusState | null, tracking?:{ini
   const manualPaused = phase?.pausedAt != null;
   const reason = smart?.kind === "grace" || smart?.kind === "interrupted" ? smart.reason : null;
   const remaining = smart?.kind === "grace" ? Math.max(0,Math.ceil(((phase?.smart?.graceMs??0)-(smart.observedAt-smart.since))/1000)) : 0;
-  const smartLabel = smartFeedback === "grace" ? (tracking?.initializing&&reason==="unknown"?"正在识别":t('focus.observing', { seconds: remaining }))
+  const smartLabel = smartFeedback === "grace" ? (tracking?.initializing&&reason==="unknown"?t('focus.identifying'):t('focus.observing', { seconds: remaining }))
     : smartFeedback === "interrupted" ? (tracking?.blockedLabel === '追踪未知 · 已中断' ? t('focus.trackingUnknown')
       : tracking?.blockedLabel === '专注中断' ? t('focus.interrupted')
         : tracking?.blockedLabel ?? (reason === "unknown" ? t('focus.trackingUnknown') : t('focus.interrupted'))) : "";
-  return { kind, label: smartLabel ? (manualPaused ? "已暂停 · " + smartLabel : smartLabel) : labels[kind],
+  return { kind, label: smartLabel ? (manualPaused ? t('focus.isPaused') + ' · ' + smartLabel : smartLabel) : labels[kind],
     icon: smartFeedback ? "circle-alert" : icons[kind], smartFeedback, smartLabel, manualPaused, targetReached, roundCompleted,
     round: roundCompleted ? active!.session.segments.filter(s => s.kind === "focus").length : focusRoundNumber(active),
     completedSeconds: roundCompleted ? segment!.actualSeconds : 0 };

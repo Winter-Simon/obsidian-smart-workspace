@@ -1193,22 +1193,23 @@ export interface DiaryHistory extends DiaryCalendarKeyEvents { markdown: string 
 
 /** Calendar's narrow month-cell projection. Reads only the Diary Owner's own Markdown;
  * never consults Todo sidecars, project task storage, or any writer. */
-export async function loadDiaryKeyEventsForDate(app: App, settings: SmartHomepageSettings, date: string): Promise<DiaryCalendarKeyEvents> {
+export async function loadDiaryKeyEventsForDate(app: App, settings: SmartHomepageSettings, date: string, resolvedPath?: string): Promise<DiaryCalendarKeyEvents> {
   if (!parseDateOnly(date)) throw new Error("Invalid diary key-event date");
-  const file = app.vault.getAbstractFileByPath(normalizePath(diaryDatePath(settings.diaryFolder, date)));
+  const file = app.vault.getAbstractFileByPath(normalizePath(resolvedPath ?? diaryDatePath(settings.diaryFolder, date)));
   if (!(file instanceof TFile)) return { keyEvents: [] };
   const content = await app.vault.read(file);
   return { keyEvents: parseKeyEvents(content).map(event => event.title) };
 }
 /** Save at the diary owner and return the committed display order. */
-export async function saveDiaryKeyEvent(app: App, settings: SmartHomepageSettings, date: string, input: string, edit?: KeyEventEdit): Promise<string[]> {
+export async function saveDiaryKeyEvent(app: App, settings: SmartHomepageSettings, date: string, input: string, edit?: KeyEventEdit, resolvedPath?: string): Promise<string[]> {
   const title = input.trim();
   if (!parseDateOnly(date) || !title || /[\r\n]/.test(title)) throw new Error("请输入有效日期和单行事件标题。");
-  const path = normalizePath(diaryDatePath(settings.diaryFolder, date));
+  const path = normalizePath(resolvedPath ?? diaryDatePath(settings.diaryFolder, date));
   let file = app.vault.getAbstractFileByPath(path);
   if (!file) {
     if (edit) throw new Error("日记已移除，请重新打开该日期。");
-    await ensureVaultFolder(app, settings.diaryFolder);
+    const parent = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+    if (parent) await ensureVaultFolder(app, parent);
     try {
       const content = writeKeyEvents("", [{ title, sources: [] }]) + "\n";
       await app.vault.create(path, content);
@@ -1244,9 +1245,9 @@ export async function saveDiaryKeyEvent(app: App, settings: SmartHomepageSetting
   return saved;
 }
 
-export async function loadDiaryHistoryForDate(app: App, settings: SmartHomepageSettings, date: string): Promise<DiaryHistory> {
+export async function loadDiaryHistoryForDate(app: App, settings: SmartHomepageSettings, date: string, resolvedPath?: string): Promise<DiaryHistory> {
   if (!parseDateOnly(date)) throw new Error("Invalid diary history date");
-  const file = app.vault.getAbstractFileByPath(normalizePath(diaryDatePath(settings.diaryFolder, date)));
+  const file = app.vault.getAbstractFileByPath(normalizePath(resolvedPath ?? diaryDatePath(settings.diaryFolder, date)));
   if (!(file instanceof TFile)) return { markdown: "", keyEvents: [] };
   const content = await app.vault.read(file);
   const markdown = removeLegacyTodoSection(content, settings.todoHeading)

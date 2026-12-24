@@ -14,7 +14,7 @@ export function mountReminderScheduleFields(parent: HTMLElement, options: {
   };
   const dateRow = row(t('reminder.date')), date = createDetachedEl(doc, 'button');
   date.type = 'button'; date.setAttribute('aria-label', t('reminder.chooseDate'));
-  date.textContent = options.date() ?? '选择日期'; dateRow.append(date);
+  date.textContent = options.date() ?? t('date.chooseDate'); dateRow.append(date);
   const timeRow = row(t('reminder.time')), time = createDetachedEl(doc, 'input');
   time.type = 'time'; time.step = '60'; time.value = options.time; time.setAttribute('aria-label', t('reminder.time')); timeRow.append(time);
   const updateMinimum = () => {
@@ -32,7 +32,7 @@ export function mountReminderScheduleFields(parent: HTMLElement, options: {
     if (formatDate(earliest) !== selectedDate) {
       time.disabled = true;
       time.removeAttribute('min');
-      time.title = '今天已没有可用的未来时间，请选择明天或更晚日期。';
+      time.title = t('create.futureReminder');
       return;
     }
     time.disabled = false;
@@ -43,7 +43,7 @@ export function mountReminderScheduleFields(parent: HTMLElement, options: {
   date.addEventListener('click', () => {
     picker?.dispose();
     picker = openSharedDatePicker({ anchor: date, currentDate: options.date(), minDate: formatDate(options.now()), onConfirm(value) {
-      options.onDate(value); date.textContent = value ?? '选择日期'; updateMinimum();
+      options.onDate(value); date.textContent = value ?? t('date.chooseDate'); updateMinimum();
     } });
   });
   time.addEventListener('focus', updateMinimum);

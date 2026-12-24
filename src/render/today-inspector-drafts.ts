@@ -1,3 +1,6 @@
+import { t } from '../i18n/messages';
+
+export type DescriptionControl = Pick<HTMLTextAreaElement, 'value' | 'setAttribute' | 'addEventListener' | 'removeEventListener'>;
 /** Shared Inspector description draft lifecycle. UI intent only; caller owns canonical
  * revisions, commands, persistence and any retained failed-command retry. */
 export interface InspectorDescriptionDraftSnapshot {
@@ -22,11 +25,12 @@ export interface InspectorDescriptionBinding {
   dispose(): void;
 }
 export interface InspectorDescriptionDraftSession {
-  bind(taskId: string, textarea: HTMLTextAreaElement, status: HTMLElement, retry: HTMLButtonElement,
+  bind(taskId: string, textarea: DescriptionControl, status: HTMLElement, retry: HTMLButtonElement,
     onChange?: () => void): InspectorDescriptionBinding;
   snapshot(): ReadonlyArray<readonly [string, InspectorDescriptionDraftSnapshot]>;
   discard(taskId: string): void;
-  flush(): Promise<void>;
+  flush(taskId?: string): Promise<void>;
+  visitUnconfirmed(visit: (taskId: string, value: string) => void): void;
   dispose(): void;
 }
 interface RecordState {
@@ -40,7 +44,7 @@ interface RecordState {
   timer?: number;
   pending?: Promise<void>;
   failedValue?: string;
-  binding?: { textarea: HTMLTextAreaElement; status: HTMLElement; retry: HTMLButtonElement; onChange?: () => void; dispose?: () => void };
+  binding?: { textarea: DescriptionControl; status: HTMLElement; retry: HTMLButtonElement; onChange?: () => void; dispose?: () => void };
 }
 export function createInspectorDescriptionDraftSession(
   port: InspectorDescriptionDraftPort,
@@ -66,7 +70,7 @@ export function createInspectorDescriptionDraftSession(
     // Deployment reads the same live editor state for Today and embedded
     // Project workbenches; this projection stores no additional draft value.
     binding.textarea.setAttribute('data-sws-draft-state', record.dirty || record.error || record.saving ? 'dirty' : 'clean');
-    binding.status.textContent = record.error ? '保存失败，草稿已保留' : '';
+    binding.status.textContent = record.error ? t('notes.saveError') : '';
     binding.retry.hidden = !record.error;
     binding.retry.disabled = record.saving;
   };
@@ -222,11 +226,18 @@ export function createInspectorDescriptionDraftSession(
       if (record.binding) { record.binding.textarea.value = confirmed; record.binding.onChange?.(); }
       paint(record);
     },
-    async flush() {
+    visitUnconfirmed(visit) {
+      for (const record of records.values()) {
+        if (record.dirty || record.error || record.saving) visit(record.id, record.value);
+      }
+    },
+    async flush(taskId) {
       if (disposed) throw Error('Inspector draft session disposed');
       for (let pass = 0; pass < 3; pass++) {
-        await Promise.all([...records.values()].map(record => save(record)));
-        if ([...records.values()].every(record => !record.dirty && !record.saving)) return;
+        const targets = taskId === undefined ? [...records.values()] : records.has(taskId) ? [records.get(taskId)!] : [];
+        if (targets.some(record => record.composing)) break;
+        await Promise.all(targets.map(record => save(record)));
+        if (targets.every(record => !record.dirty && !record.saving && !record.error)) return;
       }
       throw Error('Unsubmitted editor draft retained; close acknowledgement refused');
     },
