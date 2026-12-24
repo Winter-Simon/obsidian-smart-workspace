@@ -13,13 +13,16 @@ export interface ProjectTodoRow {
   date: string | null;
   preview: boolean;
   previewSeriesId?: string;
+  /** A future slot may be represented by an existing, already executed Todo. */
+  historyPreview?: boolean;
   waiting: boolean;
   detail: string;
 }
 const scheduled = (todo: Todo) => todo.scheduledDate ?? todo.occurrence?.originScheduledDate ?? null;
 const ascending = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '');
 
-export function projectTodoRows(todos: readonly Todo[], today: string, infoFor: (id: string) => RecurrenceInfo | null): ProjectTodoRow[] {
+export function projectTodoRows(todos: readonly Todo[], today: string,
+  infoFor: (id: string) => RecurrenceInfo | null, firstTodoId?: (seriesId: string) => string | undefined): ProjectTodoRow[] {
   const rows: ProjectTodoRow[] = [];
   const series = new Map<string, { items: Todo[]; info: RecurrenceInfo | null }>();
   const rowFor = (todo: Todo, date = scheduled(todo)): ProjectTodoRow => ({
@@ -57,6 +60,7 @@ export function projectTodoRows(todos: readonly Todo[], today: string, infoFor: 
     if (preview) {
       row.preview = true;
       row.previewSeriesId = seriesId;
+      row.historyPreview = !!todo.occurrence || todo.completed || firstTodoId?.(seriesId) !== todo.todoId;
       row.group = nextDate === today ? 'today' : 'upcoming';
     } else if (!pending.includes(todo) && todo.occurrence) row.group = 'completed';
     row.waiting = preview || row.group === 'upcoming';

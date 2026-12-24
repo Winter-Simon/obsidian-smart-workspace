@@ -71,3 +71,20 @@ test('Project drag order survives grouping ordinary and recurring tasks on the s
   assert.equal(preview.scheduledDate, null);
   assert.deepEqual(read([other, normal, preview]).map(row => row.todo.todoId), ['normal', 'repeat', 'later']);
 });
+
+test('a project preview may edit only the unmaterialized original, never the previous execution', () => {
+  const source = {todoId:'source',title:'Read',projectId:'p',scheduledDate:null,completed:false};
+  const info = () => ({ seriesId: 'repeat', nextDate: '2026-12-26' });
+  const first = () => source.todoId;
+  const rows = ui.projectTodoRows([source], '2026-12-25', info, first);
+  assert.equal(rows[0].preview, true);
+  assert.equal(rows[0].historyPreview, false);
+  const done = { ...source, completed: true, completedAt: '2026-12-25T00:00:00Z',
+    occurrence: { seriesId: 'repeat', originScheduledDate: '2026-12-25', definitionRevision: 'a'.repeat(64),
+      carryover: false, skippedAt: null } };
+  const [preview] = ui.projectTodoRows([done], '2026-12-25', info, first);
+  assert.equal(preview.historyPreview, true);
+  assert.equal(preview.previewSeriesId, 'repeat');
+  assert.equal(ui.projectTodoRows([source], '2026-12-25', info, () => 'other')[0].historyPreview, true);
+  assert.equal(ui.projectTodoRows([source], '2026-12-25', () => null)[0].historyPreview, undefined);
+});

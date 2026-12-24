@@ -616,18 +616,21 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   }
   // A preview can be backed by an old occurrence. Only the unmaterialized
   // first task supplies its own values. Later previews belong to the series.
+  const historyPreview = (id: string) => projectRows.get(id)?.historyPreview === true;
+  const canMark = (task: Todo) => {
+    const row = projectRows.get(task.todoId);
+    return row ? row.group !== 'completed' : !task.completed && !task.occurrence?.skippedAt;
+  };
   function previewTemplate(task: Todo) {
-    const id = projectRows.get(task.todoId)?.previewSeriesId;
-    const series = id ? runtime.query.series(id) : null;
-    if (!series?.template || (series.firstTodoId === task.todoId && !task.occurrence)) return null;
-    return series.template;
+    const row = projectRows.get(task.todoId);
+    return row?.historyPreview && row.previewSeriesId ? runtime.query.series(row.previewSeriesId)?.template : null;
   }
   function isImportant(task: Todo): boolean {
     return previewTemplate(task)?.important ?? task.important;
   }
   function toggleImportance(id: string) {
     const task = ui.tasks().find(todo => todo.todoId === id);
-    if (!task) return;
+    if (!task || !canMark(task)) return;
     const template = previewTemplate(task);
     if (template) {
       const seriesId = template.todoId;
@@ -635,7 +638,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         commandId: newTodoId(win), expectedHeads: runtime.query.store.seriesHeads(seriesId),
         request: { kind: 'revise-series', seriesId, patch: { template: { ...template, important: !template.important } } },
       }).catch(() => options.projectScope?.report?.(t('tasks.importanceFailed'))));
-    } else if (!task.completed && !task.occurrence?.skippedAt) {
+    } else if (!historyPreview(id) && !task.completed && !task.occurrence?.skippedAt) {
       submit(ui.send({ kind: 'patch', todoId: id, patch: { important: !task.important } }));
     }
   }
@@ -643,7 +646,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     void deletionConfirmation.confirm({ kind: 'child', title: node.title,
       childrenCount: descendantCount(node), undoAvailable: Boolean(restoreChild) })
       .then(accepted => {
-        if (!accepted || closing || disposed) return;
+        if (!accepted || closing || disposed || historyPreview(id)) return;
         const current = ui.tasks().find(todo => todo.todoId === id);
         const path = current ? pathToNode(current, node.todoId) : [];
         const parent = path.at(-2), target = path.at(-1);
@@ -687,7 +690,10 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const node = event.targetNode;
       const target = node?.instanceOf(Element) ? node : null;
       if (!child && target?.closest('.sws-p3-child')) return;
-      if (child) event.stopPropagation();
+      if (child) {
+        event.stopPropagation();
+        if (historyPreview(id)) { event.preventDefault(); return; }
+      }
       const editing = target?.closest('input, textarea, [contenteditable="true"]');
       if (editing && event instanceof win.MouseEvent &&
           !target?.matches('input.sws-r1-today-child-inline-title[readonly]')) return;
@@ -705,17 +711,17 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         popup.addItem(item => item.setTitle(t('tasks.deleteChild')).setIcon('trash-2').onClick(() => confirmChildDelete(id, node)));
       } else {
         const current = ui.tasks().find(todo => todo.todoId === id);
-        if ((calendarMode || projectScoped) && current && (!current.completed || projectRows.get(id)?.preview)) {
+        if ((calendarMode || projectScoped) && current && canMark(current)) {
           popup.addItem(item => item.setTitle(isImportant(current) ? t('tasks.unimportant') : t('tasks.important')).setIcon('flag').onClick(() => toggleImportance(id)));
           if (!calendarMode && options.onFocus && !awaitingOccurrence(id)) popup.addItem(item => item.setTitle(t('focus.start')).setIcon('play').onClick(() => options.onFocus?.(id)));
         }
         if (current && !awaitingOccurrence(id)) options.noteActions?.menu(popup, current);
-        popup.addItem(item => item.setTitle(t('tasks.delete')).setIcon('trash-2').onClick(() => {
+        if (!historyPreview(id)) popup.addItem(item => item.setTitle(t('tasks.delete')).setIcon('trash-2').onClick(() => {
           const task = ui.tasks().find(todo => todo.todoId === id);
           if (!task) return;
           void deletionConfirmation.confirm({ kind: 'task', title: task.title, childrenCount: descendantCount(task) })
             .then(accepted => {
-              if (accepted && !closing && !disposed && ui.tasks().some(todo => todo.todoId === id)) remove(id);
+              if (accepted && !closing && !disposed && !historyPreview(id) && ui.tasks().some(todo => todo.todoId === id)) remove(id);
             });
         }));
       }
@@ -783,6 +789,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       onDragEnd: () => { if (!isChildList) root.classList.remove('is-root-dragging'); },
       groupKey: item => item.parentId ?? 'roots', onError: () => render(), onLiveOrderChange: () => paintOrdinals(list),
       onCommit: async (moving, target, placement) => {
+        if (moving.parentId && historyPreview(moving.rootId)) return false;
         // A Project-scoped list mixes scheduled and unscheduled roots, so it has
         // no single date scope: any two visible cards commit the Project order.
         if (projectScoped && !moving.parentId) {
@@ -1102,6 +1109,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
             });
           }
           const saveName = () => {
+            if (historyPreview(rootId)) return;
             const next = name.value.trim();
             if (legacyNested || renaming || composingName || name.readOnly) return;
             if (!next) { name.setAttribute('aria-invalid', 'true'); return; }
@@ -1159,7 +1167,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           };
           name.addEventListener('blur', finishRename);
           const move = (direction: -1 | 1) => {
-            if (legacyNested) return;
+            if (legacyNested || historyPreview(rootId)) return;
             const ids = currentParent.children.map(item => item.todoId);
             const from = ids.indexOf(currentChild.todoId), to = from + direction;
             if (from < 0 || to < 0 || to >= ids.length) return;
@@ -1263,7 +1271,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     let editing = false;
     let detachOutsideRename: (() => void) | undefined;
     row.addEventListener('dblclick', event => {
-      if (editing || closing || event.defaultPrevented || event.button !== 0 || root.classList.contains('is-root-dragging')) return;
+      if (historyPreview(todo.todoId) || editing || closing || event.defaultPrevented || event.button !== 0 || root.classList.contains('is-root-dragging')) return;
       const target = event.target;
       if (!(target instanceof win.Element)) return;
       const control = target.closest('button, input, select, textarea, a, [role=button], [contenteditable=true], [data-sws-no-drag]');
@@ -1293,7 +1301,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         editor.remove();
         editing = false;
         body.hidden = false;
-        if (!cancelled && value && value !== current.title) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } }));
+        if (!cancelled && !historyPreview(todo.todoId) && value && value !== current.title) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } }));
       };
       const leaveTitle = (event: PointerEvent) => {
         if (event.composedPath().includes(editor)) return;
@@ -1412,7 +1420,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         if (expandable) count.setAttribute('aria-expanded', String(expandedHere));
         else count.removeAttribute('aria-expanded');
       }
-      children.hidden = !expandedHere; children.inert = !expandedHere; patchChildren(current);
+      children.hidden = !expandedHere;
+      children.inert = !expandedHere || historyPreview(current.todoId);
+      patchChildren(current);
     } };
   }
   function descriptionEditor(host: HTMLElement, id: string, initial: string) {
@@ -1515,7 +1525,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     let currentTitle = todo.title, titleAtFocus = todo.title, composingTitle = false;
     const saveTitle = () => {
       const value = taskTitle.value.replace(/\s*\n\s*/g, ' ').trim();
-      if (closing || composingTitle || taskTitle.readOnly) return;
+      if (closing || composingTitle || taskTitle.readOnly || historyPreview(todo.todoId)) return;
       if (!value || taskTitle.value === titleAtFocus) { taskTitle.value = currentTitle; return; }
       if (value !== currentTitle) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } }));
       else taskTitle.value = currentTitle;
@@ -1658,6 +1668,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     addChild.classList.add('sws-r1-today-subtask-add'); composer.prepend(addChild);
     childForm.hidden = true;
     function openChildComposer() {
+      if (historyPreview(todo.todoId)) return;
       children.open = true; childForm.hidden = false; addChild.hidden = true; childInput.focus({ preventScroll: true });
     }
     const cancelChild = () => {
@@ -1678,7 +1689,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const submitChild = element('button', childForm); submitChild.type = 'submit'; submitChild.setAttribute('aria-label', t('tasks.createChild')); setIcon(submitChild, 'arrow-up');
     childForm.addEventListener('submit', event => {
       event.preventDefault();
-      if (closing || childComposing || !childInput.value.trim()) return;
+      if (closing || childComposing || historyPreview(todo.todoId) || !childInput.value.trim()) return;
       const title = childInput.value.trim();
       childInput.value = ''; childInput.focus({ preventScroll: true });
       // Every new child is a direct child of this root. The Store v9 protocol
@@ -1696,7 +1707,20 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       currentTitle = current.title; taskTitle.title = current.title;
       const failedTitle = ui.failures.find(({ command }) => command.request.kind === 'patch'
         && command.request.todoId === todo.todoId && command.request.patch.title !== undefined)?.command.request;
-      taskTitle.readOnly = Boolean(failedTitle);
+      // Reading a preview must not turn an edit into a patch of the last occurrence.
+      // Keep disclosure, the template star and the series editor available.
+      const historical = historyPreview(current.todoId);
+      taskTitle.readOnly = historical || Boolean(failedTitle);
+      if (historical !== childHost.inert) {
+        childHost.inert = historical;
+        composer.hidden = historical;
+        description.inert = historical;
+        typeSection.inert = historical;
+        if (linked) linked.inert = historical;
+        for (const field of Array.from(metadata.children)) {
+          if (!field.classList.contains('sws-p3-recurrence')) (field as HTMLElement).inert = historical;
+        }
+      }
       if (doc.activeElement !== taskTitle) taskTitle.value = failedTitle?.kind === 'patch' ? failedTitle.patch.title! : current.title;
       taskTitle.hidden = false;
       taskTitle.classList.toggle('sws-p3-calendar-task-editable-title', calendarMode);
@@ -1704,8 +1728,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       completionStatus.hidden = !completed;
       if (importance) {
         const marked = isImportant(current);
-        importance.hidden = completed;
-        titleRow.classList.toggle('sws-p3-title-with-importance', !completed);
+        importance.hidden = !canMark(current);
+        titleRow.classList.toggle('sws-p3-title-with-importance', !importance.hidden);
         importance.setAttribute('aria-pressed', String(marked));
         const label = marked ? t('tasks.unimportant') : t('tasks.important');
         importance.setAttribute('aria-label', label);
@@ -1735,7 +1759,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       emptyChildren = current.children.length === 0;
       childCount.textContent = emptyChildren ? '' : `${current.children.filter(child => child.completed).length}/${current.children.length}`;
       summary.setAttribute('aria-label', emptyChildren ? t('tasks.addChild') : t('tasks.childrenSection'));
-      childChevron.hidden = emptyChildren; emptyChildIcon.hidden = !emptyChildren;
+      childChevron.hidden = emptyChildren; emptyChildIcon.hidden = !emptyChildren || historical;
+      summary.inert = emptyChildren && historical;
       addChild.hidden = emptyChildren || !childForm.hidden;
       if (emptyChildren) children.open = !childForm.hidden;
       else if (wasEmpty || !childrenManuallyChanged) children.open = true;
@@ -1960,7 +1985,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (projectScoped) {
         projectDate = localToday();
         const rows = projectTodoRows([...previews.map(entry => entry.todo), ...confirmed], projectDate,
-          id => runtime.recurrenceInfo?.(id) ?? null);
+          id => runtime.recurrenceInfo?.(id) ?? null, id => runtime.query.series(id)?.firstTodoId);
         for (const row of rows) projectRows.set(row.todo.todoId, row);
       }
       const tasks = projectScoped ? [...projectRows.values()].map(row => row.todo)
