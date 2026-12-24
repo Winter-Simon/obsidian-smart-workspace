@@ -35,6 +35,9 @@ export class DiaryPaths {
     }
     const next = this.base + stem + '.md';
     const legacy = this.base + date + '.md';
-    return exists && next !== legacy && !exists(next) && exists(legacy) ? legacy : next;
+    if (!exists || next === legacy || exists(next) || !exists(legacy)) return next;
+    // A valid YYYY-DD-MM name can look like an ISO diary for a different day.
+    if (this.date(legacy) !== date) throw new Error('Ambiguous diary date');
+    return legacy;
   }
 }

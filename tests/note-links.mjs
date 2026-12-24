@@ -131,6 +131,18 @@ test('Daily notes and calendar agree on nested, localized, leap-day and legacy p
   assert.throws(() => new links.DiaryPaths(moment, '', 'YYYY-MM').path('2024-02-01'));
   assert.throws(() => paths.path('2024-02-31'));
 });
+
+test('Key events never reuse an ISO diary that the configured date format assigns to another day', () => {
+  const paths = new links.DiaryPaths(moment, '日记', 'YYYY-DD-MM');
+  const other = '日记/2026-03-04.md';
+  const expected = '日记/2026-04-03.md';
+  assert.equal(paths.date(other), '2026-04-03');
+  assert.throws(() => paths.path('2026-03-04', p => p === other), /Ambiguous diary date/);
+  assert.equal(paths.path('2026-03-04', () => true), expected);
+  assert.equal(paths.path('2026-03-04', () => false), expected);
+  assert.equal(paths.path('2026-03-18', p => p === '日记/2026-03-18.md'), '日记/2026-03-18.md');
+  assert.equal(paths.path('2026-04-04', () => true), '日记/2026-04-04.md');
+});
 test('A file or directory rename leaves literal text, aliases and fragments intact', () => {
   assert.equal(links.renameWikiLinks('图三 [[实验/图三#^finding|图三]] ![[实验/数据.png]]', '实验', '结果'),
     '图三 [[结果/图三#^finding|图三]] ![[结果/数据.png]]');
