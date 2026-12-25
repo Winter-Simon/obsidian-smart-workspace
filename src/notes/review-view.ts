@@ -101,7 +101,8 @@ class DailyReviewView extends ItemView {
       if (group.seconds) heading.createEl('small', { text: duration(group.seconds) });
       for (const task of group.tasks) {
         const row = block.createEl('button', { cls: 'sws-review-task' });
-        setIcon(row.createSpan(), 'check');
+        row.createSpan({ cls: 'sws-review-dot', attr: { 'aria-hidden': 'true' } });
+        row.setAttribute('aria-description', t('tasks.completed'));
         row.createSpan({ text: task.title });
         row.createEl('time', { text: formatTime(new Date(task.at)) });
         row.onclick = () => void this.host.openNoteTask(task.id);

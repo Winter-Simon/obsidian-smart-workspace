@@ -252,7 +252,14 @@
 .sws-daily-review .sws-review-group button.sws-review-task:focus-visible { outline:1.5px solid var(--sws-note-outline); outline-offset:-2px; }
 .sws-daily-review .sws-review-group button.sws-review-task:active { background:var(--sws-note-press); }
 .sws-review-group svg { width:14px; height:14px; color:var(--text-muted); vertical-align:-2px; }
-.sws-review-group button svg { color:var(--text-success); }
+.sws-review-task .sws-review-dot {
+  display:inline-grid; place-items:center; width:14px; height:1em;
+  align-self:start; margin-top:.25em;
+}
+.sws-review-task .sws-review-dot::before {
+  content:""; width:6px; height:6px; border-radius:50%;
+  background:color-mix(in srgb,var(--text-success, #55a386) 54%,var(--text-muted));
+}
 .sws-review-focus { margin-top:6px; }
 .sws-review-focus p { margin:1px 9px 8px 15px; padding-inline-start:14px; border-inline-start:2px solid var(--background-modifier-border-hover); white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text-muted); font-size:var(--font-ui-small); line-height:1.7; }
 .sws-note-editor .sws-description-preview { min-height:24px; font-size:var(--font-ui-medium); line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; cursor:text; }

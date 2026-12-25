@@ -2336,7 +2336,8 @@
   }
   .sws-calendar-overview .sws-calendar-project-deadline.sws-calendar-overview-deadline { height: 1.6rem; font-size: 12px; }
   .sws-calendar-overview-more { font-size: .66rem; }
-  .sws-calendar-overview-key-event { grid-template-columns: .58rem minmax(0, 1fr); gap: .18rem; padding-inline: 2px; }
+  /* Keep the leading inset clear of the marker at every width. */
+  .sws-calendar-overview-key-event { padding-inline-end: 3px; }
   .sws-calendar-overview-today { display: none; }
 }
 @container (max-width: 560px) {
@@ -2348,7 +2349,6 @@
   .sws-calendar-overview-key-event-index { font-size: .61rem; }
 }
 @container (max-width: 480px) {
-  .sws-calendar-overview-key-event { grid-template-columns: minmax(0, 1fr); padding-inline: 2px; }
   .sws-calendar-overview-key-event-index { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -23186,11 +23186,31 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-r1-today .sws-r1-today-add-submit {
   flex:0 0 32px; display:grid; place-items:center; width:32px; height:32px;
   margin:0; padding:0; border:0; border-radius:9px;
-  background:color-mix(in srgb,var(--interactive-accent) 9%,var(--background-primary));
-  color:var(--interactive-accent); box-shadow:none;
 }
-.sws-r1-today .sws-r1-today-add-submit:hover {
-  background:var(--interactive-accent); color:var(--text-on-accent,#fff);
+/* The arrow stays legible against a light tint, even with a dark accent. */
+.sws-r1-today-quick-add > button.sws-r1-today-add-submit {
+  --sws-submit-ink:color-mix(in srgb,var(--interactive-accent) 82%,var(--text-normal));
+  --input-shadow:none;
+  --input-shadow-hover:none;
+  color:var(--sws-submit-ink);
+  background:color-mix(in srgb,currentColor 7%,var(--background-primary));
+  box-shadow:none;
+}
+.theme-dark .sws-r1-today-quick-add > button.sws-r1-today-add-submit {
+  --sws-submit-ink:color-mix(in srgb,var(--text-normal) 65%,var(--interactive-accent));
+}
+.sws-r1-today-quick-add > button.sws-r1-today-add-submit:hover:not(:disabled) {
+  background:color-mix(in srgb,currentColor 11%,var(--background-primary));
+  color:var(--sws-submit-ink); box-shadow:none;
+}
+.sws-r1-today-quick-add > button.sws-r1-today-add-submit:active:not(:disabled) {
+  background:color-mix(in srgb,currentColor 15%,var(--background-primary));
+}
+.sws-r1-today-quick-add > button.sws-r1-today-add-submit:focus-visible {
+  outline:2px solid var(--sws-submit-ink); outline-offset:1px;
+}
+.sws-r1-today-quick-add > button.sws-r1-today-add-submit:disabled {
+  color:var(--text-muted); background:var(--background-modifier-hover); box-shadow:none;
 }
 .sws-r1-today .sws-r1-today-add-submit svg { width:17px; height:17px; }
 .sws-r1-today .sws-r1-today-create-error { color:var(--text-error); font-size:11.5px; padding:0 12px; }

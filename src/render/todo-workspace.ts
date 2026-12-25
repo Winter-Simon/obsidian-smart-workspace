@@ -1491,12 +1491,6 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const taskTitle = element('textarea', titleRow, 'sws-p3-inspector-title');
     taskTitle.rows = 1; taskTitle.maxLength = 500;
     taskTitle.setAttribute('aria-label', t('create.taskName'));
-    const completionStatus = element('span', titleRow, 'sws-p3-inspector-completion-status');
-    const completionIcon = element('span', completionStatus, 'sws-p3-inspector-completion-icon');
-    completionIcon.setAttribute('aria-hidden', 'true');
-    setIcon(completionIcon, 'check');
-    element('span', completionStatus, '', t('tasks.completed'));
-    completionStatus.hidden = true;
     const importance = !calendarMode
       ? button(titleRow, t('tasks.important'), () => toggleImportance(todo.todoId), 'star') : null;
     if (importance) importance.classList.add('sws-p3-inspector-importance');
@@ -1725,7 +1719,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       taskTitle.hidden = false;
       taskTitle.classList.toggle('sws-p3-calendar-task-editable-title', calendarMode);
       const completed = current.completed && !projectRows.get(current.todoId)?.preview;
-      completionStatus.hidden = !completed;
+      if (completed) taskTitle.setAttribute('aria-description', t('tasks.completed'));
+      else taskTitle.removeAttribute('aria-description');
       if (importance) {
         const marked = isImportant(current);
         importance.hidden = !canMark(current);
