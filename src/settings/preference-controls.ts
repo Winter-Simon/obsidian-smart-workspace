@@ -140,7 +140,7 @@ function folderSuggestions(panel: PreferencePanel,host: PreferenceHost) {
 function validatedText(panel: PreferencePanel, host: PreferenceHost, key: string, help: string,
   read:()=>string, validate:(value:string)=>ActiveWorkspaceSettingsPatch|undefined, invalid:string,
   setup?:(input:HTMLInputElement)=>void) {
-  const row=panel.row(key).setDesc(help);
+  const row=panel.row(key).setDesc(help).setClass('sws-pref-long-text');
   row.addText(field=>{
     field.setValue(read());
     setup?.(field.inputEl);

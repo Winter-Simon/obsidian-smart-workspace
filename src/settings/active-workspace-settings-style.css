@@ -163,9 +163,10 @@
 .sws-active-settings .sws-pref-group .setting-item-description:not(:empty) { margin:3px 0 0; }
 .sws-active-settings .sws-pref-group .setting-item-description:empty { display:none; }
 .sws-active-settings .sws-pref-group .setting-item-control {
-  display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; flex:0 1 auto; min-width:0;
+  display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; flex:none; min-width:0;
   width:auto; max-width:60%; gap:6px; font:inherit;
 }
+.sws-active-settings .sws-pref-group .setting-item .setting-item-control:where(:not(.sws-pref-swatches)) > button { width:fit-content; }
 .sws-active-settings .sws-pref-group .setting-item.sws-stacked-setting { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; }
 .sws-active-settings .sws-pref-group .sws-stacked-setting .setting-item-control { justify-content:flex-start; max-width:100%; gap:6px 14px; }
 .sws-active-settings .sws-pref-extra .setting-item { min-height:calc(var(--sws-pref-row) - 4px); }
@@ -174,6 +175,10 @@
   border:0; padding:5px 22px 5px 8px; min-height:31px; height:auto; width:auto; field-sizing:content; white-space:nowrap;
   color:var(--sws-pref-sub); text-overflow:ellipsis; border-radius:7px; text-align:end; text-align-last:end; font-size:.95em;
   background-color:transparent; background-size:14px; background-position:right 3px center; box-shadow:none; cursor:pointer;
+}
+/* Let Obsidian measure the full option without widening its scrollable settings row. */
+.sws-active-settings .sws-pref-group .setting-item-control select.dropdown.is-measuring {
+  position:fixed; inset:0 auto auto 0;
 }
 .sws-active-settings .sws-pref-group .setting-item-control select.dropdown:not(.is-measuring) {
   appearance:none; background-image:none; padding-inline-end:7px;
@@ -222,21 +227,26 @@
 .sws-active-settings .sws-pref-group .sws-checkbox-row input[type=checkbox]:checked::after {
   translate:none; transform:translateX(14px); background:var(--sws-pref-thumb);
 }
-.sws-active-settings .sws-pref-group .setting-item-control.sws-pref-swatches { gap:4px; max-width:80%; }
-.sws-active-settings .sws-pref-swatches :is(button.sws-pref-swatch,button.sws-pref-theme) {
-  display:grid; place-items:center; width:27px; height:28px; border-radius:50%; padding:0; color:var(--sws-pref-sub);
+/* Let the palette move below its label as one unit. Obsidian otherwise stretches
+   each native button to the full control width below 400px. */
+.sws-active-settings .sws-pref-group [data-pref=accentColor] { flex-wrap:wrap; }
+.sws-active-settings .sws-pref-group .setting-item-control.sws-pref-swatches {
+  --sws-swatch-size:28px; gap:4px; max-width:100%; width:max-content; margin-inline-start:auto;
 }
+.sws-active-settings .sws-pref-group .setting-item-control.sws-pref-swatches > :is(button.sws-pref-swatch,button.sws-pref-theme,.sws-pref-custom) {
+  display:grid; place-items:center; flex:none; width:var(--sws-swatch-size); height:var(--sws-swatch-size);
+  min-height:0; padding:0; border-radius:50%;
+}
+.sws-active-settings .sws-pref-swatches button.sws-pref-theme { color:var(--sws-pref-sub); }
 .sws-pref-swatch::before { content:""; width:18px; height:18px; background:var(--swatch); border-radius:50%; transition:transform .15s; }
 .theme-dark .sws-pref-swatch::before { background:color-mix(in srgb,var(--swatch) 64%,#fff); }
 .sws-pref-swatch:hover::before { transform:scale(1.1); }
-.sws-pref-swatch[aria-pressed=true]::before,.sws-pref-swatches .sws-pref-theme[aria-pressed=true],.sws-pref-swatches .sws-pref-custom.is-active {
-  outline:1.6px solid var(--sws-pref-accent); outline-offset:2.5px;
-}
-.sws-pref-swatches .sws-pref-custom {
-  display:grid; place-items:center; position:relative; width:22px; height:22px; border-radius:50%; color:var(--sws-pref-sub);
-}
+.sws-pref-swatch[aria-pressed=true]::before { outline:1.6px solid var(--sws-pref-accent); outline-offset:2.5px; }
+.sws-pref-swatches .sws-pref-theme[aria-pressed=true],.sws-pref-swatches .sws-pref-custom.is-active,
+.sws-pref-swatches .sws-pref-custom:focus-within { outline:1.6px solid var(--sws-pref-accent); outline-offset:-1px; }
+.sws-pref-swatches .sws-pref-custom { position:relative; color:var(--sws-pref-sub); }
 .sws-pref-swatches .sws-pref-custom svg { width:16px; height:16px; }
-.sws-pref-custom:focus-within,.sws-pref-swatches .sws-pref-custom.is-active {
+.sws-pref-swatches .sws-pref-custom:focus-within,.sws-pref-swatches .sws-pref-custom.is-active {
   color:var(--sws-pref-accent); background:var(--sws-pref-soft);
 }
 .sws-active-settings .sws-pref-custom input[type=color] {
@@ -257,12 +267,14 @@
   margin-top:9px; padding:12px 14px; background:var(--sws-pref-paper); border-radius:8px; overflow-wrap:anywhere; white-space:pre-line;
 }
 .sws-pref-preview-head { justify-content:space-between; color:var(--sws-pref-sub); flex-wrap:wrap; font-size:.9em; }
-.sws-active-settings .sws-pref-preview-head button { color:var(--sws-pref-sub); margin:-4px; }
+.sws-active-settings .sws-pref-preview-head button { color:var(--sws-pref-sub); margin-block:-4px; }
 .sws-pref-preview strong { display:block; font-size:.97em; font-weight:600; margin:6px 0 3px; }
 .sws-pref-preview-text { font-size:.95em; line-height:1.7; }
 .sws-pref-timer { gap:10px; margin:4px 0 10px; }
 .sws-pref-timer img { width:22px; height:22px; object-fit:contain; }
-.sws-pref-timer strong { margin-inline-start:auto; font-size:1.32em; color:var(--sws-pref-accent); }
+.sws-pref-timer > :first-child { flex:none; }
+.sws-pref-timer > span:nth-child(2) { min-width:0; }
+.sws-pref-timer strong { flex:none; white-space:nowrap; margin-inline-start:auto; font-size:1.32em; color:var(--sws-pref-accent); }
 .sws-active-settings-slider-value,.sws-focus-orb-preview-value { color:var(--sws-pref-sub); font-size:.9em; text-align:end; white-space:nowrap; }
 .sws-active-settings .sws-pref-group .sws-focus-catalog-setting > .setting-item-control { max-width:100%; width:100%; display:block; }
 .sws-active-settings .sws-pref-group .sws-p3-reminder-group { border-color:var(--sws-pref-line); }
@@ -351,6 +363,14 @@
 @keyframes sws-pref-appear { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:none; } }
 @container sws-prefs (max-width:570px) {
   .sws-pref-head { gap:8px; }
+  .sws-active-settings .sws-pref-group .setting-item:where(.sws-pref-long-text,.sws-pref-preview) {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:5px;
+  }
+  .sws-active-settings .sws-pref-group .setting-item:where(.sws-pref-long-text,.sws-pref-preview) > .setting-item-control,
+  .sws-active-settings .sws-pref-group .sws-pref-long-text .setting-item-control > input[type=text] {
+    width:100%; max-width:100%;
+  }
+  .sws-active-settings .sws-pref-preview-head button { padding-inline:0; }
   .sws-pref-actions .sws-pref-search { width:max(138px,10em); }
   .sws-pref-tag { width:30px; height:30px; }
   .sws-active-settings .sws-pref-grid button.sws-pref-nav { gap:9px; }
@@ -370,9 +390,15 @@
   .sws-pref-pair { gap:5px; font-size:.89em; }
   .sws-pref-extra { padding-inline:10px; }
   .sws-active-settings .sws-pref-group .setting-item,.sws-active-settings .sws-pref-group button.sws-pref-tail { gap:7px; }
-  .sws-active-settings .sws-pref-group .setting-item:where([data-pref^=plannerCapacityByWeekday],[data-pref=accentColor]) { flex-wrap:wrap; }
-  .sws-active-settings .sws-pref-group [data-pref=accentColor] .setting-item-control { max-width:100%; gap:2px; }
-  .sws-active-settings .sws-pref-swatches button.sws-pref-swatch { width:23px; }
+  .sws-active-settings .sws-pref-group .setting-item:where([data-pref^=plannerCapacityByWeekday]) { flex-wrap:wrap; }
+  .sws-active-settings .sws-pref-group .setting-item-control.sws-pref-swatches { --sws-swatch-size:26px; gap:2px; }
+  .sws-active-settings .sws-pref-group .setting-item:where(.sws-focus-font-setting,[data-pref=focusIconMode]) {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:5px;
+  }
+  .sws-active-settings .sws-pref-group .setting-item:where(.sws-focus-font-setting,[data-pref=focusIconMode]) > .setting-item-control {
+    max-width:100%; justify-content:flex-start;
+  }
+  .sws-active-settings .sws-pref-group .sws-focus-font-setting input[type=text] { width:100%; }
   .sws-active-settings .sws-p3-reminder-settings :is(.sws-p3-reminder-smtp,.sws-p3-reminder-connection-primary) { grid-template-columns:minmax(0,1fr); }
   .sws-pref-result .sws-pref-value { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:32%; }
 }
