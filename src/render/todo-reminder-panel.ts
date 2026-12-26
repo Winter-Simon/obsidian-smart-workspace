@@ -7,7 +7,7 @@ import { MAIL_PROVIDER_PRESETS } from '../actions/email-reminder';
 import { mountReminderScheduleFields } from './reminder-schedule-fields';
 import { openReminderEditorDialog } from './reminder-editor-dialog';
 import { mountReminderRecipientPicker } from './reminder-recipient-picker';
-import { isFutureTodoReminder, nextWholeHourReminder, reminderDraftFromValue, serializeReminderDraft } from '../data/todo-reminder';
+import { initialTodoReminder, isFutureTodoReminder, reminderDraftFromValue, serializeReminderDraft } from '../data/todo-reminder';
 import type { ReminderMailPreview, ReminderMailTemplates, TodoReminderService } from '../todo/reminder-service';
 import { DEFAULT_OTHER_SENDER_NAME, DEFAULT_REMINDER_SUBJECT, DEFAULT_REMINDER_TEMPLATE, DEFAULT_SELF_SENDER_NAME,
   REMINDER_VARIABLES, recipientEmail, type ReminderContact, type ReminderOverride, type ReminderSettings } from '../todo/reminder-config';
@@ -135,9 +135,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const error = create(body, 'p', 'sws-p3-reminder-error'); error.setAttribute('role', 'alert');
   const task = options.readTodo();
   const now = options.now ?? (() => new Date());
-  const savedReminder = task?.reminderAt ?? '';
-  const savedDraft = reminderDraftFromValue(savedReminder);
-  const initialReminder = savedDraft && isFutureTodoReminder(savedReminder, now()) ? savedDraft : nextWholeHourReminder(now());
+  const initialReminder = initialTodoReminder(now(), task?.scheduledDate ?? null, task?.reminderAt);
   const previous = schedule?.previous;
   if (previous?.error) error.textContent = previous.error;
   const retainedPreferences = previous?.draft.change;

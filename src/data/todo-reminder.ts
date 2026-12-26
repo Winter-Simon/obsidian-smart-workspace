@@ -27,6 +27,18 @@ export function nextWholeHourReminder(now: Date): TodoReminderDraft {
   return { date: formatDate(reminder), time: formatTime(reminder) };
 }
 
+/** Preserve an explicit future reminder. Otherwise use the event day and the next local whole-hour time. */
+export function initialTodoReminder(now: Date, scheduledDate: string | null, reminderAt = ""): TodoReminderDraft {
+  const saved = reminderDraftFromValue(reminderAt);
+  if (saved && isFutureTodoReminder(reminderAt, now)) return saved;
+
+  const next = nextWholeHourReminder(now);
+  if (!scheduledDate || scheduledDate <= next.date) return next;
+  // Use local time so a skipped hour on the event day advances within that day.
+  const event = new Date(scheduledDate + "T" + next.time + ":00");
+  return formatDate(event) === scheduledDate ? { date: scheduledDate, time: formatTime(event) } : next;
+}
+
 /** Check the chosen minute against the live clock while keeping replay time-independent. */
 export function isFutureTodoReminder(value: string, now: Date): boolean {
   const draft = reminderDraftFromValue(value);

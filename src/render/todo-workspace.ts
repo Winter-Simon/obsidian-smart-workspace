@@ -716,7 +716,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       } else {
         const current = ui.tasks().find(todo => todo.todoId === id);
         if ((calendarMode || projectScoped) && current && canMark(current)) {
-          popup.addItem(item => item.setTitle(isImportant(current) ? t('tasks.unimportant') : t('tasks.important')).setIcon('flag').onClick(() => toggleImportance(id)));
+          popup.addItem(item => item.setTitle(isImportant(current) ? t('tasks.unimportant') : t('tasks.important'))
+            .setIcon('star').onClick(() => toggleImportance(id)));
           if (!calendarMode && options.onFocus && !current.completed && !awaitingOccurrence(id))
             popup.addItem(item => item.setTitle(timerLabel(id)).setIcon(activeTimer?.todoId === id ? 'timer' : 'play').onClick(() => options.onFocus?.(id)));
         }

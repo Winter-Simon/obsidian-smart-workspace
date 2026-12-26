@@ -1219,7 +1219,8 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
         if (!latest) return;
         todoDialog?.close();
         todoDialog = openTodoReminderDialog({
-          title: latest.title, reminderAt: latest.reminderAt, now: options.now, anchor: row,
+          title: latest.title, scheduledDate: latest.scheduledDate, reminderAt: latest.reminderAt,
+          now: options.now, anchor: row,
           onSubmit: reminderAt => ui.send({ kind: 'patch', todoId: todo.todoId, patch: { reminderAt } })
             .then(() => { todoDialog = null; }),
         });

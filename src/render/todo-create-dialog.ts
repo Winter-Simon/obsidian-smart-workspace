@@ -1,7 +1,7 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { mountReminderScheduleFields } from './reminder-schedule-fields';
-import { isFutureTodoReminder, nextWholeHourReminder, reminderDraftFromValue, serializeReminderDraft } from '../data/todo-reminder';
+import { initialTodoReminder, isFutureTodoReminder, serializeReminderDraft } from '../data/todo-reminder';
 import { t } from '../i18n/messages';
 
 export function reminderAtFromLocalInput(value: string): string | null {
@@ -32,6 +32,7 @@ export interface TodoCreateDialogOptions {
 export interface TodoReminderDialogOptions {
   now?: () => Date;
   title: string;
+  scheduledDate: string | null;
   reminderAt: string;
   anchor: HTMLElement;
   onSubmit(reminderAt: string): Promise<void> | void;
@@ -158,7 +159,7 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
     disclosure.append(reminderRow, fields); ui.body.append(disclosure);
     reminderEnabled = () => disclosure.open;
   }
-  const initial = nextWholeHourReminder(now());
+  const initial = initialTodoReminder(now(), options.date);
   let pickedDate: string | null = initial.date;
   const reminder = mountReminderScheduleFields(fields, { date: () => pickedDate, onDate: value => { pickedDate = value; }, time: initial.time, now });
   ui.ownFields(() => reminder.dispose());
@@ -182,10 +183,9 @@ export function openTodoCreateDialog(options: TodoCreateDialogOptions): TodoDial
 }
 
 export function openTodoReminderDialog(options: TodoReminderDialogOptions): TodoDialogHandle {
-  const ui = mountDialog(options.anchor, `提醒 · ${options.title}`);
+  const ui = mountDialog(options.anchor, `${t('reminder.heading')} · ${options.title}`);
   const now = options.now ?? (() => new Date());
-  const savedReminder = reminderDraftFromValue(options.reminderAt);
-  const initial = savedReminder && isFutureTodoReminder(options.reminderAt, now()) ? savedReminder : nextWholeHourReminder(now());
+  const initial = initialTodoReminder(now(), options.scheduledDate, options.reminderAt);
   let pickedDate: string | null = initial.date;
   const fields = createDetachedEl(ui.doc, 'div'); fields.className = 'sws-reminder-schedule-fields'; ui.body.append(fields);
   const reminder = mountReminderScheduleFields(fields, { date: () => pickedDate, onDate: value => { pickedDate = value; }, time: initial.time, now });
