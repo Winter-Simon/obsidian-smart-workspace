@@ -1,3 +1,5 @@
+import { bindDeferredRatio } from './deferred-width';
+
 export interface SplitOptions {
   minRatio?: number;
   maxRatio?: number;
@@ -77,8 +79,12 @@ export function createSplitHandle(
   };
 
   // 窄屏检测：左右最小宽度之和超出容器时纵向堆叠并隐藏拖动条
+  let lastWidth = -1;
   const applyResponsive = () => {
     const width = parent.clientWidth || 0;
+    if (width === lastWidth) return;
+    lastWidth = width;
+    cancelResize();
     const { stacked } = splitBounds(width, { ...options, dividerPx });
     parent.toggleClass("is-stacked", stacked);
     if (parent.classList.contains('sws-project-ledger-layout'))
@@ -88,29 +94,10 @@ export function createSplitHandle(
     apply(preferred(), false);
   };
 
-  handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    handle.setPointerCapture(event.pointerId);
-    const container = parent.getBoundingClientRect();
-    const move = (moveEvent: PointerEvent) => apply((moveEvent.clientX - container.left) / Math.max(1, container.width));
-    const end = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-      preferredRatio = appliedRatio;
-      void onCommit(Number(appliedRatio.toFixed(3)));
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-  });
-
-  handle.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    apply(appliedRatio + (event.key === "ArrowRight" ? 0.02 : -0.02));
-    preferredRatio = appliedRatio;
+  const cancelResize = bindDeferredRatio(handle, parent, width => ({
+    ...splitBounds(width, options), ratio: appliedRatio,
+  }), ratio => {
+    apply(ratio);
     void onCommit(Number(appliedRatio.toFixed(3)));
   });
 
@@ -139,6 +126,7 @@ export function createSplitHandle(
   if (typeof ResizeObserver === "undefined") return handle;
   const observer = new ResizeObserver(() => {
     if (!parent.isConnected) {
+      cancelResize();
       observer.disconnect();
       if (resizeFrame && ownerWindow) ownerWindow.cancelAnimationFrame(resizeFrame);
       resizeFrame = 0;

@@ -403,12 +403,13 @@ function mountTodoStrategyEditor(host:HTMLElement,options:{
       if(pending){repaintAfterSave||=defaultsChanged;return}
       closeStrategyMenu(false);value=next;paint();
     },
-    dispose(){
+    dispose(retainView = false){
       disposed=true;closeStrategyMenu(false);
       trigger.removeEventListener("click",onTriggerClick);trigger.removeEventListener("keydown",onTriggerKeydown);menu.removeEventListener("keydown",onMenuKeydown);
       doc.removeEventListener("pointerdown",onOutsidePointer);doc.removeEventListener("focusin",onFocusIn);
       doc.removeEventListener("scroll",onViewportChange,true);win?.removeEventListener("resize",onViewportChange);
-      menu.remove();root.remove();style.remove();
+      menu.remove();
+      if (!retainView) { root.remove(); style.remove(); }
     }
   };
 }
@@ -427,5 +428,11 @@ export function mountInspectorSmartFocus(host: HTMLElement, options: {
   const sync=()=>{section.dataset.expanded=String(expanded);toggle.setAttribute("aria-expanded",String(expanded));reveal.inert=!expanded;reveal.setAttribute("aria-hidden",String(!expanded))};
   toggle.addEventListener("click",()=>{expanded=!expanded;sync()});sync();
   const editor=mountTodoStrategyEditor(inner,{readDefaults:()=>options.readDefaults(),save:value=>options.save(value),onSummary:text=>{summary.textContent=text}});
-  return {update:(value:unknown)=>editor.update(value),dispose(){editor.dispose();section.remove()}};
+  return {
+    update: (value: unknown) => editor.update(value),
+    dispose(retainView = false) {
+      editor.dispose(retainView);
+      if (!retainView) section.remove();
+    },
+  };
 }

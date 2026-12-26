@@ -1294,7 +1294,7 @@ export class ProjectCreateModal extends Modal {
     });
     folder.addEventListener('blur', () => { folder.hidden = true; });
     folder.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); change.focus(); } });
-    const description = this.contentEl.createEl('textarea',{attr:{rows:'2','data-sw063':'description',
+    const description = this.contentEl.createEl('textarea',{attr:{rows:'1','data-sw063':'description',
       'aria-label':t('projects.descriptionLabel'),placeholder:t('projects.descriptionPlaceholder')}});
     description.oninput = () => { this.value.description = description.value; };
     const preview = this.contentEl.createDiv({cls:'sws-create-preview',attr:{'aria-live':'polite'}});
@@ -1338,7 +1338,7 @@ export class ProjectCreateModal extends Modal {
     });
     new Setting(body).setName(t('projects.descriptionLabel')).setDesc(t('projects.descriptionHelp'))
       .addTextArea((area) => {
-        area.inputEl.rows = 2;
+        area.inputEl.rows = 1;
         area.inputEl.classList.add("sws-project-description-input");
         area.setValue(this.value.description).setPlaceholder(t('projects.descriptionPlaceholder')).onChange((raw) => { this.value.description = raw; });
       });

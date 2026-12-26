@@ -1,3 +1,4 @@
+import { bindDeferredRatio } from './deferred-width';
 import { uiDate, uiLanguage } from "../i18n/language";
 import { t, type MessageKey } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
@@ -593,11 +594,14 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
     const split = content.createDiv("sws-calendar-inspector-split-handle");
     split.setAttrs({ role: "separator", tabindex: "0", "aria-label": t("calendar.resizeDetails"), "aria-orientation": "vertical" });
     let appliedRatio = initialRatio;
+    const ratioBounds = (width: number) => {
+      const lo = Math.min(0.78, Math.max(0.55, 520 / width));
+      const hi = Math.max(lo, Math.min(0.78, 1 - 329 / width));
+      return { lo, hi, ratio: appliedRatio };
+    };
     const applyRatio = (value: number): void => {
-      const width = Math.max(1, content.clientWidth || 1000);
-      const low = Math.min(0.78, Math.max(0.55, 520 / width));
-      const high = Math.max(low, Math.min(0.78, 1 - 329 / width));
-      appliedRatio = Math.min(high, Math.max(low, value));
+      const { lo, hi } = ratioBounds(content.clientWidth || 1000);
+      appliedRatio = Math.min(hi, Math.max(lo, value));
       content.style.setProperty("--smart-split", `${appliedRatio * 100}%`);
       split.setAttr("aria-valuenow", String(Math.round(appliedRatio * 100)));
     };
@@ -606,30 +610,7 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
       void plugin.saveSettings();
     };
     applyRatio(initialRatio);
-    split.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      split.setPointerCapture(event.pointerId);
-      const rect = content.getBoundingClientRect();
-      const move = (moveEvent: PointerEvent): void => applyRatio((moveEvent.clientX - rect.left) / Math.max(1, rect.width));
-      const end = (): void => {
-        split.removeEventListener("pointermove", move);
-        split.removeEventListener("pointerup", end);
-        split.removeEventListener("pointercancel", end);
-        split.removeEventListener("lostpointercapture", end);
-        commitRatio();
-      };
-      split.addEventListener("pointermove", move);
-      split.addEventListener("pointerup", end);
-      split.addEventListener("pointercancel", end);
-      split.addEventListener("lostpointercapture", end);
-    });
-    split.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      applyRatio(appliedRatio + (event.key === "ArrowRight" ? 0.02 : -0.02));
-      commitRatio();
-    });
+    bindDeferredRatio(split, content, ratioBounds, ratio => { applyRatio(ratio); commitRatio(); });
     split.addEventListener("dblclick", () => { applyRatio(0.68); commitRatio(); });
   }
   inspector.removeClass("is-closing");
@@ -2255,8 +2236,10 @@ function attachCalendarReorderTarget(plugin: SmartHomepagePlugin, row: HTMLEleme
     if (!event.dataTransfer.types.includes(calendarDragGroupType(target.important))) return;
     event.preventDefault();
     event.stopPropagation();
-    row.toggleClass("is-drop-before", event.offsetY < row.getBoundingClientRect().height / 2);
-    row.toggleClass("is-drop-after", event.offsetY >= row.getBoundingClientRect().height / 2);
+    const bounds = row.getBoundingClientRect();
+    const before = event.clientY < bounds.top + bounds.height / 2;
+    row.classList.toggle("is-drop-before", before);
+    row.classList.toggle("is-drop-after", !before);
   });
   row.addEventListener("dragleave", () => row.removeClasses(["is-drop-before", "is-drop-after"]));
   row.addEventListener("drop", (event) => {
@@ -2268,7 +2251,8 @@ function attachCalendarReorderTarget(plugin: SmartHomepagePlugin, row: HTMLEleme
     if (moving.important !== target.important) return;
     event.preventDefault();
     event.stopPropagation();
-    const placement = event.offsetY < row.getBoundingClientRect().height / 2 ? "before" : "after";
+    const bounds = row.getBoundingClientRect();
+    const placement = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
     void plugin.placeTodoInQueue(moving, target, placement);
   });
 }

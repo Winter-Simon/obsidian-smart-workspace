@@ -109,7 +109,13 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     };
 
     context.style.removeProperty('--sws-project-title-limit');
+    const today = context.classList.contains('is-today-summary');
+    context.classList.remove('is-compact-summary');
     let { before, after } = measure();
+    if (today && after > available) {
+      context.classList.add('is-compact-summary');
+      ({ before, after } = measure());
+    }
     const projectTitle = context.querySelector<HTMLElement>('.sws-project-title-stack');
     if (projectTitle && before + after > available) {
       const titleWidth = projectTitle.getBoundingClientRect().width / scale;

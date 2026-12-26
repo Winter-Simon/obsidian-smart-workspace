@@ -3,6 +3,13 @@ import { orderKey } from './order';
 
 export interface TodoFilter { date?: string | null; projectId?: string | null; includeCompleted?: boolean; includeSkipped?: boolean; }
 export interface TodoNodeProjection { node: TodoChild; rootId: string; parentId: string | null; projectId: string | null; scheduledDate: string | null; }
+export interface TodoProgressSummary {
+  counted: number;
+  completed: number;
+  totalWeight: number;
+  completedWeight: number;
+  progress: number;
+}
 interface IndexedNode { node: TodoChild; rootId: string; parentId: string | null; }
 /** Rebuildable projection only. Private references point to verified immutable records. */
 export class TodoQueryIndex {
@@ -70,10 +77,14 @@ export class TodoQueryIndex {
     const root = this.roots.get(value.rootId)!;
     return { node: copy(value.node), rootId: value.rootId, parentId: value.parentId, projectId: root.projectId, scheduledDate: root.scheduledDate };
   }
-  summarize(filter: Pick<TodoFilter, 'date' | 'projectId'>): { counted: number; totalWeight: number; completedWeight: number; progress: number } {
+  summarize(filter: Pick<TodoFilter, 'date' | 'projectId'>): TodoProgressSummary {
     const roots = this.selected({ ...filter, includeCompleted: true });
-    const totalWeight = roots.reduce((sum, root) => sum + root.weight, 0);
-    const completedWeight = roots.reduce((sum, root) => sum + root.weight * this.progress.get(root.todoId)!, 0);
-    return { counted: roots.length, totalWeight, completedWeight, progress: totalWeight ? completedWeight / totalWeight : 0 };
+    let completed = 0, totalWeight = 0, completedWeight = 0;
+    for (const root of roots) {
+      if (root.completed) completed++;
+      totalWeight += root.weight;
+      completedWeight += root.weight * this.progress.get(root.todoId)!;
+    }
+    return { counted: roots.length, completed, totalWeight, completedWeight, progress: totalWeight ? completedWeight / totalWeight : 0 };
   }
 }

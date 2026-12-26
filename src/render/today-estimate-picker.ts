@@ -11,7 +11,7 @@ export interface TaskEstimatePickerOptions {
 export interface TaskEstimatePickerController {
   open(): void;
   update(minutes: number | null): void;
-  dispose(): void;
+  dispose(retainView?: boolean): void;
 }
 
 const style = `
@@ -360,6 +360,9 @@ export function mountTaskEstimatePicker(parent: HTMLElement, options: TaskEstima
   return {
     open,
     update(next) { minutes = next; if (opened && doc.activeElement !== input) { draft = next; renderUnits(); } updateText(); },
-    dispose() { disposed = true; close(false, false); popup.remove(); anchor.remove(); css.remove(); },
+    dispose(retainView = false) {
+      disposed = true; close(false, false); popup.remove();
+      if (!retainView) { anchor.remove(); css.remove(); }
+    },
   };
 }

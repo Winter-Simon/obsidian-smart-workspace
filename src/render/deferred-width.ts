@@ -1,53 +1,129 @@
-export function bindDeferredWidth(handle: HTMLElement, bounds: () => { width:number; min:number; max:number },
-  commit: (width:number) => void, preview: (width:number) => void, enabled = () => true): () => void {
-  let drag: { id:number; x:number; width:number; min:number; max:number } | undefined;
+interface WidthBounds { width: number; min: number; max: number }
+interface WidthControl {
+  bounds: () => WidthBounds;
+  preview: (width: number) => void;
+  commit: (width: number) => void;
+  restore: () => void;
+  enabled?: () => boolean;
+  right?: boolean;
+  step?: number | (() => number);
+  ariaValue?: (width: number) => number;
+}
+
+const clamp = (width: number, {min, max}: WidthBounds) => Math.round(Math.max(min, Math.min(max, width)));
+
+/** Sample the visible width once, even when a preference was clamped by the
+ * surrounding pane. Move events only replace the target for the next paint.
+ * Release has its own final coordinate, including between two animation frames. */
+export function bindDeferredWidth(handle: HTMLElement, control: WidthControl): () => void {
   const view = handle.ownerDocument.defaultView!;
-  let frame = 0, pendingWidth = 0;
-  const clamp = (n:number,min:number,max:number) => Math.round(Math.max(min,Math.min(max,n)));
-  handle.tabIndex = 0;
-  handle.setAttribute('role','separator'); handle.setAttribute('aria-orientation','vertical');
-  const report = () => {
-    const b = bounds();
-    for (const [key,n] of [['min',b.min],['max',b.max],['now',b.width]] as const)
-      handle.setAttribute('aria-value'+key,String(Math.round(n)));
-    return b;
+  const direction = control.right ? -1 : 1;
+  let drag: (WidthBounds & { id: number; x: number }) | undefined;
+  let frame = 0, pending = 0, drawn = 0;
+  const value = (width: number) => String(Math.round(control.ariaValue?.(width) ?? width));
+  const report = (width: number) => handle.setAttribute('aria-valuenow', value(width));
+  const measure = () => {
+    const bounds = control.bounds();
+    handle.setAttribute('aria-valuemin', value(bounds.min));
+    handle.setAttribute('aria-valuemax', value(bounds.max));
+    report(bounds.width);
+    return bounds;
   };
-  handle.addEventListener('focus',report);
-  handle.addEventListener('pointerdown', e => {
-    if (drag || e.button !== 0 || !enabled()) return;
-    e.preventDefault(); drag = {id:e.pointerId,x:e.clientX,...report()};
-    handle.setPointerCapture(e.pointerId); handle.classList.toggle('is-guiding',true);
-  });
-  handle.addEventListener('pointermove', e => {
-    if (!drag || drag.id !== e.pointerId) return;
-    pendingWidth = clamp(drag.width + e.clientX - drag.x, drag.min, drag.max);
-    if (!frame) frame = view.requestAnimationFrame(() => {
-      frame = 0;
-      preview(pendingWidth);
-    });
-  });
-  const finish = (width?: number) => {
-    if (!drag) return;
-    const original = drag;
-    drag = undefined;
-    view.cancelAnimationFrame(frame);
+  const enabled = () => !handle.hidden && !handle.inert && !drag && (control.enabled?.() ?? true);
+  function paint() {
     frame = 0;
+    if (!drag || pending === drawn) return;
+    if (!handle.isConnected) { cancel(); return; }
+    drawn = pending;
+    control.preview(drawn);
+    report(drawn);
+  }
+  function finish(width?: number) {
+    if (!drag) return;
+    const start = drag;
+    drag = undefined;
+    if (frame) view.cancelAnimationFrame(frame);
+    frame = 0;
+    view.removeEventListener('keydown', escape, true);
+    view.removeEventListener('blur', cancel);
+    view.removeEventListener('resize', cancel);
     handle.classList.remove('is-guiding');
-    if (handle.hasPointerCapture(original.id)) handle.releasePointerCapture(original.id);
-    if (width === undefined) preview(original.width);
-    else commit(width);
-  };
-  handle.addEventListener('pointerup', e => {
-    if (drag?.id === e.pointerId) finish(clamp(drag.width + e.clientX - drag.x, drag.min, drag.max));
+    if (handle.hasPointerCapture(start.id)) handle.releasePointerCapture(start.id);
+    if (width === undefined || width === Math.round(start.width) || !handle.isConnected) {
+      control.restore();
+      report(start.width);
+    } else {
+      control.commit(width);
+      report(width);
+    }
+  }
+  function cancel() { finish(); }
+  function escape(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cancel();
+  }
+  handle.tabIndex = 0;
+  handle.setAttribute('role', 'separator');
+  handle.setAttribute('aria-orientation', 'vertical');
+  handle.addEventListener('focus', () => { if (enabled()) measure(); });
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary || !enabled()) return;
+    event.preventDefault();
+    drag = { id: event.pointerId, x: event.clientX, ...measure() };
+    drawn = pending = Math.round(drag.width);
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add('is-guiding');
+    view.addEventListener('keydown', escape, true);
+    view.addEventListener('blur', cancel);
+    view.addEventListener('resize', cancel);
   });
-  const cancel = (e: PointerEvent) => { if (drag?.id === e.pointerId) finish(); };
-  handle.addEventListener('pointercancel', cancel);
-  handle.addEventListener('lostpointercapture', cancel);
-  handle.addEventListener('keydown', e=>{
-    if (!enabled() || !['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
-    e.preventDefault(); const b=report();
-    const width=clamp(e.key==='Home'?b.min:e.key==='End'?b.max:b.width+(e.key==='ArrowLeft'?-16:16),b.min,b.max);
-    handle.setAttribute('aria-valuenow',String(width)); commit(width);
+  handle.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    pending = clamp(drag.width + direction * (event.clientX - drag.x), drag);
+    if (!frame && pending !== drawn) frame = view.requestAnimationFrame(paint);
   });
-  return () => finish();
+  handle.addEventListener('pointerup', event => {
+    if (drag?.id === event.pointerId) finish(clamp(drag.width + direction * (event.clientX - drag.x), drag));
+  });
+  for (const event of ['pointercancel', 'lostpointercapture'] as const) {
+    handle.addEventListener(event, e => { if (drag?.id === e.pointerId) cancel(); });
+  }
+  handle.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || !enabled()) return;
+    event.preventDefault();
+    const b = measure();
+    const step = (typeof control.step === 'function' ? control.step() : control.step ?? 16) * direction;
+    const next = event.key === 'Home' ? b.min : event.key === 'End' ? b.max
+      : b.width + (event.key === 'ArrowLeft' ? -step : step);
+    const width = clamp(next, b);
+    if (width === Math.round(b.width)) return;
+    control.commit(width);
+    report(width);
+  });
+  return cancel;
+}
+
+/** Ratio preferences are percentages to assistive technology. Keep pointer
+ * geometry in pixels and convert only at the component boundary. */
+export function bindDeferredRatio(handle: HTMLElement, parent: HTMLElement,
+  read: (total: number) => { ratio: number; lo: number; hi: number },
+  commit: (ratio: number) => void) {
+  let total = 1, start = 0, lo = 0, hi = 1;
+  const ratio = (width: number) => Math.min(hi, Math.max(lo, width / total));
+  const paint = (value: number) => parent.style.setProperty('--smart-split', value * 100 + '%');
+  return bindDeferredWidth(handle, {
+    bounds() {
+      total = Math.max(1, parent.clientWidth);
+      const b = read(total);
+      start = b.ratio; lo = b.lo; hi = b.hi;
+      return { width: start * total, min: lo * total, max: hi * total };
+    },
+    step: () => total * .02,
+    ariaValue: width => width * 100 / total,
+    preview: width => paint(ratio(width)),
+    restore: () => paint(start),
+    commit: width => commit(ratio(width)),
+  });
 }

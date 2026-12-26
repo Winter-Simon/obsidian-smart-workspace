@@ -87,11 +87,15 @@ export function mountPageOrder(parent: HTMLElement, read: () => string[], save: 
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', page.id);
       };
-      const afterMidpoint = (event: DragEvent) => event.clientY >= row.getBoundingClientRect().top + row.offsetHeight / 2;
+      const afterMidpoint = (event: DragEvent) => {
+        const rect = row.getBoundingClientRect();
+        return event.clientY >= rect.top + rect.height / 2;
+      };
       row.ondragover = event => {
         if (!dragging || dragging === page.id) return;
         event.preventDefault();
-        row.dataset.drop = afterMidpoint(event) ? 'after' : 'before';
+        const position = afterMidpoint(event) ? 'after' : 'before';
+        if (row.dataset.drop !== position) row.dataset.drop = position;
       };
       row.ondragleave = event => {
         if (!row.contains(event.relatedTarget as Node | null)) delete row.dataset.drop;

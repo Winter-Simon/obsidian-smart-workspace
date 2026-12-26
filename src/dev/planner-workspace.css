@@ -546,7 +546,6 @@
   .sws-p3-isolated .sws-p3-planner-rail,
   .sws-p3-isolated .sws-p3-planner-board-scroll {
     transition: transform 180ms cubic-bezier(.2,.7,.3,1);
-    will-change: transform;
   }
   .sws-p3-isolated .sws-p3-planner-board-scroll {
     width: 100%; max-width: none;

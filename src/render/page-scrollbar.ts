@@ -42,7 +42,7 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
 
   let pending = 0;
   let disposed = false;
-  let drag: { id: number; offset: number } | null = null;
+  let drag: { id: number; offset: number; top: number; y: number } | null = null;
   let latest = { height: 0, top: 0, range: 0, travel: 0 };
   let scrollSource: HTMLElement = root;
   let recentScrollSource: HTMLElement | null = null;
@@ -75,6 +75,11 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
   const setStyle = (element: HTMLElement, name: "top" | "height" | "transform", value: string) => {
     if (element.style[name] !== value) element.style[name] = value;
   };
+  const scrollToPointer = () => {
+    if (!drag || latest.travel <= 0) return;
+    const fraction = Math.max(0, Math.min(1, (drag.y - drag.top - drag.offset) / latest.travel));
+    scrollSource.scrollTop = fraction * latest.range;
+  };
   const update = () => {
     pending = 0;
     if (disposed || !root.isConnected) return;
@@ -99,6 +104,7 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
       sourceHeight = scrollSource.scrollHeight;
       sourceClientHeight = scrollSource.clientHeight;
       latest = workspaceScrollThumb(sourceHeight, sourceClientHeight, scrollSource.scrollTop, trackHeight);
+      if (drag) drag.top = rect.top;
       setStyle(track, "top", `${rect.top - hostRect.top}px`);
       setStyle(track, "height", `${trackHeight}px`);
       track.classList.toggle("is-calendar", calendar);
@@ -106,49 +112,41 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
       setStyle(thumb, "height", `${latest.height}px`);
       track.setAttribute("aria-valuemin", "0");
       track.setAttribute("aria-valuemax", String(Math.ceil(latest.range)));
-    } else {
-      // Normal scrolling reads only scrollTop. Cached geometry stays valid until
-      // content/viewport invalidation, including theme-dependent outer scrollers.
-      latest = workspaceScrollThumb(sourceHeight, sourceClientHeight, scrollSource.scrollTop, trackHeight);
     }
-    // The tiny, contained thumb is updated at most once per 32ms while
-    // scrolling: a CSS top write every animation frame forces paint/layout
-    // on large Today panes even if all geometry reads are cached.
-    setStyle(thumb, "top", `${latest.top}px`);
-    const value = String(Math.round(scrollSource.scrollTop));
+    scrollToPointer();
+    const y = scrollSource.scrollTop;
+    latest = workspaceScrollThumb(sourceHeight, sourceClientHeight, y, trackHeight);
+    setStyle(thumb, "transform", 'translate3d(0,' + latest.top + 'px,0)');
+    const value = String(Math.round(y));
     if (track.getAttribute("aria-valuenow") !== value) track.setAttribute("aria-valuenow", value);
   };
   const invalidate = () => { geometryDirty = true; schedule(); };
-  const schedule = (delay = 0) => {
-    if (disposed || pending) return;
-    // Regular content/viewport invalidation updates immediately; continuous
-    // scroll events only move this cosmetic track every 32ms. Avoid rAF,
-    // which is throttled in background Obsidian leaves.
-    pending = win.setTimeout(update, delay);
-  };
-  const moveTo = (y: number) => {
-    if (latest.travel <= 0) return;
-    const top = track.getBoundingClientRect().top;
-    const fraction = Math.max(0, Math.min(1, (y - top - (drag?.offset ?? latest.height / 2)) / latest.travel));
-    scrollSource.scrollTop = fraction * latest.range;
-    schedule();
+  const schedule = () => {
+    if (!disposed && !pending) pending = win.requestAnimationFrame(update);
   };
   const down = (event: PointerEvent) => {
-    if (event.button !== 0 || latest.range <= 0 || track.classList.contains("is-calendar")) return;
+    if (drag || !event.isPrimary || event.button !== 0 || latest.range <= 0 || track.classList.contains("is-calendar")) return;
     event.preventDefault();
     const thumbRect = thumb.getBoundingClientRect();
     const onThumb = event.target === thumb;
-    drag = { id: event.pointerId, offset: onThumb ? event.clientY - thumbRect.top : latest.height / 2 };
+    drag = { id: event.pointerId, top: track.getBoundingClientRect().top, y: event.clientY,
+      offset: onThumb ? event.clientY - thumbRect.top : latest.height / 2 };
     track.setPointerCapture(event.pointerId);
-    moveTo(event.clientY);
+    schedule();
   };
   const move = (event: PointerEvent) => {
     if (drag?.id !== event.pointerId) return;
     if (!(event.buttons & 1)) { end(event); return; }
-    moveTo(event.clientY);
+    drag.y = event.clientY;
+    schedule();
   };
   const end = (event: PointerEvent) => {
     if (drag?.id !== event.pointerId) return;
+    if (event.type === "pointerup") {
+      drag.y = event.clientY;
+      scrollToPointer();
+      schedule();
+    }
     drag = null;
     if (track.hasPointerCapture(event.pointerId)) track.releasePointerCapture(event.pointerId);
   };
@@ -176,7 +174,7 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
     if (!candidateSet.has(element) || calendar) return;
     if (scrollSource !== element) geometryDirty = true;
     recentScrollSource = element;
-    schedule(geometryDirty || drag ? 0 : 32);
+    schedule();
   };
   const scrollListenerHost = outerScrollHosts.at(-1) ?? host;
   scrollListenerHost.addEventListener("scroll", onScroll, { passive: true, capture: true });
@@ -187,7 +185,10 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
     // The track is hidden in Calendar. Its virtual week rows may change every
     // scroll frame; only a shell/route mutation can make this track relevant.
     if (calendar && routeElement?.isConnected && records.every(({ target }) => !target.contains(routeElement))) return;
-    if (records.some((record) => record.type === "childList" || record.attributeName === "data-smart-workspace-level")) treeDirty = true;
+    // Scroll hosts live above the route content. Reordering two cards or
+    // changing their ordinals cannot replace these hosts or their observers.
+    if (!routeElement?.isConnected || records.some(({ type, target }) =>
+      type === "childList" && target !== routeElement && target.contains(routeElement))) treeDirty = true;
     invalidate();
   });
   observer.observe(root, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-smart-workspace-level", "hidden", "class", "open"] });
@@ -195,7 +196,7 @@ export function installWorkspacePageScrollbar(root: HTMLElement): () => void {
   update();
   return () => {
     disposed = true;
-    if (pending) win.clearTimeout(pending);
+    if (pending) win.cancelAnimationFrame(pending);
     observer.disconnect();
     resizer?.disconnect();
     scrollListenerHost.removeEventListener("scroll", onScroll, true);

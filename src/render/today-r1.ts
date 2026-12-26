@@ -1,3 +1,4 @@
+import { bindDeferredWidth } from './deferred-width';
 import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from "./today-workbench-elements";
 import type SmartHomepagePlugin from "../main";
 import type { TodayTodo } from "../data/todo-types";
@@ -211,27 +212,25 @@ export async function renderR1TodayWorkspace(plugin: SmartHomepagePlugin, parent
     const saved = Number(window.localStorage.getItem(`sws-today-inspector-width:${plugin.app.vault.getName()}`));
     if (saved >= 300 && saved <= 530) resizeWidth(saved);
   } catch { /* Storage may be unavailable in isolated Obsidian windows. */ }
-  split.addEventListener("pointerdown", event => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    split.setPointerCapture(event.pointerId);
-    const move = (step: PointerEvent) => { resizeWidth(layout.getBoundingClientRect().right - step.clientX); };
-    const stop = () => {
-      const width = Number.parseInt(layout.style.getPropertyValue("--sws-r1-today-inspector-width"), 10);
-      if (Number.isFinite(width)) resizeWidth(width, true);
-      split.removeEventListener("pointermove", move);
-      split.removeEventListener("pointerup", stop);
-      split.removeEventListener("pointercancel", stop);
-    };
-    split.addEventListener("pointermove", move);
-    split.addEventListener("pointerup", stop);
-    split.addEventListener("pointercancel", stop);
-  });
-  split.addEventListener("keydown", event => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    const currentWidth = inspector.getBoundingClientRect().width;
-    resizeWidth(currentWidth + (event.key === "ArrowLeft" ? 20 : -20), true);
+  let initialWidth = '';
+  bindDeferredWidth(split, {
+    right: true, step: 20,
+    bounds: () => {
+      initialWidth = layout.style.getPropertyValue('--sws-r1-today-inspector-width');
+      return { width: inspector.getBoundingClientRect().width, min: 300, max: 530 };
+    },
+    preview: width => {
+      layout.classList.add('is-resizing-inspector');
+      resizeWidth(width);
+    },
+    restore: () => {
+      layout.classList.remove('is-resizing-inspector');
+      layout.style.setProperty('--sws-r1-today-inspector-width', initialWidth);
+    },
+    commit: width => {
+      layout.classList.remove('is-resizing-inspector');
+      resizeWidth(width, true);
+    },
   });
   const closeDetails = () => closeTodayInspector(plugin, shell, root);
   root.addEventListener("keydown", event => {

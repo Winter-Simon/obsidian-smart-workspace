@@ -2,7 +2,7 @@ import { trimCache } from "../utils/bounded-cache";
 import { createHash } from 'node:crypto';
 import { validSmartFocusId } from '../focus/smart-focus-strategy';
 import { canonical, copy, validateTodo, validDate, validId, type NewTodoChild, type TodoChildPatch, type NewTodo, type Todo, type TodoPatch } from './model';
-import { TodoQueryIndex, type TodoFilter, type TodoNodeProjection } from './query-index';
+import { TodoQueryIndex, type TodoFilter, type TodoNodeProjection, type TodoProgressSummary } from './query-index';
 import { pathToNode, allNodes } from './domain';
 import { TodoConflictError, emptyState, equal, buildEffect, mergeEffect, advanceHeads, primaryScope,
   effectScopes, scopeParents, requestLocks, type TodoRequest, type TodoEffect, type TodoState, type EntityRequest, type SeriesRequest } from './transactions';
@@ -453,7 +453,7 @@ export class TodoStore {
   refreshStats(): TodoRefreshStats { return { ...this.stats }; }
   select(filter: TodoFilter): Todo[] { return this.index.read(filter); }
   locate(todoId: string): TodoNodeProjection | null { return this.index.node(todoId); }
-  summarize(filter: Pick<TodoFilter, 'date' | 'projectId'>): { counted: number; totalWeight: number; completedWeight: number; progress: number } {
+  summarize(filter: Pick<TodoFilter, 'date' | 'projectId'>): TodoProgressSummary {
     return this.index.summarize(filter);
   }
   snapshot(): Todo[] { return [...this.state.todos.values()].map(copy); }
@@ -890,7 +890,7 @@ export class TodoQuery {
     const todo = this.store.lookup(todoId); return todo && (includeDeleted || !todo.deleted) ? todo : null;
   }
   node(todoId: string): TodoNodeProjection | null { return this.store.locate(todoId); }
-  progress(query: Pick<TodoFilter, 'date' | 'projectId'> = {}): { counted: number; totalWeight: number; completedWeight: number; progress: number } {
+  progress(query: Pick<TodoFilter, 'date' | 'projectId'> = {}): TodoProgressSummary {
     return this.store.summarize(query);
   }
   read(query: TodoFilter = {}): Todo[] { return this.store.select(query); }

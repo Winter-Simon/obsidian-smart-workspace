@@ -174,7 +174,13 @@ export function mountTodayProjectPicker(host: HTMLElement, options: TodayProject
     update,
     trigger,
     list,
-    dispose() { close(false, false); doc.removeEventListener('pointerdown', onPointerDown, true); doc.removeEventListener('focusin', onFocusIn, true); list.remove(); container.remove(); },
+    dispose(retainView = false) {
+      close(false, false);
+      doc.removeEventListener('pointerdown', onPointerDown, true);
+      doc.removeEventListener('focusin', onFocusIn, true);
+      list.remove();
+      if (!retainView) container.remove();
+    },
   };
 }
 let nextProjectPickerId = 0;

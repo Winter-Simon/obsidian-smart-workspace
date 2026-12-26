@@ -302,10 +302,26 @@ export function drawDeskChart(
     highlight();
     restore();
   }
-  svg.onpointermove = (e) => inspect(locate(e));
-  svg.onpointerleave = restore;
-  svg.onblur = restore;
+  const view = svg.ownerDocument.defaultView!;
+  let hoverFrame = 0, pointer: PointerEvent | undefined;
+  const cancelHover = () => {
+    if (hoverFrame) view.cancelAnimationFrame(hoverFrame);
+    hoverFrame = 0;
+    pointer = undefined;
+  };
+  svg.onpointermove = event => {
+    pointer = event;
+    if (!hoverFrame) hoverFrame = view.requestAnimationFrame(() => {
+      hoverFrame = 0;
+      if (!pointer || !svg.isConnected) return;
+      const i = locate(pointer);
+      pointer = undefined;
+      if (current !== i || (tip.hidden && (!bubble || bubble.hidden))) inspect(i);
+    });
+  };
+  svg.onpointerleave = svg.onblur = () => { cancelHover(); restore(); };
   svg.onclick = e => {
+    cancelHover();
     if (selection) { select(locate(e)); return; }
     if (!records) { inspect(locate(e)); return; }
     const day = (e.target as Element).closest<SVGElement>('.bar, .selected-day-label')?.dataset.date;
@@ -340,6 +356,7 @@ export function drawDeskChart(
     };
   }
   svg.onkeydown = e => {
+    cancelHover();
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       inspect(Math.max(0, Math.min(span - 1, current + (e.key === 'ArrowRight' ? 1 : -1))));
@@ -362,5 +379,5 @@ export function drawDeskChart(
     if (entry && entry.contentRect.width > 0) paint(entry.contentRect.width, entry.contentRect.height);
   });
   observer?.observe(plot);
-  return { plot, size: () => ({ width: w, height: h, font }), dispose: () => { observer?.disconnect(); outside.abort(); } };
+  return { plot, size: () => ({ width: w, height: h, font }), dispose: () => { cancelHover(); observer?.disconnect(); outside.abort(); } };
 }

@@ -613,9 +613,17 @@
 .sws-project-create-modal textarea[data-sw063="description"],
 .sws-project-edit-modal textarea.sws-project-description-input {
   box-sizing:border-box; width:100%; min-width:0; field-sizing:content; height:auto;
-  min-height:calc(1lh + 18px); max-height:min(30dvh, 12lh + 18px); overflow-y:auto; resize:none;
+  /* Some themes force a fixed textarea height. Clamp even that height to the
+     intrinsic text size, including wrapped lines and the final blank line. */
+  min-height:calc(1lh + 18px);
+  max-height:calc-size(max-content, min(size, 30dvh, 12lh + 18px));
+  overflow-y:auto; resize:none;
   padding:8px 10px; line-height:1.5; border-radius:7px; border:1px solid var(--background-modifier-border);
   background:var(--background-primary); box-shadow:none;
+}
+@supports not (max-height:calc-size(max-content, size)) {
+  .sws-project-create-modal textarea[data-sw063="description"],
+  .sws-project-edit-modal textarea.sws-project-description-input { max-height:max-content; }
 }
 .sws-project-create-modal textarea[data-sw063="description"]:focus,
 .sws-project-edit-modal textarea.sws-project-description-input:focus {

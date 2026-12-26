@@ -47,10 +47,10 @@ export interface QueueLiveDragOptions<T> {
   onError?: (error: unknown) => void;
   /** Reposition in the existing DOM immediately; rollback on rejected Owner write. */
   optimisticDrop?: boolean;
-  /** Today only: update actual row order as the pointer crosses slots, drop only persists. */
+  /** Update actual row order as the pointer crosses slots. Only persist on drop. */
   liveDomReorder?: boolean;
   /** Repaint position-only affordances after a live DOM move or restore. */
-  onLiveOrderChange?: () => void;
+  onLiveOrderChange?: (changed?: readonly HTMLElement[]) => void;
   /** Optional transient visual adaptation before measuring row geometry. */
   onDragStart?: (moving: T) => void;
   /** Restore the adapted surface on drop, escape, cancellation or teardown. */
@@ -107,9 +107,14 @@ export function queueSiblingTranslations(rowCount: number, sourceIndex: number, 
 
 export function queueDropPlan<T>(items: readonly T[], sourceIndex: number, targetIndex: number): QueueDropPlan<T> | null {
   if (sourceIndex === targetIndex || sourceIndex < 0 || sourceIndex >= items.length || targetIndex < 0 || targetIndex >= items.length) return null;
-  const remaining = items.filter((_, index) => index !== sourceIndex);
-  if (targetIndex >= remaining.length) return { target: remaining[remaining.length - 1], placement: "after" };
-  return { target: remaining[targetIndex], placement: "before" };
+  if (targetIndex === items.length - 1) return { target: items[items.length - 1], placement: "after" };
+  return { target: items[targetIndex < sourceIndex ? targetIndex : targetIndex + 1], placement: "before" };
+}
+
+/** Speeds were tuned at 60 Hz. Integrate time, not the number of frames.
+ * A blocked renderer should never catch up by jumping several slots at once. */
+export function dragScrollStep(velocity: number, elapsedMs: number): number {
+  return velocity * Math.min(32, Math.max(0, elapsedMs)) * .06;
 }
 
 export function queueAutoScrollVelocity(pointerY: number, viewportTop: number, viewportBottom: number, edgeSize = 56, maxVelocity = 18): number {
@@ -188,6 +193,20 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
   const rowSelector = options.rowSelector ?? ".smart-homepage-todo";
   const keyAttribute = options.keyAttribute ?? "data-sws-todo-key";
   const { handleSelector = ".sws-queue-drag-handle" } = options;
+  const motions = new Map<HTMLElement, Animation>();
+  const stopMotion = (element: HTMLElement) => {
+    motions.get(element)?.cancel();
+    motions.delete(element);
+  };
+  const glide = (element: HTMLElement, offset: number) => {
+    stopMotion(element);
+    if (Math.abs(offset) < .5 || typeof element.animate !== "function") return;
+    const motion = element.animate([
+      { transform: 'translate3d(0,' + offset + 'px,0)' }, { transform: 'none' },
+    ], { duration: 135, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    motions.set(element, motion);
+    motion.onfinish = () => { if (motions.get(element) === motion) motions.delete(element); };
+  };
   let disposed = false;
   let cancelLocalSession: (() => void) | null = null;
 
@@ -226,10 +245,14 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
     let dragging = false;
     let finishing = false;
     let targetIndex = -1;
-    let animationFrame = 0;
     let visualFrame = 0;
+    let lastFrame = 0, scrollRemainder = 0;
+    let viewport: { top: number; bottom: number } | undefined;
+    let midpoints: number[] = [];
+    let siblings: QueueRow<T>[] = [];
+    let slotOffset = 0, translation = 0;
     let disconnectObserver: MutationObserver | null = null;
-    let rows: QueueRow<T>[] = [];
+    let rows: QueueRow<T>[] = [], styledRows: QueueRow<T>[] = [];
     let sourceIndex = -1;
     let draggedCenterOffset = 0;
     let scrollContainer: HTMLElement | null = null;
@@ -239,10 +262,6 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
     const reduced = prefersReducedMotion(ownerWindow);
 
     const currentScrollDelta = () => (scrollContainer?.scrollTop ?? startScrollTop) - startScrollTop;
-    const rowMidpoints = () => {
-      const scrollDelta = currentScrollDelta();
-      return rows.map((item) => item.top - scrollDelta + item.height / 2);
-    };
     const draggedHeight = () => rows[sourceIndex]?.height ?? row.getBoundingClientRect().height;
     const draggedTargetTransform = (index: number) => {
       if (index === sourceIndex) return 0;
@@ -250,31 +269,28 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       return rows[index].top + rows[index].height - draggedHeight() - rows[sourceIndex].top;
     };
 
-    const applyInsertion = (nextIndex: number) => {
+    const applyInsertion = (nextIndex: number, scrollDelta: number) => {
       if (!dragging || nextIndex === targetIndex) return;
+      const previousIndex = targetIndex;
       targetIndex = nextIndex;
       if (options.liveDomReorder) {
-        const plan = queueDropPlan(rows.map(item => item.item), sourceIndex, targetIndex);
-        const target = plan ? rows.find(item => item.item === plan.target)?.element : null;
-        if (plan && !target) return;
-        const positions = new Map(rows.map(item => [item.element, item.element.getBoundingClientRect().top]));
-        row.style.removeProperty("transform");
-        row.classList.add("sws-queue-measuring");
-        if (target) list.insertBefore(row, plan!.placement === "before" ? target : target.nextSibling);
-        else list.insertBefore(row, originalNext?.parentNode === list ? originalNext : null);
-        options.onLiveOrderChange?.();
-        // Dragged row remains attached to the cursor even while its DOM slot moves.
-        const newTop = row.getBoundingClientRect().top;
-        row.classList.remove("sws-queue-measuring");
-        row.style.transform = `translate3d(0, ${rows[sourceIndex].top - newTop + pointerY - startY + currentScrollDelta()}px, 0)`;
-        if (!reduced) for (const item of rows) {
-          if (item.element === row || !item.element.isConnected || typeof item.element.animate !== "function") continue;
-          const offset = (positions.get(item.element) ?? 0) - item.element.getBoundingClientRect().top;
-          if (Math.abs(offset) > 2) {
-            item.element.getAnimations().forEach(animation => animation.cancel());
-            item.element.animate([{ transform: `translate3d(0, ${offset}px, 0)` }, { transform: "none" }],
-              { duration: 120, easing: "cubic-bezier(.2,.8,.2,1)" });
-          }
+        const target = siblings[targetIndex];
+        const from = Math.min(previousIndex, targetIndex), to = Math.max(previousIndex, targetIndex);
+        const affected = siblings.slice(from, to).map(item => item.element);
+        // Read actual animated positions before interrupting our own slides.
+        // Never cancel unrelated completion or focus animations on the row.
+        const first = reduced ? [] : affected.map(el => el.getBoundingClientRect().top);
+        affected.forEach(stopMotion);
+        if (nextIndex === sourceIndex) list.insertBefore(row, originalNext?.parentNode === list ? originalNext : null);
+        else list.insertBefore(row, target ? target.element : siblings[siblings.length - 1].element.nextSibling);
+        options.onLiveOrderChange?.([row, ...affected]);
+        // A transform changes the client rect but not layout. Cache the new
+        // slot in scroll-content coordinates until the next real DOM move.
+        const top = row.getBoundingClientRect().top - translation;
+        slotOffset = rows[sourceIndex].top - top - scrollDelta;
+        if (!reduced) {
+          const offsets = affected.map((el, i) => first[i] - el.getBoundingClientRect().top);
+          affected.forEach((el, i) => glide(el, offsets[i]));
         }
       } else {
         const translations = queueSiblingTranslations(rows.length, sourceIndex, targetIndex, draggedHeight());
@@ -298,26 +314,17 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         cancelSession(false);
         return;
       }
-      const centerY = pointerY + draggedCenterOffset;
-      applyInsertion(canDropHere() ? queueInsertionIndex(centerY, rowMidpoints(), sourceIndex) : sourceIndex);
-      if (options.liveDomReorder) {
-        // Use a layout coordinate, not the currently transformed visual top.
-        row.style.removeProperty("transform");
-        row.classList.add("sws-queue-measuring");
-        const layoutTop = row.getBoundingClientRect().top;
-        row.classList.remove("sws-queue-measuring");
-        row.style.transform = `translate3d(0, ${rows[sourceIndex].top - layoutTop + pointerY - startY + currentScrollDelta()}px, 0)`;
-      } else {
-        row.style.transform = `translate3d(0, ${pointerY - startY + currentScrollDelta()}px, 0)`;
-      }
+      const scrollDelta = currentScrollDelta();
+      const center = pointerY + draggedCenterOffset + scrollDelta;
+      applyInsertion(canDropHere() ? queueInsertionIndex(center, midpoints, sourceIndex) : sourceIndex, scrollDelta);
+      const next = slotOffset + pointerY - startY + scrollDelta;
+      if (next === translation) return;
+      translation = next;
+      row.style.transform = 'translate3d(0,' + translation + 'px,0)';
     };
 
     const scheduleVisual = () => {
-      if (visualFrame) return;
-      visualFrame = ownerWindow.requestAnimationFrame(() => {
-        visualFrame = 0;
-        updateVisual();
-      });
+      if (!visualFrame && dragging && !finishing) visualFrame = ownerWindow.requestAnimationFrame(paintDrag);
     };
 
     const overflowOwners: Element[] = [];
@@ -327,7 +334,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
     const finishRestore = (animate: boolean, onRestored?: () => void) => {
       if (!dragging) return;
       const duration = !options.liveDomReorder && animate && !reduced ? QUEUE_SIBLING_MOTION_MS : 0;
-      rows.forEach((item) => {
+      styledRows.forEach((item) => {
         item.element.style.transition = duration ? `transform ${duration}ms cubic-bezier(0.2, 0.8, 0.2, 1)` : "none";
         item.element.classList.remove("sws-queue-measuring");
         item.element.style.removeProperty("transform");
@@ -335,7 +342,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         item.element.classList.remove("is-live-displaced");
       });
       const cleanup = () => {
-        rows.forEach((item) => {
+        styledRows.forEach((item) => {
           const snapshot = snapshots.get(item.element);
           if (snapshot) restoreInlineMotion(item.element, snapshot);
           item.element.classList.remove("is-queue-dragging", "sws-queue-motion", "sws-motion-at-rest", "sws-motion-instant");
@@ -359,9 +366,9 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       ownerDocument.removeEventListener("pointercancel", onPointerCancel);
       ownerDocument.removeEventListener("keydown", onKeyDown, true);
       ownerWindow.removeEventListener("blur", onWindowBlur);
+      ownerWindow.removeEventListener("resize", onWindowResize);
       scrollContainer?.removeEventListener("scroll", onScroll);
       disconnectObserver?.disconnect();
-      if (animationFrame) ownerWindow.cancelAnimationFrame(animationFrame);
       if (visualFrame) { ownerWindow.cancelAnimationFrame(visualFrame); visualFrame = 0; }
       try { if (row.hasPointerCapture(pointerId)) row.releasePointerCapture(pointerId); } catch { /* The row may already be detached. */ }
     };
@@ -377,17 +384,23 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       finishing = true;
       teardownListeners();
       if (dragging) {
-        if (options.liveDomReorder && list.isConnected) {
+        motions.forEach((_, el) => stopMotion(el));
+        const live = options.liveDomReorder && list.isConnected && row.parentElement === list;
+        const slideBack = live && animate && !reduced && !disposed;
+        const top = slideBack ? row.getBoundingClientRect().top : 0;
+        if (live && targetIndex !== sourceIndex) {
           list.insertBefore(row, originalNext?.parentNode === list ? originalNext : null);
           options.onLiveOrderChange?.();
         }
         finishRestore(animate && list.isConnected, releaseGlobalSession);
+        if (slideBack && row.isConnected) glide(row, top - row.getBoundingClientRect().top);
       } else releaseGlobalSession();
     }
 
     const beginDragging = () => {
       // Collapsing visible subtasks before the row geometry snapshot prevents
       // a tall parent card from drifting during a drag; membership is unchanged.
+      motions.forEach((_, el) => stopMotion(el));
       options.onDragStart?.(movingEntry.item);
       const movingGroupKey = options.groupKey?.(movingEntry.item);
       rows = Array.from(list.children)
@@ -400,15 +413,20 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         })
         .filter((item): item is QueueRow<T> => item !== null);
       sourceIndex = rows.findIndex((item) => item.element === row);
-      if (sourceIndex < 0 || rows.length < 2) return;
+      if (sourceIndex < 0 || rows.length < 2) { cancelSession(false); return; }
+      midpoints = rows.map(item => item.top + item.height / 2);
+      siblings = rows.filter(item => item.element !== row);
       dragging = true;
       targetIndex = sourceIndex;
       originalNext = row.nextSibling;
       scrollContainer = scrollContainerFor(list);
       startScrollTop = scrollContainer.scrollTop;
-      const draggedRect = row.getBoundingClientRect();
-      draggedCenterOffset = draggedRect.top + draggedRect.height / 2 - startY;
-      rows.forEach((item) => {
+      viewport = scrollViewport(scrollContainer, ownerWindow);
+      draggedCenterOffset = midpoints[sourceIndex] - startY;
+      // A live list animates only the siblings that cross the pointer.
+      // Keep other rows' inline styles, focus and animation state intact.
+      styledRows = options.liveDomReorder ? [rows[sourceIndex]] : rows;
+      styledRows.forEach((item) => {
         const style = item.element.style;
         snapshots.set(item.element, motionProperties.map(name => ({
           name, value: style.getPropertyValue(name), priority: style.getPropertyPriority(name),
@@ -429,20 +447,26 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       ownerDocument.getSelection()?.removeAllRanges();
       try { row.setPointerCapture(pointerId); } catch { /* Document listeners remain the fallback. */ }
       scrollContainer.addEventListener("scroll", onScroll, { passive: true });
-      animationFrame = ownerWindow.requestAnimationFrame(autoScrollFrame);
-      updateVisual();
+      lastFrame = ownerWindow.performance.now();
+      scheduleVisual();
     };
 
-    function autoScrollFrame(): void {
-      if (!dragging || finishing || !scrollContainer) return;
-      const viewport = scrollViewport(scrollContainer, ownerWindow);
+    function paintDrag(now: number): void {
+      visualFrame = 0;
+      if (!dragging || finishing || !scrollContainer || !viewport) return;
       const velocity = queueAutoScrollVelocity(pointerY, viewport.top, viewport.bottom);
       if (velocity) {
         const previous = scrollContainer.scrollTop;
-        scrollContainer.scrollTop += velocity;
-        if (scrollContainer.scrollTop !== previous) updateVisual();
-      }
-      animationFrame = ownerWindow.requestAnimationFrame(autoScrollFrame);
+        const delta = dragScrollStep(velocity, now - lastFrame) + scrollRemainder;
+        scrollContainer.scrollTop = previous + delta;
+        const moved = scrollContainer.scrollTop - previous;
+        // A fractional step can be smaller than one device pixel.
+        scrollRemainder = delta - moved;
+        if (moved || Math.abs(delta) < 1) scheduleVisual();
+        else scrollRemainder = 0;
+      } else scrollRemainder = 0;
+      lastFrame = now;
+      updateVisual();
     }
 
     function onScroll(): void {
@@ -463,6 +487,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       const plan = queueDropPlan(rows.map((item) => item.item), sourceIndex, targetIndex);
       if (!plan || !canDropHere()) {
         finishRestore(true, releaseGlobalSession);
+        if (options.liveDomReorder && !reduced && !disposed && row.isConnected) glide(row, translation);
         return;
       }
       const persistPlan = () => options.onCommit(movingEntry.item, plan.target, plan.placement);
@@ -471,10 +496,12 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         // now, not after the asynchronous authority confirmation. The
         // Presenter serializes subsequent reorder commands by DateOrder scope.
         finishRestore(false, releaseGlobalSession);
+        if (!reduced && !disposed && row.isConnected) glide(row, translation);
         const rollbackIfLatest = () => {
           // Preserve the old fail-closed behavior without overriding a newer
           // drag while the previous write/authority receipt was in flight.
           if (queueGestureEpoch.get(list) === epoch && list.isConnected && row.isConnected) {
+            motions.forEach((_, el) => stopMotion(el));
             list.insertBefore(row, originalNext?.parentNode === list ? originalNext : null);
             options.onLiveOrderChange?.();
           }
@@ -561,6 +588,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
         return;
       }
       upEvent.preventDefault();
+      pointerX = upEvent.clientX;
       pointerY = upEvent.clientY;
       // Use the last pointer coordinate even if a paint was queued this frame.
       if (dragging) updateVisual();
@@ -604,6 +632,8 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
       cancelSession(true);
     }
 
+    function onWindowResize(): void { cancelSession(false); }
+
     function onWindowBlur(): void {
       cancelSession(true);
     }
@@ -615,8 +645,9 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
     ownerDocument.addEventListener("pointercancel", onPointerCancel);
     ownerDocument.addEventListener("keydown", onKeyDown, true);
     ownerWindow.addEventListener("blur", onWindowBlur);
+    ownerWindow.addEventListener("resize", onWindowResize);
     disconnectObserver = new MutationObserver(() => {
-      if (!list.isConnected) cancelSession(false);
+      if (!list.isConnected || row.parentElement !== list) cancelSession(false);
     });
     disconnectObserver.observe(ownerDocument.body, { childList: true, subtree: true });
   };
@@ -625,6 +656,7 @@ export function attachQueueLiveDrag<T>(list: HTMLElement, options: QueueLiveDrag
   return () => {
     disposed = true;
     cancelLocalSession?.();
+    motions.forEach((_, el) => stopMotion(el));
     list.removeEventListener("pointerdown", onPointerDown);
   };
 }

@@ -6,7 +6,7 @@ import type { TimeBlock } from '../todo/time-block';
 import type { TodoArrangementPlacement } from '../todo/transactions';
 import { planPlannerArrangement } from './planner-scheduling-guard';
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
-import { queueDropPlan, queueInsertionIndex } from './queue-live-drag';
+import { dragScrollStep, queueDropPlan, queueInsertionIndex } from './queue-live-drag';
 import { mountTodayProjectPicker } from './today-project-picker';
 import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
 import type { PlannerSources } from './todo-workspace-routes';
@@ -14,7 +14,7 @@ import { openTodoCreateDialog, openTodoReminderDialog, type TodoDialogHandle } f
 import type { PlannerColumnWidth } from '../settings/model';
 import { plannerSummary } from './schedule-summary';
 import { t } from '../i18n/messages';
-import { uiDate } from '../i18n/language';
+import { uiDate, uiLanguage } from '../i18n/language';
 
 interface BoardOptions {
   onToggle?: (rootId: string, targetId: string) => Promise<void>;
@@ -144,22 +144,23 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     jump.focus();
   });
   let calendarMonth = today().slice(0, 7);
-  function paintCalendar(): void {
+  function paintCalendar(refocus = 0): void {
     calendar.replaceChildren();
     const header = node('div', calendar, 'sws-p3-planner-calendar-head');
     const changeMonth = (months: number) => {
       const date = new Date(calendarMonth + '-01T00:00:00Z');
       date.setUTCMonth(date.getUTCMonth() + months);
       calendarMonth = date.toISOString().slice(0, 7);
-      paintCalendar();
+      paintCalendar(months);
     };
-    button(header, t('planner.previousMonth'), () => changeMonth(-1), 'chevron-left');
+    const previous = button(header, t('planner.previousMonth'), () => changeMonth(-1), 'chevron-left');
     node('span', header, 'sws-p3-planner-calendar-month', calendarMonth.replace('-', ' / '));
-    button(header, t('planner.nextMonth'), () => changeMonth(1), 'chevron-right');
+    const next = button(header, t('planner.nextMonth'), () => changeMonth(1), 'chevron-right');
+    if (refocus) (refocus < 0 ? previous : next).focus({ preventScroll: true });
     const days = node('div', calendar, 'sws-p3-planner-calendar-grid');
     for (let weekday = 0; weekday < 7; weekday++) {
       const date = new Date(Date.UTC(2024, 0, 1 + weekday));
-      node('span', days, 'is-weekday', uiDate(date, { weekday: 'short', timeZone: 'UTC' }));
+      node('span', days, 'is-weekday', uiDate(date, { weekday: uiLanguage() === 'zh-CN' ? 'narrow' : 'short', timeZone: 'UTC' }));
     }
     const first = new Date(calendarMonth + '-01T00:00:00Z');
     const offset = (first.getUTCDay() + 6) % 7;
@@ -284,8 +285,16 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const width = Number(win.localStorage.getItem(railWidthKey));
     if (Number.isFinite(width) && width >= railMinimum) setRailWidth(width);
   } catch { /* Layout preference is optional. */ }
-  const cancelResize = bindDeferredWidth(railSplitter, () => ({width:rail.getBoundingClientRect().width, min:railMinimum, max:railMaximum()}),
-    width => setRailWidth(width,true), setRailWidth, () => !drag && !foldAnimations.length);
+  // The committed value also controls the fold animation. During a resize
+  // only change the grid track, keeping inherited day/card styles stable.
+  const clearRailPreview = () => layout.style.removeProperty('grid-template-columns');
+  const cancelResize = bindDeferredWidth(railSplitter, {
+    bounds: () => ({ width: rail.getBoundingClientRect().width, min: railMinimum, max: railMaximum() }),
+    preview: width => { layout.style.gridTemplateColumns = width + 'px minmax(0, 1fr)'; },
+    restore: clearRailPreview,
+    commit: width => { clearRailPreview(); setRailWidth(width, true); },
+    enabled: () => !drag && !foldAnimations.length && !railClosed,
+  });
   const railCollapsedKey = `sws-planner-rail-collapsed:${options.preferenceKey}`;
   const saveRailCollapsed = (collapsed: boolean) => {
     if (options.planner?.saveQueueCollapsed) {
@@ -545,7 +554,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     boardRect: DOMRect; railRect: DOMRect; railToggleRect: DOMRect | null; startScrollLeft: number;
     columnLeft: number; columnPitch: number; boardScrollTop: number;
     scrollLeft: number; maxScrollLeft: number;
-    boardEdge: number; boardEdgeSince: number;
+    boardEdge: number; boardEdgeSince: number; lastFrame: number;
     key: (event: KeyboardEvent) => void;
     move: (event: PointerEvent) => void; up: (event: PointerEvent) => void; cancel: () => void;
     pointerCanceled: (event: PointerEvent) => void; visibility: () => void;
@@ -693,7 +702,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       row.style.transform = 'translate3d(0,' + delta + 'px,0)';
     }
   }
-  function dragTick(): void {
+  function dragTick(now: number): void {
     const session = drag;
     if (!session || !session.active) return;
     if (!root.isConnected || root.ownerDocument !== session.document) { detachDrag(); return; }
@@ -710,14 +719,15 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       const edge = Math.min(24, board.width / 5);
       edgeDirection = session.x < board.left + edge ? -1 : session.x > board.right - edge ? 1 : 0;
     }
-    const now = win.performance.now();
+    const elapsed = now - session.lastFrame;
+    session.lastFrame = now;
     if (edgeDirection !== session.boardEdge) {
       session.boardEdge = edgeDirection;
       session.boardEdgeSince = now;
     }
     const waitingForEdge = edgeDirection !== 0 && now - session.boardEdgeSince < 110;
     if (edgeDirection && !waitingForEdge) {
-      const next = Math.max(0, Math.min(session.maxScrollLeft, session.scrollLeft + edgeDirection * 22));
+      const next = Math.max(0, Math.min(session.maxScrollLeft, session.scrollLeft + dragScrollStep(edgeDirection * 22, elapsed)));
       boardScrolled = next !== session.scrollLeft;
       if (boardScrolled) {
         session.scrollLeft = next;
@@ -730,8 +740,10 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       const step = session.y < railBox.top + edge ? -16 : session.y > railBox.bottom - edge ? 16 : 0;
       if (step) {
         const before = railBody.scrollTop;
-        railBody.scrollTop = before + step;
-        railScrolled = railBody.scrollTop !== before;
+        railBody.scrollTop = before + dragScrollStep(step, elapsed);
+        // The first animation timestamp can precede the pointer event.
+        // Keep the edge active until a positive interval is available.
+        railScrolled = elapsed <= 0 || railBody.scrollTop !== before;
       }
     }
     if (waitingForEdge || boardScrolled || railScrolled) session.frame = win.requestAnimationFrame(dragTick);
@@ -811,6 +823,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const { window: win, document: doc } = session;
     closeEditor();
     session.active = true;
+    session.lastFrame = win.performance.now();
     const box = session.source.getBoundingClientRect();
     const boardBox = viewport.getBoundingClientRect();
     session.boardRect = new DOMRect(boardBox.left + viewport.clientLeft, boardBox.top + viewport.clientTop,
@@ -901,7 +914,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
         moved: false, rehit: false,
         boardRect: new DOMRect(), railRect: new DOMRect(), railToggleRect: null, startScrollLeft: 0,
         columnLeft: 0, columnPitch: 0, boardScrollTop: 0, scrollLeft: 0, maxScrollLeft: 0,
-        boardEdge: 0, boardEdgeSince: 0,
+        boardEdge: 0, boardEdgeSince: 0, lastFrame: 0,
         key: (keyEvent: KeyboardEvent) => {
           if (keyEvent.key !== 'Escape') return;
           keyEvent.preventDefault(); keyEvent.stopPropagation();

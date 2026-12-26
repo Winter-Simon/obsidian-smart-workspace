@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS, normalizeCalendarColors, normalizePlannerColumnWidth,
 import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS } from '../settings/workspace-typography';
 import { setWorkspacePage, ensureHomepageShell, applyRootAppearance } from './workspace-shell';
 import { patchHeaderBranding, patchHeaderContext, patchWorkspaceNavLevel, type WorkspaceHeaderHost } from './header';
+import { createTodayHeaderSummary } from './today-header-summary';
 import { mountTodoWorkspace, type TodoWorkspaceViewOptions } from './todo-workspace';
 import type { TodoWorkspacePort } from './todo-workspace-presenter';
 import { mountTodoCalendar, type CalendarDisplayPatch } from './todo-calendar';
@@ -137,11 +138,11 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     const toolbar = parent.querySelector<HTMLElement>('.sws-p3-planner-toolbar');
     const inbox = mounted?.root.dataset.route === 'inbox';
     const level = host.workspaceLevel;
+    if (level !== 'dispatch' || habitPage || inbox) header?.classList.remove('is-today-summary');
     const showStatistics = header && !habitPage && !inbox && level === 'statistics';
     if (!showStatistics) statisticsHeader.remove();
     if (habitPage) {
       if (toolbar && header?.contains(toolbar)) parent.querySelector('.sws-p3-planner-week-board')?.prepend(toolbar);
-      parent.querySelector('.sws-page-context')?.classList.remove('is-today-summary');
       if (!header?.querySelector('.sws-hb-weekbar')) patchHeaderContext(parent, t('navigation.habits'), '');
       if (header) habitPage.attachHeader(header);
       return;
@@ -151,12 +152,10 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     if (toolbar && header?.contains(toolbar) && (inbox || host.workspaceLevel !== 'week'))
       parent.querySelector('.sws-p3-planner-week-board')?.prepend(toolbar);
     if (inbox) {
-      parent.querySelector('.sws-page-context')?.classList.remove('is-today-summary');
       patchHeaderContext(parent, t('navigation.tasks'), '');
       return;
     }
     if (showStatistics) {
-      header.classList.remove('is-today-summary');
       if (statisticsHeader.parentElement !== header) {
         patchHeaderContext(parent, t('navigation.statistics'), '');
         header.append(statisticsHeader);
@@ -166,14 +165,13 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     if (level === 'calendar') { calendar?.patchHeader(); return; }
     if (level === 'projects' && options.patchProjectHeader?.()) return;
     if (level === 'dispatch') {
-      const now = (options.now ?? (() => new Date()))(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const tasks = runtime.query.read({ date: day }), completed = tasks.filter(todo => todo.completed).length;
-      const progress = Math.round(runtime.query.progress({ date: day }).progress * 100);
-      patchHeaderContext(parent, t('navigation.today'), `${completed}/${tasks.length} · ${progress}%`);
-      parent.querySelector('.sws-page-context')?.classList.add('is-today-summary');
-      renderTodayFocusTotal();
+      if (!header) return;
+      if (!todaySummary.mounted(header)) {
+        patchHeaderContext(parent, t('navigation.today'), '');
+        todaySummary.mount(header);
+      }
+      todaySummary.setTasks(runtime.query.progress({ date: formatDate(options.now?.() ?? new Date()) }));
     } else {
-      parent.querySelector('.sws-page-context')?.classList.remove('is-today-summary');
       if (level === 'week' && toolbar && header?.contains(toolbar)) {
         const subtitle = header.querySelector('.sws-page-context-subtitle');
         if (subtitle) {
@@ -421,27 +419,23 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   applyWorkspaceTypography(parent, settings);
   const content = ensureHomepageShell(host, parent, 'dispatch');
   const focusAction = parent.querySelector<HTMLButtonElement>('[data-sws-header-action=focus]');
-  const focusTotal = createDetachedEl(parent.ownerDocument, 'span'); focusTotal.className='sws-focus-header-total';
+  const todaySummary = createTodayHeaderSummary(parent.ownerDocument);
   let focusTotalDay = '';
-  function renderTodayFocusTotal(){
-    const context=parent.querySelector<HTMLElement>('.sws-page-context.is-today-summary');
-    const title=context?.querySelector('.sws-page-context-title');
-    if(title && title.textContent===t("navigation.today") && title.nextElementSibling!==focusTotal)title.after(focusTotal);
-  }
   const refreshFocusTotal = () => {
     const now = options.now?.() ?? new Date();
     focusTotalDay = now.toDateString();
     const date = formatDate(now);
     const seconds = todayFocusSeconds(options.confirmedFocusHistory?.({ start: date, end: date }) ?? {status:'loading'}, now);
-    focusTotal.textContent = seconds === null ? '—' : formatFocusDuration(seconds);
-    focusTotal.title=t('focus.todayEffective') + ' ' + focusTotal.textContent;
-    focusTotal.setAttribute('aria-label',focusTotal.title);
+    todaySummary.setFocus(seconds === null ? '—' : formatFocusDuration(seconds));
     if(focusAction){focusAction.title=t("focus.start");focusAction.setAttribute('aria-label',t("focus.start"))}
-    renderTodayFocusTotal();
   };
   const releaseFocusTotal = options.subscribeFocusHistory?.(refreshFocusTotal) ?? (()=>{});
   refreshFocusTotal();
-  const focusDayTimer = win.setInterval(() => { if ((options.now?.() ?? new Date()).toDateString() !== focusTotalDay) refreshFocusTotal(); }, 60_000);
+  const focusDayTimer = win.setInterval(() => {
+    if ((options.now?.() ?? new Date()).toDateString() === focusTotalDay) return;
+    refreshFocusTotal();
+    if (parent.querySelector('.sws-page-context.is-today-summary')) context();
+  }, 60_000);
   if (!options.openWorkspaceFlashnote) inboxButton = parent.querySelector<HTMLElement>('.sws-header-actions')?.createEl('button', {
     cls: 'sws-header-command', attr: { type: 'button', 'aria-label': t("navigation.openTasks"), title: t("navigation.tasks"), 'data-sws-inbox-command': '' },
   });

@@ -212,5 +212,9 @@ export function mountTodoRecurrenceInspector(parent: HTMLElement, options: Recur
     event.stopPropagation(); event.preventDefault(); closeEditor();
   });
   refresh();
-  return { refresh, dispose() { disposed = true; closeEditor(false); root.remove(); } };
+  return { refresh, dispose(retainView = false) {
+    disposed = true;
+    picker?.dispose(); picker = null;
+    if (!retainView) root.remove();
+  } };
 }

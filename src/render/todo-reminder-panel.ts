@@ -716,5 +716,11 @@ export function mountTodoReminderPanel(host: HTMLElement, options: TodoReminderP
   });
   state.listeners.add(updateSummary);
   updateSummary();
-  return { refresh(){ editor?.refresh?.(); updateSummary(); }, dispose(){ state.listeners.delete(updateSummary); close(false); section.remove(); } };
+  return {
+    refresh() { editor?.refresh?.(); updateSummary(); },
+    dispose(retainView = false) {
+      state.listeners.delete(updateSummary); close(false);
+      if (!retainView) section.remove();
+    },
+  };
 }

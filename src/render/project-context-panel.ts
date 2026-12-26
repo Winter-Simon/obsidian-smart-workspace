@@ -52,7 +52,8 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
   const content=body.createDiv('sws-context-content');
   const splitter=rail.createDiv({cls:'sws-context-splitter',attr:{'aria-label':t('projectNotes.resize'),'data-sw063':'splitter'}});
   const workbench=layout.createDiv('sws-context-workbench');
-  const cancelResize=bindContextWidth(splitter,layout,rail,()=>prefs.width,w=>{prefs.width=w;prefs.collapsed=false;persist();});
+  const cancelResize = bindContextWidth({ splitter, layout, rail, body, toggle, workbench },
+    () => prefs.width, width => { prefs.width = width; prefs.collapsed = false; persist(); });
   let disposed = false, active = true, dirty = true, generation = 0, busy = false;
   const title=bindContextTitle(heading,()=>{
     const files=store.index.files(id);
@@ -222,7 +223,8 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     const next=!!leaf?.view.containerEl.contains(main);
     if(next===active)return;
     active=next;
-    if(active)void (collapsed ? revealMaterial() : refresh());else editor?.finish();
+    if (active) void (collapsed ? revealMaterial() : refresh());
+    else { cancelResize(); editor?.finish(); }
   });
   apply();
   void revealMaterial();

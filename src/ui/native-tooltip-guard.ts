@@ -11,6 +11,7 @@ const ICON_HINT_SELECTOR = [
   '.sws-header-command',
   '.sws-p3-calendar-inspector-tab',
   '.sws-calendar-overview-more',
+  '.sws-today-metric',
 ].join(', ');
 const CONTROL_SELECTOR = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="link"], [role="checkbox"], [tabindex]:not([tabindex="-1"])';
 
@@ -132,11 +133,13 @@ export function installNativeTooltipGuard(doc: Document): () => void {
     if (target === hintTarget) return;
     clearHint();
     if (!win || !target || event.pointerType === 'touch') return;
-    if (target.textContent?.trim() && !target.matches('.sws-calendar-overview-more')) return;
+    // Counts and weighted progress need a separate explanation even when
+    // the short caption is visible. Reuse the same delayed SW hint.
+    if (target.textContent?.trim() && !target.matches('.sws-calendar-overview-more,.sws-today-metric')) return;
     hintTarget = target;
     hintTimer = win.setTimeout(() => {
       const name = target.getAttribute('aria-label');
-      if (!target.isConnected || !name) return;
+      if (!target.isConnected || !name || !target.getClientRects().length) return;
       const box = target.getBoundingClientRect();
       hint = createDetachedEl(doc, 'div');
       hint.className = 'sws-delayed-icon-hint';

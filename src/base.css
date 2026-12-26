@@ -7362,8 +7362,7 @@ details[open] > summary .smart-homepage-toggle-mark::before {
   background: transparent;
 }
 
-.smart-workspace-split-handle:hover::before,
-.smart-workspace-split-handle:focus-visible::before {
+.smart-workspace-split-handle:is(:hover, :focus-visible, .is-guiding)::before {
   left: 3px;
   width: 2px;
   background: var(--smart-accent);
@@ -22114,6 +22113,9 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-r1-today { width:100%; min-width:0; isolation:isolate; }
 .sws-r1-today .sws-daily-gap,
 .sws-r1-today .sws-history-attention { display:none; }
+/* Grid-only preferences must not cause inherited style recalculation on all rows. */
+@property --smart-split { syntax:"*"; inherits:false; }
+@property --sws-r1-today-inspector-width { syntax:"<length>"; inherits:false; initial-value:390px; }
 .sws-r1-today-layout {
   --sws-r1-today-inspector-width:390px;
   position:relative; display:grid;
@@ -22121,6 +22123,7 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
   gap:0; width:100%; min-height:min(82vh,890px); align-items:stretch;
   transition:grid-template-columns 190ms cubic-bezier(.2,.8,.2,1);
 }
+.sws-r1-today-layout.is-resizing-inspector { transition:none; }
 .sws-r1-today-main { box-sizing:border-box; width:100%; max-width:none; min-width:0; padding:30px clamp(20px,3.5vw,55px) 46px clamp(18px,3vw,42px); }
 .sws-r1-today-main { display:flex; flex-direction:column; }
 .sws-r1-today-main>.sws-r1-today-list { order:1; }
@@ -23908,21 +23911,24 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 /* Canonical Project Data workspace */
 .sws-project-metric-layout.sws-project-ledger-layout {
   display: grid;
-  grid-template-columns: minmax(220px, .42fr) minmax(0, 1fr);
-  grid-template-areas: "metrics detail";
+  grid-template-columns: minmax(0, var(--smart-split, 30%)) 9px minmax(0, 1fr);
+  grid-template-areas: "metrics split detail";
   align-items: start;
-  gap: 20px;
+  gap: 6px;
 }
 .sws-project-ledger-layout > .sws-project-metric-detail { grid-area: detail; min-width: 0; padding: 0; }
 .sws-project-ledger-layout > .sws-p3-project-metric-list { grid-area: metrics; min-width: 0; padding-inline-end: 0; }
 .sws-project-ledger-nav { min-width: 0; display: grid; gap: 2px; }
 .sws-project-ledger-layout .sws-project-ledger-picker { display: none; }
-@container (max-width:760px) {
-  .sws-project-metric-layout.sws-project-ledger-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "metrics" "detail";
-    gap: 16px;
-  }
+/* The ledger uses its own measured minimum widths, including the two
+   gutters and the separator. Page-wide breakpoints belong to other splits. */
+.sws-project-ledger-layout:not(.is-stacked) > .smart-workspace-split-handle:not(.is-hidden) {
+  grid-area: split; display: block; align-self: stretch;
+}
+.sws-project-ledger-layout.is-stacked {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "metrics" "detail";
+  gap: 16px;
 }
 .sws-project-ledger-group + .sws-project-ledger-group { margin-top: 16px; }
 .sws-project-ledger-group h3, .sws-project-progress-group h3 {
@@ -24370,10 +24376,6 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-desk-mobile-source{display:none}.sws-desk-rail .sws-project-metric-ledger-row.sws-named-ledger-row{display:block;text-align:start}
 @container (max-width:680px){.sws-desk-mobile-source{display:inline}}
 
-/* SW-054: use the same split handle and ratio variable as the dossier / Today columns. */
-.sws-project-ledger-layout{grid-template-columns:minmax(0,var(--smart-split,30%)) 9px minmax(0,1fr);grid-template-areas:"metrics split detail";gap:6px}
-.sws-project-ledger-layout>.smart-workspace-split-handle{grid-area:split;align-self:stretch}
-.sws-project-ledger-layout.is-stacked{grid-template-columns:minmax(0,1fr);grid-template-areas:"metrics" "detail"}
 .sws-desk-rail .sws-project-ledger-line{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
 .sws-desk-range{margin-inline-start:auto;display:flex;gap:3px}.sws-desk-range button{background:transparent;border:0;box-shadow:none;font-size:var(--font-ui-smaller);color:var(--text-muted)}.sws-desk-range button[aria-pressed=true]{background:var(--background-modifier-hover);color:var(--text-accent)}.sws-desk-principle{color:var(--text-muted);font-size:var(--font-ui-small);margin-bottom:8px}.sws-desk-plot{position:relative;max-width:100%}.sws-desk-plot > svg{display:block;width:100%;height:auto}.sws-desk-plot text{fill:var(--text-muted);font-size:11px;font-variant-numeric:tabular-nums}.sws-desk-plot .grid,.sws-desk-plot .goal{stroke:var(--background-modifier-border)}.sws-desk-plot .goal{stroke:var(--text-faint);stroke-dasharray:4 5}.sws-desk-plot .trend{fill:none;stroke:var(--interactive-accent);stroke-width:2;stroke-linecap:round}.sws-desk-plot .bar{fill:color-mix(in srgb,var(--interactive-accent) 40%,var(--background-primary))}.sws-desk-plot .bar.selected,.sws-desk-plot .day-point{fill:var(--interactive-accent)}.sws-desk-plot .probe{pointer-events:none;fill:var(--background-primary);stroke:var(--interactive-accent);stroke-width:1.8}.sws-desk-tooltip{position:absolute;top:0;pointer-events:none;background:var(--background-secondary);border:1px solid var(--background-modifier-border);color:var(--text-normal);border-radius:4px;padding:2px 6px;font-size:var(--font-ui-smaller);white-space:nowrap}.sws-desk-tooltip[hidden]{display:none}
 
@@ -25514,6 +25516,6 @@ textarea.sws-measure-text-height,
 :is([data-sws-todo-key], .sws-queue-motion).sws-motion-instant { transition: none; }
 :is([data-sws-todo-key], .sws-queue-motion).sws-motion-at-rest { transform: translate3d(0, 0, 0); }
 .sws-p3-planner-week-board.is-planner-dragging .sws-p3-planner-task.is-planner-drag-source { opacity: 0; pointer-events: none; cursor: grabbing; }
-.is-queue-live-dragging > .sws-queue-motion { will-change: transform; }
+.is-queue-live-dragging > .sws-queue-motion:is(.is-queue-dragging,.is-live-displaced) { will-change: transform; }
 .is-queue-live-dragging > .sws-queue-motion.is-queue-dragging { position: relative; z-index: 5; }
 .is-queue-live-dragging > .sws-queue-motion.sws-queue-measuring { transform: none; }

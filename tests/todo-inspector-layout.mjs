@@ -23,7 +23,10 @@ test('Wider task surfaces restore the full list and the preferred inspector widt
 });
 
 test('Calendar keeps its own day pane breakpoint and width range', () => {
-  for (const width of [480, 624, 704, 819.5, 820, 1024]) {
+  for (const [width, maxWidth] of [[255, 300], [324, 300], [480, 456], [553.5, 529], [554, 530]]) {
+    assert.deepEqual(todoInspectorLayout(width, true), { narrow: true, maxWidth });
+  }
+  for (const width of [624, 704, 819.5, 820, 1024]) {
     assert.deepEqual(todoInspectorLayout(width, true), { narrow: width < 820, maxWidth: 530 });
   }
 });
