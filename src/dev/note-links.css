@@ -29,13 +29,21 @@
 .sws-note-form { display:flex; flex-direction:column; gap:16px; padding-top:4px; }
 .sws-note-form input[type="text"] { width:100%; font:inherit; line-height:1.55; min-height:38px; padding:8px 10px; }
 .modal.sws-note-create .sws-note-form { gap:14px; }
+/* Let wrapped text size the box even when a theme forces a fixed textarea height. */
+.modal.sws-note-create .sws-note-title-box {
+  position:relative; min-width:0; min-height:calc(1lh + 16px); max-height:min(calc(7lh + 16px),32vh);
+  font:500 var(--font-ui-medium)/1.5 var(--font-interface); overflow:hidden; border-radius:8px;
+}
+.sws-note-title-box::before {
+  content:attr(data-title) "\200b"; display:block; visibility:hidden;
+  padding:8px 10px; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit;
+}
 .modal.sws-note-create .sws-note-form textarea.sws-note-title {
-  /* Blue Topaz forces every modal textarea to 18rem with !important. */
-  box-sizing:border-box; resize:none; field-sizing:content; width:100%; height:auto !important;
-  min-height:calc(1lh + 16px); max-height:min(calc(7lh + 16px),32vh); overflow-y:auto;
+  position:absolute; inset:0; box-sizing:border-box; resize:none; width:100%; height:100%;
+  min-height:0; max-height:100%; overflow-y:auto;
   margin:0; padding:8px 10px; border:0; border-radius:8px; box-shadow:none;
   background:var(--sws-note-hover); color:var(--text-normal); outline:none;
-  font:500 var(--font-ui-medium)/1.5 var(--font-interface); overflow-wrap:anywhere;
+  font:inherit; white-space:pre-wrap; overflow-wrap:anywhere;
 }
 .modal.sws-note-create .sws-note-form textarea.sws-note-title:focus {
   box-shadow:inset 0 0 0 1px var(--background-modifier-border-hover);
@@ -78,7 +86,7 @@
 .sws-note-target { color:var(--text-muted); overflow-wrap:anywhere; }
 .sws-note-target svg { height:16px; width:16px; }
 .sws-note-create .sws-note-opt { cursor:pointer; padding:4px 2px; line-height:1.45; color:var(--text-normal); }
-.sws-note-create .sws-note-opt:has(input:disabled) { cursor:default; color:var(--text-muted); }
+.sws-note-create .sws-note-opt.is-disabled { cursor:default; color:var(--text-muted); }
 .sws-note-check { position:relative; flex:none; display:grid; width:17px; height:17px; margin-top:1px; }
 .sws-note-create .sws-note-check input[type=checkbox] {
   position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:inherit;
@@ -109,7 +117,7 @@
   .sws-note-fields { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-height:560px) {
-  .modal.sws-note-create .sws-note-form textarea.sws-note-title { max-height:min(calc(4lh + 16px),24vh); }
+  .modal.sws-note-create .sws-note-title-box { max-height:min(calc(4lh + 16px),24vh); }
 }
 .sws-note-error { color:var(--text-error); font-size:var(--font-ui-small); }
 .sws-note-error:empty { display:none; }
@@ -239,29 +247,24 @@
 .sws-review-group h4 { margin:0 0 10px; color:var(--text-normal); font-weight:var(--font-semibold); font-size:var(--font-ui-small); }
 .sws-review-group h4 span { overflow-wrap:anywhere; }
 .sws-review-group :is(small,time) { color:var(--text-muted); font:400 var(--font-ui-smaller) var(--font-interface); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.sws-daily-review .sws-review-group button.sws-review-task, .sws-review-focus > div {
-  --input-shadow:none; --input-shadow-hover:none; box-sizing:border-box; display:grid; width:100%; height:auto;
-  grid-template-columns:14px minmax(0,1fr) auto; gap:8px; align-items:baseline;
-  white-space:normal; overflow-wrap:anywhere; text-align:start; line-height:1.5; padding:7px 9px;
-  font-weight:400; font-size:var(--font-ui-small); color:var(--text-normal); border:0; border-radius:7px;
-  box-shadow:none; background:transparent;
+.sws-review-task { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 6px; padding-block:6px; }
+.sws-review-item { min-width:0; }
+.sws-review-meta { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 6px; margin-top:2px; }
+.sws-review-meta small::before { content:"·"; margin-right:6px; }
+.sws-daily-review .sws-review-group :is(button.sws-review-link,button.sws-review-toggle) {
+  --input-shadow:none; --input-shadow-hover:none; background:none; box-shadow:none; color:var(--text-normal);
+  height:auto; border:0; border-radius:5px; padding:2px 4px; margin-inline-start:-4px; text-align:start; white-space:normal;
+  display:inline-block; max-width:100%; overflow-wrap:anywhere; line-height:1.5; font:inherit; font-size:var(--font-ui-small);
 }
-.sws-daily-review .sws-review-group button.sws-review-task:is(:hover,:focus-visible) {
-  cursor:pointer; color:var(--text-normal); background:var(--sws-note-hover); box-shadow:none;
-}
-.sws-daily-review .sws-review-group button.sws-review-task:focus-visible { outline:1.5px solid var(--sws-note-outline); outline-offset:-2px; }
-.sws-daily-review .sws-review-group button.sws-review-task:active { background:var(--sws-note-press); }
-.sws-review-group svg { width:14px; height:14px; color:var(--text-muted); vertical-align:-2px; }
-.sws-review-task .sws-review-dot {
-  display:inline-grid; place-items:center; width:14px; height:1em;
-  align-self:start; margin-top:.25em;
-}
-.sws-review-task .sws-review-dot::before {
-  content:""; width:6px; height:6px; border-radius:50%;
-  background:color-mix(in srgb,var(--text-success, #55a386) 54%,var(--text-muted));
-}
+.sws-daily-review .sws-review-group button.sws-review-toggle { display:grid; place-items:center; width:28px; height:28px; margin:0; }
+.sws-daily-review .sws-review-group button:is(:hover,:focus-visible) { cursor:pointer; background:var(--sws-note-hover); box-shadow:none; }
+.sws-daily-review .sws-review-group button:focus-visible { outline:1.5px solid var(--sws-note-outline); outline-offset:-2px; }
+.sws-daily-review .sws-review-group button:active { background:var(--sws-note-press); }
+.sws-review-group svg { width:15px; height:15px; color:var(--text-muted); vertical-align:-2px; }
+.sws-review-details { grid-column:1 / -1; padding-inline-start:10px; border-inline-start:2px solid var(--background-modifier-border); margin-top:6px; }
 .sws-review-focus { margin-top:6px; }
-.sws-review-focus p { margin:1px 9px 8px 15px; padding-inline-start:14px; border-inline-start:2px solid var(--background-modifier-border-hover); white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text-muted); font-size:var(--font-ui-small); line-height:1.7; }
+.sws-review-focus > div { display:grid; grid-template-columns:15px minmax(0,1fr) auto; gap:7px; align-items:baseline; overflow-wrap:anywhere; line-height:1.5; font-size:var(--font-ui-small); }
+.sws-review-focus p { margin:1px 0 8px 22px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text-muted); font-size:var(--font-ui-small); line-height:1.6; }
 .sws-note-editor .sws-description-preview { min-height:24px; font-size:var(--font-ui-medium); line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; cursor:text; }
 .sws-note-editor .sws-description-preview.is-empty { color:var(--text-faint); }
 .sws-note-editor .sws-description-preview .sws-md-quote { padding-inline-start:10px; border-inline-start:2px solid var(--background-modifier-border-hover); color:var(--text-muted); }
@@ -293,3 +296,14 @@
 .sws-p3-isolated .sws-r1-today-card .sws-r1-card-actions button.sws-note-flag:is(:hover,:focus-visible) {
   background:var(--background-modifier-hover); color:var(--interactive-accent);
 }
+
+.sws-diary-picker { margin-block:12px; color:var(--text-normal); font-size:var(--font-ui-small); }
+.sws-diary-picker label, .sws-diary-picker > div > div:first-child { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.sws-diary-picker label { display:inline-flex; cursor:pointer; }
+.sws-diary-picker > button { float:right; }
+.sws-diary-picker :is(select,input[type=text]) { max-width:100%; min-width:0; flex:1 1 140px; margin-top:6px; }
+.sws-diary-picker [hidden] { display:none; }
+.sws-diary-picker small { display:block; color:var(--text-muted); }
+.sws-diary-preview { background:var(--background-secondary); padding:10px 12px; border-radius:var(--radius-m); margin:8px 0;
+  font-size:var(--font-ui-small); line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:12em; user-select:text; }
+.sws-diary-error { color:var(--text-error); }

@@ -23832,10 +23832,10 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-project-metric-detail .sws-metric-reading { font-weight:600; }
 
 /* Keep title actions aligned with the first line, even when a title wraps. */
-.sws-p3-product-layout .sws-p3-inspector-title-row:is(.sws-p3-title-with-importance, :has(> .sws-note-more)) {
+.sws-p3-product-layout .sws-p3-inspector-title-row:is(.sws-p3-title-with-importance, .sws-p3-title-with-more) {
   flex-wrap:nowrap; align-items:flex-start;
 }
-.sws-p3-product-layout .sws-p3-inspector-title-row:is(.sws-p3-title-with-importance, :has(> .sws-note-more)) > textarea.sws-p3-inspector-title {
+.sws-p3-product-layout .sws-p3-inspector-title-row:is(.sws-p3-title-with-importance, .sws-p3-title-with-more) > textarea.sws-p3-inspector-title {
   flex:1 1 0; width:0; min-width:0;
 }
 .sws-p3-product-layout .sws-p3-inspector-title-row > button:is(.sws-p3-inspector-importance, .sws-note-more) {

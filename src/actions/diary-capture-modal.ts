@@ -29,7 +29,7 @@ export class DiaryRelayModal extends Modal {
       ["sleepTime", "睡觉时间", "例如 02:30 或 230"],
       ["wakeTime", "起床时间", "例如 08:30 或 830"],
       ["keywords", "关键词", "阅读 工作 复盘"],
-      ["people", "人物", "syk 父亲 导师"]
+      ["people", "人物", "小林 同事"]
     ];
     fields.forEach(([key, label, placeholder], index) => {
       new Setting(this.contentEl).setName(label).addText((text) => {

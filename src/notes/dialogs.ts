@@ -38,8 +38,12 @@ export class CreateFromSelection extends Modal {
     this.setTitle(t('notes.create'));
     this.modalEl.addClass('sws-note-modal', 'sws-note-create');
     const form = this.contentEl.createEl('form', { cls: 'sws-note-form' });
-    const name = form.createEl('textarea', { cls: 'sws-note-title', attr: { rows: 1, maxlength: 500, 'aria-label': t('notes.newTitle'), required: '' } });
+    const titleBox = form.createDiv({ cls: 'sws-note-title-box' });
+    const name = titleBox.createEl('textarea', { cls: 'sws-note-title', attr: { rows: 1, maxlength: 500, 'aria-label': t('notes.newTitle'), required: '' } });
     name.value = this.selected.quote.replace(/\s+/g, ' ').trim().slice(0, 500);
+    const syncTitle = () => { titleBox.dataset.title = name.value; };
+    name.addEventListener('input', syncTitle);
+    syncTitle();
     const row = form.createDiv({ cls: 'sws-note-fields' });
     const choices: TodayProjectOption[] = [];
     let projectId: string | null = null, scheduledDate: string | null = null;
@@ -84,6 +88,7 @@ export class CreateFromSelection extends Modal {
     const check = marker.createSpan({ cls: 'sws-note-check' });
     const enabled = check.createEl('input', { type: 'checkbox' });
     enabled.disabled = !this.selected.anchor;
+    marker.toggleClass('is-disabled', enabled.disabled);
     setIcon(check.createSpan({ attr: { 'aria-hidden': 'true' } }), 'check');
     const hint = marker.createSpan({ text: t('notes.marker') });
     hint.createEl('small', { text: t(!this.selected.anchor ? 'notes.unsupported' : this.selected.block ? 'notes.existing' : 'notes.insertId') });

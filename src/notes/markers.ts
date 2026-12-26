@@ -1,3 +1,4 @@
+import { createDetachedEl } from '../ui/create-detached-el';
 import { editorInfoField, editorLivePreviewField, MarkdownRenderChild, MarkdownView, setIcon, type Plugin } from 'obsidian';
 import { StateEffect, StateField, type EditorState, type Range, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
@@ -8,18 +9,17 @@ import { t } from '../i18n/messages';
 const changed = StateEffect.define<null>();
 type Open = (id: string) => void;
 function buttons(doc: Document, items: readonly Marker[], open: Open): HTMLElement {
-  const wrap = doc.createElement('span');
+  const wrap = createDetachedEl(doc, 'span');
   wrap.className = 'sws-inline-marks';
   wrap.contentEditable = 'false';
   for (const item of items) {
-    const button = doc.createElement('button');
+    const button = wrap.createEl('button');
     button.type = 'button';
     button.className = 'sws-inline-mark' + (item.completed ? ' is-complete' : '');
     button.setAttribute('aria-label', [t('notes.open'), item.title, item.completed ? t('notes.done') : ''].filter(Boolean).join(' · '));
     setIcon(button, item.completed ? 'check' : 'circle');
     button.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
     button.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); open(item.id); });
-    wrap.append(button);
   }
   return wrap;
 }

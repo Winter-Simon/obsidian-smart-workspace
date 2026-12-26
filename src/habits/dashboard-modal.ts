@@ -148,7 +148,12 @@ export class HabitDashboardPage {
     }
     if(!habits.length) root.createDiv({cls:'sws-hb-meta sws-hb-empty',text:this.showInactive?t('habits.emptyInactive'):t('habits.empty')});
     const footer=root.createDiv('sws-hb-footer');
-    const add=this.iconAction(footer,'plus',t('habits.create'),()=>this.editor(),this.busy); add.classList.add('sws-hb-add');
+    if (!habits.length && !this.showInactive) {
+      const create = createButton(footer, { text:t('habits.create'), className:'sws-hb-new mod-cta', onClick:()=>this.editor() });
+      create.disabled = this.busy;
+    } else {
+      const add=this.iconAction(footer,'plus',t('habits.create'),()=>this.editor(),this.busy); add.classList.add('sws-hb-add');
+    }
   }
   private renderHeaderControls(days:string[],weekEnd:string):void {
     const toolbar = this.headerToolbar;
@@ -262,11 +267,12 @@ export class HabitDashboardPage {
     kind.createSpan({cls:'sws-hb-row-label',text:t('habits.completionMethod')});
     let goalKind:'boolean'|'quantity'=prior?.goal.kind??'boolean';
     const switcher=createSegmentedControl<'boolean'|'quantity'>(kind,{label:t('habits.completionMethod'),active:goalKind,items:[{id:'boolean',label:t('habits.normal')},{id:'quantity',label:t('habits.quantity')}],onChange:next=>{goalKind=next;setQuantityExpanded(next==='quantity');for(const [id,btn] of switcher.buttons){btn.toggleClass('is-active',id===next);btn.setAttr('aria-pressed',String(id===next));}}});
-    for(const [id,btn] of switcher.buttons){ const label=id==='boolean'?t('habits.simpleCheckin'):t('habits.quantityGoal'); btn.empty(); setIcon(btn,id==='boolean'?'circle-check':'trending-up'); btn.setAttribute('aria-label',label); btn.title=label; }
+    for(const [id,btn] of switcher.buttons) btn.title=t(id==='boolean'?'habits.simpleCheckin':'habits.quantityGoal');
     const expansion=target.createDiv('sws-hb-quantity-expand');
     const quantities=expansion.createDiv('sws-hb-quantity');
     const setQuantityExpanded=(expanded:boolean)=>{
       expansion.classList.toggle('is-expanded',expanded);
+      expansion.hidden=!expanded;
       expansion.inert=!expanded;
       expansion.setAttribute('aria-hidden',String(!expanded));
       quantities.querySelectorAll('input').forEach(input=>{input.disabled=!expanded;});
@@ -274,10 +280,8 @@ export class HabitDashboardPage {
     const amountField=quantities.createEl('label'); amountField.createSpan({text:t('habits.goal'),cls:'sws-hb-field-label'});
     const amountControl=amountField.createSpan({cls:'sws-hb-amount-control'});
     const amount=amountControl.createEl('input',{type:'number',value:String(prior?.goal.kind==='quantity'?prior.goal.target:1),attr:{min:'0',step:'any','aria-label':t('habits.targetQuantity')}});
-    const unitField=quantities.createEl('label'); const unitLabel=unitField.createSpan({text:t('habits.unit'),cls:'sws-hb-field-label sws-hb-unit-label'});
+    const unitField=quantities.createEl('label'); unitField.createSpan({text:t('habits.unit'),cls:'sws-hb-field-label sws-hb-unit-label'});
     const unit=unitField.createEl('input',{type:'text',value:prior?.goal.kind==='quantity'?prior.goal.unit:'',attr:{placeholder:t('habits.unit'),'aria-label':t('habits.unit')}});
-    const syncUnit=()=>{const text=unit.value.trim()||t('habits.unit');unitLabel.setText(text);unitLabel.title=text;};
-    unit.addEventListener('input',syncUnit);syncUnit();
     setQuantityExpanded(goalKind==='quantity');
     const schedule=createModalSection(body,{title:t('habits.schedule'),className:'sws-hb-section sws-hb-schedule'});
     const recurrence=this.recurrence=new RecurrenceEditor(schedule,prior?.rule??normalizeHabitRule({kind:'daily'},today),today,false,true);
@@ -298,6 +302,6 @@ export class HabitDashboardPage {
       void this.run(()=>habit?this.store.edit(habit.habitId,draft):this.store.create(draft),()=>this.render());
     };
     this.editorActions(root,[{label:t('habits.cancel'),onClick:()=>{if(!this.busy)this.render();}},{label:habit?t('habits.save'):t('habits.createHabit'),cta:true,onClick:submit}]);
-    nameInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});nameInput.focus();
+    nameInput.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit();}});nameInput.focus();
   }
 }

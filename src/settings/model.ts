@@ -94,6 +94,21 @@ export type PlannerColumnWidth = (typeof PLANNER_COLUMN_WIDTHS)[number];
 export function normalizePlannerColumnWidth(value: unknown): PlannerColumnWidth {
   return PLANNER_COLUMN_WIDTHS.find(width => width === value) ?? 0;
 }
+/** Older full records contain the same 480 for untouched days. A sparse
+ * override, a non-default value, or an explicit day list is affirmative. */
+export function plannerCapacityDays(value: unknown, explicit?: unknown): PlannerWeekdayKey[] {
+  const keys = Object.keys(DEFAULT_PLANNER_CAPACITY_BY_WEEKDAY) as PlannerWeekdayKey[];
+  if (Array.isArray(explicit)) return keys.filter(key => explicit.includes(key));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  const source = value as Record<string, unknown>;
+  const sparse = !keys.every(key => key in source);
+  return keys.filter(key => {
+    const raw = source[key];
+    return (typeof raw === 'number' || typeof raw === 'string' && raw.trim() !== '') &&
+      Number.isFinite(Number(raw)) && (sparse || Number(raw) !== DEFAULT_PLANNER_CAPACITY_BY_WEEKDAY[key]);
+  });
+}
+
 export function normalizePlannerCapacityByWeekday(value: unknown): PlannerCapacityByWeekday {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const keys: PlannerWeekdayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -108,6 +123,8 @@ export function normalizePlannerCapacityByWeekday(value: unknown): PlannerCapaci
 export interface SmartHomepageSettings {
   schemaVersion: number;
   diaryFolder: string;
+  diaryLocation?: import('../notes/diary-write').DiaryLocation;
+  diaryConfirmation?: import('../notes/diary-write').DiaryConfirmation;
   diaryTemplatePath: string;
   dailyTaskTemplatePath: string;
   projectFolder: string;
@@ -138,6 +155,7 @@ export interface SmartHomepageSettings {
   calendarColors: CalendarColorPreferences;
   /** Daily Planner capacity in minutes, independently configurable for each weekday. */
   plannerCapacityByWeekday: PlannerCapacityByWeekday;
+  plannerCapacityDays?: PlannerWeekdayKey[];
   plannerColumnWidth: PlannerColumnWidth;
   plannerQueueCollapsed: boolean;
   /** @deprecated 0.18 migration compatibility only; renderers use explicit month/week state. */
@@ -181,6 +199,7 @@ export interface SmartHomepageSettings {
   focusStopwatchRestMinutes: number;
   focusStopwatchReferenceMinutes: number;
   focusJournalMode: "off" | "simple" | "segmented" | "detailed";
+  focusJournalRule?: import('../focus/journal-rule').FocusJournalRule;
   smartFocusEnabled: boolean;
   smartFocusAllowedApps: string[];
   smartFocusAllowedSites: string[];
@@ -296,6 +315,8 @@ export interface SmartHomepageSettings {
   uiLanguage: import('../i18n/language').UiLanguage;
   workspacePageOrder: string[];
   workspaceRibbonEnabled: boolean;
+  workspaceRibbonMode: 'single' | 'all' | 'custom' | 'hidden';
+  workspaceRibbonPages: string[];
   workspaceFloatEnabled: boolean;
   workspaceFloatPinned: boolean;
   hideMainWorkspaceRail: boolean;
@@ -424,7 +445,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   defaultProjectReviewDays: 7,
   openOnStartup: true,
   openWhenEmpty: true,
-  startupOpenMode: "replace-all",
+  startupOpenMode: "keep",
   manualOpenMode: "keep",
   moduleLayout: DEFAULT_MODULE_LAYOUT.map((item) => ({ ...item })),
   flashnoteReminderEnabled: true,
@@ -455,6 +476,8 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   focusStopwatchRestMinutes: 90,
   focusStopwatchReferenceMinutes: 25,
   focusJournalMode: "segmented",
+  // Undefined marks a legacy preference. Presence in the schema preserves an explicit rule on reload.
+  focusJournalRule: undefined,
   smartFocusEnabled: false,
   smartFocusAllowedApps: [],
   smartFocusAllowedSites: [],
@@ -568,6 +591,8 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   uiLanguage: 'zh-CN',
   workspacePageOrder: [],
   workspaceRibbonEnabled: true,
+  workspaceRibbonMode: 'single',
+  workspaceRibbonPages: ['dispatch'],
   workspaceFloatEnabled: false,
   workspaceFloatPinned: false,
   hideMainWorkspaceRail: true,
@@ -645,6 +670,7 @@ export function cloneDefaultSettings(): SmartHomepageSettings {
   return {
     ...DEFAULT_SETTINGS,
     workspacePageOrder: [],
+    workspaceRibbonPages: [...DEFAULT_SETTINGS.workspaceRibbonPages],
     moduleLayout: DEFAULT_MODULE_LAYOUT.map((item) => ({ ...item })),
     flashnoteHeadings: [...DEFAULT_SETTINGS.flashnoteHeadings],
     recordHeadings: [...DEFAULT_SETTINGS.recordHeadings],

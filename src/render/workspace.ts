@@ -467,13 +467,7 @@ function renderCloseAction(button: HTMLButtonElement, closed: boolean): void {
   button.setAttr("title", label);
 }
 
-function formatMainlineFocusDuration(seconds: number): string {
-  const minutes = Math.max(0, Math.round(seconds / 60));
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
-}
+import { formatFocusDuration as formatMainlineFocusDuration } from '../focus/duration';
 
 
 

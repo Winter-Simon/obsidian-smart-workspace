@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { runtime } from './support/runtime.mjs';
+
+const { cyclePrimaryRibbon, ribbonPreferences, ribbonPages, WORKSPACE_PAGES, orderedWorkspacePages, desktopStartup } =
+  await runtime(['render/primary-ribbon-navigation', 'settings/desktop-startup']);
+
+test('One workspace launcher on first install and on the earlier unconfigured 2.1 preview', async () => {
+  const { data } = await desktopStartup(null, {exists: async () => false}, '.obsidian', 'smart-workspace-desktop', 'en');
+  for (const raw of [data.activeWorkspaceAppearance, {openOnStartup:false}, {}]) {
+    const prefs = ribbonPreferences(raw);
+    assert.equal(prefs.workspaceRibbonMode, 'single');
+    assert.deepEqual(ribbonPages(prefs), []);
+  }
+});
+test('Legacy visibility survives an upgrade and does not change page order or startup behavior', () => {
+  for (const [enabled, mode] of [[true, 'all'], [false, 'hidden']]) {
+    const prefs = ribbonPreferences({workspaceRibbonEnabled: enabled, openOnStartup: true});
+    assert.equal(prefs.workspaceRibbonMode, mode);
+    assert.equal(ribbonPages(prefs).length, enabled ? 7 : 0);
+    assert.equal(prefs.workspaceRibbonEnabled, enabled);
+    assert.deepEqual(ribbonPreferences(prefs), prefs);
+    assert.equal('openOnStartup' in prefs, false);
+  }
+});
+test('Custom pages filter unknown and duplicate ids, persist across mode changes and leave the full menu intact', () => {
+  const raw = { workspaceRibbonMode:'custom', workspaceRibbonPages:['habits','bogus','habits','calendar'] };
+  const prefs = ribbonPreferences(raw);
+  assert.deepEqual(ribbonPages(prefs).map(page => page.id), ['calendar','habits']);
+  for (const mode of ['single','hidden','all']) {
+    const next = ribbonPreferences({...prefs, workspaceRibbonMode:mode});
+    assert.deepEqual(ribbonPreferences({...next, workspaceRibbonMode:'custom'}), prefs);
+  }
+  assert.equal(orderedWorkspacePages(['projects']).length, WORKSPACE_PAGES.length);
+  assert.equal(ribbonPreferences({ workspaceRibbonMode:'bad' }).workspaceRibbonMode, 'single');
+  assert.deepEqual(ribbonPreferences({workspaceRibbonPages:[null,'bad']}).workspaceRibbonPages,['dispatch']);
+});
+
+test('Tab and Shift+Tab work without registered page icons and leave inputs, dialogs and chords alone', () => {
+  class Element { closest() { return null; } }
+  const body = new Element();
+  const doc = { body, defaultView: {Element}, querySelectorAll: () => [] };
+  const root = { isConnected:true, ownerDocument:doc };
+  const order = orderedWorkspacePages(['calendar','projects']).map(page => page.id);
+  const press = (current, extra = {}) => {
+    const event = { key:'Tab', composedPath:() => [body], preventDefault() { this.consumed = true; },
+      stopPropagation() {}, ...extra };
+    let destination;
+    cyclePrimaryRibbon(event, root, current, new Map(), page => { destination = page; }, order);
+    assert.equal(Boolean(event.consumed), Boolean(destination));
+    return destination;
+  };
+  assert.equal(press('calendar'), 'projects');
+  assert.equal(press('calendar', {shiftKey:true}), order.at(-1));
+  assert.equal(press(order.at(-1)), 'calendar');
+  for (const extra of [{ctrlKey:true},{altKey:true},{isComposing:true},{defaultPrevented:true},{key:'Enter'}])
+    assert.equal(press('calendar', extra), undefined);
+  body.closest = () => ({});
+  assert.equal(press('calendar'), undefined);
+  body.closest = () => null;
+  doc.querySelectorAll = () => [{getClientRects:() => [1],checkVisibility:() => true}];
+  assert.equal(press('calendar'), undefined);
+});

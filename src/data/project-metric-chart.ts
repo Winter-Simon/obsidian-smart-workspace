@@ -197,6 +197,16 @@ export function computeNiceMetricScale(
 }
 
 /** Fit the trend to observed variation without letting a remote target flatten it. */
+export function completionScale(values: readonly number[]): MetricNiceScale {
+  const high = Math.max(1, ...values.filter(Number.isFinite));
+  const step = Math.max(1, Math.ceil(niceStep(high / 5)));
+  const max = Math.ceil(high / step) * step;
+  return {
+    min: 0, max, step, ticks: Array.from({ length: max / step + 1 }, (_, index) => index * step),
+    precision: 0, targetOnScale: false, targetDirection: null,
+  };
+}
+
 export function computeDeskTrendScale(values: number[], target: number | null): MetricNiceScale {
   const finite = values.filter(Number.isFinite);
   if (!finite.length) return computeNiceMetricScale([], { kind: 'none' }, 6);

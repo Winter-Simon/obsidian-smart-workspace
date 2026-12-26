@@ -24,6 +24,7 @@ import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from 
 import { parseDateOnly } from '../utils/date';
 import type { ConfirmedTodoFocusState, FocusWorkspacePort } from '../focus/workspace-bridge';
 import type { FocusSession } from '../focus/types';
+import type { TodoTimer } from '../focus/todo-workspace-adapter';
 import type { JourneyReadSources } from '../data/journey-read-sources';
 import { newQuantityMetric, quantityMetricOperation } from '../todo/quantity-metric';
 import { actualTimeProjection, createTodoCompletionResolver, quantityCompletionDecision, toggleCompletionDecision } from './todo-actual-time';
@@ -101,6 +102,7 @@ export interface TodoWorkspaceViewOptions {
   confirmedProjectFocusMinutes?: (projectId: string) => number | null;
   /** History-only notification; must not be wired to the one-second tick stream. */
   subscribeFocusHistory?: (listener: () => void) => () => void;
+  subscribeFocusTimer?: (listener: (timer: TodoTimer) => void) => () => void;
   planner?: PlannerSources;
   initialDrafts?: ReadonlyArray<readonly [string, { value: string; dirty: boolean; error: boolean; baseHeads: readonly string[] }]>;
   initialSelectedId?: string | null;
@@ -163,8 +165,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   const descendantCount = (node: TodoChild): number => node.children.reduce((sum, child) => sum + 1 + descendantCount(child), 0);
   if (!options.inheritedShell && !projectScoped) {
     element('div', root, 'sws-p3-brand', 'Smart WorkSpace');
-    element('div', root, 'sws-p3-notice', runtime.isolationNotice);
-  } else { root.dataset.v1Shell = 'true'; root.setAttribute('aria-label', runtime.isolationNotice ?? ''); }
+    if (runtime.isolationNotice) element('div', root, 'sws-p3-notice', t('tasks.isolated'));
+  } else { root.dataset.v1Shell = 'true'; root.setAttribute('aria-label', runtime.isolationNotice ? t('tasks.isolated') : t('tasks.heading')); }
   const { layout, main, header, pageTitle } = createTodayLayout(root);
   // The Project page owns its own dossier heading and the collapsible overview
   // bar, so the embedded workbench must not repeat a second page title.
@@ -256,6 +258,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   const inspectorEmpty = element('p', aside, 'sws-p3-inspector-empty', t('tasks.selectForDetails')); inspectorEmpty.hidden = true;
   const calendarSidebar = element('div', aside, 'sws-p3-calendar-sidebar'); calendarSidebar.hidden = true;
   const cards = new Map<string, ReturnType<typeof makeCard>>();
+  let activeTimer: TodoTimer = null;
+  const timerLabel = (id: string) => activeTimer?.todoId === id
+    ? t(activeTimer.paused ? 'focus.revealPaused' : 'focus.revealTodo') : t('focus.start');
   const drags = new Map<HTMLElement, { signature: string; dispose(): void }>();
   const expanded = new Set<string>();
   const draftSession = createInspectorDescriptionDraftSession({
@@ -713,7 +718,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         const current = ui.tasks().find(todo => todo.todoId === id);
         if ((calendarMode || projectScoped) && current && canMark(current)) {
           popup.addItem(item => item.setTitle(isImportant(current) ? t('tasks.unimportant') : t('tasks.important')).setIcon('flag').onClick(() => toggleImportance(id)));
-          if (!calendarMode && options.onFocus && !awaitingOccurrence(id)) popup.addItem(item => item.setTitle(t('focus.start')).setIcon('play').onClick(() => options.onFocus?.(id)));
+          if (!calendarMode && options.onFocus && !current.completed && !awaitingOccurrence(id))
+            popup.addItem(item => item.setTitle(timerLabel(id)).setIcon(activeTimer?.todoId === id ? 'timer' : 'play').onClick(() => options.onFocus?.(id)));
         }
         if (current && !awaitingOccurrence(id)) options.noteActions?.menu(popup, current);
         if (!historyPreview(id)) popup.addItem(item => item.setTitle(t('tasks.delete')).setIcon('trash-2').onClick(() => {
@@ -1316,20 +1322,32 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.key === 'Process') return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.setSelectionRange(offset, offset);
     });
     // One action slot stays aligned when a card moves between the two lists.
-    const focusLabel = t('focus.start');
     let flag = false;
-    const focus = button(actions, focusLabel, () => {
+    const focus = button(actions, timerLabel(todo.todoId), () => {
       if (flag) options.noteActions?.recordEvent(todo.todoId);
       else options.onFocus?.(todo.todoId);
     }, 'play');
-    focus.classList.add('sws-r1-task-focus');
+    const updateTimer = () => {
+      const timer = !flag && activeTimer?.todoId === todo.todoId ? activeTimer : null;
+      const state = flag ? 'flag' : timer ? timer.paused ? 'paused' : 'running' : 'idle';
+      if (focus.dataset.timerState === state) return;
+      focus.dataset.timerState = state;
+      focus.classList.toggle('sws-r1-task-focus', !flag);
+      focus.classList.toggle('sws-note-flag', flag);
+      focus.classList.toggle('sws-icon-button', flag);
+      const label = flag ? t('notes.event') : timerLabel(todo.todoId);
+      focus.setAttribute('aria-label', label);
+      focus.title = label;
+      setIcon(focus, flag ? 'flag' : timer ? 'timer' : 'play');
+    };
+    updateTimer();
     focus.disabled = !options.onFocus;
     const projectSchedule = projectScoped ? element('div', host, 'sws-p3-project-row-schedule') : null;
     projectSchedule?.setAttribute('data-sws-no-drag', '');
     const children = element('div', host, 'sws-p3-child-list'), patchChildren = childRows(children, todo.todoId, 0, true);
     children.setAttribute('data-sws-no-drag', '');
     let projected = todo;
-    return { host, updateQuantityIcon, get todo() { return projected; },
+    return { host, updateQuantityIcon, updateTimer, get todo() { return projected; },
       get holdingCompletion() { return sharedBehavior.holdingCompletion; },
       cancelCompletionFeedback: () => sharedBehavior.cancelCompletionFeedback(),
       setSelected(selected: boolean) { row.classList.toggle('is-selected', selected); },
@@ -1400,15 +1418,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       meta.hidden = !meta.children.length;
       const showFlag = !!(options.noteActions && displayCompleted && current.completedAt && !waiting &&
         !calendarMode && (projectScoped || currentRoute() === 'today'));
-      if (flag !== showFlag) {
-        flag = showFlag;
-        focus.classList.toggle('sws-r1-task-focus', !flag);
-        focus.classList.toggle('sws-note-flag', flag);
-        focus.classList.toggle('sws-icon-button', flag);
-        const label = flag ? t('notes.event') : focusLabel;
-        focus.setAttribute('aria-label', label);
-        setIcon(focus, flag ? 'flag' : 'play');
-      }
+      flag = showFlag;
+      updateTimer();
       focus.disabled = flag ? ui.isPending(current.todoId) : !options.onFocus;
       focus.hidden = calendarMode || waiting || (displayCompleted && !flag);
       actions.classList.toggle('is-empty', focus.hidden && actions.childElementCount === 1);
@@ -1473,7 +1484,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     return mountTaskEstimatePicker(wrap, {
       value: todo.estimatedMinutes,
       compactWithin: boundary,
-      formatTriggerLabel: minutes => minutes === null ? t('tasks.addEstimate') : t('tasks.estimatedTime', { time: formatFocusDuration(minutes * 60).replace(/ 0m$/, '').replace(/h/g, ' h').replace(/m/g, ' min') }),
+      formatTriggerLabel: minutes => minutes === null ? t('tasks.addEstimate') : t('tasks.estimatedTime', { time: formatFocusDuration(minutes * 60) }),
       onCommit: estimatedMinutes => submit(ui.send({
         kind: 'patch', todoId: todo.todoId, patch: { estimatedMinutes }
       })),
@@ -1498,7 +1509,10 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const rect = more!.getBoundingClientRect();
       more!.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left, clientY: rect.bottom }));
     }, 'ellipsis') : null;
-    more?.classList.add('sws-note-more');
+    if (more) {
+      more.classList.add('sws-note-more');
+      titleRow.classList.add('sws-p3-title-with-more');
+    }
     const linked = options.noteActions ? element('div', body, 'sws-note-context') : null;
     const patchLinks = linked ? options.noteActions?.details(linked, todo) : undefined;
     const typeSection = element('section', body, 'sws-p3-todo-type-section');
@@ -1963,6 +1977,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       : calendarMode ? calendarDay : !root.dataset.route || root.dataset.route === 'today' || inboxMode;
     if (!calendarMode && !projectScoped) {
       pageTitle.textContent = inboxMode ? t('navigation.tasks') : t('navigation.today');
+      input.placeholder = t(inboxMode ? 'tasks.scheduleLater' : 'tasks.create');
       input.setAttribute('aria-label', inboxMode ? t('tasks.newUnscheduled') : t('tasks.newToday'));
       form.querySelector('button[type="submit"]')?.setAttribute('aria-label', inboxMode ? t('tasks.addUnscheduled') : t('tasks.addToday'));
       empty.textContent = inboxMode ? t('tasks.noUnscheduled') : t('tasks.noToday');
@@ -2090,6 +2105,13 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     for (const [list, binding] of drags) if (!root.contains(list)) { binding.dispose(); drags.delete(list); }
   }
   const unsubscribe = ui.subscribe(render);
+  const unsubscribeTimer = options.subscribeFocusTimer?.(next => {
+    if (disposed || closing) return;
+    const previous = activeTimer?.todoId;
+    activeTimer = next;
+    if (previous) cards.get(previous)?.updateTimer();
+    if (next && next.todoId !== previous) cards.get(next.todoId)?.updateTimer();
+  });
   const unsubscribeFocusHistory = options.subscribeFocusHistory?.(() => {
     if (disposed || closing) return;
     const selected = inspectorId ? ui.tasks().find(todo => todo.todoId === inspectorId) ?? null : null;
@@ -2152,6 +2174,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       try { update(); }
       finally { batchingRoute = alreadyBatching; if (!alreadyBatching) render(); }
     },
+    refreshPlannerCapacity() { routePanels?.refreshPlannerCapacity(); },
     setPlannerColumnWidth(width: NonNullable<PlannerSources['columnWidth']>) { routePanels?.setPlannerColumnWidth(width); },
     setQuantityTodoIcon(next: SmartHomepageSettings['quantityTodoIcon']) {
       quantityIcon = next;
@@ -2194,7 +2217,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       await ui.drain();
     } finally { closing = false; root.removeAttribute('aria-busy'); }
   }, dispose() {
-    disposed = true; routePanels?.dispose(); unsubscribeFocusHistory(); unsubscribe(); untrackNotes?.(); draftSession.dispose(); disposeInspectorLayout(); if (!options.presenter) ui.dispose();
+    disposed = true; routePanels?.dispose(); unsubscribeTimer?.(); unsubscribeFocusHistory(); unsubscribe(); untrackNotes?.(); draftSession.dispose(); disposeInspectorLayout(); if (!options.presenter) ui.dispose();
     deletionConfirmation.dispose(); actualTimeDialog.dispose(); dismissUndo(); observer.disconnect(); drags.forEach(binding => binding.dispose()); drags.clear(); cards.forEach(card => card.dispose()); cards.clear();
     stopSidebarExit(); calendarPaneMotion?.cancel();
     win.removeEventListener('popstate', onInspectorPopState, true);

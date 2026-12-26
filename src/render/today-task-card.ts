@@ -32,7 +32,7 @@ export function renderTodayTaskCard(
   setIcon(check, todo.completed ? "check-square" : "square");
   check.disabled = !canComplete;
   check.setAttr("aria-disabled", String(!canComplete));
-  if (!canComplete) check.title = todo.children.length ? "父任务由子任务状态自动聚合" : "该任务由项目来源管理";
+  if (!canComplete) check.title = todo.children.length ? "完成状态随子任务自动更新" : "该任务由项目来源管理";
   check.addEventListener("click", () => {
     check.disabled = true;
     void plugin.setCalendarTodoCompleted(todo, !todo.completed)

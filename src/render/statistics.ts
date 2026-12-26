@@ -15,6 +15,7 @@ import type { FocusSession } from "../focus/types";
 import { buildFocusStatisticsSummary, type FocusMainlineIdentity } from "../focus/statistics";
 import { createButton, createToolbar, createWorkspaceHeader, createWorkspaceTabs } from "../ui/primitives";
 import { uiLanguage } from "../i18n/language";
+import { formatFocusDuration } from '../focus/duration';
 import { t } from "../i18n/messages";
 
 const statisticsTooltipControllers = new WeakMap<Element, StatisticsTooltipController>();
@@ -253,11 +254,6 @@ function renderFocusStatistics(parent: HTMLElement, sessions: FocusSession[], ma
 
 function focusSourceKindLabel(kind: "project" | "todo" | "weekly-focus" | "free"): string {
   return t(kind === "project" ? "stats.project" : kind === "todo" ? "stats.task" : kind === "weekly-focus" ? "stats.thisWeek" : "stats.freeFocus");
-}
-
-function formatFocusDuration(seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds));
-  return whole >= 3600 ? `${Math.floor(whole / 3600)}h ${Math.round((whole % 3600) / 60)}m` : `${Math.round(whole / 60)}m`;
 }
 
 function percent(value: number | null): string { return value === null ? "—" : `${Math.round(value)}%`; }

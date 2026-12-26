@@ -4,8 +4,9 @@ import type { TodoOverview, TodoStore } from '../todo/store';
 import { formatDate } from '../utils/date';
 
 type Task = { id: string; title: string; projectId: string | null; at: number };
-type Session = { title: string; note: string; seconds: number; at: number };
-type Group = { id: string | null; name: string; tasks: Task[]; focus: Session[]; seconds: number };
+type Session = { id: string; todoId?: string; title: string; note: string; seconds: number; at: number };
+type ReviewTask = Task & { seconds: number; sessions: Session[] };
+type Group = { id: string | null; name: string; tasks: ReviewTask[]; focus: Session[]; seconds: number };
 
 /** Disposable and lazy. Completion facts follow the same local-date and root
  * rules as indexStatisticsTasks. No dependency on a Todo's planned date. */
@@ -30,7 +31,7 @@ export class ReviewIndex {
     }
     if (!date) return;
     let day = this.days.get(date);
-    if (!day) this.days.set(date, day = new Map());
+    if (!day) this.days.set(date, day = new Map<string, Task>());
     const last = day.get(id);
     if (last && last.at === at && last.title === todo.title && last.projectId === todo.projectId) return;
     day.set(id, { id, at, title: todo.title, projectId: todo.projectId });
@@ -49,7 +50,15 @@ export function reviewDay(tasks: Task[], history: ConfirmedFocusHistory, date: s
     if (!value) groups.set(id, value = { id, name: '', tasks: [], focus: [], seconds: 0 });
     return value;
   };
-  for (const task of tasks) group(task.projectId).tasks.push(task);
+  // Join against today's verified completions before grouping. A title or an
+  // old project snapshot cannot establish ownership of a session.
+  const completed = new Map<string, ReviewTask>();
+  for (const task of tasks) {
+    if (completed.has(task.id)) continue;
+    const row: ReviewTask = { ...task, seconds: 0, sessions: [] };
+    group(task.projectId).tasks.push(row);
+    completed.set(task.id, row);
+  }
   let seconds: number | null = null;
   if (history.status === 'ready') {
     const summary = buildFocusDailySummary(history.sessions, date, date);
@@ -57,12 +66,18 @@ export function reviewDay(tasks: Task[], history: ConfirmedFocusHistory, date: s
     for (const { session, seconds: duration } of summary.records) {
       if (!duration) continue;
       const { source } = session;
-      const current = group(source.projectId ?? null);
-      current.name ||= source.projectNameSnapshot ?? '';
+      const todoId = source.kind === 'todo' && source.todoId || undefined;
+      const match = todoId ? completed.get(todoId) : undefined;
+      const current = group(match ? match.projectId : source.projectId ?? null);
+      if (current.id && current.id === source.projectId) current.name ||= source.projectNameSnapshot ?? '';
       current.seconds += duration;
-      current.focus.push({ title: session.subject || source.todoTitleSnapshot || source.projectNameSnapshot || '',
-        note: session.note?.trim() ?? '', seconds: duration, at: session.startedAt });
+      const detail: Session = { id: session.id, todoId, title: session.subject || source.todoTitleSnapshot || source.projectNameSnapshot || '',
+        note: session.note?.trim() ?? '', seconds: duration, at: session.startedAt };
+      if (match) {
+        match.seconds += duration;
+        match.sessions.push(detail);
+      } else current.focus.push(detail);
     }
   }
-  return { completed: tasks.length, seconds, groups: [...groups.values()].sort((a, b) => Number(!a.id) - Number(!b.id)) };
+  return { completed: completed.size, seconds, groups: [...groups.values()].sort((a, b) => Number(!a.id) - Number(!b.id)) };
 }

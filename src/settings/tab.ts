@@ -1,4 +1,5 @@
 import { t } from "../i18n/messages";
+import { uiLanguage } from "../i18n/language";
 import { createDetachedEl } from "../ui/create-detached-el";
 import { propertyText } from "../utils/property-text";
 import { handleAsyncAction } from "../ui/async-action";
@@ -350,13 +351,13 @@ class UserGuideModal extends Modal {
   async onOpen(): Promise<void> {
     this.modalEl.addClass("sws-modal-surface");
     this.contentEl.addClass("smart-workspace-modal", "sws-user-guide-modal");
-    this.contentEl.createEl("h2", { text: "帮助与规则" });
+    this.contentEl.createEl("h2", { text: t("settings.guideTitle") });
     const body = this.contentEl.createDiv("sws-user-guide-body");
     this.renderer.load();
-    await MarkdownRenderer.render(this.app, USER_GUIDE_MARKDOWN, body, "docs/USER_GUIDE.md", this.renderer);
+    await MarkdownRenderer.render(this.app, USER_GUIDE_MARKDOWN[uiLanguage()], body, "docs/USER_GUIDE.md", this.renderer);
     if (!body.isConnected) return;
     const actions = this.contentEl.createDiv("smart-homepage-settings-modal-actions");
-    actions.createEl("button", { text: "关闭" }).addEventListener("click", () => this.close());
+    actions.createEl("button", { text: t("settings.close") }).addEventListener("click", () => this.close());
   }
 
   onClose(): void { this.renderer.unload(); this.contentEl.empty(); }
@@ -435,7 +436,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     jumpTo("外观", "appearance", "interface");
     jumpTo("番茄钟圆环 · 大小与外观", "focus", "focus");
     jumpTo("全局快捷键", "common", "shortcuts");
-    const help = shortcuts.createEl("button", { text: "使用手册", attr: { type: "button" } });
+    const help = shortcuts.createEl("button", { text: t("settings.guide"), attr: { type: "button" } });
     help.addEventListener("click", () => new UserGuideModal(this.app).open());
     this.saveStatusEl = toolbar.createSpan({ text: "设置自动保存", cls: "smart-homepage-settings-save-status", attr: { role: "status", "aria-live": "polite" } });
 
@@ -864,11 +865,11 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.createSetting(legacyFontCompatibility, "旧专注标题字体（兼容）", "", "focusFontDisplay");
       this.createSetting(legacyFontCompatibility, "旧专注数字字体（兼容）", "", "focusFontLatin");
 
-      this.addDropdown(section, "默认模式", "记住上次使用，或固定为经典、轮次、正向。", "focusDefaultMode", {
-        last: "记住上次使用", classic: "经典", pomodoro: "轮次", stopwatch: "正向"
+      this.addDropdown(section, "默认模式", "记住上次使用，或固定为倒计时、番茄循环、正计时。", "focusDefaultMode", {
+        last: "记住上次使用", classic: "倒计时", pomodoro: "番茄循环", stopwatch: "正计时"
       });
-      this.addNumber(section, "经典目标时长", "经典模式的目标分钟数。", "focusClassicMinutes", 1, 360, 1);
-      this.addNumber(section, "轮次专注时长", "每轮专注分钟数。", "focusPomodoroMinutes", 1, 360, 1);
+      this.addNumber(section, "倒计时时长", "倒计时的目标分钟数。", "focusClassicMinutes", 1, 360, 1);
+      this.addNumber(section, "番茄循环每轮时长", "每轮专注分钟数。", "focusPomodoroMinutes", 1, 360, 1);
       this.addToggle(section, "桌面专注浮窗", "桌面端在其他应用上方显示专注控制。", "focusFloatEnabled");
       this.createSetting(section, "默认启动形态", "首次选择的初始形态；此后自动回到最近主动选择的缩略窗。主动更改这里会重设缩略窗记忆。", "focusFloatDefaultDensity")
         .addDropdown((dropdown) => dropdown
@@ -1013,8 +1014,8 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
             this.plugin.refreshFocusPresentation();
           }));
 
-      const stopwatchAdvanced = this.settingsAdvancedGroup(section, "正向计时 · 参考进度与休息提醒", "圆球参考进度独立于每 10 分钟的历史时间印记；达到参考时长不结束计时。提醒不强制打断。");
-      this.addNumber(stopwatchAdvanced, "圆球参考时长", "正向计时以本次有效专注时长为进度基准；仅影响圆球显示，不会自动完成待办或结束专注。", "focusStopwatchReferenceMinutes", 1, 360, 5);
+      const stopwatchAdvanced = this.settingsAdvancedGroup(section, "正计时 · 参考进度与休息提醒", "圆球参考进度独立于每 10 分钟的历史时间印记；达到参考时长不结束计时。提醒不强制打断。");
+      this.addNumber(stopwatchAdvanced, "圆球参考时长", "正计时以本次有效专注时长为进度基准；仅影响圆球显示，不会自动完成待办或结束专注。", "focusStopwatchReferenceMinutes", 1, 360, 5);
       this.addNumber(stopwatchAdvanced, "起身提醒间隔", "累计有效专注分钟数，默认 45；0 为关闭。", "focusStopwatchStandMinutes", 0, 360, 5);
       this.addNumber(stopwatchAdvanced, "休息提醒间隔", "累计有效专注分钟数，默认 90；0 为关闭。", "focusStopwatchRestMinutes", 0, 360, 5);
 

@@ -1,5 +1,12 @@
-import type { moment } from 'obsidian';
+import { validFlashnoteFilename, DAILY_FILENAME } from '../settings/flashnote-rule';
 import { normalizeDiaryFolder } from '../settings/diary-folder';
+
+interface DiaryDate {
+  isValid(): boolean;
+  format(pattern: string): string;
+  locale(language: string): DiaryDate;
+}
+type ParseDate = (text: string, format: string, strict: true) => DiaryDate;
 
 const iso = 'YYYY-MM-DD';
 /** Use Obsidian's own Moment locale. Round trips reject malformed dates,
@@ -7,7 +14,8 @@ const iso = 'YYYY-MM-DD';
 export class DiaryPaths {
   private readonly base: string;
   private readonly format: string;
-  constructor(private parse: typeof moment, folder: string, format?: string) {
+  constructor(private readonly parse: ParseDate, folder: string, format?: string, private filename = DAILY_FILENAME) {
+    if (!validFlashnoteFilename(filename)) throw new Error('Invalid daily filename');
     const directory = normalizeDiaryFolder(folder);
     if (directory === undefined) throw new Error('Invalid diary directory');
     this.base = directory ? directory + '/' : '';
@@ -24,11 +32,17 @@ export class DiaryPaths {
     if (!path.startsWith(this.base) || !path.endsWith('.md')) return null;
     const stem = path.slice(this.base.length, -3);
     if (!stem || normalizeDiaryFolder(stem) !== stem) return null;
+    if (this.filename !== DAILY_FILENAME) {
+      const [left, right] = this.filename.slice(0, -3).split('{date}');
+      if (stem.startsWith(left) && stem.endsWith(right))
+        return this.read(stem.slice(left.length, stem.length - right.length), iso);
+    }
     return this.read(stem, this.format) ?? (this.format !== iso ? this.read(stem, iso) : null);
   }
   path(date: string, exists?: (path: string) => boolean): string {
     const day = this.parse(date, iso, true);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !day.isValid()) throw new Error('Invalid diary date');
+    if (this.filename !== DAILY_FILENAME) return this.base + this.filename.replace('{date}', date);
     const stem = day.format(this.format);
     if (!stem || normalizeDiaryFolder(stem) !== stem || this.read(stem, this.format) !== date) {
       throw new Error('Invalid or non-daily note format');

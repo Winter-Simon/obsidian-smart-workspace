@@ -35,7 +35,7 @@ export const TODO_ISOLATION_NOTICE = '仅隔离开发 · 测试确认协议不�
  * legacy reader, settings switch or independently persisted UI task list. */
 export class TodoWorkspaceRuntime {
   readonly query: TodoQuery;
-  readonly isolationNotice = TODO_ISOLATION_NOTICE;
+  readonly isolationNotice: string;
   private readonly store: TodoStore;
   private readonly commands: TodoCommandService;
   private readonly recurrence: TodoRecurrence;
@@ -47,6 +47,7 @@ export class TodoWorkspaceRuntime {
   private currentStatus: 'verified' | 'error' = 'verified';
   private readonly deletedSmartFocusResourceIds = new Set<string>();
   private constructor(log: TodoFileLog, deviceId: string, readonly metricWritesDisabled = false, recurrenceToday?: () => string) {
+    this.isolationNotice = log.confirmationPolicy() === 'single-machine' ? '' : TODO_ISOLATION_NOTICE;
     this.store = new TodoStore(log, { isDateLocked: () => false, allowAtomicV5: true, metricWritesDisabled });
     this.query = new TodoQuery(this.store); this.commands = new TodoCommandService(this.store, deviceId);
     this.recurrence = new TodoRecurrence(this.query, this.commands, recurrenceToday);

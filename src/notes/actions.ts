@@ -95,7 +95,7 @@ export class NoteActions {
     return block;
   }
   private notice(message: string, action: string, run: () => Promise<void>): void {
-    const fragment = document.createDocumentFragment();
+    const fragment = createFragment();
     fragment.createSpan({ text: message });
     const button = fragment.createEl('button', { cls: 'sws-note-notice-action', text: action });
     const toast = new Notice(fragment, 6500);

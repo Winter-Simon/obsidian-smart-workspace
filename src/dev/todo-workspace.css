@@ -1047,7 +1047,7 @@
   margin:0; padding:0; font:inherit; color:inherit; line-height:1.3;
 }
 .sws-p3-isolated.sws-p3-product-layout .sws-p3-task-details .sws-p3-inspector-properties .sws-p3-date-property[data-is-today="true"] {
-  color:var(--interactive-accent);
+  color:var(--text-accent);
 }
 .sws-p3-isolated.sws-p3-product-layout .sws-p3-task-details .sws-p3-inspector-properties .sws-p3-date-property {
   width:fit-content; min-width:0; max-width:100%; justify-self:end; justify-content:flex-end;
@@ -1557,7 +1557,8 @@
   width:min(var(--sws-p3-inspector-width,400px),calc(100% - 24px));
   height:100%; max-height:none; z-index:5;
   background:var(--background-primary,#fff);
-  border-inline-start:1px solid var(--background-modifier-border,#dedbe4);
+  /* The adjacent resize rail owns the divider, including the empty inspector. */
+  border-inline-start:0;
   transform:translateX(0);
   transition:transform 190ms cubic-bezier(.2,.8,.2,1),opacity 175ms ease;
 }
@@ -1591,9 +1592,6 @@
   position:absolute; grid-column:1; grid-row:1; top:0; bottom:0;
   inset-inline-end:min(var(--sws-p3-inspector-width,400px),calc(100% - 24px));
   width:24px; z-index:6;
-}
-.sws-p3-product-layout.sws-p3-calendar-mode.is-narrow > .sws-r1-today-layout > .sws-r1-today-side {
-  border-inline-start:0;
 }
 .sws-p3-product-layout.sws-p3-calendar-mode.is-narrow .sws-p3-sidebar-rail::before {
   content:none;
@@ -1941,6 +1939,24 @@ dialog.sws-p3-reminder-dialog {
   background:var(--background-primary); color:var(--text-normal); box-shadow:none; font:inherit;
 }
 .sws-v1-create-dialog .sws-reminder-schedule-fields button { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+/* Calendar quick create: keep the date and native time picker together at their natural widths. */
+.sws-v1-create-dialog .sws-calendar-create-line + .sws-reminder-schedule-fields:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; min-width:0;
+}
+.sws-v1-create-dialog .sws-calendar-create-line + .sws-reminder-schedule-fields > label {
+  flex:0 1 auto; max-width:100%;
+}
+.sws-v1-create-dialog .sws-calendar-create-line + .sws-reminder-schedule-fields button {
+  display:flex; justify-content:flex-start; align-items:center; gap:10px; padding-inline:10px 12px;
+  font-variant-numeric:tabular-nums; cursor:pointer;
+}
+.sws-v1-create-dialog .sws-calendar-create-line + .sws-reminder-schedule-fields button::after {
+  content:""; width:5px; height:5px; border:solid var(--text-muted); border-width:0 1.5px 1.5px 0;
+  transform:translateY(-1px) rotate(45deg);
+}
+.sws-v1-create-dialog .sws-calendar-create-line + .sws-reminder-schedule-fields input[type="time"] {
+  width:auto; min-width:min(100%, 100px); max-width:100%;
+}
 .sws-p3-reminder-body .sws-p3-reminder-row { display:flex; flex-direction:column; align-items:stretch; gap:5px; min-width:0; margin:0; font-size:11.5px; }
 .sws-p3-reminder-body .sws-p3-reminder-row > span { color:var(--text-muted,#92909b); line-height:1.4; }
 .sws-p3-reminder-body .sws-p3-reminder-row.sws-checkbox-row {
@@ -2556,7 +2572,13 @@ dialog.sws-p3-reminder-dialog {
   display: none;
 }
 
-.sws-ribbon-nav.sws-navigation-disabled { display: none; }
+.workspace-ribbon .sws-ribbon-nav.sws-navigation-disabled { display: none; }
+.sws-active-settings-pane .sws-ribbon-choice {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px;
+  border-radius: 6px; cursor: pointer; font-size: var(--font-ui-small);
+}
+.sws-active-settings-pane .sws-ribbon-choice:hover { background: var(--background-modifier-hover); }
+.sws-active-settings-pane .sws-ribbon-choice input { margin: 0; }
 
 .smart-homepage-root .sws-workspace-main > .smart-homepage-header.sws-has-page-picker {
   display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
@@ -2719,4 +2741,83 @@ dialog.sws-p3-reminder-dialog {
     outline: 2px solid var(--interactive-accent);
     outline-offset: -2px;
   }
+}
+
+/* A live task stays discoverable even when keyboard focus moves to the timer. */
+.sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card .sws-r1-card-actions button.sws-r1-task-focus:is([data-timer-state=running],[data-timer-state=paused],:focus-visible),
+.sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card.is-selected .sws-r1-task-focus { opacity:1; }
+.sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card .sws-r1-card-actions button:is(.sws-r1-task-focus,.sws-note-flag):focus-visible {
+  outline:2px solid currentColor; outline-offset:2px;
+}
+.sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card .sws-r1-card-actions button.sws-r1-task-focus[data-timer-state=paused] {
+  background:var(--background-modifier-hover);
+}
+.theme-dark .sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card .sws-r1-card-actions button:is(.sws-r1-task-focus,.sws-note-flag) {
+  color:color-mix(in srgb,var(--text-normal) 76%,var(--interactive-accent));
+}
+.sws-p3-task-details .sws-focus-time-amount { flex-wrap:wrap; row-gap:2px; }
+
+.sws-focus-launch-modal .sws-focus-timing :is(.sws-focus-timing-summary,.sws-focus-timing-fields)[hidden] { display:none; }
+
+/* The current month and its arrows stay on the page when other tools fold. */
+.smart-homepage-header .sws-header-actions > button.sws-calendar-more-actions,
+.smart-homepage-header.sws-calendar-reduce-actions .sws-header-actions > button:not(.sws-calendar-more-actions),
+.smart-homepage-header.sws-calendar-reduce-views .sws-header-calendar-views > button.sws-header-calendar-perspective { display:none; }
+.smart-homepage-header.sws-calendar-reduce-actions .sws-header-actions > button.sws-calendar-more-actions {
+  display:inline-flex; align-items:center; justify-content:center;
+}
+.smart-homepage-root .sws-workspace-main > .smart-homepage-header.sws-has-page-picker.sws-calendar-stack-nav {
+  height:78px; min-height:78px; grid-template-rows:40px 32px;
+}
+.sws-calendar-stack-nav .sws-header-page-group > .sws-header-tool-slot:not(.is-open) {
+  top:calc(100% + 1px); left:50%; transform:translateX(-50%);
+}
+.sws-calendar-stack-nav .sws-header-tool-slot:not(.is-open) .sws-header-calendar-navigation { margin-inline-end:3px; }
+.sws-p3-calendar-toolbar .sws-header-calendar-display.is-filtered {
+  background:var(--background-modifier-active-hover); outline:1px solid var(--interactive-accent);
+}
+.sws-calendar-workspace[data-isolated-todo-calendar] .sws-calendar-virtual-week .sws-calendar-overview-more {
+  display:inline-block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  min-width:0; padding:0 3px; line-height:18px; height:19px; min-height:19px; font-weight:500;
+}
+.sws-calendar-workspace[data-isolated-todo-calendar] .sws-calendar-virtual-week button.sws-calendar-filtered {
+  display:block; max-width:100%; min-width:0; margin-block:2px 0; padding:0 4px; height:20px; min-height:20px;
+  font-size:11px; line-height:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  background:var(--background-modifier-hover); border:0; box-shadow:none; color:var(--text-muted); border-radius:4px;
+}
+.sws-calendar-workspace[data-isolated-todo-calendar] .sws-calendar-virtual-week button.sws-calendar-filtered:is(:hover,:focus-visible) {
+  color:var(--text-normal); outline:1px solid var(--interactive-accent);
+}
+
+.sws-calendar-workspace[data-isolated-todo-calendar] .sws-calendar-virtual-week .sws-calendar-overview-more.is-count-footer {
+  position:static; flex:none; align-self:center; max-width:100%; width:100%;
+  min-height:17px; height:17px; margin-block-start:auto; line-height:16px; padding-inline:0;
+}
+.sws-calendar-workspace[data-isolated-todo-calendar] .sws-calendar-overview-day.has-count-footer .sws-calendar-overview-day-head {
+  padding-inline-end:0;
+}
+.sws-calendar-workspace[data-isolated-todo-calendar] .sws-calendar-virtual-week button.is-compact-count {
+  font-size:10px; letter-spacing:-.15px; padding-inline:0;
+}
+
+/* Give both narrow and full-width project inspectors the height of
+   the workspace. Only the content lanes own vertical scrolling. */
+.sws-project-execution-mount > .sws-context-layout {
+  flex:1 1 0; min-height:0;
+}
+.sws-project-execution-mount .sws-context-workbench {
+  display:flex; flex-direction:column; min-height:0; overflow:clip;
+}
+.sws-project-execution-mount .sws-project-v4-execution,
+.sws-project-execution-mount .sws-project-v4-execution-tasks {
+  display:flex; flex-direction:column; flex:1 1 0; min-height:0; padding-block-end:0;
+}
+.sws-project-execution-mount .sws-project-v4-execution-tasks > .sws-p3-isolated[data-route="project"] {
+  flex:1 1 0; min-height:0; overflow:clip;
+}
+.sws-project-execution-mount .sws-p3-isolated[data-route="project"] > .sws-r1-today-layout {
+  flex:1 1 0; min-height:0; grid-template-rows:minmax(0,1fr);
+}
+.sws-project-execution-mount .sws-p3-isolated[data-route="project"] > .sws-r1-today-layout > :is(.sws-r1-today-main, .sws-r1-today-side) {
+  min-height:0; overflow-y:auto; overscroll-behavior:contain;
 }

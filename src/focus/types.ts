@@ -48,6 +48,19 @@ export interface FocusSegment {
   actualSeconds: number;
   pauses: FocusPause[];
 }
+/** Frozen only after a user or a confirmed automatic rule has approved the preview. */
+export interface DiaryWriteRequest {
+  version: 1;
+  date: string;
+  path: string;
+  heading: string;
+  entry: string;
+  section?: number;
+  /** Re-check the exact preview before the first write. An in-progress write has its own before/after record. */
+  originalHash?: string;
+  create?: boolean;
+  templatePath?: string;
+}
 export interface FocusSession {
   schemaVersion: 1;
   id: string;
@@ -67,7 +80,14 @@ export interface FocusSession {
   note: string;
   journalMode?: FocusJournalMode;
   interruptions?: FocusInterruption[];
-  journal: { startLogged: boolean; endLogged: boolean; cleanupPending?: boolean };
+  journal: {
+    startLogged: boolean;
+    /** True also for history-only sessions, to prevent legacy readers from replaying them. */
+    endLogged: boolean;
+    cleanupPending?: boolean;
+    request?: DiaryWriteRequest;
+    written?: boolean;
+  };
 }
 export interface FocusPhase {
   kind: FocusPhaseKind;

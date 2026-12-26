@@ -1,10 +1,7 @@
 import type { FocusSession } from "./types";
 import type { ConfirmedFocusHistory } from "./workspace-bridge";
 import { focusDailySeconds } from "./time";
-export function formatFocusDuration(seconds: number): string {
-  const minutes = Math.max(0, Math.round(seconds / 60));
-  return minutes >= 60 ? Math.floor(minutes / 60) + "h " + minutes % 60 + "m" : minutes + "m";
-}
+export { formatFocusDuration } from './duration';
 export function todayFocusSeconds(history: ConfirmedFocusHistory, now: Date): number | null {
   if (history.status !== "ready") return null;
   const key = [now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");

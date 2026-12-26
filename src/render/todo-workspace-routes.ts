@@ -1,3 +1,6 @@
+import { formatFocusDuration } from '../focus/duration';
+import { uiDate, uiLanguage } from '../i18n/language';
+import { t } from '../i18n/messages';
 import { createDetachedEl } from "../ui/create-detached-el";
 import type { Todo } from '../todo/model';
 import { Notice, setIcon } from 'obsidian';
@@ -43,6 +46,7 @@ export interface PlannerSources {
   onSelectProjectDeadline?: (deadline: CalendarProjectDeadline) => void;
   onOpenCalendarDate?: (date: string) => void;
   capacityByWeekday?: PlannerCapacityByWeekday;
+  capacityDays?: readonly (keyof PlannerCapacityByWeekday)[];
   timeZone?: string;
   /** Presentation-only range callback; header never owns Todo facts. */
   onRangeChange?: (label: string, weekStart: string) => void;
@@ -52,7 +56,7 @@ export interface PlannerSources {
  * Planner's mixed queue order is a local display preference. */
 export function mountTodoRoutePanels(
   root: HTMLElement, main: HTMLElement, title: HTMLElement, ui: TodoWorkspacePresenter, options: Options,
-): { update(todos: Todo[]): void; navigate(route: Route): void; setPlannerColumnWidth(width: PlannerColumnWidth): void; openProject(id: string): void; focusProject(id: string): void; refreshFocusProjection(): void; dispose(): void } {
+): { update(todos: Todo[]): void; navigate(route: Route): void; refreshPlannerCapacity(): void; setPlannerColumnWidth(width: PlannerColumnWidth): void; openProject(id: string): void; focusProject(id: string): void; refreshFocusProjection(): void; dispose(): void } {
   const doc = root.ownerDocument;
   const element = <K extends keyof HTMLElementTagNameMap>(tag: K, host: HTMLElement, cls = '', text = ''): HTMLElementTagNameMap[K] => {
     const node = createDetachedEl(doc, tag); node.className = cls; node.textContent = text; host.append(node); return node;
@@ -62,15 +66,15 @@ export function mountTodoRoutePanels(
     node.addEventListener('click', perform); return node;
   };
   const nav = options.externalNavigation ? null : element('nav', root, 'sws-p3-routes');
-  if (nav) { nav.setAttribute('aria-label', '任务视图'); root.insertBefore(nav, main.parentElement); }
-  const panel = element('section', main, 'sws-p3-secondary'); panel.setAttribute('aria-label', '当前任务视图');
+  if (nav) { nav.setAttribute('aria-label', t('tasks.viewGroup')); root.insertBefore(nav, main.parentElement); }
+  const panel = element('section', main, 'sws-p3-secondary'); panel.setAttribute('aria-label', t('tasks.viewCurrent'));
   const routes: { kind: Route; label: string; title: string }[] = [
-    { kind: 'today', label: '今日视图', title: '今日' },
-    { kind: 'inbox', label: '待办箱', title: '待办箱' },
-    { kind: 'calendar', label: '日历视图', title: '日历' },
-    { kind: 'planner', label: '本周视图', title: '本周' },
-    { kind: 'project', label: '项目视图', title: '项目' },
-    { kind: 'statistics', label: '统计视图', title: '统计' },
+    { kind: 'today', label: t('navigation.today'), title: t('navigation.today') },
+    { kind: 'inbox', label: t('navigation.tasks'), title: t('navigation.tasks') },
+    { kind: 'calendar', label: t('navigation.calendar'), title: t('navigation.calendar') },
+    { kind: 'planner', label: t('navigation.planner'), title: t('navigation.planner') },
+    { kind: 'project', label: t('navigation.projects'), title: t('navigation.projects') },
+    { kind: 'statistics', label: t('navigation.statistics'), title: t('navigation.statistics') },
   ];
   let route: Route = 'today', anchor = options.today(), latest: Todo[] = [];
   let plannerBoard: ReturnType<typeof mountPlannerWeekBoard> | undefined;
@@ -90,7 +94,7 @@ export function mountTodoRoutePanels(
     const date = new Date(`${value}T00:00:00.000Z`); date.setUTCDate(date.getUTCDate() + days); return dateAt(date);
   };
   const projectFor = (id: string) => options.projects?.find(project => project.id === id);
-  const names = (id: string | null): string => id === null ? '无项目' : projectFor(id)?.name ?? id;
+  const names = (id: string | null): string => id === null ? t('tasks.noProject') : projectFor(id)?.name ?? id;
   function focusProject(id: string): void {
     route = 'project'; update(latest); options.onRouteChange?.();
     doc.defaultView?.requestAnimationFrame(() => {
@@ -110,7 +114,7 @@ export function mountTodoRoutePanels(
   function projectBadge(host: HTMLElement, id: string, className = 'sws-p3-route-project'): HTMLButtonElement {
     const info = projectFor(id), badge = element('button', host, className);
     badge.type = 'button'; badge.dataset.projectId = id; badge.dataset.tone = info?.tone ?? 'violet';
-    badge.setAttribute('aria-label', `打开项目：${info?.name ?? id}`); badge.title = info?.name ?? id;
+    badge.setAttribute('aria-label', t('projects.open', { name: info?.name ?? id })); badge.title = info?.name ?? id;
     const glyph = element('span', badge, 'sws-r1-card-project-icon'); setIcon(glyph, info?.icon ?? 'folder-kanban');
     element('span', badge, 'sws-r1-card-project-name', info?.name ?? id);
     badge.addEventListener('click', event => { event.stopPropagation(); openProject(id); });
@@ -121,32 +125,33 @@ export function mountTodoRoutePanels(
     const row = element('div', host, 'sws-p3-route-task'); row.dataset.todoId = todo.todoId;
     row.classList.toggle('is-complete', todo.completed);
     const mark = action(row, todo.completed ? '✓' : '○', () => { void options.onToggle?.(todo.todoId, todo.todoId).catch(() => {}); },
-      `${todo.completed ? '取消完成' : '完成'}：${todo.title}`);
+      t(todo.completed ? 'tasks.reopen' : 'tasks.complete', { task: todo.title }));
     mark.className = 'sws-p3-route-check';
-    const open = action(row, todo.title, () => ui.select(todo.todoId), `查看任务：${todo.title}`);
+    const open = action(row, todo.title, () => ui.select(todo.todoId), t('tasks.viewNamed', { task: todo.title }));
     open.className = 'sws-p3-route-open'; open.title = todo.title;
     if (todo.projectId) projectBadge(row, todo.projectId);
     return row;
   }
   function controls(text: string, back: () => void, forward: () => void): HTMLElement {
     const bar = element('div', panel, 'sws-p3-route-controls');
-    action(bar, '‹', back, '上一期');
+    action(bar, '‹', back, t('calendar.previousPeriod'));
     element('strong', bar, '', text);
-    action(bar, '›', forward, '下一期');
+    action(bar, '›', forward, t('calendar.nextPeriod'));
     return bar;
   }
   function calendar(todos: Todo[]): void {
     const month = new Date(`${anchor.slice(0, 7)}-01T00:00:00.000Z`);
     const shift = (by: number) => { month.setUTCMonth(month.getUTCMonth() + by); anchor = dateAt(month); update(latest); };
-    controls(`${month.getUTCFullYear()}年${month.getUTCMonth() + 1}月`, () => shift(-1), () => shift(1));
+    controls(uiDate(month, { year: 'numeric', month: 'long', timeZone: 'UTC' }), () => shift(-1), () => shift(1));
     const grid = element('div', panel, 'sws-p3-calendar');
-    for (const day of ['一', '二', '三', '四', '五', '六', '日']) element('div', grid, 'sws-p3-weekday', day);
+    for (let i = 0; i < 7; i++) element('div', grid, 'sws-p3-weekday',
+      uiDate(new Date(Date.UTC(2026, 0, 5 + i)), { weekday: uiLanguage() === 'zh-CN' ? 'narrow' : 'short', timeZone: 'UTC' }));
     const firstWeekday = (month.getUTCDay() + 6) % 7;
     for (let index = 0; index < 42; index++) {
       const date = dateAdd(dateAt(month), index - firstWeekday);
       const day = element('div', grid, 'sws-p3-calendar-day'); day.dataset.date = date;
       day.tabIndex = 0;
-      day.setAttribute('aria-label', `${date}，右键新建任务`);
+      day.setAttribute('aria-label', t('tasks.createDateHint', { date }));
       day.classList.toggle('is-outside-month', date.slice(0, 7) !== anchor.slice(0, 7));
       day.classList.toggle('is-today', date === options.today());
       element('span', day, 'sws-p3-calendar-number', date.slice(8));
@@ -192,7 +197,7 @@ export function mountTodoRoutePanels(
         panel.replaceChildren();
         canonicalProjectRoot = element('div', panel, 'sws-p3-projects');
         canonicalProjectPanel = mountCanonicalProjectPanel(canonicalProjectRoot, ui,
-          message => new Notice(`项目任务：${message}`, 6000));
+          message => new Notice(t('tasks.projectActionError', { message }), 6000));
       }
       canonicalProjectPanel.update(todos, options.projects ?? []);
       return;
@@ -211,7 +216,7 @@ export function mountTodoRoutePanels(
     for (const todo of todos) if (todo.projectId !== null && !ids.includes(todo.projectId)) ids.push(todo.projectId);
     if (todos.some(todo => todo.projectId === null)) ids.push(null);
     if (!ids.length) {
-      if (!view.root.firstElementChild) element('p', view.root, 'sws-p3-project-empty', '还没有项目或项目任务。');
+      if (!view.root.firstElementChild) element('p', view.root, 'sws-p3-project-empty', t('tasks.noProjectsYet'));
       return;
     }
     const liveKeys = new Set<string>();
@@ -230,7 +235,7 @@ export function mountTodoRoutePanels(
         const title = element('strong', identity, 'sws-p3-project-title', names(id));
         const summary = element('span', identity, 'sws-p3-project-summary');
         const focusButton = id !== null && options.onFocusProject
-          ? action(header, '', () => options.onFocusProject?.(id), `开始项目专注：${names(id)}`)
+          ? action(header, '', () => options.onFocusProject?.(id), t('tasks.focusInProject', { name: names(id) }))
           : null;
         if (focusButton) {
           focusButton.classList.add('sws-p3-project-focus');
@@ -249,12 +254,12 @@ export function mountTodoRoutePanels(
       const unknown = matching.filter(todo => todo.estimatedMinutes === null).length;
       card.title.textContent = names(id);
       const confirmedFocusMinutes = id === null ? null : options.confirmedProjectFocusMinutes?.(id) ?? null;
-      const focusSummary = confirmedFocusMinutes === null ? '' : ' · 已专注 ' + durationText(Math.round(confirmedFocusMinutes));
-      card.summary.textContent = active.length + ' 进行中 · ' + completed.length + ' 已完成 · ' +
-        durationText(estimated) + ' 预计' + (unknown ? ' · ' + unknown + ' 项未估时' : '') + focusSummary;
+      const focusSummary = confirmedFocusMinutes === null ? '' : ' · ' + t('notes.reviewFocus', { time: formatFocusDuration(confirmedFocusMinutes * 60) });
+      card.summary.textContent = t('tasks.projectSummary', { active: active.length, done: completed.length, estimate: durationText(estimated) }) +
+        (unknown ? ' · ' + t('tasks.unestimatedItems', { count: unknown }) : '') + focusSummary;
       if (card.focusButton) {
         card.focusButton.disabled = !options.onFocusProject;
-        card.focusButton.title = `开始项目专注：${names(id)}`;
+        card.focusButton.title = t('tasks.focusInProject', { name: names(id) });
         card.focusButton.setAttribute('aria-label', card.focusButton.title);
       }
       card.fill.style.width = (matching.length ? completed.length / matching.length * 100 : 0) + '%';
@@ -272,18 +277,18 @@ export function mountTodoRoutePanels(
           row.querySelector('.sws-p3-route-project')?.remove();
           if (todo.scheduledDate) element('span', row, 'sws-p3-project-task-date', todo.scheduledDate.slice(5));
           element('span', row, 'sws-p3-project-task-estimate',
-            todo.estimatedMinutes === null ? '未估时' : durationText(todo.estimatedMinutes));
+            todo.estimatedMinutes === null ? t('planner.noEstimate') : durationText(todo.estimatedMinutes));
           if (todo.important) element('span', row, 'sws-p3-project-task-important', '★');
         };
         for (const todo of active) appendTask(card.content, todo);
         if (completed.length) {
           const details = element('details', card.content, 'sws-p3-project-completed');
           details.open = card.completedOpen;
-          element('summary', details, '', '已完成 (' + completed.length + ')');
+          element('summary', details, '', t('tasks.completed') + ' (' + completed.length + ')');
           details.addEventListener('toggle', () => { card.completedOpen = details.open; });
           for (const todo of completed) appendTask(details, todo);
         }
-        if (!matching.length) element('p', card.content, 'sws-p3-project-empty', '暂无任务。');
+        if (!matching.length) element('p', card.content, 'sws-p3-project-empty', t('tasks.noProjectTasks'));
       }
       const current = view.root.children[index] ?? null;
       if (current !== card.section) view.root.insertBefore(card.section, current);
@@ -316,6 +321,7 @@ export function mountTodoRoutePanels(
   return {
     update,
     navigate(next: Route) { route = next; root.dataset.route = route; },
+    refreshPlannerCapacity() { if (route === 'planner') plannerBoard?.update(latest); },
     setPlannerColumnWidth(width: PlannerColumnWidth) {
       plannerColumnWidth = width;
       if (route === 'planner') plannerBoard?.setColumnWidth(width);
@@ -340,9 +346,9 @@ export function mountTodoRoutePanels(
         const estimated = matching.reduce((sum, todo) => sum + (todo.estimatedMinutes ?? 0), 0);
         const unknown = matching.filter(todo => todo.estimatedMinutes === null).length;
         const confirmed = id === null ? null : options.confirmedProjectFocusMinutes?.(id) ?? null;
-        const focusSummary = confirmed === null ? '' : ' · 已专注 ' + durationText(Math.round(confirmed));
-        card.summary.textContent = active.length + ' 进行中 · ' + completed.length + ' 已完成 · ' +
-          durationText(estimated) + ' 预计' + (unknown ? ' · ' + unknown + ' 项未估时' : '') + focusSummary;
+        const focusSummary = confirmed === null ? '' : ' · ' + t('notes.reviewFocus', { time: formatFocusDuration(confirmed * 60) });
+        card.summary.textContent = t('tasks.projectSummary', { active: active.length, done: completed.length, estimate: durationText(estimated) }) +
+          (unknown ? ' · ' + t('tasks.unestimatedItems', { count: unknown }) : '') + focusSummary;
       }
     },
   };

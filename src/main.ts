@@ -1,4 +1,5 @@
 import { localizeDefaultText, t } from "./i18n/messages";
+import { mainWorkspaceLeaves } from "./settings/desktop-startup";
 import { propertyText } from "./utils/property-text";
 import { assertFrontmatter } from "./utils/frontmatter";
 import { flashnotePath } from "./settings/flashnote-rule";
@@ -102,6 +103,10 @@ import { handleSmartWorkspaceProtocol } from "./data/protocol-action";
 import { createFlashnotePendingToken, FlashnotePendingStore, type FlashnoteCaptureSource, type QuickCaptureTarget } from "./data/flashnote-pending";
 import { quickCaptureBundledIdentityPath, resolveQuickCaptureIdentity } from "./actions/focused-flashnote-capture";
 import type { FlashnoteWriteResult } from "./data/diary";
+import { DiaryPrompt } from "./notes/diary-prompt";
+import { appendApprovedFlashnote, type DiaryPreferences } from "./notes/diary-write";
+import { confirmFlashnote, DiarySkipped } from "./notes/diary-modal";
+import { flashnoteEntry } from "./settings/flashnote-rule";
 import { createDailyTask, ensureDailyTaskTemplate, loadDailyTaskTemplate, migrateLegacyDailyTaskSettings, readDailyTaskTemplate, updateDailyTask, removeDailyTask } from "./data/daily-tasks";
 import { habitRegistryPath } from "./data/habits";
 import { DailyTasksModal } from "./actions/habit-modals";
@@ -582,6 +587,7 @@ export default class SmartHomepagePlugin extends Plugin {
     this.focusCoordinator = new FocusCoordinator({
       app: this.app,
       focusBridgeOnly: true,
+      rememberDiary: preferences => this.rememberDiary(preferences),
       settings: () => this.settings,
       saveSettings: () => this.saveSettings(),
       addStatusBarItem: () => this.addStatusBarItem(),
@@ -644,9 +650,9 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private registerFocusHostCommands(): void {
-    this.addCommand({ id: "start-focus", name: "开始专注", callback: () => this.openGenericFocusLauncher() });
-    this.addCommand({ id: "start-free-focus", name: "开始自由专注", callback: () => this.openFocusLauncher() });
-    this.addCommand({ id: "end-focus", name: "结束专注", callback: () => void this.endFocusSession() });
+    this.addCommand({ id: "start-focus", name: t("focus.launch"), callback: () => this.openGenericFocusLauncher() });
+    this.addCommand({ id: "start-free-focus", name: t("focus.startFree"), callback: () => this.openFocusLauncher() });
+    this.addCommand({ id: "end-focus", name: t("focus.endFocus"), callback: () => void this.endFocusSession() });
     this.addCommand({
       id: 'new-flashnote',
       name: t("flashnote.defaultName"),
@@ -3378,8 +3384,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
       let leaf: WorkspaceLeaf;
       if (mode === "replace-all") {
-        const leaves: WorkspaceLeaf[] = [];
-        this.app.workspace.iterateRootLeaves((rootLeaf) => leaves.push(rootLeaf));
+        const leaves = mainWorkspaceLeaves(this.app.workspace);
         leaves.slice(1).forEach((rootLeaf) => rootLeaf.detach());
         leaf = this.app.workspace.getLeaf(false);
       } else if (mode === "replace-current") {
@@ -3470,6 +3475,10 @@ export default class SmartHomepagePlugin extends Plugin {
     await this.showFlashnoteCaptureWindow("manual", "", pendingToken, source, initialValue, errorMessage, target, todoReminder);
   }
 
+  protected async rememberDiary(preferences: DiaryPreferences): Promise<void> {
+    Object.assign(this.settings, preferences);
+    await this.saveSettings();
+  }
   protected hasFlashnoteDiary(): boolean { return this.settings.diaryFolder !== undefined; }
   protected openFlashnoteDiarySettings(): void { this.openFocusSettings(); }
 
@@ -3478,7 +3487,7 @@ export default class SmartHomepagePlugin extends Plugin {
       new Notice(t("settings.quickCaptureOff"));
       return t("flashnote.disabled");
     }
-    if (this.hasFlashnoteDiary()) return;
+    if (FOCUS_BRIDGE_ONLY_BUILD || this.hasFlashnoteDiary()) return;
     const message = createFragment();
     message.append(t("settings.journalNotSet") + " ");
     const button = createEl("button");
@@ -3587,10 +3596,10 @@ export default class SmartHomepagePlugin extends Plugin {
       // A render failure after a canonical write must not invite a duplicate retry.
       if (target !== "flashnote") void this.refreshHomepageModules(["today-todos"]).catch((error) => console.error("[Smart WorkSpace] quick capture refresh failed", error));
     } catch (error) {
-      console.error("[Smart WorkSpace] flashnote capture write failed", error);
+      if (!(error instanceof DiarySkipped)) console.error("[Smart WorkSpace] flashnote capture write failed", error);
       await this.flashnotePendingStore.persist(event.token, value, event.source, event.target ?? "flashnote", event.target === "todo" ? reminderDraftFromValue(event.reminderAt ?? "") ?? undefined : undefined);
       const failureMessage = (event.target ?? "flashnote") === "flashnote"
-        ? "⚠ 浮记未写入，原文已保留，可重试"
+        ? (error instanceof DiarySkipped ? error.message : t("diary.entryFailed"))
         : `⚠ ${event.target === "todo" ? "待办" : "实录"}未写入，原文已保留，可重试`;
       if (!this.flashnoteCaptureWindow.showFailure(event.token, failureMessage)) {
         bringObsidianToFront();
@@ -3612,7 +3621,7 @@ export default class SmartHomepagePlugin extends Plugin {
       draft.value,
       draft.token,
       "recovery",
-      "⚠ 检测到尚未确认写入的内容，请重新提交",
+      t("diary.draftRecovered"),
       draft.target,
       draft.todoReminder
     );
@@ -3661,10 +3670,10 @@ export default class SmartHomepagePlugin extends Plugin {
   private async updateFlashnoteShortcutThroughBridge(patch: { enabled?: boolean; accelerator?: string }): Promise<boolean> {
     try {
       const ok = await this.flashnoteShortcutPort.update(patch);
-      if (!ok) new Notice("闪念快捷键未保存，请检查格式、占用或本机设置文件。原设置已保留。", 6000);
+      if (!ok) new Notice(t("flashnote.shortcutSaveError"), 6000);
       return ok;
     } catch (error) {
-      new Notice(`闪念快捷键需要复核：${error instanceof Error ? error.message : String(error)}`, 8000);
+      new Notice(t("settings.captureShortcutError", { error: error instanceof Error ? error.message : String(error) }), 8000);
       return false;
     }
   }
@@ -3719,12 +3728,8 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private noticeGlobalShortcutFailure(reason?: "unsupported" | "invalid" | "unavailable"): void {
-    const message = reason === "invalid"
-      ? "全局闪念快捷键格式无效。"
-      : reason === "unsupported"
-        ? "当前平台或 Electron 环境暂不支持全局闪念快捷键。"
-        : "该全局快捷键无法注册，可能已被其他程序占用。";
-    new Notice(message, 6000);
+    new Notice(t(reason === "unsupported" ? "flashnote.shortcutUnsupported"
+      : reason === "invalid" ? "flashnote.shortcutInvalid" : "flashnote.shortcutConflict"), 6000);
   }
 
   async testNotification(): Promise<void> {
@@ -4271,8 +4276,21 @@ export default class SmartHomepagePlugin extends Plugin {
     const unavailable = this.flashnoteUnavailable();
     if (unavailable) throw new Error(unavailable);
     const now = new Date();
-    this.beginManagedWrite(flashnotePath(this.settings, now));
-    const result = await appendFlashnote(this.app, this.settings, captured, now);
+    let result: FlashnoteWriteResult;
+    if (FOCUS_BRIDGE_ONLY_BUILD) {
+      const prompt = new DiaryPrompt(this.app, () => this.settings, "flashnote", now,
+        () => flashnoteEntry(this.settings, captured, now), preferences => this.rememberDiary(preferences));
+      const request = await confirmFlashnote(this.app, prompt, visible => {
+        this.flashnoteCaptureWindow?.setDiaryReview(pendingToken, visible);
+        if (visible) bringObsidianToFront();
+      });
+      if (!this.backgroundTasks.active) throw new DiarySkipped();
+      this.beginManagedWrite(request.path);
+      result = await appendApprovedFlashnote(this.app, this.settings, request);
+    } else {
+      this.beginManagedWrite(flashnotePath(this.settings, now));
+      result = await appendFlashnote(this.app, this.settings, captured, now);
+    }
     this.reminderState.lastFlashnoteAt = Date.now();
     try {
       await this.saveReminderState();
@@ -4726,7 +4744,7 @@ export default class SmartHomepagePlugin extends Plugin {
     }, async (value) => {
       if (!this.isCalendarCorrectionActive(todo.file.basename) && await this.isTodoLocked(todo)) return;
       const quantityChanged = JSON.stringify(todo.quantity) !== JSON.stringify(value.quantity);
-      if (todo.source === "project" && quantityChanged && !quantityEditorOwnedBy(todo)) throw new Error("项目父项数量由执行叶子维护，不能在通用编辑器中修改。");
+      if (todo.source === "project" && quantityChanged && !quantityEditorOwnedBy(todo)) throw new Error("请在最下层的待办中修改数量。");
       this.beginManagedWrite(todo.file.path);
       await updateTodayTodoDetails(this.app, this.settings, todo, value);
       this.invalidateCalendarData(todo.file.path);
@@ -5166,8 +5184,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
   private async openWhenEmpty(): Promise<void> {
     if (this.openingHomepage) return;
-    const leaves: WorkspaceLeaf[] = [];
-    this.app.workspace.iterateRootLeaves((leaf) => leaves.push(leaf));
+    const leaves = mainWorkspaceLeaves(this.app.workspace);
     if (leaves.length !== 1) return;
     const state = leaves[0].getViewState();
     if (state.type === "empty") {
@@ -5864,7 +5881,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
   private addCommands(): void {
     this.addCommand({id:"start-focus",name:t("focus.launch"),callback:()=>this.openGenericFocusLauncher()});
-    this.addCommand({id:"start-free-focus",name:"开始自由专注",callback:()=>this.openFocusLauncher()});
+    this.addCommand({id:"start-free-focus",name:t("focus.startFree"),callback:()=>this.openFocusLauncher()});
     this.addCommand({id:"open-thought-desktop",name:"打开思论桌面草稿本",callback:()=>void this.openThoughtTitleModal()});
     this.addCommand({id:"end-focus",name:t("focus.endFocus"),callback:()=>void this.endFocusSession()});
     this.addCommand({

@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { focusOrbFaceRadius, normalizeFocusOrbAppearance, normalizeFocusOrbSize, type FocusOrbAppearance } from '../focus/orb-appearance';
 import { DEFAULT_FOCUS_NUMERIC_FONT, normalizeFocusFontFamily } from '../focus/display';
 
@@ -82,7 +83,7 @@ export function renderFocusOrbPreview(
   const faceRadius = focusOrbFaceRadius(a);
   const svg = svgElement(doc, 'svg', {
     viewBox: '0 0 60 60', width: size, height: size,
-    role: 'img', 'aria-label': '番茄钟外观预览 ' + (input.clock || '24:17'),
+    role: 'img', 'aria-label': t('settings.clockPreview', { time: input.clock || '24:17' }),
     'data-face-radius': faceRadius.toFixed(2),
     'data-outer-visible': String(a.outerVisible),
   });

@@ -12,6 +12,7 @@ import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
 import type { PlannerSources } from './todo-workspace-routes';
 import { openTodoCreateDialog, openTodoReminderDialog, type TodoDialogHandle } from './todo-create-dialog';
 import type { PlannerColumnWidth } from '../settings/model';
+import { plannerSummary } from './schedule-summary';
 import { t } from '../i18n/messages';
 import { uiDate } from '../i18n/language';
 
@@ -104,20 +105,40 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   const range = node('span', toolbar, 'sws-p3-planner-range');
   button(toolbar, t('planner.today'), () => { closeCalendar(); goTo(today()); }, 'calendar-days').className = 'sws-p3-planner-current-week';
   const jump = button(toolbar, t('planner.chooseDate'), () => {
-    calendar.hidden = !calendar.hidden;
-    jump.setAttribute('aria-expanded', String(!calendar.hidden));
-    if (!calendar.hidden) { calendarMonth = anchor.slice(0, 7); paintCalendar(); }
+    if (!calendar.matches(':popover-open')) {
+      calendarMonth = anchor.slice(0, 7);
+      paintCalendar();
+    }
   }, 'calendar-search');
   jump.className = 'sws-p3-planner-calendar-trigger';
   const calendar = node('div', toolbar, 'sws-p3-planner-calendar-popover');
-  calendar.hidden = true;
+  // The transformed header and folded tool tray both clip normal positioned children.
+  calendar.popover = 'auto';
+  calendar.setAttribute('role', 'group');
+  calendar.setAttribute('aria-label', t('planner.chooseDate'));
+  jump.popoverTargetElement = calendar;
   jump.setAttribute('aria-expanded', 'false');
+  function positionCalendar(): void {
+    const rect = jump.getBoundingClientRect();
+    const width = doc.documentElement.clientWidth, height = doc.documentElement.clientHeight;
+    const below = height - rect.bottom - 14, above = rect.top - 14;
+    const up = below < 300 && above > below;
+    calendar.style.left = Math.max(8, Math.min(rect.right - 244, width - 252)) + 'px';
+    calendar.style.top = up ? 'auto' : rect.bottom + 6 + 'px';
+    calendar.style.bottom = up ? height - rect.top + 6 + 'px' : 'auto';
+    calendar.style.maxHeight = Math.max(0, up ? above : below) + 'px';
+  }
+  calendar.addEventListener('beforetoggle', event => {
+    const opening = event.newState === 'open';
+    jump.setAttribute('aria-expanded', String(opening));
+    if (opening) positionCalendar();
+  });
   function closeCalendar(): void {
-    calendar.hidden = true;
-    jump.setAttribute('aria-expanded', 'false');
+    if (calendar.matches(':popover-open')) calendar.hidePopover();
   }
   toolbar.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || calendar.hidden) return;
+    if (event.key !== 'Escape' || !calendar.matches(':popover-open')) return;
+    event.preventDefault();
     event.stopPropagation();
     closeCalendar();
     jump.focus();
@@ -222,9 +243,26 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   // A future-first layout: the rail on the left, the continuous date board on
   // the right. The rail projects two business entities without merging them.
   const layout = node('div', root, 'sws-p3-planner-layout');
+  let measuredWidth = 0;
+  function sizeBoard(width: number): void {
+    if (!width || measuredWidth === width) return;
+    measuredWidth = width;
+    for (const element of [layout, toolbar])
+      element.style.setProperty('--sws-planner-inline-unit', width / 100 + 'px');
+    if (calendar.matches(':popover-open')) positionCalendar();
+  }
+  const boardSize = new ResizeObserver(([entry]) => {
+    const width = entry.contentRect.width;
+    if (!width || width === measuredWidth) return;
+    sizeBoard(width);
+    if (initialized && !drag?.active && anchor !== horizonStart) scrollToDate(anchor);
+  });
   const rail = node('aside', layout, 'sws-p3-planner-rail');
   rail.setAttribute('aria-label', t('planner.queue'));
   const railHead = node('div', rail, 'sws-p3-planner-rail-head');
+  const hintKey = 'sws-planner-drag-hint:' + options.preferenceKey;
+  let hintDismissed = false;
+  try { hintDismissed = win.localStorage.getItem(hintKey) === 'seen'; } catch { /* Session-only hint. */ }
   const railWidthKey = 'sws-planner-rail-width:' + options.preferenceKey;
   const railMinimum = 172;
   const railMaximum = () => Math.max(railMinimum, Math.min(560, Math.floor(layout.clientWidth * .46)));
@@ -279,11 +317,10 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   }
   const applyRailCollapsed = (collapsed: boolean, animate = true) => {
     cancelResize();
-    const stacked = root.clientWidth <= 780;
     const moving = animate && !win.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // Desktop keeps both surfaces mounted. CSS translates the original columns
     // without a synchronous measure of the task list on click.
-    const before = moving && stacked ? viewport.getBoundingClientRect() : null;
+    const before = moving && root.clientWidth <= 780 ? viewport.getBoundingClientRect() : null;
     railClosed = collapsed;
     settleFold();
     if (before) {
@@ -310,6 +347,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     detachDrag();
     const collapsed = !railClosed;
     applyRailCollapsed(collapsed);
+    if (!collapsed) showHint();
     saveRailCollapsed(collapsed);
   }, 'chevron-left');
   collapse.className = 'sws-p3-planner-rail-toggle';
@@ -317,6 +355,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   node('span', railHead, 'sws-p3-planner-rail-title', t('planner.inboxHeading'));
   const railTotal = node('span', railHead, 'sws-p3-planner-rail-total');
   const railBody = node('div', rail, 'sws-p3-planner-rail-body');
+  sizeBoard(root.clientWidth);
   applyRailCollapsed(readRailCollapsed(), false);
   const railError = node('div', rail, 'sws-p3-planner-error');
   railError.setAttribute('role', 'status'); railError.setAttribute('aria-live', 'polite');
@@ -402,6 +441,26 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     paintRail(latest);
   }
   viewport.tabIndex = 0; viewport.setAttribute('aria-label', t('planner.calendarLabel'));
+  const pages = node('div', root, 'sws-planner-pages');
+  const hint = node('p', pages, 'sws-planner-drag-hint', t('planner.dragHint'));
+  hint.hidden = true;
+  const showHint = () => {
+    if (hintDismissed || railClosed || railEmpty.hidden === false) return;
+    hint.hidden = false;
+    hintDismissed = true;
+    try { win.localStorage.setItem(hintKey, 'seen'); } catch { /* Keep the in-memory marker. */ }
+  };
+  function pageDates(direction: number) {
+    if (drag?.active) return;
+    closeCalendar();
+    const step = Math.max(1, Math.floor(viewport.clientWidth / columnWidth()));
+    const next = notBeforeToday(dateAdd(anchor, direction * step));
+    ensureHorizon(dateAdd(next, step));
+    goTo(next);
+    hint.hidden = true;
+  }
+  const previousPage = button(pages, t('planner.previousDates'), () => pageDates(-1), 'chevron-left');
+  button(pages, t('planner.nextDates'), () => pageDates(1), 'chevron-right');
   const dateColumns = node('div', viewport, 'sws-p3-planner-overview');
   const columns = new Map<string, DayColumn>();
   const dayErrors = new Map<string, string>();
@@ -427,6 +486,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   }
   function showAnchor(date: string): void {
     anchor = date;
+    previousPage.disabled = date <= today();
     const finish = dateAdd(date, 6);
     const label = date.slice(5).replace('-', '/') + ' — ' + finish.slice(5).replace('-', '/');
     if (range.textContent !== label) range.textContent = label;
@@ -1241,7 +1301,9 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       const index = weekdayIndex(date);
       const daily = byDate.get(date) ?? [];
       day.members = daily;
-      const capacity = options.planner?.capacityByWeekday?.[weekdayKeys[index]] ?? 480;
+      const weekday = weekdayKeys[index];
+      const capacity = options.planner?.capacityDays?.includes(weekday)
+        ? options.planner?.capacityByWeekday?.[weekday] : undefined;
       const rowKeys = new Map(daily.map(todo => [todo.todoId, JSON.stringify([
         todo.title, todo.completed, todo.projectId, todo.estimatedMinutes, todo.important,
         todo.children.map(child => child.completed),
@@ -1250,21 +1312,11 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       if (day.signature === signature) continue;
       day.signature = signature;
       changed = true;
-      const known = daily.reduce((sum, todo) => sum + (todo.estimatedMinutes ?? 0), 0);
-      const unknown = daily.filter(todo => todo.estimatedMinutes === null).length;
-      const remaining = capacity - known;
-      const capacityLabel = t('planner.capacityKnown', { known: minutes(known), capacity: minutes(capacity) })
-        + (unknown ? t('planner.capacityUnknown', { count: unknown }) : '');
-      if (day.capacity.textContent !== capacityLabel) day.capacity.textContent = capacityLabel;
-      const description = t('planner.capacityDescription', {
-        known: minutes(known),
-        capacity: minutes(capacity),
-        balance: remaining < 0 ? t('planner.overCapacity', { minutes: minutes(-remaining) }) : t('planner.remaining', { minutes: minutes(remaining) }),
-        unknown: unknown ? t('planner.unestimatedCount', { count: unknown }) : '',
-      });
-      day.capacity.title = description;
-      day.capacity.setAttribute('aria-label', description);
-      day.capacity.classList.toggle('is-over', remaining < 0);
+      const summary = plannerSummary(daily, capacity);
+      if (day.capacity.textContent !== summary.label) day.capacity.textContent = summary.label;
+      day.capacity.title = summary.description;
+      day.capacity.setAttribute('aria-label', summary.description);
+      day.capacity.classList.toggle('is-over', summary.over);
       const present = new Set(daily.map(todo => todo.todoId));
       for (const [id, record] of day.rows) if (!present.has(id)) {
         record.element.remove(); day.rows.delete(id);
@@ -1351,12 +1403,15 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     railGroups.overdue.details.open = openState.overdue;
     railTotal.textContent = String(unscheduled.length + overdue.length);
     railEmpty.hidden = unscheduled.length + overdue.length > 0;
+    if (!railEmpty.hidden) hint.hidden = true;
+    else showHint();
     rail.dataset.unscheduledCount = String(unscheduled.length);
     rail.dataset.overdueCount = String(overdue.length);
     return true;
   }
 
   function update(todos: Todo[]): void {
+    boardSize.observe(root);
     latest = todos;
     paintArrangementFeedback();
     const railChanged = paintRail(todos);
@@ -1367,7 +1422,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       initialized = true;
       paintDays(todos);
       showAnchor(anchor);
-      scrollToDate(anchor);
+      if (anchor !== horizonStart) scrollToDate(anchor);
       return;
     }
     const daysChanged = paintDays(todos);
@@ -1397,6 +1452,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     else layout.style.removeProperty('--planner-preferred-column-width');
     if (initialized) scrollToDate(anchor);
   }, cancelInteraction() {
+    boardSize.disconnect();
     cancelResize();
     settleFold();
     root.querySelectorAll<HTMLElement>('.sws-p3-planner-context-menu:popover-open').forEach(menu => {

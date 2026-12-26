@@ -4,7 +4,7 @@ import { serializeOwnerWrite } from '../utils/serialized-write';
 import { parseYaml, type App, TFile } from 'obsidian';
 import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
 import { ProjectContextIndex } from './project-context-index';
-import { CONTEXT_KEY, checkTarget, contextExcerpt, contextFilename, contextMarkdown, createVerifiedNote, notePrefix, validateNotePath } from './project-context-files';
+import { CONTEXT_KEY, checkTarget, contextExcerpt, additionalNotePath, contextMarkdown, createVerifiedNote, notePrefix, validateNotePath } from './project-context-files';
 
 function parseFields(source: string): Record<string, unknown> {
   const value: unknown = parseYaml(source) ?? {};
@@ -73,7 +73,13 @@ export class ProjectContextStore {
       this.cleanups.push(()=>cache.offref(ref));
     }
     if(vault.on) {
-      const invalidate=(f:TFile)=>{this.previews.delete(f); const id=this.index.owner(f); if(id)this.notify(id);};
+      const invalidate=(f:TFile)=>{
+        this.previews.delete(f);
+        const fields = cache?.getFileCache(f)?.frontmatter;
+        const primary: unknown = fields?.['项目类型'] ? fields['项目ID'] ?? fields.id : undefined;
+        const id = this.index.owner(f) ?? (typeof primary === 'string' ? primary : undefined);
+        if(id)this.notify(id);
+      };
       const refs=[
         vault.on('modify',f=>{
           // Until metadata has caught up, an ordinary file could have gained a
@@ -191,9 +197,9 @@ export class ProjectContextStore {
     this.operations++;
     return ()=>{if(!--this.operations && this.closing)this.dispose();};
   }
-  async associate(project:TFile,id:string,target?:TFile){
+  async associate(project:TFile,id:string,target?:TFile,proposedPath?:string,allowed:()=>boolean=()=>true){
     const {vault}=this.app;
-    if(!legacyDailyTodoFenceEnabled(vault.adapter) || !this.ready || this.locks.has(id) || this.index.files(id).length)
+    if(!allowed() || !legacyDailyTodoFenceEnabled(vault.adapter) || !this.ready || this.locks.has(id) || this.index.files(id).length)
       throw Error(t('projectNotes.indexNotReady'));
     this.locks.add(id);
     try {
@@ -201,22 +207,29 @@ export class ProjectContextStore {
       await checkTarget(this.app,projectPath,true);
       const proj=await vault.read(project);
       const fm=parseFields(/^---\r?\n([\s\S]*?)\r?\n---/.exec(proj)?.[1] ?? '');
-      if ((fm['项目ID'] ?? fm.id) !== id || !fm['项目类型']) throw Error(t('projectNotes.projectIdentityChanged'));
-      if(this.index.files(id).length || project.path !== projectPath) throw Error(t('projectNotes.projectLinkChanged'));
+      if ((fm['项目ID'] ?? fm.id) !== id || !fm['项目类型'] || CONTEXT_KEY in fm || (fm['项目保留状态'] ?? 'active') !== 'active')
+        throw Error(t('projectNotes.projectIdentityChanged'));
+      const guard = () => {
+        if(!allowed() || !this.ready || this.index.files(id).length || project.path !== projectPath ||
+            vault.getAbstractFileByPath(projectPath)!==project) throw Error(t('projectNotes.projectLinkChanged'));
+      };
+      guard();
       let file:TFile;
       if(target){
         if(target===project || !/\.md$/i.test(target.path)) throw Error(t('projectNotes.chooseMarkdown'));
         const path=target.path; await checkTarget(this.app,path,true);
         if(target.path!==path || vault.getAbstractFileByPath(path)!==target)throw Error(t('projectNotes.noteChanged'));
         const expected=await vault.process(target,raw=>{
-          if(this.index.files(id).length || target.path!==path)throw Error(t('projectNotes.noteLinkChanged'));
+          guard();
+          if(target.path!==path || vault.getAbstractFileByPath(path)!==target)throw Error(t('projectNotes.noteLinkChanged'));
           return attachContextMarker(raw,id);
         });
         if(await vault.read(target)!==expected)throw Error(t('projectNotes.linkNotVerified'));
         file=target;
       }else{
-        const path=projectPath.slice(0,projectPath.lastIndexOf('/')+1)+contextFilename(project.basename);
-        file=await createVerifiedNote(this.app,path,contextMarkdown(id));
+        const name = proposedPath?.split('/').pop();
+        if (!name || additionalNotePath(projectPath,name) !== proposedPath) throw Error(t('projectNotes.invalidName'));
+        file=await createVerifiedNote(this.app,proposedPath,contextMarkdown(id),guard);
       }
       const waiting=this.pending.delete(file);
       this.index.update(file,id).forEach(changed=>this.notify(changed));

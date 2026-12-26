@@ -10,6 +10,7 @@ const ICON_HINT_SELECTOR = [
   '.sws-setting-icon-button',
   '.sws-header-command',
   '.sws-p3-calendar-inspector-tab',
+  '.sws-calendar-overview-more',
 ].join(', ');
 const CONTROL_SELECTOR = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="link"], [role="checkbox"], [tabindex]:not([tabindex="-1"])';
 
@@ -130,7 +131,8 @@ export function installNativeTooltipGuard(doc: Document): () => void {
     const target = (event.target as Element | null)?.closest?.<HTMLElement>(ICON_HINT_SELECTOR) ?? null;
     if (target === hintTarget) return;
     clearHint();
-    if (!win || !target || event.pointerType === 'touch' || target.textContent?.trim()) return;
+    if (!win || !target || event.pointerType === 'touch') return;
+    if (target.textContent?.trim() && !target.matches('.sws-calendar-overview-more')) return;
     hintTarget = target;
     hintTimer = win.setTimeout(() => {
       const name = target.getAttribute('aria-label');

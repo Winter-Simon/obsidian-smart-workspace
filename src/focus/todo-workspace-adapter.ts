@@ -7,7 +7,16 @@ import type { SmartFocusOverride } from "./smart-focus-rules";
 export type TodoWorkspaceFocusPort = Pick<FocusWorkspacePort,
   "initialize" | "subscribe" | "startForTodo" | "confirmedFocusMinutes" | "confirmedTodoFocus" | "confirmedFocusSessions" |
   "startForProject" | "confirmedProjectFocusMinutes" | "openGlobalLauncher"
-> & Partial<Pick<FocusWorkspacePort, 'confirmedHistory'>>;
+> & Partial<Pick<FocusWorkspacePort, 'confirmedHistory' | 'getSnapshot' | 'showActive'>>;
+
+export type TodoTimer = { todoId: string; paused: boolean } | null;
+
+function timerFor(snapshot?: FocusWorkspaceSnapshot): TodoTimer {
+  const active = snapshot?.active;
+  const source = active?.session.source;
+  if (!active || source?.kind !== 'todo' || !source.todoId) return null;
+  return { todoId: source.todoId, paused: active.phase?.pausedAt != null || !!active.recoveryRequired };
+}
 
 export interface FocusTodoLookup {
   todoId: string;
@@ -34,6 +43,7 @@ export interface TodoWorkspaceFocusBindings {
   confirmedFocusSessions(todoId: string): readonly FocusSession[] | null;
   confirmedHistory: FocusWorkspacePort['confirmedHistory'];
   confirmedProjectFocusMinutes(projectId: string): number | null;
+  subscribeTimer(listener: (timer: TodoTimer) => void): () => void;
   subscribeHistory(listener: (snapshot: FocusWorkspaceSnapshot) => void): () => void;
 }
 
@@ -83,6 +93,7 @@ export function createTodoWorkspaceFocusBindings(
   },
   resolveProject: (projectId: string) => FocusProjectLookup | null = () => null
 ): TodoWorkspaceFocusBindings {
+  let starting = false;
   return {
     initialize: () => focus.initialize(),
     onFocus(todoId, probe) {
@@ -97,6 +108,12 @@ export function createTodoWorkspaceFocusBindings(
         onError(new Error("已完成的待办不能启动专注。"));
         return;
       }
+      if (focus.getSnapshot?.().active && focus.showActive) {
+        probe?.finish('not-started');
+        void focus.showActive().catch(onError);
+        return;
+      }
+      if (starting) { probe?.finish('not-started'); return; }
       const descriptor: FocusWorkspaceTodo = {
         todoId: todo.todoId,
         title: todo.title,
@@ -105,12 +122,12 @@ export function createTodoWorkspaceFocusBindings(
         ...(typeof todo.estimatedMinutes === "number" && Number.isFinite(todo.estimatedMinutes)
           ? { estimatedMinutes: todo.estimatedMinutes } : {})
       };
-      if (!probe) { void focus.startForTodo(descriptor).catch(onError); return; }
-      probe.mark("todo-resolved");
+      starting = true;
+      probe?.mark("todo-resolved");
       void focus.startForTodo(descriptor, undefined, probe).then(
-        started => probe.finish(started ? "present-requested" : "not-started"),
-        error => { probe.finish("error"); onError(error); },
-      );
+        started => probe?.finish(started ? "present-requested" : "not-started"),
+        error => { probe?.finish("error"); onError(error); },
+      ).finally(() => { starting = false; });
     },
     onFocusProject(projectId, metricId) {
       const project = resolveProject(projectId);
@@ -131,6 +148,17 @@ export function createTodoWorkspaceFocusBindings(
     confirmedFocusSessions: (todoId) => focus.confirmedFocusSessions(todoId),
     confirmedHistory: window => focus.confirmedHistory?.(window) ?? { status: 'loading' },
     confirmedProjectFocusMinutes: (projectId) => focus.confirmedProjectFocusMinutes(projectId),
+    subscribeTimer(listener) {
+      let previous = timerFor(focus.getSnapshot?.());
+      listener(previous);
+      return focus.subscribe((event, snapshot) => {
+        if (event === 'tick') return;
+        const current = timerFor(snapshot);
+        if (current?.todoId === previous?.todoId && current?.paused === previous?.paused) return;
+        previous = current;
+        listener(current);
+      });
+    },
     subscribeHistory(listener) {
       return focus.subscribe((event, snapshot) => {
         if (event === "history") listener(snapshot);

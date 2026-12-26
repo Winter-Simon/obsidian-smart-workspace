@@ -1,3 +1,4 @@
+import { mountJournalSettings } from "./journal-settings";
 import { t } from '../i18n/messages';
 import { handleAsyncAction } from "../ui/async-action";
 import { ButtonComponent, Menu, Notice, Setting, setIcon } from "obsidian";
@@ -13,9 +14,9 @@ import { mountSmartFocusCatalogEditor } from "./smart-focus-catalog-editor";
 import { checkBrowserPairing } from "../focus/smart-focus-browser-icon";
 
 export const SMART_FOCUS_PRODUCT_KEYS = ["smartFocusEnabled", "smartFocusAllowedApps", "smartFocusAllowedSites", "smartFocusDeniedApps", "smartFocusDeniedSites",
-  "smartFocusCatalog", "smartFocusGraceMs", "smartFocusBrowserKey", "focusJournalMode"] as const;
+  "smartFocusCatalog", "smartFocusGraceMs", "smartFocusBrowserKey", "focusJournalMode", "focusJournalRule"] as const;
 export type SmartFocusProductKey = typeof SMART_FOCUS_PRODUCT_KEYS[number];
-type VisibleSmartFocusKey = Exclude<SmartFocusProductKey,"smartFocusAllowedApps"|"smartFocusAllowedSites"|"smartFocusDeniedApps"|"smartFocusDeniedSites">;
+type VisibleSmartFocusKey = Exclude<SmartFocusProductKey,"focusJournalRule"|"smartFocusAllowedApps"|"smartFocusAllowedSites"|"smartFocusDeniedApps"|"smartFocusDeniedSites">;
 export type SmartFocusProductPatch = Partial<Pick<SmartHomepageSettings, SmartFocusProductKey>>;
 export interface SmartFocusSettingsHost {
   save(patch: SmartFocusProductPatch | (() => SmartFocusProductPatch), beforeSave?: () => void): Promise<void>;
@@ -35,7 +36,7 @@ export const SMART_FOCUS_SETTING_LABELS = {
   smartFocusCatalog: ["专注策略与资源", "模板、全局默认规则与已注册应用/网站。"],
   smartFocusGraceMs: ["离开容忍期", "0–60 秒，默认 10 秒；确认中断后从离开时刻扣除，返回立即恢复。"],
   smartFocusBrowserKey: ["浏览器配对", "普通番茄钟无需安装。按网站判断专注或主动测试规则时，扩展仅向本机发送当前普通网页的域名，跳过无痕标签页。"],
-  focusJournalMode: ["专注日记记录", "会话结束时，将摘要写入开始当天的日记，与闪念共用段落。关闭后仍保存专注历史。对下次会话生效。"],
+  focusJournalMode: ["专注日记记录", "有效专注先保存到历史。可逐次选择、从不写入或按条件自动写入开始当天的日记。专注和闪念可使用不同段落。"],
 } as const;
 
 /** The two settings surfaces use the same validation, save port and controls. */
@@ -252,12 +253,7 @@ export function mountSmartFocusSettings(
     const bounds = more.getBoundingClientRect();
     menu.showAtPosition({ x: bounds.right, y: bounds.bottom, left: true }, more.ownerDocument);
   };
-  rows.focusJournalMode.addDropdown(dropdown => dropdown
-    .addOptions({ off: t('settings.journalOff'), simple: t('settings.journalSimple'), segmented: t('settings.journalSegmented'), detailed: t('settings.journalDetailed') })
-    .setValue(read().focusJournalMode ?? "segmented").onChange(async value => {
-      await persist({ focusJournalMode: value as SmartHomepageSettings["focusJournalMode"] });
-      dropdown.setValue(read().focusJournalMode ?? "segmented");
-    }));
+  mountJournalSettings(rows.focusJournalMode, read, host);
 }
 
 export function mountStandaloneSmartFocusSettings(parent: HTMLElement, read: () => Partial<SmartHomepageSettings>, host: SmartFocusSettingsHost): void {

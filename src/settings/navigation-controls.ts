@@ -3,9 +3,9 @@ import { normalizeGlobalShortcut } from '../actions/global-flashnote-shortcut';
 import { orderedWorkspacePages, type WorkspaceDestination } from '../render/primary-ribbon-navigation';
 
 export function mountShortcutRecorder(parent: HTMLElement, accelerator: string, supported: boolean,
-  commit: (value: string) => Promise<void>): void {
+  commit: (value: string) => Promise<void>, label = t('settings.recordCaptureShortcut')): void {
   const button = parent.createEl('button', { text: accelerator || t('settings.recordShortcut'),
-    attr: { type: 'button', 'aria-label': t('settings.recordCaptureShortcut') } });
+    attr: { type: 'button', 'aria-label': label } });
   button.disabled = !supported;
   let recording = false;
   function stop() {

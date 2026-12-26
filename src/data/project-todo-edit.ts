@@ -48,7 +48,7 @@ export function addProjectTodo(content: string, title: string, completionConditi
   const nextTitle = safeTitle(title);
   if (parent) {
     verify(lines, parent);
-    if (completionCondition !== parent.completionCondition) throw new Error("子待办必须与父待办属于同一分组。");
+    if (completionCondition !== parent.completionCondition) throw new Error("子待办须与上层待办在同一分组。");
     lines.splice(subtreeEnd(lines, parent), 0, `${" ".repeat(parent.indent + 2)}- [ ] ${nextTitle}`);
   } else if (completionCondition) {
     const actionIndex = lines.findIndex((line) => line.trim() === actionHeading);

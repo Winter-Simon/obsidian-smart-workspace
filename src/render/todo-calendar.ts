@@ -10,6 +10,7 @@ import { addDateOnlyDays, parseDateOnly } from '../utils/date';
 import { calendarAnchorForMonth, calendarPeriodLabel, calendarWeekDates, type CalendarPerspective } from '../data/calendar';
 import { calendarWeekMonth } from './calendar-week-window';
 import { createCalendarWeekScroll } from './calendar-week-scroll';
+import { adjacentCalendarMonth, calendarCellWidthMode, calendarDayProjection, monthRemainder, monthSchedule, type CalendarDayScheduleItem } from './schedule-summary';
 import { calendarMonthVisibleCount, calendarTodoMonthRowCapacity } from './calendar-layout';
 import { captureCalendarPerspectiveMotion, type CalendarPerspectiveMotion } from './calendar-perspective-motion';
 import { createCalendarWorkspaceElements, createCalendarStage, createCalendarMonthSurface, createCalendarOverviewElements, createCalendarOverviewDay, createCalendarEventStrip, createCalendarHeaderControls, createCalendarDayInspectorFrame } from './calendar-elements';
@@ -87,7 +88,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (width > 0) measuredWidth = width;
     return measuredWidth;
   }
-  let reconciledCapacity = 0;
+  let reconciledWidthMode: ReturnType<typeof calendarCellWidthMode> | undefined;
   /** One width measurement per batch, then only connected cells are projected. */
   function patchRows(): void {
     measureWidth();
@@ -136,7 +137,14 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   }
 
   let inspectorTabs: { items: HTMLButtonElement; diary: HTMLButtonElement; source: HTMLButtonElement } | undefined;
-  type CalendarDayScheduleItem = { kind: 'todo'; todo: Todo } | { kind: 'deadline'; deadline: CalendarProjectDeadline };
+  let emphasisOnly = false;
+  function setEmphasisOnly(value: boolean) {
+    emphasisOnly = value;
+    closeOverflow(false);
+    closeAllRowHover();
+    patchRows();
+    patchHeader();
+  }
   type CalendarDayRow = {
     day: HTMLElement; head: HTMLElement; events: HTMLElement; record: HTMLElement; rowHeight: number; capacity: number;
     nodes: Map<string, HTMLElement>; nodeText: Map<string, string>;
@@ -144,7 +152,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     paintedSelected?: boolean; paintedMajor?: boolean; paintedCount?: number;
     paintedHasEvents?: boolean; paintedEventCapacity?: number;
     keyEvents: DiaryCalendarKeyEvents['keyEvents']; keyEventsLoaded: boolean;
-    keyEventsLoading: boolean; readVersion: number; closeHover: () => void; more?: HTMLButtonElement;
+    keyEventsLoading: boolean; readVersion: number; closeHover: () => void; more?: HTMLButtonElement; filtered?: HTMLButtonElement;
   };
   const dayRows = new Map<string, CalendarDayRow>();
   const ownerWindow = root.ownerDocument.defaultView!;
@@ -245,6 +253,11 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   }
   function showDisplayMenu(event: MouseEvent): void {
     const menu = new Menu();
+    if (controls && !controls.perspectives.get('natural')?.getClientRects().length) {
+      for (const [key, control] of controls.perspectives)
+        menu.addItem(item => item.setTitle(control.textContent ?? '').setChecked(perspective === key).onClick(() => setPerspective(key)));
+      menu.addSeparator();
+    }
     if (perspective === 'review') {
       for (const [preset, label] of [['brief', t("calendar.brief")], ['standard', t("calendar.standard")], ['complete', t("calendar.full")]] as const) {
         const layers = workspaceReviewLayers([...calendarReviewPresetLayers(preset)]);
@@ -262,6 +275,8 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
           changeDisplay({ calendarReviewDisplayLayers: [...next] });
         })));
     } else {
+      menu.addItem(item => item.setTitle(t('calendar.emphasisOnly')).setChecked(emphasisOnly)
+        .onClick(() => setEmphasisOnly(!emphasisOnly)));
       if (perspective === 'natural') menu.addItem(item => item.setTitle(t("calendar.keyEvents"))
         .setChecked(showKeyEvents).onClick(() => changeDisplay({ calendarMonthShowKeyEvents: !showKeyEvents })));
       menu.addItem(item => item.setTitle(t("calendar.projectDeadline")).setChecked(showProjectDeadlines)
@@ -320,12 +335,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (perspective === 'review') return reviewLayers.has('keyEvents') ? row.keyEvents : [];
     return showKeyEvents ? row.keyEvents : [];
   }
-  function visibleScheduleFor(date: string): CalendarDayScheduleItem[] {
+  function scheduleFor(date: string): { entries: CalendarDayScheduleItem[]; filtered: number } {
     const tasks = overviewTasksOn(date);
     const deadlines = perspective === 'review' ? [] : deadlinesOn(date);
     if (perspective === 'review') {
-      if (date > options.today()) return [];
-      return tasks
+      if (date > options.today()) return { entries: [], filtered: 0 };
+      return { filtered: 0, entries: tasks
         .filter(todo => calendarReviewTodoVisible({
           completed: todo.completed, important: todo.important,
           source: todo.projectId ? 'project' : 'ordinary'
@@ -335,32 +350,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         }) - calendarReviewTodoRank({
           completed: right.completed, important: right.important, source: right.projectId ? 'project' : 'ordinary'
         }))
-        .map(todo => ({ kind: 'todo' as const, todo }));
+        .map(todo => ({ kind: 'todo' as const, todo })) };
     }
-    if (date < options.today()) return [];
-    if (perspective === 'outlook') {
-      return [
-        ...tasks.filter(todo => !todo.completed).map(todo => ({ kind: 'todo' as const, todo })),
-        ...deadlines.map(deadline => ({ kind: 'deadline' as const, deadline }))
-      ].sort((left, right) => {
-        const rank = (item: CalendarDayScheduleItem) => item.kind === 'deadline' ? 0 : item.todo.important ? 1 : 2;
-        return rank(left) - rank(right);
-      });
-    }
-    const open = tasks.filter(todo => !todo.completed);
-    const visible = date === options.today()
-      ? open.filter(todo => todo.important || Boolean(todo.reminderAt))
-      : open;
-    return [
-      ...visible.map(todo => ({ kind: 'todo' as const, todo })),
-      ...deadlines.map(deadline => ({ kind: 'deadline' as const, deadline }))
-    ].sort((left, right) => {
-      const rank = (item: CalendarDayScheduleItem) => item.kind === 'todo'
-        ? item.todo.important ? 0 : item.todo.projectId ? 2 : 4
-        : 1;
-      return rank(left) - rank(right);
-    });
+    if (date < options.today()) return { entries: [], filtered: 0 };
+    return monthSchedule(tasks, deadlines, emphasisOnly);
   }
+  function visibleScheduleFor(date: string) { return scheduleFor(date).entries; }
   function scheduleKey(item: CalendarDayScheduleItem): string {
     return item.kind === 'todo' ? 'todo:' + item.todo.todoId : 'deadline:' + item.deadline.id;
   }
@@ -368,12 +363,11 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   function capacityForHeight(rowHeight: number): number {
     return calendarTodoMonthRowCapacity(rowHeight);
   }
-  function eventCapacity(row: CalendarDayRow): number {
-    return Math.max(1, row.capacity - row.record.childElementCount);
+  function projectionFor(row: CalendarDayRow, schedule: readonly CalendarDayScheduleItem[]) {
+    return calendarDayProjection(measuredWidth, row.rowHeight, schedule, row.record.childElementCount + Number(!!row.filtered));
   }
   function shownScheduleFor(date: string, row: CalendarDayRow, schedule = visibleScheduleFor(date)): CalendarDayScheduleItem[] {
-    const capacity = eventCapacity(row);
-    // +N lives in the date header and does not consume a schedule row.
+    const { capacity } = projectionFor(row, schedule);
     return schedule.slice(0, calendarMonthVisibleCount(schedule.length, capacity));
   }
   function hiddenScheduleFor(date: string, row: CalendarDayRow, schedule = visibleScheduleFor(date), shown = shownScheduleFor(date, row, schedule)): CalendarDayScheduleItem[] {
@@ -392,9 +386,14 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         timer = undefined;
         if (pane || !row.day.isConnected) return;
         const date = row.day.dataset.calendarDate ?? '';
-        const tasks = overviewTasksOn(date), openTasks = tasks.filter(todo => !todo.completed), completed = tasks.length - openTasks.length;
-        const deadlines = deadlinesOn(date);
-        if (!openTasks.length && !completed && !deadlines.length) return;
+        const tasks = overviewTasksOn(date);
+        const { entries, filtered } = perspective === 'review' ? scheduleFor(date) : monthSchedule(tasks, deadlinesOn(date), emphasisOnly);
+        const openTasks = entries.flatMap(item => item.kind === 'todo' && !item.todo.completed ? [item.todo] : []);
+        const deadlines = entries.flatMap(item => item.kind === 'deadline' ? [item.deadline] : []);
+        const completed = perspective === 'review'
+          ? entries.filter(item => item.kind === 'todo' && item.todo.completed).length
+          : tasks.filter(todo => todo.completed).length;
+        if (!openTasks.length && !filtered && !completed && !deadlines.length) return;
         closeAllRowHover();
         preview = overview.root.createDiv('sws-calendar-hover-preview sws-calendar-day-hover-preview');
         const heading = preview.createDiv('sws-calendar-hover-preview-head');
@@ -403,8 +402,8 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         heading.createEl('strong', { text: parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { month: "short", day: "numeric" }) : date, cls: 'sws-calendar-hover-preview-title' });
         preview.createDiv({ text: t('calendar.openTaskCount', { count: openTasks.length }), cls: 'sws-calendar-hover-count sws-calendar-day-preview-summary' });
         const list = preview.createDiv('sws-calendar-hover-list');
-        openTasks.sort((left, right) => Number(right.important) - Number(left.important) || Number(Boolean(right.projectId)) - Number(Boolean(left.projectId)))
-          .slice(0, 3).forEach(todo => list.createDiv({ text: (todo.important ? '★ ' : '') + todo.title, cls: 'sws-calendar-hover-task' }));
+        if (filtered) list.createDiv({ text: t('calendar.hiddenTasks', { count: filtered }), cls: 'sws-calendar-hover-task' });
+        openTasks.slice(0, 3).forEach(todo => list.createDiv({ text: (todo.important ? '★ ' : '') + todo.title, cls: 'sws-calendar-hover-task' }));
         deadlines.forEach(deadline => list.createDiv({ text: t('calendar.projectDeadline') + ' · ' + deadline.projectName, cls: 'sws-calendar-hover-task is-deadline' }));
         if (completed) preview.createDiv({ text: t('calendar.completedCount', { count: completed }), cls: 'sws-calendar-hover-completed sws-calendar-day-preview-completed' });
         positionPreview(row.day, preview); activeHoverPreview = { close };
@@ -575,11 +574,29 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   function patchDay(date: string): void {
     const row = dayRows.get(date); if (!row) return;
     ensureKeyEvents(date, row);
-    const schedule = visibleScheduleFor(date);
+    const { entries: schedule, filtered } = scheduleFor(date);
+    const compact = calendarCellWidthMode(measuredWidth) === 'compact';
+    if (filtered) {
+      if (!row.filtered) {
+        const reset = row.filtered = row.day.createEl('button', { cls:'sws-calendar-filtered', attr: { type:'button' } });
+        reset.onclick = event => {
+          event.stopPropagation();
+          setEmphasisOnly(false);
+          row.head.focus({ preventScroll: true });
+        };
+      }
+      const text = t(compact ? 'calendar.compactHidden' : 'calendar.hiddenTasks', { count: filtered });
+      row.filtered.classList.toggle('is-compact-count', compact);
+      if (row.filtered.textContent !== text) row.filtered.textContent = text;
+      row.filtered.setAttribute('aria-label', t('calendar.restoreHidden', { count: filtered }));
+    } else if (row.filtered) {
+      row.filtered.remove();
+      row.filtered = undefined;
+    }
     row.capacity = capacityForHeight(row.rowHeight);
     renderKeyEvents(row, schedule);
-    const capacity = eventCapacity(row);
-    const shown = shownScheduleFor(date, row, schedule);
+    const { capacity, footer } = projectionFor(row, schedule);
+    const shown = schedule.slice(0, capacity);
     if (row.paintedEventCapacity !== capacity) {
       row.paintedEventCapacity = capacity;
       row.day.style.setProperty('--sws-overview-event-capacity', String(capacity));
@@ -596,9 +613,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       row.day.classList.add('has-calendar-overflow');
       const more = row.more ?? row.day.createEl('button', { cls: 'sws-calendar-overview-more', attr: { type: 'button', 'aria-label': t("calendar.showHidden"), 'aria-haspopup': 'dialog', 'aria-expanded': 'false' } });
       if (!row.more) { row.more = more; more.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); toggleOverflow(date, row); }); more.addEventListener('keydown', event => event.stopPropagation()); }
-      const label = '+' + hidden;
-      if (more.textContent !== label) more.textContent = label;
-      const ariaLabel = t("calendar.showHiddenCount", { count: hidden });
+      const { display, label } = monthRemainder(schedule, shown.length);
+      row.day.classList.toggle('has-count-footer', footer);
+      more.classList.toggle('is-count-footer', footer);
+      more.classList.toggle('is-compact-count', compact);
+      if (more.textContent !== display) more.textContent = display;
+      const ariaLabel = label + ' · ' + t('calendar.moreEventsForDate', { date });
       if (more.getAttribute('aria-label') !== ariaLabel) more.setAttribute('aria-label', ariaLabel);
       const expanded = String(activeOverflow?.trigger === more);
       if (more.getAttribute('aria-expanded') !== expanded) more.setAttribute('aria-expanded', expanded);
@@ -606,7 +626,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     } else if (row.more) {
       if (activeOverflow?.trigger === row.more) closeOverflow(false);
       row.more.remove(); row.more = undefined;
-      row.day.classList.remove('has-calendar-overflow');
+      row.day.classList.remove('has-calendar-overflow', 'has-count-footer');
     }
     const hasEvents = schedule.length > 0 || visibleKeyEventsFor(row).length > 0;
     if (row.paintedHasEvents !== hasEvents) { row.day.classList.toggle('has-events', hasEvents); row.paintedHasEvents = hasEvents; }
@@ -728,17 +748,19 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     // full-window repaint on every animation frame was the dropped-frame cause.
     if (event !== 'calendar-resize-reconcile') return;
     if (detail?.width) measuredWidth = detail.width; else measureWidth();
-    const sample = dayRows.values().next().value;
-    if (!sample) return;
-    const capacity = calendarTodoMonthRowCapacity(detail?.rowHeight ?? sample.rowHeight);
-    if (capacity === reconciledCapacity) return;
-    reconciledCapacity = capacity;
+    const mode = calendarCellWidthMode(measuredWidth);
+    if (mode === reconciledWidthMode) return;
+    reconciledWidthMode = mode;
+    closeOverflow(false);
     for (const [date, row] of dayRows) if (row.day.isConnected) patchDay(date);
   }, 120);
   overview.viewport.addEventListener('scroll', () => { closeOverflow(false); closeAllRowHover(); }, { passive: true });
   function shiftPeriod(delta: number) {
-    const date = addDateOnlyDays(controller.firstDate(), delta * 7)!;
-    controller.scrollToDate(date); patchHeader();
+    closeOverflow(false);
+    closeAllRowHover();
+    const date = adjacentCalendarMonth(anchor, delta);
+    controller.scrollToDate(date);
+    patchHeader();
   }
   function goToday() {
     anchor = options.today(); selectedDate = anchor;
@@ -773,6 +795,8 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     }
+    controls.display.classList.toggle('is-filtered', emphasisOnly && perspective !== 'review');
+    controls.display.setAttribute('aria-label', t('calendar.display') + (emphasisOnly && perspective !== 'review' ? ' · ' + t('calendar.emphasisOnly') : ''));
     controls.display.classList.toggle('is-active', perspective === 'review' || (perspective === 'natural' && showKeyEvents) || showProjectDeadlines);
   }
   function setPerspective(next: CalendarPerspective) {

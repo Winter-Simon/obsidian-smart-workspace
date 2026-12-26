@@ -15,6 +15,8 @@ Requires Obsidian 1.15.1 or later on Windows.
 
 ## Usage
 
+A new installation opens on demand and keeps your existing tabs. See the [first-use guide](README.en.md) for startup, daily notes and project files.
+
 Open the command palette and choose Smart WorkSpace's **Today** command. Create a task and set its planned date. Open **Calendar** and select that date to find your task in the sidebar. Use the play button in **Today** to start a focus session.
 
 ![Open the Today sidebar and start a Pomodoro from the selected task](docs/images/showcase/en/overview.gif)
@@ -23,7 +25,7 @@ Open the command palette and choose Smart WorkSpace's **Today** command. Create 
 
 ## Quick capture
 
-Press your global shortcut and start typing in the floating window. When you save, the window closes and focus returns to the app you were using. Your entry appears under the quick capture heading in today’s daily note. You can customize the heading and timestamp format.
+Choose Quick Capture in the command palette or enable a global shortcut in settings. Start typing in the floating window and confirm the daily note location before the first write. When you save, the window closes and focus returns to the app you were using. Your entry appears under the quick capture heading in today’s daily note. You can customize the heading and timestamp format.
 
 This Windows recording uses Ctrl + Alt + Shift + F10. The daily note also shows an English Pomodoro entry from a development build.
 
@@ -42,6 +44,8 @@ Select a day in the monthly calendar to see its tasks and their projects in the 
 ## Pomodoro and Smart Focus
 
 Press the play button beside a task to start a focus session. Set the number of rounds, the length of each round, and the breaks between them. Choose a horizontal bar, a vertical bar, or a circular bubble for the always-on-top timer. When you open a website blocked by your global Smart Focus rules, the timer shows an observation period, then interrupts the session if you stay on the site. The floating bubble shows what triggered the interruption. Configure app rules in the plugin and pair the Smart Focus browser extension to use website rules.
+
+Kept sessions with at least 60 seconds of active focus go to history first. On a new installation, select **Also add to daily note** to preview an entry. Interruption details are omitted by default.
 
 The demo uses the Smart Focus extension on a mock Zhihu page with a global block rule and a five-second observation period.
 

@@ -25,7 +25,11 @@ for (const file of extensionFiles) {
   embeddedExtension[file] = file.endsWith('.png')
     ? { base64: bytes.toString('base64') } : { text: bytes.toString('utf8') };
 }
-const guide = await readText('README.zh-CN.md');
+// The repository navigation links do not resolve inside a user's vault.
+const guide = Object.fromEntries(await Promise.all(['zh-CN', 'en'].map(async language => {
+  const text = await readText('README.' + language + '.md');
+  return [language, text.replace(/^(# [^\n]+\n\n)\[[^\n]+\n\n/, '$1')];
+})));
 const imageFiles = ['obsidian.png', 'smart-workspace-icon.png'];
 const embeddedImages = Object.fromEntries(await Promise.all(imageFiles.map(async name => [
   name, (await readFile(join('assets', name))).toString('base64'),

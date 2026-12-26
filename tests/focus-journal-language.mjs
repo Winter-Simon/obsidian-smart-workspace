@@ -1,110 +1,130 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { build } from 'esbuild';
-import { createRequire } from 'node:module';
+import { diary, diaryVault, base, at } from './support/diary.mjs';
 
-const require = createRequire(import.meta.url);
-
-test('Focus journal writes the current UI language and preserves previous projections', async () => {
-  const bundle = await build({
-    stdin: {
-      contents: "export * from './src/focus/journal'; export * from './src/i18n/language';",
-      resolveDir: process.cwd(),
-    },
-    external: ['obsidian'],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'cjs',
-  });
-  class TFile {
-    constructor(path) { this.path = path; }
-  }
-  const runtime = { exports: {} };
-  new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(
-    id => id === 'obsidian' ? { TFile, normalizePath: path => path } : require(id),
-    runtime, runtime.exports,
-  );
-  const { DiaryFocusJournal, renderFocusJournalEntry, setUiLanguage } = runtime.exports;
-  const start = new Date(2026, 11, 10, 9).valueOf();
-  const file = new TFile('Diary/2026-12-10.md');
-  const original = '# Quick capture\n\n**08:00** A thought.\n';
-  const files = new Map([[file.path, original]]);
-  const adapter = {
-    exists: async path => files.has(path),
-    read: async path => files.get(path),
-    mkdir: async path => files.set(path, ''),
-    write: async (path, value) => files.set(path, value),
-  };
-  let interruptWrite = false;
-  const app = { vault: {
-    adapter,
-    getAbstractFileByPath: path => path === file.path ? file : null,
-    read: async entry => files.get(entry.path),
-    process: async (entry, edit) => {
-      if (interruptWrite) {
-        interruptWrite = false;
-        throw new Error('Interrupted diary write');
-      }
-      files.set(entry.path, edit(files.get(entry.path)));
-    },
-  }};
-  const journal = new DiaryFocusJournal(app, { diaryFolder: 'Diary', flashnoteHeadings: ['# Quick capture'] });
-  const on = second => start + second * 1000;
-  const session = {
-    id: 'existing', source: { kind: 'free' }, startedAt: start, endedAt: on(150), subject: 'Sketch the route',
-    note: 'First draft', journalMode: 'detailed', effectiveFocusSeconds: 120,
-    journal: { startLogged: true, endLogged: false },
-    segments: [
-      { kind: 'focus', startedAt: on(0), endedAt: on(140), pauses: [{ start: on(70), end: on(90) }] },
-      { kind: 'break', startedAt: on(140), endedAt: on(150), pauses: [] },
-    ],
-    interruptions: [
-      { start: on(72), end: on(80), reason: 'disallowed' },
-      { start: on(81), end: on(84), reason: 'unknown' },
-    ],
-  };
-
+const { DiaryFocusJournal, renderFocusJournalEntry, setUiLanguage, previewDiary, journalRule }=diary;
+const original='# Quick capture\n\n**08:00** A thought.\n';
+const folder='Diary', path=folder+'/2026-12-26.md';
+const settings={...base,diaryFolder:folder,flashnoteHeadings:['# Quick capture']};
+const session=(id,subject)=>({ id, subject, status:'completed', source:{kind:'free'},
+  startedAt:+at, endedAt:+at+150000, note:'First draft', effectiveFocusSeconds:120,
+  breakSeconds:10,journal:{startLogged:true,endLogged:true},
+  segments:[{kind:'focus',startedAt:+at,endedAt:+at+140000,actualSeconds:120,pauses:[{start:+at+70000,end:+at+90000}]},
+    {kind:'short-break',startedAt:+at+140000,endedAt:+at+150000,actualSeconds:10,pauses:[]}],
+  interruptions:[{start:+at+72000,end:+at+80000,reason:'disallowed'},{start:+at+81000,end:+at+84000,reason:'unknown'}],
+});
+async function approve(app,s,language) {
+  const rule={...journalRule({}),includeNote:true,includeBreaks:true,includePauses:true,format:'detailed',interruptions:'each'};
+  const entry=renderFocusJournalEntry(s,language,rule);
+  const preview=await previewDiary(app,settings,'focus',at,{location:'custom',folder},entry);
+  s.journal.request=preview.request;
+}
+test('Focus journal writes the selected UI language, exact duration, and only the approved content on the start day',async()=>{
+  const {app,files,vault}=diaryVault({[path]:original});
+  const journal=new DiaryFocusJournal(app,settings);
+  const first=session('existing','Sketch the route');
   setUiLanguage('zh-CN');
-  await journal.project(session);
-  const chinese = files.get(file.path);
-  assert.match(chinese, /专注 · Sketch the route/);
-  assert.match(chinese, /累计有效专注 · 2 分钟 · 中断 11 秒/);
+  await assert.rejects(journal.project(first));
+  await approve(app,first,'zh-CN');
+  await journal.project(first);
+  const chinese=files.get(path);
+  assert.match(chinese,/Sketch the route · 专注 2 分钟/);
+  assert.match(chinese,/暂停 9 秒/);
+  assert.match(chinese,/休息 10 秒/);
+  assert.match(chinese,/追踪状态未知 3 秒/);
+  assert.match(chinese,/2026-12-27 00:/);
+  assert.ok(!files.has('Diary/2026-12-27.md'));
   setUiLanguage('en');
-  await journal.project(session);
-  assert.equal(files.get(file.path), chinese);
-
-  const englishSession = { ...session, id: 'english', subject: 'Review the route' };
-  await journal.project(englishSession);
-  const english = files.get(file.path).slice(chinese.trimEnd().length).trim();
-  assert.match(english, /Focus · Review the route · 1 min 10 s/);
-  assert.match(english, /Paused · Review the route · 2 s/);
-  assert.match(english, /Focus interrupted · Review the route · 8 s · Outside allowed sites/);
-  assert.match(english, /Tracking status unknown · Review the route · 3 s/);
-  assert.match(english, /Break · Review the route · 10 s/);
-  assert.match(english, /Total active focus · 2 min · Interruptions 11 s/);
-  assert.match(english, /Note · First draft/);
-  assert.doesNotMatch(english, /\p{Script=Han}/u);
-  assert.match(renderFocusJournalEntry({ ...session, journalMode: 'simple' }), /Interruptions 11 s/);
-  assert.equal(renderFocusJournalEntry({ ...session, journalMode: 'off' }), '');
-  assert.doesNotMatch(renderFocusJournalEntry({ ...session, journalMode: 'segmented' }), /Break|\p{Script=Han}/u);
-  const budget = {
-    ...session,
-    source: { kind: 'todo', todoId: 'walk', estimatedMinutes: 2 },
-    todoBudget: { todoId: 'walk', priorSeconds: 30, estimateSeconds: 120 },
-  };
-  assert.match(renderFocusJournalEntry(budget), /Task overtime · 30 s/);
-  assert.match(renderFocusJournalEntry({ ...budget, journalMode: 'simple' }), /Task overtime 30 s/);
-
-  const interrupted = { ...session, id: 'retry', subject: 'Retry the diary write' };
-  interruptWrite = true;
-  await assert.rejects(journal.project(interrupted), /Interrupted diary write/);
-  assert.doesNotMatch(files.get(file.path), /Retry the diary write/);
+  await journal.project(first);
+  assert.equal(files.get(path),chinese);
+  const second=session('english','Review the route');
+  await approve(app,second,'en');
+  await journal.project(second);
+  const english=files.get(path).slice(chinese.trimEnd().length).trim();
+  assert.match(english,/Review the route · Focus 2m/);
+  assert.match(english,/Paused 9s/);
+  assert.match(english,/Focus interrupted · Outside allowed sites 8s/);
+  assert.match(english,/Tracking status unknown 3s/);
+  assert.match(english,/Break 10s/);
+  assert.match(english,/Reflection: First draft/);
+  assert.doesNotMatch(english,/\p{Script=Han}/u);
+  assert.equal(renderFocusJournalEntry({...first,journalMode:'off'}),'');
+  const retry=session('retry','Retry the diary write');
+  await approve(app,retry,'en');
+  const process=vault.process;
+  vault.process=async()=>{throw Error('Interrupted diary write')};
+  await assert.rejects(journal.project(retry),/Interrupted diary write/);
+  assert.doesNotMatch(files.get(path),/Retry the diary write/);
+  vault.process=process;
   setUiLanguage('zh-CN');
-  await journal.project(interrupted);
-  assert.match(files.get(file.path), /Focus · Retry the diary write/);
-  assert.doesNotMatch(files.get(file.path), /专注 · Retry the diary write/);
-  await journal.remove(interrupted);
-  await journal.remove(englishSession);
-  assert.equal(files.get(file.path).trimEnd(), chinese.trimEnd());
+  await journal.project(retry);
+  assert.match(files.get(path),/Retry the diary write · Focus/);
+  await journal.remove(retry);
+  await journal.remove(second);
+  assert.equal(files.get(path).trimEnd(),chinese.trimEnd()+'\n\n## Focus');
+  files.set(path,files.get(path).replace('Sketch the route','Changed by me'));
+  const edited=files.get(path);
+  await journal.remove(first);
+  assert.equal(files.get(path),edited);
+});
+test('An explicitly pending legacy projection is recovered byte for byte, once, even after switching settings',async()=>{
+  const projected='**09:00** Focus · Old · 2 min';
+  const after=original+'\n'+projected+'\n';
+  const legacy=session('legacy','Old');
+  legacy.journal={startLogged:true,endLogged:false};
+  const index='.smart-workspace/focus/journal/legacy.json';
+  const {app,files}=diaryVault({[path]:original,[index]:JSON.stringify({schemaVersion:1,end:{
+    filePath:path,renderedLine:projected,writtenAt:legacy.startedAt,pending:{before:original,after}
+  }})});
+  const journal=new DiaryFocusJournal(app,{...settings,diaryFolder:'Other'});
+  assert.equal(await journal.hasLegacyProjection('legacy'),true);
+  await journal.project(legacy);await journal.project(legacy);
+  assert.equal(files.get(path),after);
+  assert.equal(files.has('Other/2026-12-26.md'),false);
+  await journal.remove(legacy);
+  assert.equal(files.get(path).trimEnd(),original.trimEnd());
+});
+test('A crash after writing but before the receipt cannot duplicate a newly created file',async()=>{
+  const {app,files,vault}=diaryVault();
+  const journal=new DiaryFocusJournal(app,settings);
+  const one=session('once-only','One line only');
+  await approve(app,one,'en');
+  const write=vault.adapter.write;
+  let lost=false;
+  vault.adapter.write=async(p,raw)=>{
+    if(p.endsWith('once-only.json')&&files.has(path)&&!lost){lost=true;throw Error('lost acknowledgement')}
+    await write(p,raw);
+  };
+  await assert.rejects(journal.project(one),/lost acknowledgement/);
+  await new DiaryFocusJournal(app,settings).project(one);
+  assert.equal(files.get(path).split('One line only').length,2);
+});
+
+test('A missing write receipt stops the operation before the daily note is touched',async()=>{
+  const {app,vault,files}=diaryVault({[path]:original});
+  const journal=new DiaryFocusJournal(app,settings);
+  const item=session('lost-receipt','Confirm saved request first');
+  await approve(app,item,'en');
+  const write=vault.adapter.write;
+  vault.adapter.write=async (file,text)=>{
+    if (!file.endsWith('/lost-receipt.json')) await write(file,text);
+  };
+  await assert.rejects(journal.project(item));
+  assert.equal(files.get(path),original);
+  vault.adapter.write=write;
+  await journal.project(item);
+  assert.equal(files.get(path).split(item.subject).length,2);
+});
+
+test('Cleanup preserves a user copy when the originally written paragraph has been changed',async()=>{
+  const {app,files}=diaryVault({[path]:original});
+  const journal=new DiaryFocusJournal(app,settings);
+  const item=session('preserve-copy','Keep my own copy');
+  await approve(app,item,'en');
+  await journal.project(item);
+  const entry=item.journal.request.entry;
+  const edited=files.get(path).replace(item.subject,'My revised wording')+'\n## My own notes\n\n'+entry+'\n';
+  files.set(path,edited);
+  await journal.remove(item);
+  assert.equal(files.get(path),edited);
 });

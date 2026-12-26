@@ -1,6 +1,6 @@
 import { t } from "../i18n/messages";
 import { mountEditableCardTitle } from "./project-card-title";
-import { setIcon } from "obsidian";
+import { Menu, Notice, setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import type { NumericMetricEvaluation, NumericMetricRecord } from "../data/project-metrics";
 import type { ProjectItem } from "../data/projects";
@@ -13,6 +13,9 @@ import { createButton, createIconButton, createToolbar, createWorkspaceHeader } 
 
 export interface ProjectWorkspaceRenderOptions {
   readOnly?: boolean;
+  createProject?: () => void;
+  chooseFolder?: () => void;
+  saveColumns?: (auto: boolean, count: 2 | 3 | 4 | 5 | 6) => Promise<void>;
   continuation?: (parent:HTMLElement,project:ProjectItem)=>void;
   onOpenProject?: (project: ProjectItem, lineage: string[]) => void;
   onTitleSettled?: () => void;
@@ -32,6 +35,25 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     description: t("projects.description"),
     className: "sws-project-workspace-head"
   });
+  if (data.projectTree.length === 0 && options.createProject) {
+    const empty = workspace.createDiv('sws-project-first');
+    const path = plugin.settings.projectFolder.trim();
+    const action = path ? options.createProject : options.chooseFolder;
+    if (action) {
+      const button = createButton(empty, {
+        text: t(path ? 'projects.create' : 'projects.chooseRoot'), className: 'sws-project-first-action', onClick: action,
+      });
+      const icon = button.createSpan({ attr: { 'aria-hidden': 'true' } });
+      setIcon(icon, path ? 'plus' : 'folder-open');
+      button.prepend(icon);
+    }
+    if (path) {
+      const destination = empty.createDiv('sws-project-first-location');
+      setIcon(destination.createSpan({ attr: { 'aria-hidden': 'true' } }), 'folder');
+      destination.createSpan({ text: t('projects.emptyLocation', { path }) });
+    }
+    return () => {};
+  }
   const controls = createToolbar(workspace, { label: t("projects.toolbar"), className: "sws-project-workspace-actions" });
   const search = controls.createEl("input", { attr: { type: "search", placeholder: t("projects.searchPlaceholder"), "aria-label": t("projects.search") } });
   search.value = plugin.projectUi.search;
@@ -47,15 +69,8 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   ([ ["due", t("projects.sortDue")], ["name", t("projects.sortName")], ["progress", t("projects.sortProgress")] ] as const)
     .forEach(([value, label]) => sort.createEl("option", { value, text: label }));
   sort.value = ["due", "name", "progress"].includes(plugin.projectUi.sort) ? plugin.projectUi.sort : "due";
-  const density = controls.createDiv("sws-project-density-control");
-  density.setAttr("role", "group");
-  density.setAttr("aria-label", t("projects.columnCount"));
-  const auto = createButton(density, { text: t("projects.auto"), label: t("projects.autoColumns"), className: "sws-project-columns-auto" });
-  const stepper = density.createDiv("sws-project-columns-stepper");
-  const minus = createIconButton(stepper, { icon: "minus", label: t("projects.fewerColumns"), className: "sws-project-columns-step" });
-  const count = stepper.createSpan({ cls: "sws-project-columns-value" });
-  count.setAttr("aria-live", "polite");
-  const plus = createIconButton(stepper, { icon: "plus", label: t("projects.moreColumns"), className: "sws-project-columns-step" });
+  const view = createIconButton(controls, { icon:'sliders-horizontal', label:t('projects.viewSettings'), className:'sws-project-view-settings' });
+  view.setAttribute('aria-haspopup', 'menu');
   if (!options.readOnly) createButton(controls, { text: t("projects.create"), className: "mod-cta", onClick: () => plugin.openProjectCreateModal() });
   const grid = workspace.createDiv("sws-project-card-grid");
   grid.classList.toggle('has-continuations', !!options.continuation);
@@ -63,11 +78,17 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   let effectiveColumns = 0;
   let autoColumns = plugin.settings.projectGridAutoColumns;
   let densityColumns = plugin.settings.projectGridDensity;
+  const clearFilters = () => {
+    search.value = '';
+    filter.value = 'all';
+    rerender();
+    search.focus();
+  };
   const rerender = () => {
     plugin.projectUi.search = search.value;
     plugin.projectUi.filter = filter.value;
     plugin.projectUi.sort = sort.value;
-    renderGrid(plugin, grid, data.projectTree, effectiveColumns || 1, cardCache, options);
+    renderGrid(plugin, grid, data.projectTree, effectiveColumns || 1, cardCache, options, clearFilters);
   };
   search.addEventListener("input", rerender);
   filter.addEventListener("change", rerender);
@@ -75,39 +96,39 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   const applyColumns = (width = grid.clientWidth || workspace.clientWidth): void => {
     const available = projectAutoColumns(width);
     const next = autoColumns ? available : Math.min(densityColumns, available);
-    const isAuto = autoColumns;
-    density.toggleClass("is-auto", isAuto);
-    auto.toggleClass("is-active", isAuto);
-    auto.setAttr("aria-pressed", String(isAuto));
-    count.setText(t("projects.columns", { next }));
-    count.setAttr("aria-label", t("projects.currentColumns", { next }));
-    minus.disabled = next <= 2;
-    plus.disabled = next >= 6;
+    view.title = t('projects.columnCount') + ' · ' + (autoColumns ? t('projects.auto') : t('projects.columns', { next: densityColumns }));
     grid.style.setProperty("--sws-project-columns", String(next));
     grid.dataset.effectiveColumns = String(next);
     if (next !== effectiveColumns) {
       effectiveColumns = next;
       // Canonical continuation cards have no column-dependent content; the
       // grid can resize without detaching an active editor or completion.
-      if (!options.continuation || cardCache.size === 0) renderGrid(plugin, grid, data.projectTree, next, cardCache, options);
+      if (!options.continuation || cardCache.size === 0) renderGrid(plugin, grid, data.projectTree, next, cardCache, options, clearFilters);
     }
   };
-  auto.addEventListener("click", () => {
-    autoColumns = true;
-    if (!options.readOnly) plugin.setProjectGridColumns(true, densityColumns);
-    applyColumns();
-  });
-  minus.addEventListener("click", () => {
-    const next = Math.max(2, effectiveColumns - 1) as 2 | 3 | 4 | 5 | 6;
-    autoColumns = false; densityColumns = next;
-    if (!options.readOnly) plugin.setProjectGridColumns(false, next);
-    applyColumns();
-  });
-  plus.addEventListener("click", () => {
-    const next = Math.min(6, Math.max(2, effectiveColumns + 1)) as 2 | 3 | 4 | 5 | 6;
-    autoColumns = false; densityColumns = next;
-    if (!options.readOnly) plugin.setProjectGridColumns(false, next);
-    applyColumns();
+  const setColumns = async (auto: boolean, count = densityColumns) => {
+    try {
+      if (options.saveColumns) await options.saveColumns(auto, count);
+      else if (!options.readOnly) plugin.setProjectGridColumns(auto, count);
+      autoColumns = auto;
+      densityColumns = count;
+      applyColumns();
+    } catch {
+      new Notice(t('projects.viewSavedError'));
+    }
+  };
+  view.addEventListener('click', () => {
+    const menu = new Menu();
+    menu.addItem(item => item.setTitle(t('projects.columnCount')).setIsLabel(true));
+    menu.addItem(item => item.setTitle(t('projects.auto')).setChecked(autoColumns).onClick(() => setColumns(true)));
+    for (const next of [2,3,4,5,6] as const) {
+      menu.addItem(item => item.setTitle(t('projects.columns', { next })).setChecked(!autoColumns && next === densityColumns)
+        .onClick(() => setColumns(false, next)));
+    }
+    const { left, bottom } = view.getBoundingClientRect();
+    view.setAttribute('aria-expanded', 'true');
+    menu.onHide(() => view.setAttribute('aria-expanded', 'false'));
+    menu.showAtPosition({ x:left, y:bottom }, view.ownerDocument);
   });
   applyColumns();
   let observer: ResizeObserver | null = null;
@@ -152,7 +173,7 @@ export function projectAutoColumns(width: number, minimumCardWidth = 260, gap = 
   return Math.max(1, Math.min(6, Math.floor((width + gap) / (comfortableMinimum + gap))));
 }
 
-function renderGrid(plugin: SmartHomepagePlugin, grid: HTMLElement, tree: ProjectWorkspaceNode[], effectiveColumns: number, cardCache: Map<string, { element: HTMLElement; columns: number }>, options: ProjectWorkspaceRenderOptions): void {
+function renderGrid(plugin: SmartHomepagePlugin, grid: HTMLElement, tree: ProjectWorkspaceNode[], effectiveColumns: number, cardCache: Map<string, { element: HTMLElement; columns: number }>, options: ProjectWorkspaceRenderOptions, clearFilters: () => void): void {
   const query = plugin.projectUi.search.trim().toLocaleLowerCase();
   const filter = plugin.projectUi.filter || "active";
   const projects = flattenProjects(tree)
@@ -168,7 +189,8 @@ function renderGrid(plugin: SmartHomepagePlugin, grid: HTMLElement, tree: Projec
   }
   grid.querySelectorAll<HTMLElement>(":scope > .smart-homepage-empty").forEach((empty) => empty.remove());
   if (!projects.length) {
-    grid.createDiv({ text: t("projects.empty"), cls: "smart-homepage-empty" });
+    const empty = grid.createDiv({ text: t("projects.empty"), cls: "smart-homepage-empty sws-project-first" });
+    if (tree.length) createButton(empty, { text:t('projects.clearFilters'), onClick:clearFilters });
     return;
   }
   projects.forEach(({ project, lineage }) => {
@@ -220,9 +242,12 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
     openProject();
   });
   const countdownTone = projectCountdownTone(project);
-  const secondary = top.createDiv("sws-project-card-secondary");
-  secondary.createSpan({ text: remainingLabel(project), cls: `sws-project-card-countdown${countdownTone ? ` ${countdownTone}` : ""}` });
-  if (lineage.length) secondary.createSpan({ text: `↳ ${lineage.join(" / ")}`, cls: "sws-project-card-lineage smart-homepage-muted" });
+  const showCountdown = project.remainingDays != null || project.completed || project.abolished || project.lifecycleState === 'pending';
+  if (showCountdown || lineage.length) {
+    const secondary = top.createDiv("sws-project-card-secondary");
+    if (showCountdown) secondary.createSpan({ text: remainingLabel(project), cls: `sws-project-card-countdown${countdownTone ? ` ${countdownTone}` : ""}` });
+    if (lineage.length) secondary.createSpan({ text: `↳ ${lineage.join(" / ")}`, cls: "sws-project-card-lineage smart-homepage-muted" });
+  }
   if (!options.readOnly && project.lifecycleState === "pending") {
     const controls = createToolbar(top, { label: t("projects.closeToolbar", { name: project.name }), className: "sws-project-pending-controls" });
     createButton(controls, {
@@ -233,13 +258,20 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
     });
   }
 
+  const mountContinuation = (owner: NonNullable<ProjectWorkspaceRenderOptions['continuation']>) => {
+    card.classList.add('has-continuation');
+    owner(card.createDiv("sws-project-continuation"), project);
+    return card;
+  };
+  if (options.continuation && project.overallProgress === null) return mountContinuation(options.continuation);
+  card.addClass("has-card-progress");
   const progress = card.createDiv("sws-project-card-progress");
   const progressHead = progress.createDiv("sws-project-card-progress-head");
   const coverage = options.progressCoverage?.(project) ?? null;
   if(!options.continuation || project.overallProgress!==null) progressHead.createSpan({ text: coverage !== null && coverage < 100 ? t("projects.evaluatedProgress") : t("projects.overallProgress") });
   const progressValue = progressHead.createDiv("sws-project-card-progress-value");
   const label = options.progressLabel?.(project) ?? (project.overallProgress === null ? "—" : `${Math.round(project.overallProgress)}%`);
-  if (project.overallProgress === null) progressValue.createSpan({ cls: "sws-project-progress-hint", text: options.continuation ? t("projects.noProgress") : label });
+  if (project.overallProgress === null) progressValue.createSpan({ cls: "sws-project-progress-hint", text: label });
   else progressValue.createSpan({ cls: "sws-project-progress-number", text: label });
   const delta = projectProgressDeltaPresentation(project.progressDeltaFromYesterday);
   if (delta) {
@@ -253,13 +285,7 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
     const track = progress.createDiv("sws-project-card-progress-track");
     track.createDiv("sws-project-card-progress-fill").style.width = `${Math.max(0, Math.min(100, project.overallProgress))}%`;
   }
-  if (options.continuation) {
-    card.classList.add('has-continuation');
-    const owner = options.continuation;
-    const continuation = card.createDiv("sws-project-continuation");
-    owner(continuation,project);
-    return card;
-  }
+  if (options.continuation) return mountContinuation(options.continuation);
   if (coverage !== null) progress.createDiv({ text: t("projects.coverage", { coverage }), cls: "sws-project-card-coverage" });
   const progressNote = options.progressNote?.(project);
   if (progressNote || project.overallProgress === null) progress.createDiv({ text: progressNote ?? t("projects.noBaseline"), cls: "smart-homepage-muted sws-project-card-progress-note" });

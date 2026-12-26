@@ -8,13 +8,13 @@ import { drawDeskChart } from './project-data-desk-chart';
 import { renderProjectRecordCalendar } from './project-record-calendar';
 import { t } from '../i18n/messages';
 import {
-  indexStatisticsFocus, indexStatisticsTasks, statisticsCalendarStart, statisticsTrend, statisticsTrendWindow,
+  executionOverview, indexStatisticsFocus, indexStatisticsTasks, statisticsCalendarStart, statisticsTrend, statisticsTrendWindow,
   type V1StatisticsRange,
 } from './v1-insights';
 
 const ranges = [['week', 'stats.review.days7'], ['month', 'stats.review.days30']] as const;
 const tabs = [['execution', 'stats.review.execution'], ['focus', 'stats.review.focus']] as const;
-const duration = (seconds: number) => seconds > 0 && seconds < 60 ? '< 1m' : focusDuration(seconds);
+const duration = focusDuration;
 type Tab = typeof tabs[number][0];
 type Ports = {
   now: () => Date;
@@ -80,7 +80,6 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
   const label = header.createDiv('sws-sr-metric');
   const title = label.createEl('h3');
   const total = label.createEl('strong', { cls: 'sws-sr-value' });
-  if (!ports.toolbar) header.append(periods);
   const details = grid.createEl('section', { cls: 'sws-sr-section sws-sr-detail' });
   const heading = details.createEl('h3', { attr: { 'aria-live': 'polite' } });
   const detailBody = details.createDiv('sws-sr-detail-body');
@@ -113,7 +112,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     const bounds = { start: addDateOnlyDays(calendarStart, -29)!, end: today };
     const window = statisticsTrendWindow(today, range, anchor);
     if (selected && (selected < window.start || selected > window.end)) selected = window.end;
-    const day = selected ?? window.end;
+    let day = selected ?? window.end;
     const execution = tab === 'execution';
     const focused = (doc.activeElement?.shadowRoot?.activeElement ?? doc.activeElement) as HTMLElement | null;
     if (!active) {
@@ -137,6 +136,15 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
       : (emptyFocus ??= indexStatisticsFocus([], bounds));
     panel.setAttribute('aria-busy', String(!execution && focusIndex?.status === 'loading'));
 
+    const overview = execution ? executionOverview(executionIndex!.completedByDay, window) : undefined;
+    const simple = overview !== undefined && overview.kind !== 'trend';
+    periods.hidden = execution && executionIndex!.completedByDay.size < 2;
+    if (overview?.kind === 'one') day = overview.date;
+    else if (overview?.kind === 'trend' && !selected && !executionIndex!.completedByDay.has(day)) {
+      day = Array.from(executionIndex!.completedByDay.keys()).filter(date => date >= window.start && date <= window.end).sort().at(-1) ?? day;
+    }
+    chart.hidden = simple;
+    grid.classList.toggle('is-summary', simple);
     let calendar = calendars.get(tab);
     const focusedDay = focused?.dataset.heatmapDate;
     if (!calendar || calendar.today !== today || !sameHeatmap(calendar.heatmap, metric.heatmap)) {
@@ -177,16 +185,29 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     const initialSize = trend?.size();
     trend?.dispose();
     trend?.plot.remove();
+    trend = undefined;
+    if (overview && overview.kind !== 'trend') {
+      if (overview.kind === 'one') {
+        showDetails(overview.date, metric);
+        const date = day === today ? t('calendar.today') : day + ' ';
+        heading.setText(t(overview.count === 1 ? 'stats.review.completedOne' : 'stats.review.completedCount', { date, count: overview.count }));
+      } else {
+        detailIndex = undefined;
+        heading.setText(t(overview.kind === 'empty' ? 'stats.review.firstCompletion' : 'stats.review.emptyRange'));
+        detailBody.replaceChildren();
+      }
+      return;
+    }
     const data = statisticsTrend(metric.valueAt, window);
     title.setText(t(execution ? 'stats.review.taskTrend' : 'stats.review.focusTrend'));
     total.setText(execution ? t('stats.review.items', { count: data.total }) : focusStatus ? '—' : duration(data.total));
     const series = focusStatus ? [] : execution ? data.trend : data.trend.map(point => ({ ...point, value: Number(point.value) / 60 }));
     trend = drawDeskChart(chart, series, window.end, window.length, execution ? t('stats.review.itemUnit') : t('stats.review.minuteUnit'), null, undefined, {
-      date: day,
+      date: day, integerCounts: execution,
       initialSize,
       onSelect(date) {
         selected = date;
-        calendar.select(date);
+        if (currentCalendar === calendar) calendar?.select(date);
         showDetails(date, metric);
       },
     });
@@ -195,7 +216,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
     if (hadPlotFocus) trend.plot.querySelector('svg')?.focus({ preventScroll: true });
 
     function showDetails(date: string, metric: NonNullable<typeof detailIndex>) {
-      if (detailDay === date && detailIndex === metric && detailStatus === focusStatus) return;
+      if (detailDay === date && detailIndex === metric && detailStatus === focusStatus && !simple) return;
       detailDay = date;
       detailStatus = focusStatus;
       detailIndex = metric;

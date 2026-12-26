@@ -1,7 +1,7 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { PluginSettingTab, type SettingDefinitionItem, Setting, Notice, setIcon, type App, type Plugin } from 'obsidian';
-import { DEFAULT_CALENDAR_COLORS, DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, normalizePlannerColumnWidth, type PlannerWeekdayKey, type SmartHomepageSettings, type CalendarColorKey, type LightSurfaceColorKey } from './model';
+import { DEFAULT_CALENDAR_COLORS, DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, plannerCapacityDays, normalizePlannerColumnWidth, type PlannerWeekdayKey, type SmartHomepageSettings, type CalendarColorKey, type LightSurfaceColorKey } from './model';
 import { workspaceReviewLayers } from '../data/calendar-review';
 import { mountTodoReminderSettings } from '../render/todo-reminder-panel';
 import type { InteractionTraceEvent } from '../data/interaction-trace';
@@ -11,7 +11,7 @@ import { validateNotePath } from '../data/project-context-files';
 import { mountPageOrder, mountShortcutRecorder } from './navigation-controls';
 import { VaultImagePicker } from './vault-image-picker';
 import type { FlashnoteShortcutPort } from '../focus/flashnote-shortcut-bridge';
-import { orderedWorkspacePages } from '../render/primary-ribbon-navigation';
+import { orderedWorkspacePages, ribbonPreferences } from '../render/primary-ribbon-navigation';
 import { headingSubjectEquals } from '../utils/markdown';
 import { normalizeDiaryFolder } from './diary-folder';
 import { flashnoteEntry, flashnotePath, validDiaryHeading, validFlashnoteFilename } from './flashnote-rule';
@@ -31,6 +31,9 @@ export type ActiveWorkspaceSettingsPatch = Partial<Omit<Settings, NestedSetting>
   [Key in NestedSetting]?: Partial<Settings[Key]>;
 };
 export interface ActiveWorkspaceFlashnoteShortcutHost {
+  focusShortcutStatus?(): { supported: boolean; registered: boolean; accelerator: string } | undefined;
+  setFocusShortcutEnabled?(enabled: boolean): Promise<boolean>;
+  updateFocusShortcut?(accelerator: string): Promise<boolean>;
   globalFlashnoteShortcutStatus(): ReturnType<FlashnoteShortcutPort['getStatus']>;
   setGlobalFlashnoteShortcutEnabled(enabled: boolean): Promise<boolean>;
   updateGlobalFlashnoteShortcut(accelerator: string): Promise<boolean>;
@@ -39,6 +42,10 @@ export function mergeActiveWorkspaceSettings(current: Partial<Settings>, patch: 
   const next = { ...current, ...patch };
   for (const key of ['calendarColors', 'lightSurfaceColors', 'plannerCapacityByWeekday'] as const) {
     if (patch[key]) next[key] = { ...DEFAULT_SETTINGS[key], ...current[key], ...patch[key] };
+  }
+  if (patch.plannerCapacityByWeekday && patch.plannerCapacityDays === undefined) {
+    const existing = plannerCapacityDays(current.plannerCapacityByWeekday, current.plannerCapacityDays);
+    next.plannerCapacityDays = plannerCapacityDays(next.plannerCapacityByWeekday, [...existing, ...Object.keys(patch.plannerCapacityByWeekday)]);
   }
   if (patch.focusOrbAppearance) next.focusOrbAppearance = normalizeFocusOrbAppearance({
     ...DEFAULT_FOCUS_ORB_APPEARANCE, ...current.focusOrbAppearance, ...patch.focusOrbAppearance,
@@ -51,7 +58,7 @@ const enums = {
   feedbackAnimation: { off: '关闭', subtle: '轻微', moderate: '适中' },
 } as const;
 const openModes = { keep: 'settings.keepTabs', 'replace-current': 'settings.replaceCurrent', 'replace-all': 'settings.replaceAll' } as const;
-const flagKeys = ['flashnoteEnabled', 'interactionTraceEnabled', 'habitAllowBackfill', 'openOnStartup', 'openWhenEmpty', 'hideMainWorkspaceRail', 'workspaceRibbonEnabled', 'workspaceFloatEnabled', 'workspaceFloatPinned', 'progressAnimationEnabled', 'plannerQueueCollapsed',
+const flagKeys = ['flashnoteEnabled', 'interactionTraceEnabled', 'habitAllowBackfill', 'openOnStartup', 'openWhenEmpty', 'hideMainWorkspaceRail', 'workspaceFloatEnabled', 'workspaceFloatPinned', 'progressAnimationEnabled', 'plannerQueueCollapsed',
   'calendarMonthShowKeyEvents', 'calendarProjectDeadlinesEnabled', 'calendarHideOtherRecipients', 'projectGridAutoColumns'] as const;
 const weekdays = {
   mon: 'planner.monday', tue: 'planner.tuesday', wed: 'planner.wednesday',
@@ -69,6 +76,13 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
   const data = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const result: Partial<Settings> = {};
   if (isUiLanguage(data.uiLanguage)) result.uiLanguage = data.uiLanguage;
+  if (data.diaryLocation === 'obsidian' || data.diaryLocation === 'custom' || data.diaryLocation === 'root')
+    result.diaryLocation = data.diaryLocation;
+  const confirmation = data.diaryConfirmation as Partial<Settings['diaryConfirmation']>;
+  if (confirmation && typeof confirmation.target === 'string' && /^[a-f0-9]{64}$/.test(confirmation.target))
+    result.diaryConfirmation = { target: confirmation.target,
+      ...(typeof confirmation.flashnote === 'string' ? { flashnote: confirmation.flashnote } : {}),
+      ...(typeof confirmation.focus === 'string' ? { focus: confirmation.focus } : {}) };
   const diaryFolder = normalizeDiaryFolder(data.diaryFolder);
   if (diaryFolder !== undefined) result.diaryFolder = diaryFolder;
   if (typeof data.flashnoteFilename === 'string' && validFlashnoteFilename(data.flashnoteFilename)) result.flashnoteFilename = data.flashnoteFilename;
@@ -93,6 +107,7 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
     const value = data[key];
     if (typeof value === 'string' && Object.hasOwn(openModes, value)) result[key] = value as Settings[typeof key];
   }
+  Object.assign(result, ribbonPreferences(data));
   if (Array.isArray(data.workspacePageOrder)) result.workspacePageOrder = orderedWorkspacePages(data.workspacePageOrder).map(page => page.id);
   for (const key of flagKeys) if (typeof data[key] === 'boolean') result[key] = data[key];
   if (typeof data.workspaceFloatEnabled !== 'boolean' && data.hideMainWorkspaceRail === false) result.workspaceFloatEnabled = true;
@@ -135,6 +150,8 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
       data.projectGridDensity === 5 || data.projectGridDensity === 6)
     result.projectGridDensity = data.projectGridDensity;
   if (data.calendarColors) result.calendarColors = normalizeCalendarColors(data.calendarColors);
+  if (data.plannerCapacityByWeekday || Array.isArray(data.plannerCapacityDays))
+    result.plannerCapacityDays = plannerCapacityDays(data.plannerCapacityByWeekday, data.plannerCapacityDays);
   if (data.plannerCapacityByWeekday) result.plannerCapacityByWeekday = normalizePlannerCapacityByWeekday(data.plannerCapacityByWeekday);
   if (data.plannerColumnWidth !== undefined) result.plannerColumnWidth = normalizePlannerColumnWidth(data.plannerColumnWidth);
   if (data.focusOrbSize !== undefined) result.focusOrbSize = normalizeFocusOrbSize(data.focusOrbSize);
@@ -216,7 +233,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     save: (patch: ActiveWorkspaceSettingsPatch) => Promise<void>,
     flashnoteShortcutHost?: ActiveWorkspaceFlashnoteShortcutHost, private readonly smartFocusHost?: SmartFocusSettingsHost,
     private readonly readActivity?: () => Promise<InteractionTraceEvent[]>,
-    private readonly hasDiaryBinding?: () => boolean) {
+    private readonly hasDiaryBinding?: () => boolean,
+    private readonly resolveDiaryPath?: (at: Date) => string) {
     super(app, plugin);
     this.read = read;
     this.save = save;
@@ -224,6 +242,9 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const previous: unknown = app.loadLocalStorage('smart-workspace-desktop.settings-page');
     const savedCategory = activeSettingsCategories.find(category => category.id === previous);
     if (savedCategory) this.activeCategory = savedCategory.id;
+  }
+  focusProjectFolder(): void {
+    this.containerEl.querySelector<HTMLInputElement>('[data-sws-project-folder]')?.focus();
   }
   focusDiaryFolder(): void {
     this.containerEl.querySelector<HTMLInputElement>('[data-sws-journal-folder]')?.focus();
@@ -318,8 +339,6 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     };
     const openBeforeSearch = new Map<HTMLDetailsElement, boolean>();
     const filterMailEditor = (root: HTMLElement, query: string, showAll: boolean): boolean => {
-      for (const [details, open] of openBeforeSearch) details.open = open;
-      openBeforeSearch.clear();
       if (showAll) { clearHidden(root); return true; }
       const body = root.querySelector('.sws-p3-reminder-body');
       if (!body) { root.hidden = true; return false; }
@@ -380,7 +399,13 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       root.hidden = !anyVisible;
       return anyVisible;
     };
+    const matchingControl = (row: HTMLElement) => row.querySelector<HTMLElement>(
+      'input:not([type=hidden]):not([hidden]), select, textarea, .checkbox-container, button:not([hidden])');
+    let firstMatch: HTMLElement | null = null;
     const updateView = () => {
+      firstMatch = null;
+      for (const [details, open] of openBeforeSearch) details.open = open;
+      openBeforeSearch.clear();
       const query = this.searchQuery.trim().toLocaleLowerCase();
       el.classList.toggle('is-searching', Boolean(query));
       const activeGroup = settingsGroups.find(group => group.pages.includes(this.activeCategory))!;
@@ -433,9 +458,25 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
           category.id === this.activeCategory && !query ? 'page' : 'false');
       }
       noMatches.hidden = !query || matches > 0;
+      if (!query) return;
+      for (const row of Array.from(content.querySelectorAll<HTMLElement>('.setting-item:not(.setting-item-heading), .sws-p3-reminder-row'))) {
+        if (row.closest('[hidden]') || !(containsQuery(row.textContent ?? '', query) || rowMatches(row, query))) continue;
+        for (let section = row.closest('details'); section; section = section.parentElement?.closest('details') ?? null) {
+          if (!openBeforeSearch.has(section)) openBeforeSearch.set(section, section.open);
+          section.open = true;
+        }
+        firstMatch ??= matchingControl(row);
+      }
+      firstMatch?.scrollIntoView({ block: 'nearest' });
     };
     search.addEventListener('input', () => { this.searchQuery = search.value; updateView(); });
     search.addEventListener('keydown', event => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter' && firstMatch) {
+        event.preventDefault();
+        firstMatch.focus();
+        firstMatch.scrollIntoView({ block: 'center' });
+      }
       if (event.key === 'Escape' && search.value) {
         event.preventDefault();
         this.searchQuery = '';
@@ -499,8 +540,33 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     // SW-040: a transient advanced editor with an actual 60-unit SVG preview.
     // The preview is local to this settings tab; the FocusController never
     // receives simulated progress, and only committed values are persisted.
+    const advancedSection = (pane: HTMLElement, topic: MessageKey) => {
+      const section = pane.createEl('details', { cls: 'sws-settings-advanced' });
+      section.createEl('summary', { text: t('settings.advanced') + ' · ' + t(topic) });
+      return section;
+    };
     const focusPage = panes.get('focus')!;
     if (this.smartFocusHost) mountStandaloneSmartFocusSettings(focusPage, current, this.smartFocusHost);
+    const shortcuts = this.flashnoteShortcutHost;
+    const focusShortcut = shortcuts?.focusShortcutStatus?.();
+    if (focusShortcut && shortcuts?.setFocusShortcutEnabled && shortcuts.updateFocusShortcut) {
+      const row = new Setting(focusPage).setName(t('settings.focusShortcut'))
+        .setDesc(!focusShortcut.supported ? t('focus.shortcutUnsupported')
+          : focusShortcut.registered ? t('settings.shortcutRegistered')
+          : current().globalFocusShortcutEnabled ? t('focus.shortcutConflict') : t('settings.shortcutOff'));
+      const change = async (update: Promise<boolean>) => {
+        // The host reports the specific shortcut if registration failed.
+        try { await update; } catch { new Notice(t('focus.shortcutSaveError')); }
+        this.update();
+      };
+      mountShortcutRecorder(row.controlEl, focusShortcut.accelerator, focusShortcut.supported,
+        value => change(shortcuts.updateFocusShortcut!(value)), t('settings.recordFocusShortcut'));
+      row.addToggle(toggle => {
+        toggle.toggleEl.setAttribute('aria-label', t('settings.focusShortcut'));
+        toggle.setValue(current().globalFocusShortcutEnabled).setDisabled(!focusShortcut.supported)
+          .onChange(value => change(shortcuts.setFocusShortcutEnabled!(value)));
+      });
+    }
     const focusPane = focusPage.createDiv('sws-focus-appearance');
     new Setting(focusPane).setName(t('settings.timerAppearance')).setHeading();
     let preview = () => {};
@@ -569,12 +635,13 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     addFocusFontSetting('focusFontNumeric', t('settings.numberFont'),
       t("settings.focusNumberFontHelp"),
       FOCUS_NUMERIC_FONT_PRESETS, DEFAULT_FOCUS_NUMERIC_FONT);
+    const dimensions = advancedSection(focusPane, 'settings.timerAppearance');
     for (const [key, label] of [
       ['focusCompactWidth', t('settings.timerWidth')],
       ['focusSidebarHeight', t('settings.timerHeight')],
     ] as const) {
       const { min, max, initial } = FOCUS_TIMER_DIMENSIONS[key];
-      new Setting(focusPane).setName(label).setDesc(t("settings.fontSizeRange", { min, max, initial }))
+      new Setting(dimensions).setName(label).setDesc(t("settings.fontSizeRange", { min, max, initial }))
         .addSlider(field => {
           field.setLimits(min, max, 1).setValue(normalizeFocusTimerDimension(key, current()[key]));
           showSliderValue(field, ' px');
@@ -605,7 +672,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       renderFocusOrbPreview(lightStage, model, false);
     };
     preview();
-    const sizeSetting = new Setting(focusPane).setName(t('settings.ringSize'))
+    const sizeSetting = new Setting(dimensions).setName(t('settings.ringSize'))
       .setDesc(t('settings.ringSizeHelp'));
     sizeSetting.addSlider(field => {
       field.setLimits(48, 120, 2).setValue(orbSize);
@@ -716,6 +783,16 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       new Setting(openingPane).setName(label).addDropdown(dropdown => dropdown.addOptions(Object.fromEntries(Object.entries(openModes).map(([key, label]) => [key, t(label)])))
         .setValue(current()[key]).onChange(value => { void save({ [key]: value }); }));
     }
+    for (const [page, label, help] of [
+      ['navigation', 'settings.ribbonIcons', 'settings.ribbonHelp'],
+      ['data', 'settings.commonFolders', 'settings.commonFoldersHelp'],
+      ['mail', 'settings.reminders', 'settings.commonRemindersHelp'],
+    ] as const) {
+      new Setting(openingPane).setName(t(label)).setDesc(t(help)).addButton(button => {
+        button.buttonEl.setAttribute('aria-label', t(label));
+        button.setButtonText(t('settings.openSection')).onClick(() => choose(page));
+      });
+    }
     new Setting(panes.get('habits')!).setName(t('settings.habitBackfill')).setDesc(t('settings.habitBackfillHelp')).addToggle(toggle => toggle.setValue(current().habitAllowBackfill === true).onChange(value => { void save({habitAllowBackfill:value}); }));
     const navigationPane = panes.get('navigation')!;
     const flashnotePane = panes.get('flashnote')!;
@@ -724,8 +801,39 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const plannerPane = panes.get('planner')!;
     const calendarPane = panes.get('calendar')!;
     new Setting(navigationPane).setName(t('settings.pageShortcuts')).setHeading();
-    new Setting(navigationPane).setName(t('settings.ribbonIcons')).setDesc(t('settings.ribbonHelp'))
-      .addToggle(field => field.setValue(current().workspaceRibbonEnabled).onChange(value => save({ workspaceRibbonEnabled: value })));
+    const ribbon = new Setting(navigationPane).setName(t('settings.ribbonIcons')).setDesc(t('settings.ribbonHelp'));
+    const selection = new Setting(navigationPane).setName(t('settings.ribbonChoose')).setDesc(t('settings.ribbonChooseHelp'));
+    selection.settingEl.addClass('sws-stacked-setting');
+    const showSelection = (show: boolean) => {
+      selection.settingEl.dataset.unavailable = String(!show);
+      selection.settingEl.hidden = !show;
+    };
+    showSelection(current().workspaceRibbonMode === 'custom');
+    ribbon.addDropdown(field => field.addOptions({
+      single: t('settings.ribbonSingle'), all: t('settings.ribbonAll'),
+      custom: t('settings.ribbonCustom'), hidden: t('settings.ribbonHidden'),
+    }).setValue(current().workspaceRibbonMode).onChange(value => {
+      if (value !== 'single' && value !== 'all' && value !== 'custom' && value !== 'hidden') return;
+      showSelection(value === 'custom');
+      void save({ workspaceRibbonMode: value, workspaceRibbonEnabled: value !== 'hidden' });
+    }));
+    for (const page of orderedWorkspacePages([])) {
+      const label = selection.controlEl.createEl('label', { cls: 'sws-ribbon-choice' });
+      const checkbox = label.createEl('input', { type: 'checkbox', attr: { 'aria-label': page.label } });
+      label.createSpan({ text: page.label });
+      checkbox.checked = current().workspaceRibbonPages.includes(page.id);
+      checkbox.onchange = () => {
+        const pages = new Set(current().workspaceRibbonPages);
+        if (checkbox.checked) pages.add(page.id);
+        else pages.delete(page.id);
+        if (!pages.size) {
+          checkbox.checked = true;
+          new Notice(t('settings.ribbonRequired'));
+          return;
+        }
+        void save({ workspaceRibbonPages: [...pages] });
+      };
+    }
     const orderSetting = new Setting(navigationPane).setName(t('settings.pageOrder')).setDesc(t('settings.reorderPages'));
     orderSetting.settingEl.addClass('sws-stacked-setting');
     mountPageOrder(orderSetting.controlEl, () => current().workspacePageOrder, ids => save({ workspacePageOrder: ids }));
@@ -761,21 +869,21 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         field.setValue(current().diaryFolder).setPlaceholder(t('settings.journalFolderExample'));
         field.inputEl.addEventListener('change', () => {
           const value = field.getValue();
-          if (normalizeActiveWorkspaceSettings({ diaryFolder: value }).diaryFolder === undefined) {
+          if (!normalizeActiveWorkspaceSettings({ diaryFolder: value }).diaryFolder) {
             new Notice(t('settings.invalidJournalFolder'));
             return;
           }
-          void save({ diaryFolder: value }).then(ok => { if (ok) this.update(); });
+          void save({ diaryFolder: value, diaryLocation: 'custom', diaryConfirmation: undefined }).then(ok => { if (ok) this.update(); });
         });
       })
       .addButton(button => button.setButtonText(t('settings.useVaultRoot')).onClick(async () => {
-        if (await save({ diaryFolder: '' })) this.update();
+        if (await save({ diaryFolder: '', diaryLocation: 'root', diaryConfirmation: undefined })) this.update();
       }))
       .addButton(button => button.setButtonText(t('settings.useObsidianJournal')).onClick(async () => {
         try {
           const folder = await readObsidianDiaryFolder(this.app.vault.adapter, this.app.vault.configDir, true);
-          if (folder === undefined) throw new Error(t("settings.invalidDailyFolder"));
-          if (await save({ diaryFolder: folder })) this.update();
+          if (!folder) throw new Error(t("diary.noHost"));
+          if (await save({ diaryFolder: folder, diaryLocation: 'obsidian', diaryConfirmation: undefined })) this.update();
         } catch {
           new Notice(t("settings.dailyFolderMissing"));
         }
@@ -792,6 +900,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         field.setValue(current().projectFolder).setPlaceholder(DEFAULT_SETTINGS.projectFolder);
         suggestFolders(field.inputEl);
         field.inputEl.setAttribute('aria-label', t('settings.projectFolder'));
+        field.inputEl.dataset.swsProjectFolder = 'true';
         field.inputEl.addEventListener('change', handleAsyncAction(async () => {
           const input = field.getValue();
           const projectFolder = normalizeActiveWorkspaceSettings({ projectFolder: input }).projectFolder;
@@ -867,9 +976,14 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .onChange(async value => { if (await save({flashnoteTimeStyle: value as Settings['flashnoteTimeStyle']})) this.update(); }));
     const bound = this.hasDiaryBinding?.() ?? current().diaryFolder !== undefined;
     const captureDate = new Date();
+    let capturePath: string | undefined;
+    if (bound) {
+      try { capturePath = this.resolveDiaryPath?.(captureDate) ?? flashnotePath(current(), captureDate); }
+      catch { /* An invalid host format must never turn into an example at the vault root. */ }
+    }
     new Setting(flashnotePane).setName(t('settings.captureDestination'))
-      .setDesc(bound ? t('settings.captureDestinationExample', {
-        path: flashnotePath(current(), captureDate),
+      .setDesc(capturePath ? t('settings.captureDestinationExample', {
+        path: capturePath,
         heading: current().flashnoteHeadings[0] ?? DEFAULT_SETTINGS.flashnoteHeadings[0],
         entry: flashnoteEntry(current(), t('settings.captureExampleThought'), captureDate),
       })
@@ -901,14 +1015,14 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const shortcutHost = this.flashnoteShortcutHost;
     const shortcutStatus = shortcutHost?.globalFlashnoteShortcutStatus()
       ?? { enabled: false, supported: false, registered: false, accelerator: '' };
-    const shortcutDescription = !current().flashnoteEnabled ? t("settings.quickCaptureOff") : !shortcutStatus.supported ? t("settings.shortcutUnavailable")
+    const shortcutDescription = !current().flashnoteEnabled ? t("settings.quickCaptureOff") : !shortcutStatus.supported ? t("flashnote.shortcutUnsupported")
       : !shortcutStatus.accelerator ? t("settings.shortcutUnregistered")
       : shortcutStatus.registered ? t("settings.shortcutRegistered")
-      : shortcutStatus.enabled ? t("settings.shortcutConflict")
+      : shortcutStatus.enabled ? t("flashnote.shortcutConflict")
       : t("settings.shortcutOff");
     const saveShortcut = async (update: () => Promise<boolean>) => {
       try {
-        if (!await update()) new Notice(t("settings.shortcutSaveError"));
+        if (!await update()) new Notice(t("flashnote.shortcutSaveError"));
       } catch (error) {
         new Notice(t('settings.captureShortcutError', { error: error instanceof Error ? error.message : String(error) }));
       }
@@ -926,10 +1040,11 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         if (shortcutHost) void saveShortcut(() => shortcutHost.setGlobalFlashnoteShortcutEnabled(value));
       });
     });
-    new Setting(appearancePane).setName(t('settings.fonts')).setHeading().setDesc(t('settings.fontStackHelp'));
+    const fonts = advancedSection(appearancePane, 'settings.fonts');
+    fonts.createDiv({ cls: 'setting-item-description', text: t('settings.fontStackHelp') });
     for (const [key, labelKey] of WORKSPACE_FONT_FIELDS) {
       const label = t(labelKey);
-      new Setting(appearancePane).setName(label).addText(field => {
+      new Setting(fonts).setName(label).addText(field => {
         field.setValue(key === 'workspaceUiFontFamily' ? workspaceUiFont(current()) : current()[key]);
         field.setPlaceholder(t('settings.installedFont'));
         field.inputEl.setAttribute('aria-label', label);
@@ -949,8 +1064,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .addDropdown(field => field.addOptions({ growth: t('settings.growthIcon'), ruler: t('settings.rulerIcon'), gauge: t('settings.gaugeIcon') })
         .setValue(current().quantityTodoIcon)
         .onChange(value => save({ quantityTodoIcon: value as Settings['quantityTodoIcon'] })));
-    new Setting(appearancePane).setName(t('settings.workspaceColors')).setHeading();
-    const comparisons = appearancePane.createDiv('sws-palette-comparison');
+    const colors = advancedSection(appearancePane, 'settings.workspaceColors');
+    const comparisons = colors.createDiv('sws-palette-comparison');
     const sample = (label: string, settings: Settings) => {
       const pane = comparisons.createDiv('sws-palette-sample');
       pane.createEl('strong', { text: label });
@@ -980,15 +1095,15 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       repaint(current());
     };
     for (const [key, label, fallback] of [['accentColor', t('settings.accentColor'), DEFAULT_SETTINGS.accentColor], ['railFillColor', t('settings.railColor'), '#e7e9e8']] as const) {
-      new Setting(appearancePane).setName(label).addColorPicker(field => field.setValue(current()[key] || fallback)
+      new Setting(colors).setName(label).addColorPicker(field => field.setValue(current()[key] || fallback)
         .onChange(value => saveColor({ [key]: value }))).addButton(field => field.setButtonText(t('settings.followTheme'))
         .onClick(async () => { if (await save({ [key]: '' })) this.update(); }));
     }
-    new Setting(appearancePane).setName(t('settings.zeroColor')).setDesc(t('settings.zeroColorHelp'))
+    new Setting(colors).setName(t('settings.zeroColor')).setDesc(t('settings.zeroColorHelp'))
       .addColorPicker(field => field.setValue(current().recordZeroColor || '#ba7832').onChange(value => saveColor({ recordZeroColor: value })))
       .addButton(field => field.setButtonText(t('settings.reset')).onClick(async () => { if (await save({ recordZeroColor: '#ba7832' })) this.update(); }));
     for (const key of Object.keys(surfaceLabels) as LightSurfaceColorKey[]) {
-      const row = new Setting(appearancePane).setName(t('settings.lightSurface', { surface: t(surfaceLabels[key]) }));
+      const row = new Setting(colors).setName(t('settings.lightSurface', { surface: t(surfaceLabels[key]) }));
       row.addColorPicker(picker => {
         picker.setValue(current().lightSurfaceColors[key])
           .onChange(value => saveColor({ lightSurfaceColors: { [key]: value } }));
@@ -1015,12 +1130,29 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .addOptions(Object.fromEntries(PLANNER_COLUMN_WIDTHS.map(width => [String(width), width ? width + ' px' : t('settings.autoFit')])))
       .setValue(String(current().plannerColumnWidth))
       .onChange(value => save({ plannerColumnWidth: normalizePlannerColumnWidth(Number(value)) })));
-    new Setting(plannerPane).setName(t('settings.plannerCapacity')).setHeading();
+    const capacities = advancedSection(plannerPane, 'settings.plannerCapacity');
+    capacities.createDiv({ cls: 'setting-item-description', text: t('settings.capacityHelp') });
     for (const key of Object.keys(weekdays) as PlannerWeekdayKey[]) {
-      new Setting(plannerPane).setName(t("settings.plannerWeekdayMinutes", { day: t(weekdays[key]) })).addSlider(field => {
+      const day = t(weekdays[key]);
+      const enabled = () => plannerCapacityDays(current().plannerCapacityByWeekday, current().plannerCapacityDays);
+      const row = new Setting(capacities).setName(t("settings.plannerWeekdayMinutes", { day }));
+      let markEnabled: () => void;
+      row.addToggle(toggle => {
+        markEnabled = () => { toggle.setValue(true); };
+        toggle.toggleEl.setAttribute('aria-label', t('settings.capacityEnabled', { day }));
+        toggle.setValue(enabled().includes(key)).onChange(async show => {
+          const days = new Set(enabled());
+          if (show) days.add(key); else days.delete(key);
+          if (!await save({ plannerCapacityDays: [...days] })) toggle.setValue(enabled().includes(key));
+        });
+      });
+      row.addSlider(field => {
         field.setLimits(0, 1440, 15).setValue(current().plannerCapacityByWeekday[key]);
+        field.sliderEl.setAttribute('aria-label', t('settings.plannerWeekdayMinutes', { day }));
         showSliderValue(field, ' min');
-        field.onChange(value => save({ plannerCapacityByWeekday: { [key]: value } }));
+        field.onChange(async value => {
+          if (await save({ plannerCapacityByWeekday: { [key]: value } })) markEnabled();
+        });
       });
     }
     new Setting(projectPane).setName(t('settings.projectLayout')).setHeading();
@@ -1041,11 +1173,12 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       .addOptions({ 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' })
       .setValue(String(current().projectGridDensity))
       .onChange(value => save({ projectGridDensity: Number(value) as Settings['projectGridDensity'] })));
-    const paletteHeader = new Setting(calendarPane).setName(t('settings.calendarItems')).setHeading()
+    const calendarColors = advancedSection(calendarPane, 'settings.calendarItems');
+    const paletteHeader = new Setting(calendarColors).setName(t('settings.calendarItems')).setHeading()
       .setDesc(t('settings.calendarItemsHelp'));
     paletteHeader.controlEl.createSpan({ text: t('settings.color') });
     for (const key of ['keyEvent', 'projectDeadline', 'normal', 'important', 'routine', 'reviewProject', 'reviewCompleted', 'reviewUnfinished'] as const) {
-      const row = new Setting(calendarPane).setName(t(calendarLabels[key]));
+      const row = new Setting(calendarColors).setName(t(calendarLabels[key]));
       row.controlEl.addClass("sws-calendar-color-control");
       row.addColorPicker(field => {
         field.setValue(current().calendarColors[key]).onChange(value => save({ calendarColors: { [key]: value } }));
@@ -1054,7 +1187,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         input?.setAttribute('aria-label', t("settings.calendarColor", { label: t(calendarLabels[key]) }));
       });
     }
-    new Setting(calendarPane).setName(t('settings.resetCalendarColors')).addButton(field => field.setButtonText(t('settings.reset')).onClick(async () => {
+    new Setting(calendarColors).setName(t('settings.resetCalendarColors')).addButton(field => field.setButtonText(t('settings.reset')).onClick(async () => {
       if (await save({ calendarColors: { ...DEFAULT_CALENDAR_COLORS } })) this.update();
     }));
     this.reminder = mountTodoReminderSettings(panes.get('mail')!);

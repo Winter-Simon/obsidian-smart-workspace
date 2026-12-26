@@ -1,3 +1,4 @@
+import { createDetachedEl } from '../ui/create-detached-el';
 import { Notice, setIcon, type App, type HoverParent } from 'obsidian';
 import { type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
@@ -12,7 +13,7 @@ class FileWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement { return this.element(view.dom.ownerDocument); }
   element(doc: Document): HTMLElement {
     const { link, label, path, embed } = this.target;
-    const node = doc.createElement('a');
+    const node = createDetachedEl(doc, 'a');
     node.className = 'sws-description-link';
     node.dataset.href = link;
     node.setAttribute('role', 'link');
@@ -50,7 +51,7 @@ function parseLine(text: string) {
   if (/[*`~=]/.test(text)) {
     let i = 0;
     for (const m of text.matchAll(/(`)([^`\n]+)`|(\*\*|~~|==|\*)([^\n*~=]+?)\3/g)) {
-      const start = m.index!, end = start + m[0].length;
+      const start = m.index, end = start + m[0].length;
       while (i < links.length && links[i].to <= start) i++;
       if (links[i] && links[i].from < end) continue;
       const mark = m[1] || m[3];
@@ -69,8 +70,8 @@ export function previewText(root: HTMLElement, text: string, app: App, hover: Ho
   root.empty();
   root.toggleClass('is-empty', !text);
   if (!text) { root.textContent = t('tasks.addDescription'); return; }
-  if (!/[\n*>#`~=\[]/.test(text)) { root.textContent = text; return; }
-  const fragment = root.ownerDocument.createDocumentFragment();
+  if (!/[\n*>#`~=[]/.test(text)) { root.textContent = text; return; }
+  const fragment = root.ownerDocument.defaultView?.createFragment() ?? createFragment();
   for (const line of text.split('\n')) {
     const { prefix, lineClass, tokens } = parseLine(line);
     const row = fragment.createDiv({ cls: 'sws-md-row' });

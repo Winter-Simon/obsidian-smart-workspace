@@ -6,7 +6,7 @@ import type { Todo } from '../todo/model';
 export type TodoCompletionDecision = 'complete' | 'manual-choice' | 'focus-pending' | 'focus-error';
 
 export type TodoActualTimeProjection =
-  | { kind: 'focus'; minutes: number; sessionCount: number }
+  | { kind: 'focus'; seconds: number; sessionCount: number }
   | { kind: 'manual'; minutes: number }
   | { kind: 'unrecorded' }
   | { kind: 'loading' }
@@ -37,7 +37,7 @@ export function quantityCompletionDecision(todo: Todo, targetId: string, current
 export function actualTimeProjection(todo: Todo, focus: ConfirmedTodoFocusState): TodoActualTimeProjection {
   if (focus.status === 'loading') return { kind: 'loading' };
   if (focus.status === 'error') return { kind: 'error', message: focus.message };
-  if (focus.seconds > 0) return { kind: 'focus', minutes: Math.round(focus.seconds / 60), sessionCount: focus.sessionCount };
+  if (focus.seconds > 0) return { kind: 'focus', seconds: focus.seconds, sessionCount: focus.sessionCount };
   if (todo.manualActualMinutes !== undefined) return { kind: 'manual', minutes: todo.manualActualMinutes };
   return { kind: 'unrecorded' };
 }

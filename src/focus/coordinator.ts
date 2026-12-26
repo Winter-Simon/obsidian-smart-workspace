@@ -23,7 +23,10 @@ import type { FocusTargetGroups } from "./launch-model";
 import { destroyOrphanedFocusWindows, FocusDesktopFloat } from "./desktop-float";
 import { bindFocusScreenPowerEvents } from "./screen-power";
 import { dueStopwatchReminder, type StopwatchReminderKind } from "./time-trace";
-import { DiaryFocusJournal } from "./journal";
+import { DiaryFocusJournal, renderFocusJournalEntry } from "./journal";
+import { automaticJournal, journalRule, noteWithReflection } from "./journal-rule";
+import { DiaryPrompt } from "../notes/diary-prompt";
+import type { RememberDiary } from "../notes/diary-write";
 import { FocusStore } from "./store";
 import { assertLegacyTodoWriteAllowed, legacyDailyTodoFenceEnabled } from "../data/daily-todo-fence";
 import { FocusRewardStore, type FocusRewardLedgerEntry } from "./rewards";
@@ -41,6 +44,7 @@ export interface FocusCoordinatorHost {
   /** True only for the test-only host that must not read legacy project facts. */
   focusBridgeOnly?: boolean;
   settings(): SmartHomepageSettings;
+  rememberDiary?: RememberDiary;
   saveSettings(): Promise<void>;
   addStatusBarItem(): HTMLElement;
   registerInterval(id: number): void;
@@ -267,17 +271,15 @@ export class FocusCoordinator {
     this.createDesktopFloat();
     void this.desktopFloat?.prepare();
     await this.store.prepare();
-    const storedActive = await this.store.active();
+    // Existing notes stay untouched. Only an approved, unfinished projection is recoverable.
     if (this.disposed) return;
-    try {
-      await this.journal.migrateLegacy([...(await this.store.history(true)), ...(storedActive ? [storedActive.session] : [])]);
-    } catch (error) {
-      console.error("[Smart WorkSpace] Focus journal repair pending", error);
-      new Notice(t('focus.journalCleanup'));
-    }
-
+    // The vault adapter may already see an existing note before the workspace
+    // can return its TFile. Defer the single recovery scan until both agree.
+    const workspace = this.host.app.workspace;
+    await this.controller.initialize({ deferJournal: true });
     if (this.disposed) return;
-    await this.controller.initialize();
+    if (workspace.layoutReady) await this.restoreJournal();
+    else workspace.onLayoutReady(() => { if (!this.disposed) void this.restoreJournal(); });
     if (this.disposed) return;
     this.queueRewardSync();
 
@@ -584,7 +586,17 @@ export class FocusCoordinator {
   }
 
   private async showSettlement(session: FocusSession): Promise<void> {
+    const settings = this.host.settings();
+    const rule = journalRule(settings);
+    const prompt = this.host.rememberDiary && rule.when !== 'never' ? new DiaryPrompt(
+      this.host.app, () => this.host.settings(), 'focus', new Date(session.startedAt),
+      reflection => renderFocusJournalEntry({ ...session, note: noteWithReflection(session.note, reflection) },
+        undefined, journalRule(this.host.settings())),
+      this.host.rememberDiary) : undefined;
+    const diary = await prompt?.offer(automaticJournal(session, rule));
+    if (this.disposed) return;
     const view = {
+      diary,
       key: `ended:${session.id}`,
       kind: "ended" as const, round: completedFocusRounds(session), subject: session.subject,
       context: "", source: session.source,
@@ -594,8 +606,16 @@ export class FocusCoordinator {
     };
     const existing = this.checkpointModal;
     const settle = async (settlement: NativeCheckpointSettlement) => {
-      const updated = await this.controller.appendReflection(session.id, settlement.done);
-      const saved = updated ?? session;
+      const saved = await this.controller.appendReflection(session, settlement.done);
+      if (!saved) throw new Error(t('diary.ineligible'));
+      if (settlement.diaryToken && prompt && !saved.journal.written) {
+        const request = saved.journal.request ?? await prompt.confirm(settlement.diaryToken, settlement.done);
+        try { await this.controller.requestJournal(saved, request); }
+        catch {
+          this.showJournalRetry();
+          throw new Error(t('diary.pending'));
+        }
+      }
       if (session.source.owner !== "workspace-v1" && (settlement.nextStep.trim() || settlement.completeTodo))
         await this.host.settleFocus?.(saved, settlement);
       if (this.checkpointWindow.hasPending()) {
@@ -605,7 +625,7 @@ export class FocusCoordinator {
     };
     if (await this.checkpointWindow.open(view, async (_action, _note, settlement) => {
       if (settlement) await settle(settlement);
-    })) {
+    }, prompt)) {
       const surface = this.checkpointWindow;
       try {
         const history = await this.store.history();
@@ -620,9 +640,9 @@ export class FocusCoordinator {
       }
       return;
     }
-    if (existing) existing.setFinal(view);
+    if (existing) existing.setFinal(view, settle, prompt);
     else {
-      const modal = new FocusCheckpointModal(this.host.app, view, async () => {}, () => { if (this.checkpointModal === modal) this.checkpointModal = null; }, settle);
+      const modal = new FocusCheckpointModal(this.host.app, view, async () => {}, () => { if (this.checkpointModal === modal) this.checkpointModal = null; }, settle, prompt);
       this.checkpointModal = modal;
       bringObsidianToFront();
       modal.open();
@@ -631,11 +651,36 @@ export class FocusCoordinator {
     try {
       const history = await this.store.history();
       if (this.disposed || this.checkpointModal !== surface) return;
-      const saved = history.find(item => item.id === session.id) ?? session;
-      surface?.setFinal({ ...view, journalPending: !saved.journal.endLogged });
       const summary = buildFocusStatisticsSummary(history, formatDate(new Date()));
       surface?.updateTotals(summary.today.effectiveSeconds, summary.week.effectiveSeconds, null, summary.today.pomodoroRounds);
     } catch { surface?.totalsUnavailable(); }
+  }
+
+  private async restoreJournal(): Promise<void> {
+    try {
+      await this.controller.retryJournal();
+      if (this.disposed) return;
+      const { uncertain, pending } = this.controller.journalStatus;
+      if (uncertain) new Notice(t('diary.uncertain', { count: uncertain }), 9000);
+      if (pending) this.showJournalRetry();
+    } catch {
+      if (!this.disposed) this.showJournalRetry();
+    }
+  }
+
+  private showJournalRetry(): void {
+    const fragment = createFragment();
+    fragment.append(t('diary.pending') + ' ');
+    const retry = fragment.createEl('button', { text: t('notes.retry') });
+    const notice = new Notice(fragment, 12000);
+    retry.onclick = async () => {
+      retry.disabled = true;
+      try {
+        await this.controller.retryJournal();
+        new Notice(t(this.controller.journalStatus.pending ? 'diary.pending' : 'diary.synced'));
+      } catch { new Notice(t('diary.pending')); }
+      finally { notice.hide(); }
+    };
   }
 
   async setRewardsEnabled(enabled: boolean): Promise<void> {
@@ -817,28 +862,23 @@ export class FocusCoordinator {
         autoBreak: Boolean(active.phase),
         ...this.checkpointTypography()
       } satisfies NativeCheckpointView;
-      const action = async (choice: "break" | "continue" | "end", note: string, settlement?: NativeCheckpointSettlement) => {
+      const action = async (choice: "break" | "continue" | "end", note: string) => {
         this.settling = choice === "end";
         try {
           const patch = choice === "end" && active.session.source.owner !== "workspace-v1" ? await this.host.resolveEndSourcePatch() : {};
-          const settlementNote = note;
-          const applied = await this.controller.checkpoint(active.session.id, segment.endedAt, choice, settlementNote, patch);
+          const applied = await this.controller.checkpoint(active.session.id, segment.endedAt, choice, note, patch);
           if (!applied) throw new Error(t('focus.roundChanged'));
           this.pendingCheckpointKey = "";
           if (choice === "end") {
-            const session = (await this.store.history()).find(s => s.id === active.session.id);
-            if (session) {
-              if (settlement) {
-                const updated = await this.controller.appendReflection(session.id, settlement.done);
-                if (settlement.nextStep.trim()) await this.controller.appendCompletedOutcome(session.id, "", settlement.nextStep);
-                if (session.source.owner !== "workspace-v1" && (settlement.nextStep.trim() || settlement.completeTodo))
-                  await this.host.settleFocus?.(updated ?? session, settlement);
-                this.checkpointWindow.clear();
-                this.checkpointModal?.close();
-              } else await this.showSettlement(session);
-            }
+            const session = await this.store.readSession(active.session);
+            if (session?.status === 'completed') await this.showSettlement(session);
+            else { this.checkpointWindow.clear(); this.checkpointModal?.close(); }
             this.host.trace({ event: "focus-finish", surface: "focus", category: "execution", action: active.session.plan.mode, target: active.session.source.kind, result: "success" });
-          } else { this.checkpointWindow.clear(); this.checkpointModal?.close(); await this.desktopFloat?.show(); }
+          } else {
+            this.checkpointWindow.clear();
+            this.checkpointModal?.close();
+            await this.desktopFloat?.show();
+          }
         } finally { this.settling = false; }
       };
       if (await this.checkpointWindow.open(view, action)) {
@@ -855,28 +895,8 @@ export class FocusCoordinator {
       this.globalCheckpointAvailable = false;
       this.checkpointModal?.close();
       bringObsidianToFront();
-      const modal = new FocusCheckpointModal(this.host.app, view, async (choice, note) => {
-        this.settling = choice === "end";
-        try {
-          const patch = choice === "end" && active.session.source.owner !== "workspace-v1" ? await this.host.resolveEndSourcePatch() : {};
-          const applied = await this.controller.checkpoint(active.session.id, segment.endedAt, choice, note, patch);
-          if (!applied) throw new Error(t('focus.roundChanged'));
-          this.pendingCheckpointKey = "";
-          if (choice === "end") {
-            const session = (await this.store.history()).find(s => s.id === active.session.id);
-            if (session) await this.showSettlement(session);
-            this.host.trace({ event: "focus-finish", surface: "focus", category: "execution", action: active.session.plan.mode, target: active.session.source.kind, result: "success" });
-          } else await this.desktopFloat?.show();
-        } finally { this.settling = false; }
-      }, () => { if (this.checkpointModal === modal) this.checkpointModal = null; }, async (settlement) => {
-        const session = (await this.store.history()).find(item => item.id === active.session.id);
-        if (session) {
-          const updated = await this.controller.appendReflection(session.id, settlement.done);
-          if (settlement.nextStep.trim()) await this.controller.appendCompletedOutcome(session.id, "", settlement.nextStep);
-          if (session.source.owner !== "workspace-v1" && (settlement.nextStep.trim() || settlement.completeTodo))
-            await this.host.settleFocus?.(updated ?? session, settlement);
-        }
-      });
+      const modal = new FocusCheckpointModal(this.host.app, view, action,
+        () => { if (this.checkpointModal === modal) this.checkpointModal = null; });
       this.checkpointModal = modal;
       surface = modal;
       modal.open();

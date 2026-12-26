@@ -34,7 +34,7 @@ export const FOCUS_HOST_SETTING_KEYS = [
   'globalFlashnoteShortcutEnabled', 'globalFlashnoteShortcut', 'globalFocusShortcutEnabled', 'globalFocusShortcut',
   'focusDefaultMode', 'focusClassicMinutes', 'focusPomodoroMinutes', 'focusShortBreakMinutes',
   'focusLongBreakMinutes', 'focusLongBreakEvery', 'focusAutoStartBreak', 'focusAutoStartNext',
-  'focusStopwatchStandMinutes', 'focusStopwatchRestMinutes', 'focusStopwatchReferenceMinutes', 'focusJournalMode',
+  'focusStopwatchStandMinutes', 'focusStopwatchRestMinutes', 'focusStopwatchReferenceMinutes', 'focusJournalMode', 'focusJournalRule',
   'smartFocusEnabled', 'smartFocusAllowedApps', 'smartFocusAllowedSites', 'smartFocusGraceMs',
   'smartFocusDeniedApps', 'smartFocusDeniedSites',
   'smartFocusCatalog',

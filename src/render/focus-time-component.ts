@@ -61,8 +61,9 @@ export function mountInspectorFocusTime(host: HTMLElement) {
     estimate,
     update(projection: TodoActualTimeProjection, sessions: readonly FocusSession[] | null, now: Date) {
       const hasTime = projection.kind === 'focus' || projection.kind === 'manual';
-      const text = hasTime ? formatFocusDuration(projection.minutes * 60)
-        : projection.kind === 'loading' ? t('taskFocus.loading') : projection.kind === 'error' ? t('taskFocus.unavailable') : '0m';
+      const text = projection.kind === 'focus' ? formatFocusDuration(projection.seconds)
+        : projection.kind === 'manual' ? formatFocusDuration(projection.minutes * 60)
+        : projection.kind === 'loading' ? t('taskFocus.loading') : projection.kind === 'error' ? t('taskFocus.unavailable') : formatFocusDuration(0);
       const data = projection.kind === 'focus' && sessions ? taskFocusTimeline(sessions, now) : null;
       const next = JSON.stringify([text, projection, data]);
       if (next === signature) return;
@@ -71,9 +72,8 @@ export function mountInspectorFocusTime(host: HTMLElement) {
       compactAmount.textContent = projection.kind === 'manual' ? `${text} ${t('taskFocus.manual')}` : text;
       amount.replaceChildren();
       if (hasTime || projection.kind === 'unrecorded') {
-        for (const [, number, unit] of text.matchAll(/(\d+)([hm])/g)) {
-          make('span', amount, 'sws-focus-time-number', number);
-          make('span', amount, 'sws-focus-time-unit', unit);
+        for (const token of text.split(/(\d+)/).filter(Boolean)) {
+          make('span', amount, /^\d+$/.test(token) ? 'sws-focus-time-number' : 'sws-focus-time-unit', token);
         }
       } else amount.textContent = text;
       if (projection.kind === 'manual') make('span', amount, 'sws-focus-time-unit', t('taskFocus.manual'));

@@ -1,5 +1,6 @@
 import { t } from "../i18n/messages";
 import {
+  completionScale,
   computeDeskTrendScale,
   computeNiceMetricScale,
   formatMetricTick,
@@ -27,7 +28,7 @@ export function drawDeskChart(
   unit: string,
   target: number | null,
   records?: DeskChartRecords,
-  selection?: { date: string; onSelect(date: string): void; initialSize?: DeskChartSize },
+  selection?: { integerCounts?: boolean; date: string; onSelect(date: string): void; initialSize?: DeskChartSize },
 ) {
   const lookup = new Map(series.map((p) => [p.periodKey, p]));
   const days = Array.from(
@@ -45,7 +46,7 @@ export function drawDeskChart(
   // but skip the value scale. An observed zero still gets a visible marker.
   const scale = !values.length ? null : records
     ? computeNiceMetricScale([...values, 0, ...(values.every(v => v === 0) ? [1] : [])], { kind: 'none' }, 4, true)
-    : computeDeskTrendScale(values, target);
+    : selection?.integerCounts ? completionScale(values) : computeDeskTrendScale(values, target);
   const ticks = scale?.ticks.map(value => {
     const plain = formatMetricTick(value, scale.precision);
     return { value, text: plain.length <= 7 ? plain : Number(value.toPrecision(3)).toExponential() };

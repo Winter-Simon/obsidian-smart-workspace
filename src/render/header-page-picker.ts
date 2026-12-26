@@ -26,6 +26,26 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   const tools = group.createDiv('sws-header-tool-slot');
   tools.append(context);
   const actions = header.querySelector<HTMLElement>('.sws-header-actions')!;
+  const commands = actions.createEl('button', {
+    cls: 'sws-header-command sws-calendar-more-actions',
+    attr: { type: 'button', title: t('navigation.moreActions'), 'aria-label': t('navigation.moreActions'),
+      'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+  });
+  setIcon(commands, 'ellipsis');
+  let commandMenu: Menu | undefined;
+  commands.onclick = () => {
+    if (commandMenu) { commandMenu.hide(); return; }
+    const popup = commandMenu = new Menu();
+    for (const action of Array.from(actions.querySelectorAll<HTMLButtonElement>('button:not(.sws-calendar-more-actions)'))) {
+      const label = action.getAttribute('aria-label') || action.title || action.textContent;
+      if (!label || action.hidden) continue;
+      popup.addItem(item => item.setTitle(label).setDisabled(action.disabled).onClick(() => action.click()));
+    }
+    popup.onHide(() => { commandMenu = undefined; commands.setAttribute('aria-expanded', 'false'); });
+    const rect = commands.getBoundingClientRect();
+    commands.setAttribute('aria-expanded', 'true');
+    popup.showAtPosition({ x: rect.left, y: rect.bottom + 4 }, doc);
+  };
   const brand = header.querySelector<HTMLElement>('.smart-homepage-identity')!;
   const wordmark = brand.querySelector<HTMLElement>('.sws-app-wordmark');
   const brandTitle = brand.querySelector<HTMLElement>('.sws-app-header-title');
@@ -64,6 +84,13 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
       if (wasOpen) tools.classList.add('is-open');
       return;
     }
+    const calendar = !!context.querySelector('.sws-header-calendar-navigation');
+    const width = header.getBoundingClientRect().width / scale;
+    // On a very narrow split the full command row would clip the wordmark.
+    header.classList.toggle('sws-calendar-reduce-actions', width < (calendar ? 850 : 395));
+    header.classList.toggle('sws-calendar-reduce-views', calendar && width < 620);
+    const stacked = calendar && width < 500;
+    header.classList.toggle('sws-calendar-stack-nav', stacked);
     const gap = 6 * scale;
     const edgeGap = 4 * scale;
     setLength(group, '--sws-tools-gap', (picker.width + 2 * gap) / scale);
@@ -93,7 +120,8 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
       }
     }
 
-    const folded = context.getBoundingClientRect().width > 0 && Math.max(0, before) + after > available;
+    if (stacked) { before = 0; after = picker.width; }
+    const folded = !calendar && context.getBoundingClientRect().width > 0 && Math.max(0, before) + after > available;
     const rowBefore = folded ? 0 : Math.max(0, before);
     const rowAfter = folded ? picker.width + gap + 28 * scale : after;
     const center = picker.left - pickerShift * scale;
@@ -191,7 +219,9 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   };
   select(initial);
   return { select, dispose() {
-    menu?.hide(); closeTools(); observer.disconnect(); changes.disconnect();
+    menu?.hide(); commandMenu?.hide(); commands.remove();
+    header.classList.remove('sws-calendar-reduce-actions', 'sws-calendar-reduce-views', 'sws-calendar-stack-nav');
+    closeTools(); observer.disconnect(); changes.disconnect();
     doc.removeEventListener('pointerdown', outside); doc.removeEventListener('keydown', escape);
     header.classList.remove('sws-has-page-picker');
     context.classList.remove('sws-empty-tools', 'sws-project-heading');

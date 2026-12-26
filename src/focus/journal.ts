@@ -1,14 +1,15 @@
 import { TFile, normalizePath, type App } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
-import { appendFlashnoteParagraph, ensureDiaryForDate } from "../data/diary";
+import { applyDiaryWrite, diaryPrefixHash, prepareDiaryWrite, type DiaryEdit } from "../notes/diary-write";
+import { t } from "../i18n/messages";
 import { diaryDatePath, formatDate, formatTime } from "../utils/date";
-import { findHeadingSection } from "../utils/markdown";
 import type { FocusJournal } from "./controller";
 import type { FocusSession } from "./types";
 import { FOCUS_ROOT } from "./store";
-import { todoTimeBudgetView } from "./todo-time-budget";
+import { formatFocusDuration } from "./duration";
+import { journalRule, type FocusJournalRule } from "./journal-rule";
 import { unionFocusPauses } from "./smart-focus-clock";
-import { uiLanguage, type UiLanguage } from "../i18n/language";
+import { uiLanguage } from "../i18n/language";
 
 type Kind = "start" | "end";
 interface Projection {
@@ -16,9 +17,9 @@ interface Projection {
   renderedLine: string;
   writtenAt: number;
   removed?: boolean;
-  pending?: { before: string; after: string };
+  pending?: { before: string; after: string; create?: boolean };
   removal?: { before: string; after: string };
-  paragraph?: { leadingBlank: boolean; trailingBlank: boolean };
+  paragraph?: DiaryEdit["paragraph"];
 }
 interface RecordData { schemaVersion: 1; start?: Projection; end?: Projection; }
 interface Migration {
@@ -34,12 +35,12 @@ const journalCopy = {
   "zh-CN": {
     focus: "专注", rest: "休息", paused: "暂停", interrupted: "专注中断", unknown: "追踪状态未知",
     outside: "离开允许范围", total: "累计有效专注", interruptions: "中断",
-    note: "备注", overtime: "待办累计超时", minute: "分钟", second: "秒",
+    note: "心得", rounds: "轮次",
   },
   en: {
     focus: "Focus", rest: "Break", paused: "Paused", interrupted: "Focus interrupted", unknown: "Tracking status unknown",
     outside: "Outside allowed sites", total: "Total active focus", interruptions: "Interruptions",
-    note: "Note", overtime: "Task overtime", minute: "min", second: "s",
+    note: "Reflection", rounds: "Rounds",
   },
 } as const;
 
@@ -47,77 +48,60 @@ function journalText(value: string): string {
   return value.replace(/<!--[\s\S]*?-->/g, "").replace(/[\r\n]+/g, " ").trim();
 }
 
-function journalDuration(seconds: number, language: UiLanguage): string {
-  const { minute, second } = journalCopy[language];
-  const whole = Math.max(0, Math.round(seconds));
-  const minutes = Math.floor(whole / 60);
-  const remainder = whole % 60;
-  return [minutes ? `${minutes} ${minute}` : "", remainder ? `${remainder} ${second}` : ""].filter(Boolean).join(" ") || `0 ${second}`;
+function stamp(at: number, start: number): string {
+  const date = formatDate(new Date(at));
+  return (date === formatDate(new Date(start)) ? "" : date + " ") + formatTime(new Date(at));
 }
 
 export function renderFocusJournalLine(session: FocusSession, language = uiLanguage()): string {
-  const copy = journalCopy[language];
-  const subject = journalText(session.subject);
-  const note = journalText(session.note);
   const when = formatTime(new Date(session.startedAt));
-  const minutes = `${Math.max(1, Math.round(session.effectiveFocusSeconds / 60))} ${copy.minute}`;
-  const budget = todoTimeBudgetView(session, session.effectiveFocusSeconds);
-  const overtimeSeconds = Math.round(budget?.overtimeSeconds ?? 0);
-  const overtime = overtimeSeconds ? ` · ${copy.overtime} ${journalDuration(overtimeSeconds, language)}` : "";
-  return `**${when}** ${copy.focus} · ${subject} · ${minutes}${overtime}${note ? ` · ${note}` : ""}`;
+  return "**" + when + "** " + journalText(session.subject) + " · " + journalCopy[language].focus +
+    " " + formatFocusDuration(session.effectiveFocusSeconds, language);
 }
 
-/** New sessions snapshot the mode; historical entries retain their original format. */
-export function renderFocusJournalEntry(session: FocusSession, language = uiLanguage()): string {
-  if (session.journalMode === "off") return "";
+/** Each round uses its net duration. Never split a round into visible fragments at hidden interruptions. */
+export function renderFocusJournalEntry(session: FocusSession, language = uiLanguage(), selected?: FocusJournalRule): string {
+  if (!selected && session.journalMode === "off") return "";
+  const rule = selected ?? journalRule({ focusJournalMode: session.journalMode });
+  if (rule.when === "never") return "";
   const copy = journalCopy[language];
-  const summary = renderFocusJournalLine(session, language);
+  const duration = (seconds: number) => formatFocusDuration(seconds, language);
   const interruptions = (session.interruptions ?? []).filter(p => p.end > p.start);
-  const detailed = session.journalMode === "detailed";
-  if (session.journalMode === undefined || (!interruptions.length && !detailed)) return summary;
-  const duration = (seconds: number) => journalDuration(seconds, language);
-  const total = interruptions.reduce((n, p) => n + (p.end - p.start) / 1000, 0);
-  if (session.journalMode === "simple") return total ? `${summary} · ${copy.interruptions} ${duration(total)}` : summary;
-
-  const subject = journalText(session.subject);
-  const date = formatDate(new Date(session.startedAt));
+  const end = session.endedAt ?? session.startedAt;
+  const total = unionFocusPauses(interruptions, session.startedAt, end)
+    .reduce((sum, p) => sum + p.end - p.start, 0) / 1000;
+  const rounds = session.segments.filter(p => p.kind === "focus" && p.actualSeconds > 0);
+  const extras: string[] = [];
   const lines: { at: number; line: string }[] = [];
-  const add = (at: number, end: number, label: string, detail = "") => {
-    if (end <= at) return;
-    const day = formatDate(new Date(at));
-    const stamp = (day === date ? "" : day + " ") + formatTime(new Date(at));
-    lines.push({ at, line: `**${stamp}** ${label} · ${subject} · ${duration((end - at) / 1000)}${detail}` });
+  if (rule.includeRounds && rounds.length) extras.push(copy.rounds + " " + rounds.length);
+  if (rule.interruptions === "total" && total) extras.push(copy.interruptions + " " + duration(total));
+  if (rule.includePauses) {
+    const manual = session.segments.reduce((sum, segment) => sum +
+      unionFocusPauses(segment.pauses, segment.startedAt, segment.endedAt).reduce((length, p) =>
+        length + p.end - p.start - unionFocusPauses(interruptions, p.start, p.end)
+          .reduce((n, hold) => n + hold.end - hold.start, 0), 0), 0) / 1000;
+    if (manual > 0) extras.push(copy.paused + " " + duration(manual));
+  }
+  if (rule.includeBreaks && session.breakSeconds > 0 && rule.format !== "detailed")
+    extras.push(copy.rest + " " + duration(session.breakSeconds));
+  const note = journalText(session.note).replace(/^(?:心得：|Reflection: )/, "");
+  if (rule.includeNote && note) extras.push(copy.note + (language === "en" ? ": " : "：") + note);
+  const add = (at: number, label: string, seconds: number) => {
+    lines.push({ at, line: stamp(at, session.startedAt) + " " + label + " " + duration(seconds) });
   };
-  for (const segment of session.segments) {
-    if (segment.kind !== "focus" && !detailed) continue;
-    const label = segment.kind === "focus" ? copy.focus : copy.rest;
-    let cursor = segment.startedAt;
-    for (const pause of unionFocusPauses(segment.pauses, segment.startedAt, segment.endedAt)) {
-      add(cursor, Math.min(segment.endedAt, pause.start), label);
-      cursor = Math.max(cursor, pause.end);
-      if (detailed) {
-        let manual = pause.start;
-        for (const hold of unionFocusPauses(interruptions, pause.start, pause.end)) {
-          add(manual, hold.start, copy.paused);
-          manual = Math.max(manual, hold.end);
-        }
-        add(manual, pause.end, copy.paused);
-      }
-    }
-    add(cursor, segment.endedAt, label);
+  if (rule.format !== "simple" && rounds.length > 1)
+    for (const round of rounds) add(round.startedAt, copy.focus, round.actualSeconds);
+  if (rule.format === "detailed" && rule.includeBreaks)
+    for (const part of session.segments) if (part.kind !== "focus" && part.actualSeconds > 0)
+      add(part.startedAt, copy.rest, part.actualSeconds);
+  if (rule.interruptions === "each") for (const hold of interruptions) {
+    const label = hold.reason === "unknown" ? copy.unknown : copy.interrupted + " · " + copy.outside;
+    add(hold.start, label, (hold.end - hold.start) / 1000);
   }
-  for (const pause of interruptions) {
-    const label = pause.reason === "unknown" ? copy.unknown : copy.interrupted;
-    add(pause.start, pause.end, label, detailed && pause.reason === "disallowed" ? ` · ${copy.outside}` : "");
-  }
-  const ordered = lines.sort((a, b) => a.at - b.at).map(x => x.line);
-  if (!ordered.length) return summary;
-  if (detailed) ordered.push(`${copy.total} · ${duration(session.effectiveFocusSeconds)} · ${copy.interruptions} ${duration(total)}`);
-  const note = journalText(session.note);
-  if (note) ordered.push(`${copy.note} · ${note}`);
-  const overtime = todoTimeBudgetView(session, session.effectiveFocusSeconds)?.overtimeSeconds;
-  if (overtime) ordered.push(`${copy.overtime} · ${duration(overtime)}`);
-  return ordered.join("  \n");
+  const summary = renderFocusJournalLine(session, language);
+  const ordered = lines.sort((a, b) => a.at - b.at).map(item => item.line);
+  return rule.format === "simple" ? [summary, ...extras, ...ordered].join(" · ")
+    : [[summary, ...extras].join(" · "), ...ordered].join("  \n");
 }
 
 /** Durable projection identity; no session IDs are written into user Markdown. */
@@ -137,7 +121,9 @@ export class DiaryFocusJournal implements FocusJournal {
     for (const dir of [".smart-workspace", FOCUS_ROOT, ROOT, `${ROOT}/legacy-backups`]) {
       if (!await adapter.exists(dir)) await adapter.mkdir(dir);
     }
-    await adapter.write(path, JSON.stringify(data, null, 2));
+    const bytes = JSON.stringify(data, null, 2);
+    await adapter.write(path, bytes);
+    if (await adapter.read(path) !== bytes) throw new Error(t("diary.unverified"));
   }
   private async record(id: string): Promise<RecordData> {
     const data = await this.read<RecordData>(this.recordPath(id));
@@ -164,7 +150,7 @@ export class DiaryFocusJournal implements FocusJournal {
       return;
     }
     const before = await this.app.vault.read(file);
-    if (projection.pending && before === projection.pending.before) {
+    if (projection.pending && before !== projection.pending.after) {
       projection.removed = true; delete projection.pending;
       await this.write(this.recordPath(id), record);
       return;
@@ -173,7 +159,11 @@ export class DiaryFocusJournal implements FocusJournal {
     const expected = projection.renderedLine.split(/\r?\n/);
     const matches = parts.flatMap((_,i)=>expected.every((line,j)=>parts[i+j]?.replace(/\r?\n$/, "")===line)?[i]:[]);
     if(matches.length!==1)return;
-    const index=matches[0];
+    const index = matches[0];
+    // A user may have edited the original and left a verbatim copy elsewhere.
+    // A unique text match alone can no longer identify the paragraph we own.
+    const expectedPrefix = projection.paragraph?.prefixHash;
+    if (expectedPrefix && diaryPrefixHash(parts.slice(0, index).join("")) !== expectedPrefix) return;
     parts.splice(index, expected.length);
     // Only remove paragraph separators created by this projection. Legacy lines
     // have no separator ownership and retain their existing cleanup behavior.
@@ -186,56 +176,36 @@ export class DiaryFocusJournal implements FocusJournal {
     await this.write(this.recordPath(id), record);
   }
 
+  async hasLegacyProjection(id: string): Promise<boolean> {
+    const previous = (await this.record(id)).end;
+    return !!previous?.filePath && !!previous.renderedLine && !previous.removed && !previous.removal;
+  }
+
   async project(session: FocusSession): Promise<FocusSession["journal"]> {
-    const journal = { ...session.journal };
-    // Starting Focus is no longer a visible diary event. The flag remains only
-    // for backward-compatible durable retry semantics.
-    journal.startLogged = true;
-    if (session.endedAt === null) { delete journal.cleanupPending; return journal; }
-
+    const request = session.journal.request;
+    if (session.status !== "completed" || session.endedAt === null || session.effectiveFocusSeconds < 60)
+      throw new Error(t("diary.ineligible"));
     const record = await this.record(session.id);
-    // Upgrade path for a Focus that began on <=0.21.2.
-    if (record.start && !record.start.removed) await this.removeProjection(session.id, record, "start");
-
-    if (session.journalMode === "off") { journal.endLogged = true; delete journal.cleanupPending; return journal; }
-    const language = uiLanguage();
-    const renderedLine = renderFocusJournalEntry(session, language);
     let projection = record.end;
-    // A retry after a language change must reuse the original Markdown and its write snapshot.
-    const existingFormats = [renderedLine, renderFocusJournalEntry(session, language === "en" ? "zh-CN" : "en")];
-    if (projection && !existingFormats.some(line => projection?.renderedLine === line ||
-        projection?.renderedLine === line.replace(/^\*\*(\d{1,2}:\d{2})\*\*/, "$1"))) {
-      await this.removeProjection(session.id, record, "end");
-      delete record.end;
-      await this.write(this.recordPath(session.id), record);
-      projection = undefined;
-    }
+    if (projection?.removed || projection?.removal) throw new Error(t("diary.changed"));
     if (!projection) {
-      const time = session.startedAt;
-      const existing = this.app.vault.getAbstractFileByPath(this.diaryPath(time));
-      const file = existing instanceof TFile ? existing : await ensureDiaryForDate(this.app, this.settings, formatDate(new Date(time)));
-      const before = await this.app.vault.read(file);
-      const heading = this.settings.flashnoteHeadings[0] ?? "# 3 浮记";
-      const section = findHeadingSection(before, heading);
-      const leadingBlank = !section || Boolean(before.split(/\r?\n/)[section.endLine - 1]?.trim());
-      let after = appendFlashnoteParagraph(before, heading, renderedLine);
-      if (before.includes("\r\n")) after = after.replace(/\r?\n/g, "\r\n");
+      if (!request || request.date !== formatDate(new Date(session.startedAt))) throw new Error(t("diary.unconfirmed"));
+      const edit = await prepareDiaryWrite(this.app, this.settings, request);
       projection = record.end = {
-        filePath: file.path, renderedLine, writtenAt: time,
-        paragraph: { leadingBlank, trailingBlank: Boolean(section) }, pending: { before, after }
+        filePath: edit.filePath, renderedLine: request.entry, writtenAt: session.startedAt,
+        paragraph: edit.paragraph, pending: { before: edit.before, after: edit.after, create: edit.create }
       };
+      // Store the exact diff before creating anything in the user's note tree.
       await this.write(this.recordPath(session.id), record);
+    } else if (request && (projection.filePath !== request.path || projection.renderedLine !== request.entry)) {
+      throw new Error(t("diary.changed"));
     }
     if (projection.pending) {
-      const file = this.app.vault.getAbstractFileByPath(projection.filePath);
-      if (!(file instanceof TFile)) throw new Error("专注投影目标日记不存在，未重新创建。");
-      await this.apply(file, projection.pending.before, projection.pending.after);
+      await applyDiaryWrite(this.app, { filePath: projection.filePath, ...projection.pending });
       delete projection.pending;
       await this.write(this.recordPath(session.id), record);
     }
-    journal.endLogged = true;
-    delete journal.cleanupPending;
-    return journal;
+    return { startLogged: true, endLogged: true, written: true };
   }
 
   async remove(session: FocusSession): Promise<void> {

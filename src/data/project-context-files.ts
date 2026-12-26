@@ -52,13 +52,34 @@ export async function checkTarget(app: App, path: string, existing = false): Pro
     throw Error(existing ? t('projectNotes.noteMissing', { path }) : t('projectNotes.duplicatePath', { path }));
   return absolute;
 }
-export async function createVerifiedNote(app: App, path: string, raw: string): Promise<TFile> {
+export async function createVerifiedNote(app: App, path: string, raw: string, guard?: () => void): Promise<TFile> {
   await checkTarget(app,path);
+  guard?.();
   const file = await app.vault.create(path,raw);
   if (await app.vault.read(file) !== raw) throw Error(t('projectNotes.createNotVerified', { path }));
   return file;
 }
+/** The legacy filename is only a display alias for an already linked file. */
 export function contextFilename(projectName: string): string { return projectName === '上下文' ? '上下文-续接.md' : '上下文.md'; }
+export function additionalNotePath(primary: string, requested: string): string {
+  const stem = requested.trim().replace(/\.md$/i, '').trim();
+  if (!safeSegment(stem)) throw Error(t('projectNotes.invalidName'));
+  const path = primary.slice(0, primary.lastIndexOf('/') + 1) + stem + '.md';
+  validateNotePath(path);
+  if (path.normalize().toLowerCase() === primary.normalize().toLowerCase()) throw Error(t('projectNotes.duplicatePath', { path }));
+  return path;
+}
+
+export function suggestProjectNote(primary: string, exists: (path: string) => boolean): string {
+  const stem = t('projectNotes.defaultName');
+  const directory = primary.slice(0, primary.lastIndexOf('/') + 1);
+  for (let index = 1; ; index++) {
+    const name = index === 1 ? stem : stem + ' ' + index;
+    const path = directory + name + '.md';
+    if (path.toLowerCase() !== primary.toLowerCase() && !exists(path)) return name;
+  }
+}
+
 export function contextMarkdown(id: string): string {
   if (!/^[\w.-]{1,200}$/.test(id)) throw Error(t('projectNotes.invalidProjectId'));
   return '---\n' + CONTEXT_KEY + ': "' + id + '"\n---\n\n';
@@ -79,7 +100,12 @@ export function contextExcerpt(prefix: string): string {
     if (!header) return '';
     prefix = prefix.slice(header[0].length);
   }
-  return prefix.split(/\r?\n/).map(line=>line.trim().replace(/^#{1,6}\s+/, '')).filter(Boolean).slice(0,2).join('\n').slice(0,160);
+  return prefix.split(/\r?\n/).map(line => line.trim())
+    .filter(line => !/^#{1,6}\s+(上下文|项目正文|项目笔记|笔记|Project notes?|Context|Note)$/i.test(line))
+    .map(line => line.replace(/^#{1,6}\s+/, '')).filter(Boolean).slice(0,2).join('\n').slice(0,160);
+}
+export function projectNotesCollapsed(explicit: boolean | undefined, hasMaterial: boolean): boolean {
+  return explicit ?? !hasMaterial;
 }
 export function contextHeader(raw: string): boolean {
   if (!/^---\r?\n/.test(raw)) return false;

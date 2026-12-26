@@ -1,3 +1,6 @@
+import { formatFocusDuration } from "./duration";
+import type { DiaryInput, DiaryOffer, DiaryPrompt } from "../notes/diary-prompt";
+import { mountDiaryPicker } from "../notes/diary-picker";
 import { uiLanguage, type UiLanguage } from "../i18n/language";
 import type { BrowserWindow } from "electron";
 import { rendererCommands, isRendererRecord, resolveDesktopRuntime, type DesktopRuntime } from "../utils/desktop-runtime";
@@ -22,6 +25,7 @@ export interface NativeCheckpointView {
   todayRounds?: number;
   note?: string;
   journalPending?: boolean;
+  diary?: DiaryOffer;
   /** Read-only derived Focus contribution; no duplicate metric record written. */
   metricReceipt?: string;
   persistenceFeedback?: string;
@@ -33,6 +37,7 @@ export interface NativeCheckpointView {
 }
 
 export interface NativeCheckpointSettlement {
+  diaryToken?: string;
   done: string;
   nextStep: string;
   completeTodo: boolean;
@@ -96,9 +101,11 @@ export function focusCheckpointHtml(language: UiLanguage = "zh-CN"): string {
 .actions .primary{box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 17%,transparent)}
 .actions .quiet{color:var(--muted)}
 </style><style>
-body.kind-ended .top{display:none}
+body.kind-ended .top{position:absolute;top:9px;right:12px;z-index:1;-webkit-app-region:no-drag}
+body.kind-ended .top .eyebrow{display:none}
+body.kind-ended .hero{padding-right:32px!important;-webkit-app-region:drag}
 body.kind-ended .shell{padding:15px 20px 13px}
-body.kind-ended .content{overflow:hidden;scrollbar-width:none;-webkit-app-region:drag;cursor:move}body.kind-ended .field textarea{-webkit-app-region:no-drag;cursor:text}
+body.kind-ended .content{overflow:auto;-webkit-app-region:no-drag}body.kind-ended .field textarea{-webkit-app-region:no-drag;cursor:text}
 body.kind-ended .hero{display:block;margin:0;padding:0;border:0;background:transparent}
 body.kind-ended .hero h1{margin:0 0 3px;font-size:18px}
 body.kind-ended .glyph,body.kind-ended .track,body.kind-ended .identity,body.kind-ended .persist,
@@ -118,6 +125,19 @@ body.kind-ended .footer{padding-top:9px}
 body.kind-ended #settlement-actions .actions{justify-content:flex-end}
 body.kind-ended #settlement-actions .actions button{min-width:92px}
 body.kind-ended .error{margin-top:4px}
+.sws-diary-picker {-webkit-app-region:no-drag;margin-top:12px;font-size:13px;line-height:1.45}
+.sws-diary-picker label,.sws-diary-picker>div>div:first-child {display:inline-flex;align-items:center;gap:8px}
+.sws-diary-picker label {cursor:pointer;font-weight:600}
+.sws-diary-picker input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;margin:0}
+.sws-diary-picker small{display:block;color:var(--muted);padding-top:4px}
+.sws-diary-picker>div>div:first-child{display:flex;margin-top:8px}
+.sws-diary-picker select,.sws-diary-picker input[type=text] {min-width:0;max-width:100%;font:inherit;color:var(--text);background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:6px;flex:1}
+.sws-diary-picker>div>select{margin:6px 0 0;width:100%}
+.sws-diary-picker button {background:none;color:var(--accent);border:none;font-size:12px;cursor:pointer}
+.sws-diary-picker>button{float:right}
+.sws-diary-preview {margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 11px;border-radius:9px;background:var(--soft);max-height:155px;overflow:auto;font-size:12px;line-height:1.6;user-select:text}
+body.kind-ended .content {scrollbar-width:thin}
+body.kind-ended .content::-webkit-scrollbar {display:block;width:4px}
 </style></head><body><main class="shell">
 <div class="top"><span class="eyebrow">Smart WorkSpace · Focus</span><button class="close" data-action="hide" aria-label="${label("隐藏完成窗口", "Hide completion window")}">×</button></div>
 <div class="content">
@@ -129,6 +149,7 @@ body.kind-ended .error{margin-top:4px}
   <div class="receipt-summary" id="receipt-summary" hidden><span id="round-summary"></span><div class="receipt-note" id="receipt-note"></div></div>
   <section id="round-fields" hidden><div class="field"><label for="round-note">${label("本轮产出（可选）", "Round notes (optional)")}</label><textarea id="round-note" rows="2" maxlength="500" placeholder="${label("这一轮留下了什么？", "What did you accomplish this round?")}"></textarea></div></section>
   <section id="settlement" hidden><div class="field"><label for="reflection">${label("心得", "Reflection")}</label><textarea id="reflection" rows="2" maxlength="500" placeholder="${label("记录一点心得…", "Write a short reflection…")}"></textarea></div></section>
+  <div id="diary-picker" hidden></div>
   <div class="status" id="status"></div>
 </div>
 <footer class="footer">
@@ -137,7 +158,38 @@ body.kind-ended .error{margin-top:4px}
   <section id="receipt-actions" hidden></section>
   <section id="settlement-actions" hidden><div class="actions"><button id="submit-end" class="primary" data-action="submit-end">${label("保存心得", "Save reflection")}</button></div></section>
   <div class="error" id="error" role="status"></div>
-</footer></main><script>window.commands=[];let view=null,settling=false,lastMotionKey='',lastViewKey='',settlementSaving=false;const $=id=>document.getElementById(id);const svg=body=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+body+'</svg>';const icons={complete:svg('<circle class="completion-ring" cx="12" cy="12" r="9"/><path class="check-path" d="m8 12 2.5 2.5L16.5 9"/>'),timer:svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'),project:svg('<path d="M3 6h5l2 2h11v10H3z"/><path d="M3 9h18"/>'),todo:svg('<path d="m4 7 2 2 3-3M11 7h9M4 16l2 2 3-3M11 16h9"/>'),weekly:svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/>'),free:svg('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')};const sourceIcon=source=>icons[source?.kind==='project'?'project':source?.kind==='todo'?'todo':source?.kind==='weekly-focus'?'weekly':'free'];const autoGrow=el=>{if(!el)return;el.style.height='auto';const max=132,scroll=Number(el.scrollHeight)||44,next=Math.min(max,Math.max(44,scroll));el.style.height=next+'px';el.style.overflowY=scroll>max?'auto':'hidden'};const replayMotion=key=>{if(key===lastMotionKey)return;lastMotionKey=key;document.body.classList.remove('is-entering');void document.body.offsetWidth;document.body.classList.add('is-entering');window.setTimeout(()=>document.body.classList.remove('is-entering'),420)};const send=(action,extra={})=>{if(window.commands.length<20)window.commands.push({action,...extra})};const fmt=s=>{const v=Math.max(0,Math.floor(Number(s)||0));return v>=3600?Math.floor(v/3600)+'h '+Math.round((v%3600)/60)+'m':Math.floor(v/60)+' min'+(v%60?' '+v%60+' s':'')};const paint=()=>{if(!view)return;const fontBody=view.fontBody||'Microsoft YaHei UI,Microsoft YaHei,PingFang SC,sans-serif',fontNumeric=view.fontNumeric||'Calibri,Carlito,Arial,sans-serif';document.body.style.fontFamily=fontBody;document.body.style.setProperty('--focus-font-display',fontBody);document.body.style.setProperty('--focus-font-cjk',fontBody);document.body.style.setProperty('--focus-font-latin',fontNumeric);document.body.style.setProperty('--sws-font-numeric',fontNumeric);document.body.className=(view.dark?'dark ':'')+'kind-'+view.kind+(settling?' is-settling':'');$('title').textContent=view.kind==='target'?${scriptLabel("目标已到 · 仍在计时", "Goal reached · timer still running")}:view.kind==='ended'?${scriptLabel("专注完成", "Focus complete")}:${scriptLabel("第 ", "Round ")}+view.round+${scriptLabel(" 轮完成", " complete")};$('glyph').innerHTML=view.kind==='target'?icons.timer:icons.complete;$('subject').textContent=view.subject;$('subject').title=view.subject;$('duration-label').textContent=view.kind==='target'?${scriptLabel("目标时长", "Target duration")}:view.kind==='ended'?${scriptLabel("本次专注时长", "Session duration")}:${scriptLabel("本轮有效专注", "Focus time this round")};$('duration').textContent=fmt(view.seconds);$('identity-icon').innerHTML=sourceIcon(view.source);$('context').textContent=view.context;$('context').title=view.context;const metricReceipt=$('metric-receipt');metricReceipt.hidden=!(view.kind==='ended'&&view.metricReceipt);metricReceipt.textContent=view.kind==='ended'?(view.metricReceipt||''):'';$('persist').hidden=view.kind==='ended';$('persist').textContent=view.persistenceFeedback||(view.kind==='target'?${scriptLabel("计时仍在继续 · 不会强制截断当前心流", "The timer is still running.")}:view.kind==='ended'?(view.journalPending?${scriptLabel("专注记录已保存 · 实录同步待重试", "Session saved · journal sync pending")}:${scriptLabel("已记入今日专注 · 实录已同步", "Session logged today · journal synced")}):${scriptLabel("本轮已记入今日专注 · 会话结束后同步实录", "Round logged today · the journal will sync when the session ends")});$('facts').replaceChildren();(view.kind==='ended'?[[${scriptLabel("今日专注总时长", "Total focus today")},view.loading||view.totalsUnavailable?'—':view.today]]:[[${scriptLabel("今日累计", "Today")},view.today],[${scriptLabel("本周累计", "This week")},view.week]].concat(view.mainline===null?[]:[[${scriptLabel("主线今日", "Main project today")},view.mainline]])).forEach(([label,value],index)=>{const el=document.createElement('div');el.className='fact';el.style.setProperty('--fact-index',String(index));const s=document.createElement('span');s.textContent=label;const b=document.createElement('strong');b.textContent=fmt(value);el.append(s,b);$('facts').append(el)});if(view.kind!=='ended'&&view.todayRounds){const milestone=document.createElement('div');milestone.className='fact';milestone.style.setProperty('--fact-index',String($('facts').children.length));const s=document.createElement('span');s.textContent=${scriptLabel("轮次", "Rounds")};const b=document.createElement('strong');b.textContent=view.todayRounds+${scriptLabel(" 轮", " rounds")};milestone.append(s,b);$('facts').append(milestone)}$('target-actions').hidden=view.kind!=='target';$('target-status').textContent=view.kind==='target'&&view.overtime?${scriptLabel("已继续 ", "Overtime ")}+view.overtime:'';$('facts').hidden=view.kind==='target';if(view.loading&&view.kind!=='ended')$('facts').textContent=${scriptLabel("正在读取今日与本周累计…", "Loading focus totals…")};if(view.totalsUnavailable&&view.kind!=='ended')$('facts').textContent=${scriptLabel("累计暂不可用 · 本次记录已保存", "Totals unavailable · session saved")};$('round-fields').hidden=view.kind!=='round'||settling;$('settlement').hidden=view.kind!=='ended';$('round-actions').hidden=view.kind!=='round';$('receipt-actions').hidden=true;$('settlement-actions').hidden=view.kind!=='ended';$('receipt-summary').hidden=true;$('round-summary').textContent=view.round?${scriptLabel("完成 ", "Completed ")}+view.round+${scriptLabel(" 轮", " rounds")}:'';$('receipt-note').textContent=view.note||'';$('receipt-note').title=view.note||'';const breakButton=document.querySelector('[data-action=break]');if(breakButton){breakButton.textContent=${scriptLabel("开始休息 ", "Start break ")}+view.breakMinutes+' min';breakButton.disabled=Boolean(view.autoBreak);if(view.autoBreak)breakButton.textContent=${scriptLabel("休息已开始", "Break started")}}$('status').textContent=view.autoBreak?${scriptLabel("已按方案自动开始休息。", "The break started automatically.")}:'';if(view.error)settlementSaving=false;$('submit-end').textContent=$('reflection').value.trim()?${scriptLabel("保存心得", "Save reflection")}:${scriptLabel("确定", "Done")};$('submit-end').disabled=settlementSaving;$('error').textContent=view.error||'';replayMotion([view.key,view.kind,view.round,view.seconds,settling?'settling':'base'].join(':'))};const readSettlement=()=>({done:$('reflection').value.trim(),nextStep:'',completeTodo:false});['round-note','reflection'].forEach(id=>$(id).addEventListener('input',()=>{autoGrow($(id));if(id==='reflection')$('submit-end').textContent=$('reflection').value.trim()?${scriptLabel("保存心得", "Save reflection")}:${scriptLabel("确定", "Done")}}));document.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>{const action=button.dataset.action;if(action==='hide'){send('hide');return}if(action==='round-end'){send('end',{note:$('round-note').value});return}if(action==='submit-end'){submitReflection();return}if(action==='target-end'){send('end',{note:''});return}if(action==='break'||action==='continue'){send(action,{note:view?.kind==='round'?$('round-note').value:''});return}}));const submitReflection=()=>{if(view?.kind!=='ended'||settlementSaving)return;settlementSaving=true;$('submit-end').disabled=true;send('end',{note:'',settlement:readSettlement()})};$('reflection').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();submitReflection()}});document.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();send('hide')}});window.render=payload=>{const nextKey=String(payload.key||'');const first=nextKey!==lastViewKey;if(first){lastViewKey=nextKey;settling=payload.kind==='ended';$('round-note').value='';$('reflection').value='';settlementSaving=false}if(payload.error)settlementSaving=false;view=payload;paint();['round-note','reflection'].forEach(id=>autoGrow($(id)));if(payload.kind==='ended'&&first)requestAnimationFrame(()=>$('reflection').focus({preventScroll:true}))};</script></body></html>`;
+</footer></main><script>window.commands=[];let view=null,settling=false,lastMotionKey='',lastViewKey='',settlementSaving=false;const $=id=>document.getElementById(id);const svg=body=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+body+'</svg>';const icons={complete:svg('<circle class="completion-ring" cx="12" cy="12" r="9"/><path class="check-path" d="m8 12 2.5 2.5L16.5 9"/>'),timer:svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'),project:svg('<path d="M3 6h5l2 2h11v10H3z"/><path d="M3 9h18"/>'),todo:svg('<path d="m4 7 2 2 3-3M11 7h9M4 16l2 2 3-3M11 16h9"/>'),weekly:svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/>'),free:svg('<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>')};const sourceIcon=source=>icons[source?.kind==='project'?'project':source?.kind==='todo'?'todo':source?.kind==='weekly-focus'?'weekly':'free'];const autoGrow=el=>{if(!el)return;el.style.height='auto';const max=132,scroll=Number(el.scrollHeight)||44,next=Math.min(max,Math.max(44,scroll));el.style.height=next+'px';el.style.overflowY=scroll>max?'auto':'hidden'};const replayMotion=key=>{if(key===lastMotionKey)return;lastMotionKey=key;document.body.classList.remove('is-entering');void document.body.offsetWidth;document.body.classList.add('is-entering');window.setTimeout(()=>document.body.classList.remove('is-entering'),420)};const send=(action,extra={})=>{if(window.commands.length<20)window.commands.push({action,...extra})};const fmt=s=>typeof s==='number'?(${formatFocusDuration.toString()})(s,${JSON.stringify(language)}):s;
+let diary=null,expanded=false;
+const labelSubmit=()=>{
+  $('submit-end').textContent=diary?.enabled()?${scriptLabel("确认并写入", "Confirm and write")}:
+    $('reflection').value.trim()?${scriptLabel("保存心得","Save reflection")}:${scriptLabel("确定","Done")};
+  $('submit-end').disabled=settlementSaving||Boolean(diary&&!diary.ready());
+};
+const showDiary=payload=>{
+  diary?.dispose();diary=null;expanded=false;
+  const root=$('diary-picker');root.replaceChildren();root.hidden=!payload.diary;
+  if(root.hidden)return;
+  const mount=${mountDiaryPicker.toString()};
+  diary=mount(root,payload.diary,()=>$('reflection').value.trim(),
+    input=>send('diary-preview',{key:payload.key,input}),
+    (ready,open)=>{
+      if(open!==expanded){expanded=open;send('layout',{settling:open})}
+      queueMicrotask(labelSubmit);
+    },
+    // This window runs outside Obsidian and has no createEl helpers.
+    (parent,tag,text='')=>{
+      const node=document.createElement(tag);
+      node.textContent=text;
+      parent.append(node);
+      return node;
+    });
+};
+window.applyDiary=(key,result)=>{if(view?.key===key)diary?.paint(result)};
+const paint=()=>{if(!view)return;const fontBody=view.fontBody||'Microsoft YaHei UI,Microsoft YaHei,PingFang SC,sans-serif',fontNumeric=view.fontNumeric||'Calibri,Carlito,Arial,sans-serif';document.body.style.fontFamily=fontBody;document.body.style.setProperty('--focus-font-display',fontBody);document.body.style.setProperty('--focus-font-cjk',fontBody);document.body.style.setProperty('--focus-font-latin',fontNumeric);document.body.style.setProperty('--sws-font-numeric',fontNumeric);document.body.className=(view.dark?'dark ':'')+'kind-'+view.kind+(settling?' is-settling':'');$('title').textContent=view.kind==='target'?${scriptLabel("目标已到 · 仍在计时", "Goal reached · timer still running")}:view.kind==='ended'?${scriptLabel("专注完成", "Focus complete")}:${scriptLabel("第 ", "Round ")}+view.round+${scriptLabel(" 轮完成", " complete")};$('glyph').innerHTML=view.kind==='target'?icons.timer:icons.complete;$('subject').textContent=view.subject;$('subject').title=view.subject;$('duration-label').textContent=view.kind==='target'?${scriptLabel("目标时长", "Target duration")}:view.kind==='ended'?${scriptLabel("本次专注时长", "Session duration")}:${scriptLabel("本轮有效专注", "Focus time this round")};$('duration').textContent=fmt(view.seconds);$('identity-icon').innerHTML=sourceIcon(view.source);$('context').textContent=view.context;$('context').title=view.context;const metricReceipt=$('metric-receipt');metricReceipt.hidden=!(view.kind==='ended'&&view.metricReceipt);metricReceipt.textContent=view.kind==='ended'?(view.metricReceipt||''):'';$('persist').hidden=view.kind==='ended';$('persist').textContent=view.persistenceFeedback||(view.kind==='target'?${scriptLabel("计时仍在继续 · 不会强制截断当前心流", "The timer is still running.")}:view.kind==='ended'?(view.journalPending?${scriptLabel("专注记录已保存 · 实录同步待重试", "Session saved · journal sync pending")}:${scriptLabel("专注历史已保存", "Focus history saved")}):${scriptLabel("已保存本轮记录。结束专注后可选择写入日记。", "Round saved. Choose whether to add it to a daily note when the session ends.")});$('facts').replaceChildren();(view.kind==='ended'?[[${scriptLabel("今日专注总时长", "Total focus today")},view.loading||view.totalsUnavailable?'—':view.today]]:[[${scriptLabel("今日累计", "Today")},view.today],[${scriptLabel("本周累计", "This week")},view.week]].concat(view.mainline===null?[]:[[${scriptLabel("主线今日", "Main project today")},view.mainline]])).forEach(([label,value],index)=>{const el=document.createElement('div');el.className='fact';el.style.setProperty('--fact-index',String(index));const s=document.createElement('span');s.textContent=label;const b=document.createElement('strong');b.textContent=fmt(value);el.append(s,b);$('facts').append(el)});if(view.kind!=='ended'&&view.todayRounds){const milestone=document.createElement('div');milestone.className='fact';milestone.style.setProperty('--fact-index',String($('facts').children.length));const s=document.createElement('span');s.textContent=${scriptLabel("轮次", "Rounds")};const b=document.createElement('strong');b.textContent=view.todayRounds+${scriptLabel(" 轮", " rounds")};milestone.append(s,b);$('facts').append(milestone)}$('target-actions').hidden=view.kind!=='target';$('target-status').textContent=view.kind==='target'&&view.overtime?${scriptLabel("已继续 ", "Overtime ")}+view.overtime:'';$('facts').hidden=view.kind==='target';if(view.loading&&view.kind!=='ended')$('facts').textContent=${scriptLabel("正在读取今日与本周累计…", "Loading focus totals…")};if(view.totalsUnavailable&&view.kind!=='ended')$('facts').textContent=${scriptLabel("累计暂不可用 · 本次记录已保存", "Totals unavailable · session saved")};$('round-fields').hidden=view.kind!=='round'||settling;$('settlement').hidden=view.kind!=='ended';$('round-actions').hidden=view.kind!=='round';$('receipt-actions').hidden=true;$('settlement-actions').hidden=view.kind!=='ended';$('receipt-summary').hidden=true;$('round-summary').textContent=view.round?${scriptLabel("完成 ", "Completed ")}+view.round+${scriptLabel(" 轮", " rounds")}:'';$('receipt-note').textContent=view.note||'';$('receipt-note').title=view.note||'';const breakButton=document.querySelector('[data-action=break]');if(breakButton){breakButton.textContent=${scriptLabel("开始休息 ", "Start break ")}+view.breakMinutes+' min';breakButton.disabled=Boolean(view.autoBreak);if(view.autoBreak)breakButton.textContent=${scriptLabel("休息已开始", "Break started")}}$('status').textContent=view.autoBreak?${scriptLabel("已按方案自动开始休息。", "The break started automatically.")}:'';if(view.error)settlementSaving=false;labelSubmit();$('error').textContent=view.error||'';replayMotion([view.key,view.kind,view.round,view.seconds,settling?'settling':'base'].join(':'))};const readSettlement=()=>({diaryToken:diary?.token(),done:$('reflection').value.trim(),nextStep:'',completeTodo:false});['round-note','reflection'].forEach(id=>$(id).addEventListener('input',()=>{autoGrow($(id));if(id==='reflection'){diary?.reflect();labelSubmit()}}));document.querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>{const action=button.dataset.action;if(action==='hide'){window.dismissDiary();return}if(action==='round-end'){send('end',{note:$('round-note').value});return}if(action==='submit-end'){submitReflection();return}if(action==='target-end'){send('end',{note:''});return}if(action==='break'||action==='continue'){send(action,{note:view?.kind==='round'?$('round-note').value:''});return}}));const submitReflection=()=>{if(view?.kind!=='ended'||settlementSaving||(diary&&!diary.ready()))return;settlementSaving=true;$('submit-end').disabled=true;send('end',{note:'',settlement:readSettlement()})};$('reflection').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();submitReflection()}});window.dismissDiary=()=>{
+  if(view?.kind==='ended'&&view.diary?.automatic&&diary?.enabled()&&diary.token()===view.diary.initial?.token)submitReflection();
+  else send('hide');
+};
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();window.dismissDiary()}});window.render=payload=>{const nextKey=String(payload.key||'');const first=nextKey!==lastViewKey;if(first){lastViewKey=nextKey;settling=payload.kind==='ended';$('round-note').value='';$('reflection').value='';settlementSaving=false}if(payload.error)settlementSaving=false;view=payload;if(first)showDiary(payload);paint();['round-note','reflection'].forEach(id=>autoGrow($(id)));if(payload.kind==='ended'&&first)requestAnimationFrame(()=>$('reflection').focus({preventScroll:true}))};</script></body></html>`;
 }
 
 export const CHECKPOINT_HTML = focusCheckpointHtml();
@@ -152,10 +204,14 @@ export class FocusCheckpointWindow {
   private hidden = true;
   private disposed = false;
   private settlementLayout = false;
+  private diaryPrompt?: DiaryPrompt;
+  private polling = false;
+  private readonly pageClosed = () => this.dispose();
 
-  async open(view: NativeCheckpointView, onAction: NativeCheckpointAction): Promise<boolean> {
+  async open(view: NativeCheckpointView, onAction: NativeCheckpointAction, diaryPrompt?: DiaryPrompt): Promise<boolean> {
     if (this.disposed) return false;
-    if (this.view?.key !== view.key) this.settlementLayout = view.kind === "ended";
+    if (this.view?.key !== view.key) this.settlementLayout = !!view.diary?.automatic;
+    this.diaryPrompt = diaryPrompt;
     this.view = structuredClone(view);
     this.onAction = onAction;
     try {
@@ -202,7 +258,7 @@ export class FocusCheckpointWindow {
 
   async reveal(): Promise<boolean> {
     if (!this.view || !this.onAction) return false;
-    return this.open(this.view, this.onAction);
+    return this.open(this.view, this.onAction, this.diaryPrompt);
   }
 
   hide(): void {
@@ -211,6 +267,7 @@ export class FocusCheckpointWindow {
   }
 
   clear(): void {
+    this.diaryPrompt = undefined;
     this.view = null;
     this.onAction = null;
     this.hide();
@@ -219,6 +276,7 @@ export class FocusCheckpointWindow {
 
   dispose(): void {
     this.disposed = true;
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', this.pageClosed);
     if (this.pollTimer) window.clearInterval(this.pollTimer);
     this.pollTimer = null;
     const win = this.window;
@@ -235,7 +293,13 @@ export class FocusCheckpointWindow {
       const area = this.runtime.screen.getDisplayNearestPoint(this.runtime.screen.getCursorScreenPoint()).workArea;
       const win = new this.runtime.BrowserWindow({ ...clampPosition(undefined, area, 520, 500), title: WINDOW_TITLE, width: 520, height: 500, show: false, frame: false, resizable: false, skipTaskbar: false, alwaysOnTop: true, backgroundColor: "#fbfafc", webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
       this.window = win;
-      win.on("close", (event) => { if (!this.disposed) { event.preventDefault(); this.hide(); } });
+      window.addEventListener('pagehide', this.pageClosed, { once: true });
+      win.on("close", (event) => {
+        if (this.disposed) return;
+        event.preventDefault();
+        if (this.view?.kind === "ended") void win.webContents.executeJavaScript("window.dismissDiary()").catch(() => this.hide());
+        else this.hide();
+      });
       win.on("show", () => this.reapplyTopmost());
       win.on("blur", () => this.reapplyTopmost());
       win.on("closed", () => { if (this.window === win) { this.window = null; this.ready = null; } });
@@ -261,7 +325,7 @@ export class FocusCheckpointWindow {
     if (!this.window || this.window.isDestroyed?.()) return;
     if (!this.runtime) return;
     const desiredWidth = this.view?.kind === "target" ? 460 : 520;
-    const desiredHeight = this.view?.kind === "target" ? 320 : this.view?.kind === "ended" ? 400 : settlement ? 630 : 500;
+    const desiredHeight = this.view?.kind === "target" ? 320 : this.view?.kind === "ended" ? (settlement ? 630 : this.view.diary ? 430 : 400) : settlement ? 630 : 500;
     const position = this.window.getPosition?.() ?? [0, 0];
     const display = this.runtime.screen.getDisplayNearestPoint({ x: position[0], y: position[1] }).workArea;
     const width = Math.min(desiredWidth, display.width);
@@ -280,10 +344,24 @@ export class FocusCheckpointWindow {
   }
 
   private async poll(): Promise<void> {
-    if (!this.window || this.disposed || !this.onAction) return;
+    if (!this.window || this.disposed || !this.onAction || this.polling) return;
+    this.polling = true;
+    const owner = this.view?.key;
     try {
       const commands = rendererCommands(await this.window.webContents.executeJavaScript("window.commands.splice(0,10)"));
       for (const command of commands) {
+        if (!this.onAction || this.view?.key !== owner) break;
+        if (command.action === "diary-preview" && command.key === owner && this.diaryPrompt && isRendererRecord(command.input)) {
+          const raw = command.input;
+          if (typeof raw.folder !== 'string' || typeof raw.reflection !== 'string' || typeof raw.revision !== 'number' ||
+              (raw.location !== 'obsidian' && raw.location !== 'custom' && raw.location !== 'root')) continue;
+          const input: DiaryInput = { revision: raw.revision, folder: raw.folder, reflection: raw.reflection,
+            location: raw.location, section: typeof raw.section === 'number' ? raw.section : undefined };
+          const result = await this.diaryPrompt.preview(input);
+          if (this.view?.key === owner)
+            await this.window.webContents.executeJavaScript(`window.applyDiary(${JSON.stringify(owner)},${JSON.stringify(result)})`);
+          continue;
+        }
         if (command.action === "layout") { this.settlementLayout = command.settling === true; this.resize(this.settlementLayout); continue; }
         if (command.action === "hide") { this.hide(); continue; }
         if (command.action === "break" || command.action === "continue") {
@@ -292,6 +370,7 @@ export class FocusCheckpointWindow {
         }
         if (command.action === "end") {
           await this.onAction("end", typeof command.note === "string" ? command.note : "", isRendererRecord(command.settlement) ? {
+            diaryToken: typeof command.settlement.diaryToken === "string" ? command.settlement.diaryToken : undefined,
             done: typeof command.settlement.done === "string" ? command.settlement.done : "",
             nextStep: typeof command.settlement.nextStep === "string" ? command.settlement.nextStep : "",
             completeTodo: command.settlement?.completeTodo === true
@@ -299,7 +378,7 @@ export class FocusCheckpointWindow {
         }
       }
     } catch (error) {
-      if (this.view) { this.view.error = error instanceof Error ? error.message : String(error); await this.paint().catch(() => {}); }
-    }
+      if (this.view && this.view.key === owner) { this.view.error = error instanceof Error ? error.message : String(error); await this.paint().catch(() => {}); }
+    } finally { this.polling = false; }
   }
 }

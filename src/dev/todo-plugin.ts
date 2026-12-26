@@ -1,6 +1,6 @@
 import type { CalendarDisplayPatch } from '../render/todo-calendar';
 import { InteractionTraceService, readRecentInteractionTrace, type InteractionTraceInput } from '../data/interaction-trace';
-import { Component, FileSystemAdapter, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
+import { addIcon, removeIcon, Component, FileSystemAdapter, getLanguage, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
 import { migrateThoughtMetadata } from '../thoughts/library';
 import { join, resolve } from 'node:path';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
@@ -15,8 +15,9 @@ import type { TodoWorkspaceViewOptions } from '../render/todo-workspace';
 import { TodoWorkspacePresenter } from '../render/todo-workspace-presenter';
 import type { SmartHomepageSettings, SmartOpenMode } from '../settings/model';
 import { mountHeaderPagePicker } from '../render/header-page-picker';
-import { createRibbonEntries, WORKSPACE_PAGES, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
-import { setUiLanguage } from '../i18n/language';
+import { createRibbonEntries, orderedWorkspacePages, ribbonPages, WORKSPACE_PAGES, workspacePageLabel, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
+import { setUiLanguage, uiLanguage } from '../i18n/language';
+import { desktopStartup, mainWorkspaceLeaves } from '../settings/desktop-startup';
 import { t } from '../i18n/messages';
 import { formatDate, todayDateOnly } from '../utils/date';
 import { DiaryPaths } from '../notes/diary-paths';
@@ -55,8 +56,13 @@ import { encryptMailSecret, decryptMailSecret, hasMatchingMailCredential,
 declare const __SWS_FOCUS_START_PROBE__: boolean;
 const focusStartProbeEnabled = typeof __SWS_FOCUS_START_PROBE__ !== 'undefined' && __SWS_FOCUS_START_PROBE__;
 const viewType = 'smart-workspace-desktop-view';
+// The stepped S from the workspace logo, drawn on Obsidian's 100-unit icon grid.
+const workspaceIcon = 'smart-workspace-desktop-launcher';
+const workspaceGlyph = '<g fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">'
+  + '<rect x="9" y="9" width="82" height="82" rx="16"/>'
+  + '<path d="M69 29H37Q30 29 30 36V43Q30 50 37 50H63Q70 50 70 57V64Q70 71 63 71H31"/>'
+  + '</g>';
 const commandId = 'open-workspace';
-const commandName = '打开 Smart WorkSpace';
 
 class IsolatedTodoView extends ItemView {
   private host: IsolatedTodoPlugin;
@@ -119,6 +125,7 @@ class IsolatedTodoView extends ItemView {
       onFocusProject: projectId => this.host.runFocusAction(bindings => bindings.onFocusProject(projectId)),
       confirmedProjectFocusMinutes: projectId => this.host.focusBindings?.confirmedProjectFocusMinutes(projectId) ?? null,
       subscribeFocusHistory: listener => this.host.subscribeFocusHistory(listener),
+      subscribeFocusTimer: listener => this.host.subscribeFocusTimer(listener),
       openWorkspaceFlashnote: () => {
         const owner = this.host.legacyProjectHost;
         if (owner) void owner.openFocusedFlashnoteCapture('', undefined, 'command');
@@ -205,6 +212,9 @@ class IsolatedTodoView extends ItemView {
         parent, this.host.app, this.host.projectWorkspaceData, this.host.presenter,
         this.host.projectSettings, this.host.legacyProjectHost, {
           onProjectRenamed: () => this.host.notifyProjectViews(),
+          createProject: this.host.openProjectCreation,
+          chooseFolder: () => this.host.openProjectFolderSettings(),
+          saveColumns: (auto, count) => this.host.saveProjectColumns(auto, count),
           noteActions: this.host.noteActions,
           projects: this.projectChoices,
           onFocus: id => this.host.runTodoFocusStart(id),
@@ -216,6 +226,7 @@ class IsolatedTodoView extends ItemView {
           smartFocusSettings: () => this.host.workspaceSettings(),
           retryFocusHistory: () => this.host.retryFocusHistory(),
           subscribeFocusHistory: listener => this.host.subscribeFocusHistory(listener),
+          subscribeFocusTimer: listener => this.host.subscribeFocusTimer(listener),
         }
       );
       mounted.root.hidden = true;
@@ -347,19 +358,18 @@ export default class IsolatedTodoPlugin extends Plugin {
       const next = { ...this.reminderPluginData, activeWorkspaceAppearance: appearance };
       await this.saveData(next);
       this.reminderPluginData = next;
-      this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance, ...appearance } };
+      this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance, ...appearance, diaryConfirmation: appearance.diaryConfirmation } };
       Object.assign(this.projectSettings, appearance, { projectFolder: this.projectSettings.projectFolder });
       if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
       if (!refresh) return;
-      if (Object.keys(patch).every(key => key === 'workspaceRibbonEnabled' || key === 'workspacePageOrder')) {
+      if (patch.workspaceRibbonMode !== undefined || patch.workspaceRibbonPages !== undefined)
         this.syncNavigationVisibility();
-        return;
-      }
+      if (Object.keys(patch).every(key => key.startsWith('workspaceRibbon') || key === 'workspacePageOrder')) return;
       this.onWorkspaceSettingsChanged();
       for (const leaf of this.app.workspace.getLeavesOfType(viewType)) {
         if (leaf.view instanceof IsolatedTodoView) {
           leaf.view.updateTypography(appearance);
-          if (this.workspaceSettings().diaryFolder !== previousDiaryFolder || patch.calendarColors || patch.calendarReviewDisplayLayers
+          if (this.workspaceSettings().diaryFolder !== previousDiaryFolder || patch.flashnoteFilename || patch.diaryLocation || patch.calendarColors || patch.calendarReviewDisplayLayers
             || patch.calendarMonthShowKeyEvents !== undefined || patch.calendarProjectDeadlinesEnabled !== undefined)
             await leaf.view.refreshDiarySources();
         }
@@ -374,6 +384,9 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (leaf.view instanceof IsolatedTodoView) leaf.view.applyCalendarDisplay(patch);
     }
   }
+  saveProjectColumns(projectGridAutoColumns: boolean, projectGridDensity: SmartHomepageSettings['projectGridDensity']) {
+    return this.saveWorkspaceAppearance({projectGridAutoColumns, projectGridDensity}, false);
+  }
   savePlannerQueueCollapsed(collapsed: boolean): Promise<void> {
     return this.saveWorkspaceAppearance({ plannerQueueCollapsed: collapsed }, false);
   }
@@ -382,8 +395,10 @@ export default class IsolatedTodoPlugin extends Plugin {
   private diaryFormat?: string;
   private diaryConfigInvalid = false;
   diaryPaths(): DiaryPaths {
-    if (this.diaryConfigInvalid) throw new NoteWarning(t('notes.badPath'));
-    return new DiaryPaths(moment, this.workspaceSettings().diaryFolder, this.diaryFormat);
+    const settings = this.workspaceSettings();
+    if (this.diaryConfigInvalid && settings.diaryLocation === 'obsidian') throw new NoteWarning(t('notes.badPath'));
+    return new DiaryPaths(moment, settings.diaryFolder,
+      settings.diaryLocation === 'obsidian' ? this.diaryFormat : undefined, settings.flashnoteFilename);
   }
   diaryPath(date: string): string {
     return this.diaryPaths().path(date, path => !!this.app.vault.getAbstractFileByPath(path));
@@ -425,13 +440,23 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.taskEventDialog = dialog;
   }
   hasFlashnoteDiary(): boolean {
-    return this.visualProfile.appearance.diaryFolder !== undefined || this.obsidianDiaryFolder !== undefined;
+    const settings = this.workspaceSettings();
+    return settings.diaryLocation === 'root' || !!settings.diaryFolder;
+  }
+  async rememberDiary(preferences: import('../notes/diary-write').DiaryPreferences): Promise<void> {
+    await this.saveWorkspaceAppearance(preferences);
   }
   private activeProjectFolder: string | undefined;
   workspaceSettings(): SmartHomepageSettings {
+    const appearance = this.visualProfile.appearance;
+    const diaryLocation = appearance.diaryLocation ?? (appearance.diaryFolder !== undefined
+      ? appearance.diaryFolder ? 'custom' : 'root' : 'obsidian');
     return { ...DEFAULT_SETTINGS, ...this.legacyProjectHost?.settings,
-      diaryFolder: this.obsidianDiaryFolder ?? '',
-      ...this.visualProfile.appearance,
+      uiLanguage: uiLanguage(), headerKicker: t('navigation.workspace'), startupOpenMode: 'keep',
+      flashnoteDisplayName: t('flashnote.defaultName'),
+      ...appearance, diaryLocation,
+      diaryFolder: diaryLocation === 'obsidian' ? this.obsidianDiaryFolder ?? '' : appearance.diaryFolder ?? '',
+      diaryConfirmation: appearance.diaryConfirmation,
       interactionTraceEnabled: this.visualProfile.appearance.interactionTraceEnabled === true,
       ...(this.activeProjectFolder !== undefined ? { projectFolder: this.activeProjectFolder } : {}) };
   }
@@ -453,7 +478,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       const config = await readObsidianDiaryConfig(this.app.vault.adapter, this.app.vault.configDir);
       this.obsidianDiaryFolder = config.folder;
       this.diaryFormat = config.format;
-      this.diaryConfigInvalid = 'folder' in config && config.folder === undefined && this.visualProfile.appearance.diaryFolder === undefined;
+      this.diaryConfigInvalid = 'folder' in config && config.folder === undefined;
     } catch (error) {
       this.diaryConfigInvalid = true;
       console.error('[Todo V1] Could not read Obsidian daily notes configuration', error);
@@ -501,6 +526,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   backgroundShutdown: Promise<void> = Promise.resolve();
   private focusConnectionTask: Promise<boolean> | null = null;
   private startupTask: Promise<void> | null = null;
+  private workspaceLauncher?: HTMLElement;
   private navigation = new Map<WorkspaceDestination, HTMLElement>();
 
   protected get ownsFocusRuntime(): boolean { return false; }
@@ -515,6 +541,11 @@ export default class IsolatedTodoPlugin extends Plugin {
     setting?.open?.();
     setting?.openTabById?.(this.manifest.id);
     if (category === 'data') this.activeSettingsTab?.focusDiaryFolder();
+  }
+
+  openProjectFolderSettings(): void {
+    this.openFocusSettingsTab('data');
+    this.activeSettingsTab?.focusProjectFolder();
   }
 
   get legacyProjectHost(): SmartHomepagePlugin | null {
@@ -617,6 +648,12 @@ export default class IsolatedTodoPlugin extends Plugin {
       new Notice('Smart WorkSpace 需要 Windows 桌面版和本地库。');
       throw Error('A local Windows vault is required');
     }
+    const startup = await desktopStartup(await this.loadData(), adapter, this.app.vault.configDir, this.manifest.id, getLanguage());
+    if (this.stopping) return;
+    setUiLanguage(startup.language);
+    // Persist the opt-in defaults before creating the environment. Otherwise the next
+    // cold open (including a retry after a crash) looks like a legacy installation.
+    if (startup.fresh) await this.saveData(startup.data);
     this.environmentRoot = resolve(adapter.getBasePath());
     try {
       const environment = await openDesktopTodoEnvironment({
@@ -631,12 +668,9 @@ export default class IsolatedTodoPlugin extends Plugin {
     // In-memory, adapter-scoped fence: Project metadata can now be read through
     // the legacy compatibility projection without running migration or any old Todo writer.
     enableLegacyDailyTodoFence(adapter);
-    const [saved] = await Promise.all([
-      this.loadData() as Promise<unknown>,
-      migrateThoughtMetadata(this.app).catch(error => {
-        console.warn('[Smart WorkSpace] 思论目录迁移尚未完成', error);
-      }),
-    ]);
+    await migrateThoughtMetadata(this.app).catch(error => {
+      console.warn('[Smart WorkSpace] 思论目录迁移尚未完成', error);
+    });
     this.habits = new HabitStore(new HabitFilePersistence(this.environmentRoot), todayDateOnly, undefined, () => this.workspaceSettings().habitAllowBackfill === true);
     this.presenter = new TodoWorkspacePresenter(this.runtime);
     this.removeSmartFocusReferenceProvider = this.legacyProjectHost?.registerWorkspaceSmartFocusReferenceProvider({
@@ -646,15 +680,13 @@ export default class IsolatedTodoPlugin extends Plugin {
     }) ?? null;
     // This isolated plugin's own saveData namespace; never read or migrate the
     // legacy Smart WorkSpace plugin data.json or activate its reminderLoop.
-    this.reminderPluginData = saved && typeof saved === 'object' && !Array.isArray(saved)
-      ? saved as Record<string, unknown> : {};
+    this.reminderPluginData = startup.data;
     const appearance = cleanWorkspaceCalendarSettings(this.reminderPluginData.activeWorkspaceAppearance);
     if (appearance !== this.reminderPluginData.activeWorkspaceAppearance)
       await this.persistPluginData({ activeWorkspaceAppearance: appearance });
     this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance,
       ...(this.visualProfile.referenceShellOnly ? {} : WORKSPACE_FONT_DEFAULTS),
       ...normalizeActiveWorkspaceSettings(this.reminderPluginData.activeWorkspaceAppearance) } };
-    setUiLanguage(this.workspaceSettings().uiLanguage);
     if (this.stopping) return;
     try {
       await this.loadObsidianDiaryFolder();
@@ -713,6 +745,9 @@ export default class IsolatedTodoPlugin extends Plugin {
       },
       patch => this.saveWorkspaceAppearance(patch),
       {
+        focusShortcutStatus: () => this.legacyProjectHost?.globalFocusShortcutStatus(),
+        setFocusShortcutEnabled: enabled => this.legacyProjectHost?.setGlobalFocusShortcutEnabled(enabled) ?? Promise.resolve(false),
+        updateFocusShortcut: accelerator => this.legacyProjectHost?.updateGlobalFocusShortcut(accelerator) ?? Promise.resolve(false),
         globalFlashnoteShortcutStatus: () => this.legacyProjectHost?.flashnoteShortcutPort?.getStatus()
           ?? { enabled: false, supported: false, registered: false, accelerator: '' },
         setGlobalFlashnoteShortcutEnabled: async enabled => {
@@ -749,26 +784,20 @@ export default class IsolatedTodoPlugin extends Plugin {
       },
       () => readRecentInteractionTrace(this.app.vault.adapter, 30),
       () => this.hasFlashnoteDiary(),
+      date => this.diaryPath(formatDate(date)),
     );
       this.addSettingTab(this.activeSettingsTab);
     }
     this.noteActions = new NoteActions(this);
     registerReview(this);
     this.registerWorkspaceEntries();
-    this.navigation = createRibbonEntries<WorkspaceDestination>({
-      leftRibbon: this.app.workspace.leftRibbon,
-      registerCleanup: callback => this.register(callback),
-      addRibbonIcon: (icon, title, action) => this.addRibbonIcon(icon, title, action),
-      navigate: async level => { const view = await this.open(this.visualProfile.appearance.manualOpenMode); await view?.navigate(level); },
-      prefetch: async () => {},
-    }, WORKSPACE_PAGES);
     this.syncNavigationVisibility();
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
       this.syncNavigation(leaf?.view instanceof IsolatedTodoView ? leaf.view.activeDestination() : null);
     }));
     for (const page of WORKSPACE_PAGES) this.addCommand({
-      id: 'open-page-' + page.id, name: '打开' + page.label,
-      callback: async () => { const view = await this.open(this.visualProfile.appearance.manualOpenMode); await view?.navigate(page.id); },
+      id: 'open-page-' + page.id, name: t('navigation.openPage', { page: workspacePageLabel(page.id, page.label) }),
+      callback: async () => { const view = await this.open(this.workspaceSettings().manualOpenMode); await view?.navigate(page.id); },
     });
     this.registerDomEvent(this.app.workspace.containerEl.ownerDocument, 'visibilitychange', () => this.syncTraceSurface());
     await this.configureTrace();
@@ -786,15 +815,15 @@ export default class IsolatedTodoPlugin extends Plugin {
     workspace.onLayoutReady(() => {
       if (this.stopping) return;
       this.registerEvent(workspace.on('layout-change', () => this.openWhenWorkspaceEmpty()));
-      if (this.visualProfile.appearance.openOnStartup !== false)
-        void this.openWithFocus(this.visualProfile.appearance.startupOpenMode ?? 'keep');
+      const settings = this.workspaceSettings();
+      if (settings.openOnStartup) void this.openWithFocus(settings.startupOpenMode);
       else this.openWhenWorkspaceEmpty();
     });
   }
 
   private registerWorkspaceEntries(): void {
     this.registerView(viewType, leaf => new IsolatedTodoView(leaf, this));
-    this.addCommand({ id: commandId, name: commandName, callback: () => { void this.openWithFocus(); } });
+    this.addCommand({ id: commandId, name: t('navigation.openWorkspace'), callback: () => { void this.openWithFocus(); } });
     if (this.openProjectCreation) this.addCommand({ id: 'new-project', name: t('projects.create'), callback: this.openProjectCreation });
   }
 
@@ -858,16 +887,51 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
 
   cycleRibbon(event: KeyboardEvent, root: HTMLElement, current: WorkspaceDestination, navigate: (level: WorkspaceDestination) => void): void {
-    cyclePrimaryRibbon(event, root, current, this.navigation, navigate);
+    if (event.key !== 'Tab') return;
+    const settings = this.workspaceSettings();
+    // With no row of page shortcuts to follow, cycle in the header menu's order.
+    const menuOrder = settings.workspaceRibbonMode === 'all' ? undefined
+      : orderedWorkspacePages(settings.workspacePageOrder).map(page => page.id);
+    cyclePrimaryRibbon(event, root, current, this.navigation, navigate, menuOrder);
   }
   private syncNavigationVisibility(): void {
-    const enabled = this.workspaceSettings().workspaceRibbonEnabled;
-    for (const action of this.navigation.values()) action.classList.toggle('sws-navigation-disabled', !enabled);
+    const settings = this.workspaceSettings();
+    const single = settings.workspaceRibbonMode === 'single';
+    if (single && !this.workspaceLauncher) {
+      // Use the normal open command so an existing page is never reset to Today.
+      addIcon(workspaceIcon, workspaceGlyph);
+      this.register(() => removeIcon(workspaceIcon));
+      const launcher = this.addRibbonIcon(workspaceIcon, 'Smart WorkSpace', () => void this.openWithFocus());
+      launcher.setAttribute('aria-label', t('navigation.openWorkspace'));
+      launcher.dataset.smartWorkspaceNav = 'workspace';
+      launcher.addClass('sws-ribbon-nav');
+      this.workspaceLauncher = launcher;
+    }
+    this.workspaceLauncher?.classList.toggle('sws-navigation-disabled', !single);
+    // Obsidian owns each button until unload. Register only requested pages, once.
+    const pages = ribbonPages(settings);
+    const missing = pages.filter(page => !this.navigation.has(page.id));
+    if (missing.length) {
+      const additions = createRibbonEntries<WorkspaceDestination>({
+        leftRibbon: this.app.workspace.leftRibbon,
+        registerCleanup: callback => this.register(callback),
+        addRibbonIcon: (icon, title, action) => this.addRibbonIcon(icon, title, action),
+        navigate: async level => { const view = await this.open(this.workspaceSettings().manualOpenMode); await view?.navigate(level); },
+        prefetch: async () => {},
+      }, missing);
+      for (const [id, action] of additions) this.navigation.set(id, action);
+    }
+    for (const [id, action] of this.navigation)
+      action.classList.toggle('sws-navigation-disabled', !pages.some(page => page.id === id));
+    const active = this.app.workspace.getActiveViewOfType(IsolatedTodoView);
+    this.syncNavigation(active?.activeDestination() ?? null);
   }
   syncNavigation(level: WorkspaceDestination | null): void {
     const accent = this.visualProfile.appearance.accentColor ?? DEFAULT_SETTINGS.accentColor;
     const fill = this.visualProfile.appearance.railFillColor || (accent === '#140bc0' ? 'var(--sws-default-blue,#140bc0)' : accent);
     syncPrimaryRibbonNavigation(this.navigation, level, fill);
+    this.workspaceLauncher?.classList.toggle('is-active', level !== null);
+    this.workspaceLauncher?.setAttribute('aria-current', level ? 'page' : 'false');
     if (level && !this.app.workspace.containerEl.ownerDocument.hidden) this.traceService?.transitionSurface('workspace:' + level);
     else this.traceService?.closeSurface();
   }
@@ -957,6 +1021,17 @@ export default class IsolatedTodoPlugin extends Plugin {
     });
   }
 
+  subscribeFocusTimer(listener: Parameters<TodoWorkspaceFocusBindings['subscribeTimer']>[0]): () => void {
+    if (this.stopping) return () => {};
+    if (this.focusBindings) return this.focusBindings.subscribeTimer(listener);
+    let cancelled = false;
+    let unsubscribe = () => {};
+    void this.ensureFocusConnected().then(() => {
+      if (!cancelled && !this.stopping && this.focusBindings) unsubscribe = this.focusBindings.subscribeTimer(listener);
+    }).catch(error => console.error('[Smart WorkSpace] Timer status unavailable', error));
+    return () => { cancelled = true; unsubscribe(); };
+  }
+
   subscribeFocusHistory(listener: () => void): () => void {
     if (this.stopping) return () => {};
     let disposed = false;
@@ -1009,7 +1084,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     finally { if (this.focusConnectionTask === task) this.focusConnectionTask = null; }
   }
 
-  private async openWithFocus(mode: SmartOpenMode = this.visualProfile.appearance.manualOpenMode ?? 'keep'): Promise<void> {
+  private async openWithFocus(mode: SmartOpenMode = this.workspaceSettings().manualOpenMode): Promise<void> {
     if (this.stopping) return;
     // Mount the workspace immediately; the Focus bridge connects independently
     // and its callbacks resolve the latest binding when the user acts.
@@ -1021,9 +1096,8 @@ export default class IsolatedTodoPlugin extends Plugin {
   private openingWorkspace: Promise<IsolatedTodoView | null> | null = null;
 
   private openWhenWorkspaceEmpty(): void {
-    if (this.stopping || this.openingWorkspace || this.visualProfile.appearance.openWhenEmpty === false) return;
-    const leaves: WorkspaceLeaf[] = [];
-    this.app.workspace.iterateRootLeaves(leaf => leaves.push(leaf));
+    if (this.stopping || this.openingWorkspace || !this.workspaceSettings().openWhenEmpty) return;
+    const leaves = mainWorkspaceLeaves(this.app.workspace);
     if (leaves.length === 1 && leaves[0].getViewState().type === 'empty')
       void this.openWithFocus('replace-current');
   }
@@ -1037,8 +1111,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       let leaf = workspace.getLeavesOfType(viewType)[0];
       if (!leaf) {
         if (mode === 'replace-all') {
-          const leaves: WorkspaceLeaf[] = [];
-          workspace.iterateRootLeaves(rootLeaf => leaves.push(rootLeaf));
+          const leaves = mainWorkspaceLeaves(workspace);
           leaf = leaves[0] ?? workspace.getLeaf(false);
           await leaf.setViewState({ type: viewType, active: true });
           if (this.stopping || !(leaf.view instanceof IsolatedTodoView)) return null;
@@ -1069,6 +1142,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.reminderService = null;
     setTodoReminderPanelContext(null);
     this.navigation.clear();
+    this.workspaceLauncher = undefined;
     this.removeFocusContextHandler?.();
     this.removeFocusContextHandler = null;
     this.removeFocusTargetsProvider?.();

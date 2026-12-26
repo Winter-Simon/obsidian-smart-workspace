@@ -2,15 +2,12 @@ import { ItemView, Notice, setIcon, TFile, type WorkspaceLeaf } from 'obsidian';
 import type IsolatedTodoPlugin from '../dev/todo-plugin';
 import { formatDate, formatTime, parseDateOnly, todayDateOnly } from '../utils/date';
 import type { ConfirmedFocusHistory } from '../focus/workspace-bridge';
+import { formatFocusDuration as duration } from '../focus/duration';
 import { t } from '../i18n/messages';
 import { ReviewIndex, reviewDay } from './review-data';
 
 const type = 'sws-daily-review';
-function duration(seconds: number): string {
-  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
-  return [hours && t('notes.reviewHours', { hours }), minutes && t('notes.reviewMinutes', { minutes }),
-    !hours && !minutes && t('notes.reviewSeconds', { seconds: Math.floor(seconds) })].filter(Boolean).join(' ');
-}
+let nextDetailId = 0;
 function dateOf(host: IsolatedTodoPlugin, file: TFile | null): string | null {
   if (!file || file.extension !== 'md') return null;
   try { return host.diaryPaths().date(file.path); } catch { return null; }
@@ -18,8 +15,10 @@ function dateOf(host: IsolatedTodoPlugin, file: TFile | null): string | null {
 
 class DailyReviewView extends ItemView {
   private date = '';
+  private readonly expanded = new Set<string>();
   private index?: ReviewIndex;
   private frame = 0;
+  private dirty = false;
   private history?: ConfirmedFocusHistory;
   private selector!: HTMLInputElement;
   private body!: HTMLElement;
@@ -53,14 +52,20 @@ class DailyReviewView extends ItemView {
   }
   async onClose(): Promise<void> {
     this.closed = true;
+    this.date = '';
+    this.dirty = false;
     if (this.frame) this.contentEl.ownerDocument.defaultView?.cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.history = undefined;
     this.contentEl.empty();
   }
-  onResize(): void { this.request(); }
+  // CSS handles resizing. Replacing a visible list here would drop keyboard
+  // focus and rebuild every session when the sidebar finishes opening.
+  onResize(): void { if (this.dirty) this.request(); }
   follow(date: string | null) {
     if (!date || this.date === date || !this.selector) return;
+    this.expanded.clear();
+    this.focusFailed = false;
     this.date = date;
     this.selector.value = date;
     this.history = undefined;
@@ -68,10 +73,14 @@ class DailyReviewView extends ItemView {
     this.request();
   }
   request() {
-    if (this.closed || this.frame || !this.date) return;
+    if (this.closed || !this.date) return;
+    this.dirty = true;
+    if (this.frame) return;
     this.frame = this.contentEl.ownerDocument.defaultView!.requestAnimationFrame(() => {
       this.frame = 0;
-      if (!this.closed && this.contentEl.isShown()) this.renderDay();
+      if (this.closed || !this.contentEl.isShown()) return;
+      this.dirty = false;
+      this.renderDay();
     });
   }
   private renderDay() {
@@ -80,7 +89,7 @@ class DailyReviewView extends ItemView {
       ?? { status: 'error', message: '' };
     const day = reviewDay(this.index?.tasks(date) ?? [], history, date);
     const names = new Map(this.host.projects.map(item => [item.id, item.name]));
-    const fragment = this.body.ownerDocument.createDocumentFragment();
+    const fragment = this.body.ownerDocument.defaultView?.createFragment() ?? createFragment();
     const summary = fragment.createDiv({ cls: 'sws-review-total' });
     summary.createSpan({ text: t('notes.reviewDone', { count: day.completed }) });
     if (day.seconds !== null) summary.createSpan({ text: t('notes.reviewFocus', { time: duration(day.seconds) }) });
@@ -94,27 +103,66 @@ class DailyReviewView extends ItemView {
       };
     } else if (history.status === 'loading') fragment.createDiv({ cls: 'sws-review-hint', text: t('notes.loading') });
     else if (!day.groups.length) fragment.createDiv({ cls: 'sws-review-hint', text: t('notes.empty') });
+    type Session = (typeof day.groups)[number]['focus'][number];
+    let timerIcon: HTMLElement | undefined;
+    const addSession = (parent: HTMLElement, session: Session, linked: boolean) => {
+      const entry = parent.createDiv({ cls: 'sws-review-focus' });
+      const row = entry.createDiv();
+      const started = new Date(session.at);
+      const when = (formatDate(started) === date ? '' : formatDate(started) + ' ') + formatTime(started);
+      if (!timerIcon) {
+        timerIcon = row.createSpan({ attr: { 'aria-hidden': 'true' } });
+        setIcon(timerIcon, 'timer');
+      } else row.appendChild(timerIcon.cloneNode(true));
+      const label = session.title || t('notes.focus');
+      const id = linked && session.todoId;
+      if (id && this.host.runtime.query.get(id)) {
+        const title = row.createEl('button', { cls: 'sws-review-link', text: label });
+        title.onclick = () => void this.host.openNoteTask(id);
+      } else row.createSpan({ text: label });
+      row.createEl('time', { text: duration(session.seconds), attr: { title: when } });
+      const description = entry.createEl('p');
+      description.createEl('time', { text: when, attr: { datetime: started.toISOString() } });
+      if (session.note) description.append(' · ' + session.note);
+    };
     for (const group of day.groups) {
       const block = fragment.createEl('section', { cls: 'sws-review-group' });
       const heading = block.createEl('h4');
       heading.createSpan({ text: group.id ? names.get(group.id) || group.name || t('notes.unknown') : t('notes.other') });
       if (group.seconds) heading.createEl('small', { text: duration(group.seconds) });
       for (const task of group.tasks) {
-        const row = block.createEl('button', { cls: 'sws-review-task' });
-        row.createSpan({ cls: 'sws-review-dot', attr: { 'aria-hidden': 'true' } });
-        row.setAttribute('aria-description', t('tasks.completed'));
-        row.createSpan({ text: task.title });
-        row.createEl('time', { text: formatTime(new Date(task.at)) });
-        row.onclick = () => void this.host.openNoteTask(task.id);
+        const row = block.createDiv({ cls: 'sws-review-task' });
+        const item = row.createDiv({ cls: 'sws-review-item' });
+        const title = item.createEl('button', { cls: 'sws-review-link', text: task.title });
+        title.onclick = () => void this.host.openNoteTask(task.id);
+        const meta = item.createDiv({ cls: 'sws-review-meta' });
+        const when = new Date(task.at);
+        meta.createEl('time', { text: t('notes.reviewAt', { time: formatTime(when) }), attr: { datetime: when.toISOString() } });
+        if (!task.sessions.length) continue;
+        meta.createEl('small', { text: t('notes.reviewFocus', { time: duration(task.seconds) }) });
+        const toggle = row.createEl('button', { cls: 'sws-review-toggle' });
+        const details = row.createDiv({ cls: 'sws-review-details' });
+        details.id = 'sws-review-detail-' + ++nextDetailId;
+        toggle.setAttribute('aria-controls', details.id);
+        const sync = () => {
+          const open = this.expanded.has(task.id);
+          details.hidden = !open;
+          toggle.setAttribute('aria-expanded', String(open));
+          const label = t(open ? 'notes.collapseSessions' : 'notes.expandSessions',
+            { title: task.title, count: task.sessions.length });
+          toggle.title = label;
+          toggle.setAttribute('aria-label', label);
+          setIcon(toggle, open ? 'chevron-down' : 'chevron-right');
+          if (open && !details.childElementCount)
+            for (const session of task.sessions) addSession(details, session, false);
+        };
+        toggle.onclick = () => {
+          if (!this.expanded.delete(task.id)) this.expanded.add(task.id);
+          sync();
+        };
+        sync();
       }
-      for (const session of group.focus) {
-        const entry = block.createDiv({ cls: 'sws-review-focus' });
-        const row = entry.createDiv();
-        setIcon(row.createSpan(), 'timer');
-        row.createSpan({ text: session.title || t('notes.focus') });
-        row.createEl('time', { text: duration(session.seconds), attr: { title: formatDate(new Date(session.at)) + ' ' + formatTime(new Date(session.at)) } });
-        if (session.note) entry.createEl('p', { text: session.note });
-      }
+      for (const session of group.focus) addSession(block, session, true);
     }
     this.body.replaceChildren(fragment);
   }

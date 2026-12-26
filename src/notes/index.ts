@@ -56,7 +56,7 @@ export class NoteIndex {
     const blocks = this.markers.get(path);
     if (!blocks || !selected.includes('^')) return selected;
     // SW adds two newlines before a standalone block anchor on a quote.
-    return selected.replace(/(\r?\n\r?\n|^|[ \t])\^([a-zA-Z0-9-]+)(?=[ \t]*\r?$)/gm, (raw, _space, id) =>
+    return selected.replace(/(\r?\n\r?\n|^|[ \t])\^([a-zA-Z0-9-]+)(?=[ \t]*\r?$)/gm, (raw: string, _space: string, id: string) =>
       blocks.get(id)?.some(item => item.generated) ? '' : raw);
   }
   private replace(row: TodoOverview): void {
@@ -69,8 +69,8 @@ export class NoteIndex {
     if (row.description.includes('[[')) for (const hit of descriptionLinks(row.description)) paths.add(pathKey(hit.path));
     const sameBlock = !!(prior?.source?.marker && source?.marker && !row.deleted &&
       prior.source.path === source.path && prior.source.block === source.block);
-    const unchanged = sameBlock && prior!.mark.completed === row.completed && prior!.mark.title === row.title &&
-      prior!.mark.generated === source!.generated;
+    const unchanged = sameBlock && prior.mark.completed === row.completed && prior.mark.title === row.title &&
+      prior.mark.generated === source.generated;
     const changed: [string, string, boolean][] = [];
     if (prior) {
       for (const path of prior.paths) {
@@ -100,7 +100,7 @@ export class NoteIndex {
       if (source?.marker && !unchanged) {
         const { path, block } = source;
         let groups = this.markers.get(path);
-        if (!groups) this.markers.set(path, groups = new Map());
+        if (!groups) this.markers.set(path, groups = new Map<string, Marker[]>());
         const group = groups.get(block);
         groups.set(block, sameBlock && group ? group.map(item => item.id === id ? mark : item) : [...(group ?? []), mark]);
         changed.push([path, block, !group]);

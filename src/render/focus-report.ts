@@ -5,10 +5,8 @@ import { focusSourceIdentity } from "../focus/statistics";
 import { focusTimeline } from "../focus/report";
 import { t } from "../i18n/messages";
 
-export function focusDuration(seconds: number): string {
-  const minutes = Math.max(0, Math.round(seconds / 60));
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
-}
+import { formatFocusDuration as focusDuration } from '../focus/duration';
+export { focusDuration };
 export function focusSectionHeading(parent: HTMLElement, title: string, icon: string): void {
   const heading = parent.createEl("h4", { cls: "sws-focus-report-heading" });
   setIcon(heading.createSpan({ attr: { "aria-hidden": "true" } }), icon);

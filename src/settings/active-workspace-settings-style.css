@@ -150,3 +150,17 @@
 @container (max-width:360px) { .sws-palette-comparison {grid-template-columns:1fr;} }
 
 .sws-active-settings-pane[data-category=calendar] .sws-calendar-color-control { justify-content: flex-end; }
+
+.sws-active-settings-pane .sws-settings-advanced { min-width:0; margin-block:8px; }
+.sws-active-settings-pane .sws-settings-advanced > summary {
+  cursor:pointer; color:var(--text-muted); font-weight:var(--font-semibold);
+  padding:8px 4px; font-size:var(--font-ui-small); border-radius:var(--radius-s);
+}
+.sws-active-settings-pane .sws-settings-advanced > summary:hover { background:var(--background-modifier-hover); }
+.sws-active-settings-pane .sws-settings-advanced > summary:focus-visible { outline:2px solid var(--interactive-accent); }
+
+.sws-journal-options[hidden], .sws-journal-automatic[hidden] { display:none; }
+.sws-journal-choices { display:flex; flex-wrap:wrap; gap:8px 16px; padding-block:6px; }
+.sws-journal-choices label { display:inline-flex; gap:5px; align-items:center; font-size:var(--font-ui-small); }
+.sws-journal-settings .setting-item-description { white-space:pre-line; }
+.sws-journal-options input[type=number] { width:7em; }

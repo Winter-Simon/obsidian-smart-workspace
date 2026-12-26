@@ -17,7 +17,7 @@ import { projectRemainingTimeLabel } from "../data/project-detail";
 import { patchHeaderContext } from "../render/header";
 import { bindProjectMetadata, projectOverviewProjection } from "../todo/project-metadata-adapter";
 import type { TodoWorkspacePresenter } from "../render/todo-workspace-presenter";
-import { renderProjectWorkspace } from "../render/projects";
+import { renderProjectWorkspace, type ProjectWorkspaceRenderOptions } from "../render/projects";
 import { evaluatePhaseOneProject, phaseOneProjectMetrics, projectMetricDisplayValue, projectMetricUnit, type ProjectEvaluationSnapshot } from "../todo/project-metric-phase1";
 import { renderCanonicalProjectDossier } from "../render/project-canonical-dossier";
 import type { ProjectExecutionFocusOptions } from '../render/project-canonical-panel';
@@ -47,7 +47,7 @@ export function mountProjectWorkspace(
   presenter: TodoWorkspacePresenter,
   settings: SmartHomepageSettings,
   legacyHost?: SmartHomepagePlugin | null,
-  focus: ProjectExecutionFocusOptions & { onFocusProject?: (projectId: string, metricId?: string) => void; onOpenFocusLauncher?: (projectId?: string) => void; phaseOneWrites?: boolean; onProjectRenamed?: () => void } = {},
+  focus: ProjectExecutionFocusOptions & Pick<ProjectWorkspaceRenderOptions, 'createProject'|'chooseFolder'|'saveColumns'> & { onFocusProject?: (projectId: string, metricId?: string) => void; onOpenFocusLauncher?: (projectId?: string) => void; phaseOneWrites?: boolean; onProjectRenamed?: () => void } = {},
 ): ProjectWorkspaceController {
   const root = parent.createDiv("sws-project-v1-surface");
   applyWorkspaceTypography(root, settings);
@@ -74,7 +74,7 @@ export function mountProjectWorkspace(
   const contexts = acquireContexts(app);
   // Vault-local UI only: never write plugin settings, note bodies or project metadata.
   const contextKey='sws-project-context-rail';
-  const contextPrefs = {collapsed:false,width:244};
+  const contextPrefs: {collapsed?:boolean; width:number} = {width:244};
   try {
     const saved: unknown = app.loadLocalStorage(contextKey);
     if(isRendererRecord(saved) && typeof saved.collapsed==='boolean')contextPrefs.collapsed=saved.collapsed;
@@ -248,8 +248,13 @@ export function mountProjectWorkspace(
     root.replaceChildren();
     const view = displayData();
     const cards = projectContextCards(root,contexts.store,p=>view.remaining.get(p.file.path) ?? 0);
+    projectSettings.projectGridAutoColumns = settings.projectGridAutoColumns;
+    projectSettings.projectGridDensity = settings.projectGridDensity;
     const unmount = renderProjectWorkspace(facade, root, view.data, {
       readOnly: true,
+      createProject: focus.createProject,
+      chooseFolder: focus.chooseFolder,
+      saveColumns: focus.saveColumns,
       continuation: (parent, project) => cards.mount(parent, project),
       onTitleSettled: flushListRefresh,
       titleWriter: projection => {
@@ -413,12 +418,19 @@ export function mountProjectWorkspace(
         button.createSpan({ text });
         return button;
       };
+      // The guarded close/reopen transition is the only status control. The
+      // completion flag in older Markdown remains an input to the same state.
+      const status = menu.createDiv({cls:'sws-project-status',attr:{role:'group','aria-label':t('projects.statusLabel')}});
+      const currentStatus = project.completed ? t('projects.closedState') : project.abolished ? t('projects.abolished')
+        : project.status === '暂停' ? t('projects.pausedState') : project.status === '未开始' ? t('projects.newState')
+        : project.status === '未知' ? t('projects.unknownState') : t('projects.runningState');
+      status.createSpan({cls:'sws-project-status-value',text:t('projects.statusLabel') + ' · ' + currentStatus});
       if (canChangeProject && retained && !project.completed && !project.abolished) {
         const blockers = () => {
           try { return readEvaluation(project).blockers; }
           catch { return [t("projects.evaluationUnavailable")]; }
         };
-        const closeAction = menuAction(menu, 'circle-check', t("projects.confirmClose"), () => {
+        const closeAction = menuAction(status, 'circle-check', t("projects.confirmClose"), () => {
           if (refreshCloseAction()) return;
           new ProjectCloseModal(app, project.name, async () => {
             const evaluate = async (fresh: ProjectItem, at: string) => readEvaluation(fresh, undefined, at);
@@ -432,7 +444,7 @@ export function mountProjectWorkspace(
             if (!disposed && activeProject === project) await renderDetail(project, activeTab);
           }).open();
         });
-        const closeReason = menu.createDiv({ cls: 'sws-project-close-reason', attr: { 'aria-live': 'polite' } });
+        const closeReason = status.createDiv({ cls: 'sws-project-close-reason', attr: { 'aria-live': 'polite' } });
         const refreshCloseAction = () => {
           const reasons = blockers();
           closeAction.setAttribute('aria-disabled', String(reasons.length > 0));
@@ -446,7 +458,7 @@ export function mountProjectWorkspace(
         refreshCloseAction();
       }
       if (canChangeProject && retained && project.completed && project.lastEvaluationSnapshot?.version === 1)
-        menuAction(menu, 'rotate-ccw', t("projects.reopen"), async () => {
+        menuAction(status, 'rotate-ccw', t("projects.reopen"), async () => {
           if (!actions.ownerDocument.defaultView?.confirm(t("projects.confirmReopen"))) return;
           try { await reopenPhaseOneProject(app, project); await renderDetail(project, activeTab); }
           catch (error) { new Notice(String(error)); }

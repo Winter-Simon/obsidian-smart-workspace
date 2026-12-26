@@ -35,6 +35,12 @@
   color: var(--sws-planner-text); font-family: var(--sws-font-body, var(--font-interface));
   container: sws-planner / inline-size;
 }
+/* Only the board needs a width container here. Nested task-list and workspace
+   containers force repeated sizing of the same 28 columns during header layout. */
+.smart-homepage-root .smart-workspace-content[data-smart-workspace-level="week"],
+.sws-p3-isolated[data-route="planner"] .sws-r1-today-main {
+  container-type: normal;
+}
 :is(.sws-p3-planner-week-board, .sws-page-context .sws-p3-planner-toolbar) :is(button, input, select, summary) {
   font-family: inherit;
 }
@@ -58,8 +64,7 @@
 }
 .sws-p3-isolated .sws-p3-planner-layout,
 :is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-toolbar {
-  /* The typed length resolves at the container boundary and is inherited in pixels. */
-  --sws-planner-inline-unit: 1cqi;
+  /* The board measures one percent once per resize, shared with the detached toolbar. */
   --planner-meta-size: clamp(10px, calc(var(--smart-base-font-size, 16px) * .58 + var(--sws-planner-inline-unit) * .1), 17px);
   --planner-task-size: clamp(12px, calc(var(--smart-base-font-size, 16px) * .74 + var(--sws-planner-inline-unit) * .15), 22px);
   --planner-heading-size: clamp(16px, calc(var(--smart-base-font-size, 16px) * .91 + var(--sws-planner-inline-unit) * .22), 27px);
@@ -94,11 +99,12 @@
 .sws-page-context .sws-p3-planner-range { display: none; }
 
 :is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-calendar-popover {
-  position: absolute; z-index: 18; top: calc(100% + 6px); right: 0; width: 244px; padding: 12px;
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box;
+  width: min(244px, 100vw - 16px); padding: 12px; overflow: auto; color: var(--sws-planner-text);
   background: var(--sws-planner-surface); border: 1px solid var(--sws-planner-border);
   border-radius: 12px; box-shadow: 0 18px 44px rgba(22, 20, 26, .14);
 }
-:is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-calendar-popover[hidden] { display: none; }
+:is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-calendar-popover:not(:popover-open) { display: none; }
 :is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-calendar-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 :is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-calendar-head button { padding: 5px; border: 0; border-radius: 7px; background: transparent; box-shadow: none; }
 :is(.sws-p3-isolated, .sws-page-context) .sws-p3-planner-calendar-month {
@@ -140,9 +146,9 @@
 .sws-p3-isolated .sws-p3-planner-layout {
   border-block-end: 1px solid color-mix(in srgb, var(--sws-planner-border) 60%, transparent);
   --planner-heading-inset: 12px;
-  --planner-responsive-column-width: clamp(320px, 24cqi, 380px);
-  --planner-column-min: min(100cqi, var(--planner-preferred-column-width, var(--planner-responsive-column-width)));
-  --planner-rail-width: min(var(--planner-rail-preferred-width, clamp(190px, 19cqi, 268px)), 46cqi);
+  --planner-responsive-column-width: clamp(320px, calc(var(--sws-planner-inline-unit) * 24), 380px);
+  --planner-column-min: min(calc(var(--sws-planner-inline-unit) * 100), var(--planner-preferred-column-width, var(--planner-responsive-column-width)));
+  --planner-rail-width: min(var(--planner-rail-preferred-width, clamp(190px, calc(var(--sws-planner-inline-unit) * 19), 268px)), calc(var(--sws-planner-inline-unit) * 46));
   --planner-day-padding: clamp(5px, calc(var(--sws-planner-inline-unit) * .75), 10px);
   --planner-card-gap: clamp(4px, calc(var(--sws-planner-inline-unit) * .55), 8px);
   display: grid; grid-template-columns: var(--planner-rail-width) minmax(0, 1fr);
@@ -591,3 +597,18 @@
 .sws-p3-isolated .sws-p3-planner-task > .sws-p3-planner-inline-picker {
   position:absolute; inset-inline-end:6px; top:50%; transform:translateY(-50%); z-index:1;
 }
+
+.sws-p3-isolated .sws-planner-pages {
+  display:flex; justify-content:flex-end; align-items:center; gap:5px; flex:none; padding:3px 5px;
+  color:var(--text-muted); font-size:var(--font-ui-small);
+}
+.sws-p3-isolated .sws-planner-pages .sws-planner-drag-hint { margin:0 auto 0 6px; color:var(--text-muted); font-size:var(--font-ui-small); }
+.sws-p3-isolated .sws-planner-pages button {
+  display:inline-grid; place-items:center; width:32px; height:26px; padding:0; color:var(--text-normal);
+  border:1px solid var(--background-modifier-border); border-radius:6px; background:var(--background-primary); box-shadow:none;
+}
+.sws-p3-isolated .sws-planner-pages button:disabled { opacity:.45; }
+.sws-p3-isolated .sws-planner-pages button:enabled:is(:hover,:focus-visible) { color:var(--sws-planner-accent); background:var(--background-modifier-hover); }
+.sws-p3-isolated .sws-planner-pages button:focus-visible { outline:2px solid currentColor; }
+.sws-p3-isolated .sws-planner-pages svg { width:16px; height:16px; }
+.sws-p3-isolated .sws-p3-planner-day-capacity { white-space:normal; line-height:1.4; overflow-wrap:anywhere; }

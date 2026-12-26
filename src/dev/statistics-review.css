@@ -106,3 +106,8 @@
   .sws-statistics-review .sws-desk-plot { block-size: clamp(168px, 27vh, 204px); }
   .sws-statistics-review .sws-sr-detail { contain: none; max-block-size: 50vh; }
 }
+
+.sws-statistics-review .sws-sr-grid.is-summary { grid-template-columns: minmax(0, 1fr); }
+.sws-statistics-review .sws-sr-grid.is-summary .sws-sr-detail { contain:none; }
+.sws-statistics-review .sws-sr-grid.is-summary .sws-sr-detail-body { overflow:visible; }
+.sws-statistics-review .sws-sr-detail-body:empty, .sws-statistics-review .sws-sr-chart[hidden] { display:none; }

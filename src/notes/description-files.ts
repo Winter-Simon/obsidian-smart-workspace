@@ -16,7 +16,7 @@ export class DescriptionFiles {
     plugin.registerEvent(vault.on('rename', reset));
   }
   complete = (context: CompletionContext): CompletionResult | null => {
-    const match = context.matchBefore(/\[\[[^\[\]#|\n]*/);
+    const match = context.matchBefore(/\[\[[^[\]#|\n]*/);
     if (!match) return null;
     const needle = match.text.slice(2).toLowerCase();
     const candidates = this.cache ??= this.plugin.app.vault.getFiles().map(file => ({

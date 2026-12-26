@@ -150,6 +150,16 @@ test('A file or directory rename leaves literal text, aliases and fragments inta
     '[[图三]] [[实验/图四]] [[实验/图三a]]');
 });
 
+test('Wiki brackets stay literal inside escaped text, malformed targets and headings', () => {
+  const text = '\\[[跳过]] [[断[开]] [[路径#段落|名字]] ![[图.png|200]]';
+  const hits = links.descriptionLinks(text);
+  assert.deepEqual(hits.map(hit => text.slice(hit.from, hit.to)), ['[[路径#段落|名字]]', '![[图.png|200]]']);
+  assert.deepEqual(hits.map(hit => hit.label), ['名字', '图.png']);
+  assert.doesNotMatch(links.excerpt(capture('# 数据[组]\n内容', '内容')), /#数据/);
+  assert.ok(capture('参考 [[记录|简写]]', '参考').anchor);
+  assert.equal(capture('| 参考 | 简写 |', '参考').anchor, null);
+});
+
 test('Vault drops and description links distinguish aliases, embeds, code spans and outside vaults', () => {
   assert.deepEqual(links.droppedPaths('obsidian://open?vault=fixture&file=%E9%95%BF%E7%AC%94%E8%AE%B0', 'fixture'), ['长笔记']);
   assert.deepEqual(links.droppedPaths('obsidian://open?vault=other&file=Test', 'fixture'), []);
@@ -179,14 +189,25 @@ test('Daily review uses live completion dates, current projects, deduplicated fo
   assert.equal(today.seconds, 900);
   assert.equal(today.groups[0].id, 'current');
   assert.equal(today.groups[0].tasks[0].title, '比对');
-  assert.equal(today.groups.flatMap(g => g.focus)[0].note,'曲线可以重合');
+  assert.equal(today.groups.length,1);
+  assert.equal(today.groups[0].focus.length,0);
+  const combined=today.groups[0].tasks[0];
+  assert.equal(combined.sessions[0].note,'曲线可以重合');
+  assert.equal(combined.sessions[0].title,'实验');
+  assert.equal(combined.seconds,900);
+  assert.equal(today.groups[0].seconds,900);
   const yesterday = links.reviewDay(review.tasks(previous), history, previous);
   assert.equal(yesterday.completed,0);
   assert.equal(yesterday.seconds,300);
+  assert.equal(yesterday.groups[0].focus[0].todoId,'t');
+  assert.equal(yesterday.groups[0].focus[0].seconds,300);
+  assert.equal(yesterday.seconds+today.seconds,1200);
   onChange({...row,projectId:'other'});
   assert.equal(review.tasks(day)[0].projectId,'other');
+  assert.equal(links.reviewDay(review.tasks(day),history,day).groups[0].id,'other');
   onChange({...row,completed:false,completedAt:null});
   assert.deepEqual(review.tasks(day),[]);
+  assert.equal(links.reviewDay(review.tasks(day), history, day).groups[0].focus.length,1);
   onChange({...row,deleted:true});
   assert.deepEqual(review.tasks(day),[]);
   assert.equal(links.reviewDay([], {status:'error'}, day).seconds, null);
@@ -306,4 +327,74 @@ test('Renaming a note does not rewrite a similarly named directory or inline exa
   const input = '[[样品]] [[样品/旧名]] `[[样品]]`\n~~~md\n[[样品]]\n~~~\n[[样品#数据|别名]]';
   assert.equal(links.renameWikiLinks(input, '样品.md','编号.md'),
     '[[编号]] [[样品/旧名]] `[[样品]]`\n~~~md\n[[样品]]\n~~~\n[[编号#数据|别名]]');
+});
+
+test('Daily review joins completed rows only by exact Todo ID after deduplication and keeps every independent session',()=>{
+  const at=new Date(2026,11,26,9,15).getTime(),date='2026-12-26';
+  const a={id:'a',title:'准备周末读书会',at:at+600000,projectId:'current'};
+  const b={...a,id:'b'};
+  const session=(id,seconds,todoId,kind='todo',start=at)=>({
+    id,status:'completed',subject:'记录时的名称',note:'心得'+id,startedAt:start,endedAt:start+seconds*1000,
+    source:{kind,todoId,projectId:'old',projectNameSnapshot:'旧项目'},
+    segments:[{kind:'focus',startedAt:start,endedAt:start+seconds*1000,pauses:[]}]
+  });
+  const first=session('s1',101,'a'),second=session('s2',61,'a','todo',at+2*60000);
+  const history={status:'ready',sessions:[first,second,first]};
+  const joined=links.reviewDay([a,b],history,date);
+  assert.equal(joined.seconds,162);
+  assert.equal(joined.completed,2);
+  assert.equal(joined.groups.length,1);
+  const group=joined.groups[0];
+  assert.deepEqual([group.id,group.name,group.seconds,group.focus.length],['current','',162,0]);
+  assert.deepEqual(group.tasks.map(t=>[t.id,t.seconds,t.sessions.map(s=>s.seconds)]),[['a',162,[61,101]],['b',0,[]]]);
+  assert.equal(group.tasks[0].sessions[0].title,'记录时的名称');
+  assert.equal(group.tasks[0].sessions[0].note,'心得s2');
+  assert.deepEqual(Object.keys(a),['id','title','at','projectId']);
+  const loose=[session('unfinished',65,'c'),session('deleted',68,'gone'),session('missing',70,undefined),session('free',110,'a','free')];
+  const mixed=links.reviewDay([a,b],{status:'ready',sessions:[first,...loose]},date);
+  assert.equal(mixed.completed,2);
+  assert.equal(mixed.seconds,414);
+  const separate=mixed.groups.flatMap(g=>g.focus);
+  assert.equal(separate.length,4);
+  assert.equal(separate.find(s=>s.id==='free').todoId,undefined);
+  assert.equal(separate.find(s=>s.id==='unfinished').todoId,'c');
+  for(const status of ['error','loading']){
+    const pending=links.reviewDay([a],{status},date);
+    assert.equal(pending.seconds,null);
+    assert.equal(pending.completed,1);
+    assert.equal(pending.groups[0].tasks[0].sessions.length,0);
+  }
+});
+
+test('Daily review keeps the focused controls across resizes and renders hidden changes on reveal', async () => {
+  const { runtime } = await import('./support/runtime.mjs');
+  const { registerReview } = await runtime(['notes/review-view'], { ItemView: class {} });
+  let view, visible = true, renders = 0;
+  const frames = [];
+  registerReview({
+    app: { workspace: { on() {} } }, addCommand() {}, registerEvent() {},
+    registerView(_type, create) { view = create({}); },
+  });
+  view.contentEl = {
+    isShown: () => visible,
+    ownerDocument: { defaultView: { requestAnimationFrame(fn) { return frames.push(fn); } } },
+  };
+  view.date = '2026-12-26';
+  view.renderDay = () => { renders++; };
+  const flush = () => frames.splice(0).forEach(fn => fn());
+  view.request();
+  view.request();
+  flush();
+  assert.equal(renders, 1);
+  view.onResize();
+  flush();
+  assert.equal(renders, 1);
+  visible = false;
+  view.request();
+  flush();
+  assert.equal(renders, 1);
+  visible = true;
+  view.onResize();
+  flush();
+  assert.equal(renders, 2);
 });

@@ -1,4 +1,7 @@
-import { Modal, setIcon } from "obsidian";
+import { formatFocusDuration as duration } from "../focus/duration";
+import { mountDiaryPicker, type DiaryPicker } from "../notes/diary-picker";
+import type { DiaryPrompt, DiaryOffer } from "../notes/diary-prompt";
+import { Modal, Notice, setIcon } from "obsidian";
 import { createButton, createStatusBadge } from "../ui/primitives";
 import type { FocusSource } from "../focus/types";
 import { focusSourcePresentation } from "../focus/presentation";
@@ -21,6 +24,7 @@ export interface RoundCheckpointView {
   todayRounds?: number;
   note?: string;
   journalPending?: boolean;
+  diary?: DiaryOffer;
   metricReceipt?: string;
   todoCanComplete?: boolean;
   nextStepSessionOnly?: boolean;
@@ -41,7 +45,11 @@ export class FocusCheckpointModal extends Modal {
   private phaseKind: string | null = null;
   private totalsFailed = false;
   get isFinal(): boolean { return this.view.kind === "ended"; }
-  setFinal(view: RoundCheckpointView): void {
+  private picker?: DiaryPicker;
+  private submitted = false;
+  setFinal(view: RoundCheckpointView, settle = this.settle, prompt?: DiaryPrompt): void {
+    this.settle = settle;
+    this.prompt = prompt;
     this.view = { ...view, kind: "ended" };
     this.breakButton = null;
     this.onOpen();
@@ -82,8 +90,10 @@ export class FocusCheckpointModal extends Modal {
   constructor(app: Modal["app"], private view: RoundCheckpointView,
     private choose: (action: "break" | "continue" | "end", note: string, settlement?: NativeCheckpointSettlement) => Promise<void>,
     private onClosed: () => void,
-    private settle?: (settlement: NativeCheckpointSettlement) => Promise<void>) { super(app); }
+    private settle?: (settlement: NativeCheckpointSettlement) => Promise<void>, private prompt?: DiaryPrompt) { super(app); }
   onOpen(): void {
+    this.picker?.dispose();
+    this.submitted = false;
     const root = this.contentEl;
     root.empty();
     this.modalEl.addClass("sws-modal-surface");
@@ -107,7 +117,7 @@ export class FocusCheckpointModal extends Modal {
     source.hidden = this.isFinal;
     setIcon(source.createSpan({ attr: { "aria-hidden": "true" } }), this.view.source ? focusSourcePresentation(this.view.source).icon : "timer");
     source.createSpan({ text: this.view.context });
-    const persistence = root.createDiv({ text: this.isFinal ? (this.view.journalPending ? t('focus.journalPending') : t('focus.journalSynced')) : t('focus.roundJournalPending'), cls: "sws-focus-persistence-copy", attr: { role: "status" } });
+    const persistence = root.createDiv({ text: this.isFinal ? t('diary.saved') : t('diary.round'), cls: "sws-focus-persistence-copy", attr: { role: "status" } });
     persistence.hidden = this.isFinal;
     this.metricReceiptEl = root.createDiv({ text: this.view.metricReceipt ?? "", cls: "sws-focus-metric-receipt" });
     this.metricReceiptEl.hidden = !this.isFinal || !this.view.metricReceipt;
@@ -121,19 +131,31 @@ export class FocusCheckpointModal extends Modal {
         rows: "2", maxlength: "500", placeholder: t('focus.writeReflection'), "aria-label": t('focus.reflection')
       } });
       bindAutoGrow(reflection);
+      const choice = root.createDiv();
       const error = root.createDiv({ cls: "sws-focus-settlement-error", attr: { role: "status" } });
       error.hidden = true;
       const actions = root.createDiv("smart-homepage-settings-modal-actions sws-focus-settlement-actions");
       let busy = false;
       const save = createButton(actions, { text: this.settle ? t('focus.saveReflection') : t('focus.done'), className: "mod-cta", onClick: () => void submit() });
+      const refresh = () => {
+        save.disabled = busy || !!this.picker && !this.picker.ready();
+        save.setText(this.picker?.enabled() ? t('diary.confirm') : reflection.value.trim() ? t('focus.saveReflection') : t('focus.done'));
+      };
+      const prompt = this.prompt;
+      if (this.view.diary && prompt) {
+        this.picker = mountDiaryPicker(choice, this.view.diary, () => reflection.value.trim(),
+          input => void prompt.preview(input).then(result => this.picker?.paint(result)),
+          () => queueMicrotask(refresh));
+        reflection.addEventListener('input', () => { this.picker?.reflect(); refresh(); });
+      } else choice.hidden = true;
       const submit = async (): Promise<void> => {
-        if (busy) return;
+        if (busy || this.picker && !this.picker.ready()) return;
         if (!this.settle) { this.close(); return; }
-        busy = true;
+        busy = this.submitted = true;
         save.disabled = true;
         try {
           // The final surface records one reflection; it does not create Todo side effects.
-          const value: NativeCheckpointSettlement = { done: reflection.value.trim(), nextStep: "", completeTodo: false };
+          const value: NativeCheckpointSettlement = { diaryToken: this.picker?.token(), done: reflection.value.trim(), nextStep: "", completeTodo: false };
           await this.settle(value);
           this.close();
         } catch (reason) {
@@ -176,7 +198,15 @@ export class FocusCheckpointModal extends Modal {
     this.breakButton = createButton(actions, { text: `${this.view.autoBreak ? t('focus.breaking') : t('focus.startRest')} ${this.view.breakMinutes} min`, className: "mod-cta", onClick: () => submit("break") });
     if (this.view.autoBreak) root.createDiv({ text: "已按方案自动开始休息。", cls: "smart-homepage-muted" });
   }
-  onClose(): void { this.contentEl.empty(); this.onClosed(); }
+  onClose(): void {
+    const token = this.picker?.token();
+    if (!this.submitted && token && this.view.diary?.automatic && this.view.diary.initial?.token === token)
+      void this.settle?.({ diaryToken: token, done: '', nextStep: '', completeTodo: false })
+        .catch(() => new Notice(t('diary.pending')));
+    this.picker?.dispose();
+    this.contentEl.empty();
+    this.onClosed();
+  }
 }
 
 /** Fallback only: classic target reached is a decision, not a completion. */
@@ -217,9 +247,4 @@ function bindAutoGrow(textarea: HTMLTextAreaElement): void {
   };
   textarea.addEventListener("input", grow);
   grow();
-}
-
-function duration(seconds: number): string {
-  const value = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(value / 60)} min${value % 60 ? ` ${value % 60} s` : ""}`;
 }

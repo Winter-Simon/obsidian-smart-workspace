@@ -39,11 +39,24 @@ export function statisticsTrendWindow(today: string, range: V1StatisticsRange, a
   return { start: addDateOnlyDays(end, 1 - length)!, end, length };
 }
 
+/** A range containing a single active date is a list, not a time series. */
+export function executionOverview(days: ReadonlyMap<string, readonly StatisticsTask[]>, window: { start: string; end: string }) {
+  const recorded = Array.from(days).filter(([, tasks]) => tasks.length > 0);
+  if (!recorded.length) return { kind: 'empty' } as const;
+  const visible = recorded.length === 1 ? recorded : recorded.filter(([day]) => day >= window.start && day <= window.end);
+  if (!visible.length) return { kind: 'emptyRange' } as const;
+  if (visible.length > 1) return { kind: 'trend' } as const;
+  const [date, tasks] = visible[0];
+  return { kind: 'one', date, count: tasks.length } as const;
+}
+
 export function indexStatisticsTasks(todos: readonly Todo[], bounds: FocusHistoryWindow) {
   const completedByDay = new Map<string, StatisticsTask[]>();
   for (const todo of todos) {
     if (todo.deleted || !todo.completed || !todo.completedAt) continue;
-    const date = formatDate(new Date(todo.completedAt));
+    const completed = new Date(todo.completedAt);
+    if (!Number.isFinite(completed.getTime())) continue;
+    const date = formatDate(completed);
     if (date < bounds.start || date > bounds.end) continue;
     const task = { id: todo.todoId, title: todo.title };
     const batch = completedByDay.get(date);

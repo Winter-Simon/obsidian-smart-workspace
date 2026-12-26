@@ -80,13 +80,13 @@ export function focusPickerMatches(query: string, ...parts: Array<string | undef
 
 
 export const FOCUS_MODES: Array<{ value: FocusMode; label: string; icon: string }> = [
-  { value: "classic", label: "经典", icon: "timer" },
-  { value: "pomodoro", label: "轮次", icon: "repeat-2" },
-  { value: "stopwatch", label: "正向", icon: "chart-no-axes-column-increasing" }
+  { value: "classic", label: "倒计时", icon: "timer" },
+  { value: "pomodoro", label: "番茄循环", icon: "repeat-2" },
+  { value: "stopwatch", label: "正计时", icon: "chart-no-axes-column-increasing" }
 ];
 export const FOCUS_LAUNCH_FIELDS: Array<{ key: Exclude<keyof FocusPlan, "mode">; label: string; mode: FocusMode; type: "number" | "checkbox"; unit?: string; max?: number }> = [
   { key: "classicMinutes", label: "专注时长", mode: "classic", type: "number", unit: "min", max: 360 },
-  { key: "focusMinutes", label: "专注时长", mode: "pomodoro", type: "number", unit: "min", max: 360 },
+  { key: "focusMinutes", label: "每轮专注", mode: "pomodoro", type: "number", unit: "min", max: 360 },
   { key: "shortBreakMinutes", label: "短休息", mode: "pomodoro", type: "number", unit: "min", max: 360 },
   { key: "longBreakMinutes", label: "长休息", mode: "pomodoro", type: "number", unit: "min", max: 360 },
   { key: "longBreakEvery", label: "周期", mode: "pomodoro", type: "number", unit: "轮", max: 12 },
@@ -99,23 +99,23 @@ export function createFocusLaunchDraft(source: FocusSource, subject: string, pla
 
 /** Preset is the existing remembered plan, never another timing owner. */
 export function focusPlanSummary(plan: FocusPlan): string {
-  if (plan.mode === "stopwatch") return "正向 · 从 0 开始，自由结束";
-  if (plan.mode === "classic") return `经典 · ${plan.classicMinutes} min`;
-  return `轮次 · ${plan.focusMinutes} / ${plan.shortBreakMinutes} min · 每 ${plan.longBreakEvery} 轮长休 ${plan.longBreakMinutes} min`;
+  if (plan.mode === "stopwatch") return "正计时 · 从 0 开始，自由结束";
+  if (plan.mode === "classic") return `倒计时 · ${plan.classicMinutes} min`;
+  return `番茄循环 · ${plan.focusMinutes} / ${plan.shortBreakMinutes} min · 每 ${plan.longBreakEvery} 轮长休 ${plan.longBreakMinutes} min`;
 }
 
 export function localizedFocusLaunchOptions(language: UiLanguage) {
   const en = language === "en";
   const fieldLabels: Partial<Record<(typeof FOCUS_LAUNCH_FIELDS)[number]["key"], string>> = {
     classicMinutes: "Focus duration",
-    focusMinutes: "Focus duration",
+    focusMinutes: "Focus per round",
     shortBreakMinutes: "Short break",
     longBreakMinutes: "Long break",
     longBreakEvery: "Interval",
     autoStartBreak: "Start breaks automatically",
     autoStartNextFocus: "Start the next round automatically",
   };
-  const modeLabels = { classic: "Classic", pomodoro: "Pomodoro", stopwatch: "Stopwatch" };
+  const modeLabels = { classic: "Countdown", pomodoro: "Pomodoro", stopwatch: "Stopwatch" };
   const launchFields = en ? FOCUS_LAUNCH_FIELDS.map(field => ({
     ...field, label: fieldLabels[field.key] ?? field.label, unit: field.key === "longBreakEvery" ? "rounds" : field.unit,
   })) : FOCUS_LAUNCH_FIELDS;

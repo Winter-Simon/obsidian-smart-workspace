@@ -1332,9 +1332,9 @@ function buildQueueMenu(plugin: SmartHomepagePlugin, todo: TodayTodo, allowConve
   const menu = new Menu();
   if (!todo.completed) {
     menu.addItem((item) => item.setTitle("开始专注").setIcon("play").onClick(() => plugin.openFocusForTodo(todo)));
-    menu.addItem((item) => item.setTitle("经典模式开始").setIcon("timer").onClick(() => plugin.openFocusForTodo(todo, "classic")));
-    menu.addItem((item) => item.setTitle("轮次模式开始").setIcon("repeat-2").onClick(() => plugin.openFocusForTodo(todo, "pomodoro")));
-    menu.addItem((item) => item.setTitle("正向模式开始").setIcon("chart-no-axes-column-increasing").onClick(() => plugin.openFocusForTodo(todo, "stopwatch")));
+    menu.addItem((item) => item.setTitle("开始倒计时").setIcon("timer").onClick(() => plugin.openFocusForTodo(todo, "classic")));
+    menu.addItem((item) => item.setTitle("开始番茄循环").setIcon("repeat-2").onClick(() => plugin.openFocusForTodo(todo, "pomodoro")));
+    menu.addItem((item) => item.setTitle("开始正计时").setIcon("chart-no-axes-column-increasing").onClick(() => plugin.openFocusForTodo(todo, "stopwatch")));
     menu.addSeparator();
   }
   if (todo.stableId) {

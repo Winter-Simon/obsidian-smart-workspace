@@ -3,7 +3,7 @@ import SmartHomepagePlugin from '../main';
 import IsolatedTodoPlugin from './todo-plugin';
 import type { ProjectCreateDraft } from '../data/project-create';
 import { ProjectCreateModal } from '../actions/modals';
-import { createStandaloneProject } from './standalone-project-create';
+import { createStandaloneProject, type ProjectCreationAttempt } from './standalone-project-create';
 import { includeCreatedProject } from '../data/workspace';
 import { Notice, getIcon } from 'obsidian';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
@@ -33,6 +33,9 @@ class EmbeddedFocusRuntime extends SmartHomepagePlugin {
     this.workspace.recordInteractionTrace(input);
   }
 
+  protected override rememberDiary(preferences: import('../notes/diary-write').DiaryPreferences): Promise<void> {
+    return this.workspace.rememberDiary(preferences);
+  }
   protected override hasFlashnoteDiary(): boolean { return this.workspace.hasFlashnoteDiary(); }
   protected override openFlashnoteDiarySettings(): void { this.workspace.openFocusSettingsTab('data'); }
   protected override openFocusSettings(): void { this.workspace.openFocusSettingsTab(); }
@@ -49,7 +52,12 @@ class EmbeddedFocusRuntime extends SmartHomepagePlugin {
 
   override async loadSettings(): Promise<void> {
     await super.loadSettings();
-    this.settings.diaryFolder = this.workspace.workspaceSettings().diaryFolder;
+    const display = this.workspace.workspaceSettings();
+    this.settings.uiLanguage = display.uiLanguage;
+    this.settings.flashnoteDisplayName = display.flashnoteDisplayName;
+    this.settings.diaryFolder = display.diaryFolder;
+    this.settings.diaryLocation = display.diaryLocation;
+    this.settings.diaryConfirmation = display.diaryConfirmation;
     this.settings.projectFolder = this.workspace.visualProfile.appearance.projectFolder ?? this.settings.projectFolder;
     applyFocusAppearance(this.settings, this.workspace.visualProfile.appearance);
   }
@@ -78,10 +86,11 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
       this.flushers.add(flush);
       try { await task; } finally { this.flushers.delete(flush); this.pendingCreate = null; }
     });
+    const attempt: ProjectCreationAttempt = {};
     const save = async (value: ProjectCreateDraft) => {
       const data = await this.ensureProjectWorkspaceData();
       if (this.createModal !== modal) return;
-      const file = await createStandaloneProject(this.app, projectFolder, value);
+      const file = await createStandaloneProject(this.app, projectFolder, value, attempt);
       try {
         await includeCreatedProject(this.app, this.projectSettings, data, file);
         this.notifyProjectViews();
@@ -153,7 +162,8 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
 
   protected override onWorkspaceSettingsChanged(): void {
     if (this.embeddedFocus) {
-      this.embeddedFocus.settings.diaryFolder = this.workspaceSettings().diaryFolder;
+      const { diaryFolder, diaryLocation, diaryConfirmation } = this.workspaceSettings();
+      Object.assign(this.embeddedFocus.settings, { diaryFolder, diaryLocation, diaryConfirmation });
       const wasEnabled = this.embeddedFocus.settings.flashnoteEnabled;
       applyFocusAppearance(this.embeddedFocus.settings, this.visualProfile.appearance);
       if (wasEnabled !== this.embeddedFocus.settings.flashnoteEnabled) this.embeddedFocus.syncFlashnoteShortcut();

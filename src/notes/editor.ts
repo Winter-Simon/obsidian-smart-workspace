@@ -1,3 +1,4 @@
+import { createDetachedEl } from '../ui/create-detached-el';
 import { Notice, type HoverParent } from 'obsidian';
 import { EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, placeholder, tooltips } from '@codemirror/view';
@@ -21,7 +22,7 @@ export function mountDescription(actions: NoteActions, host: HTMLElement, id: st
   const pending = new Set<{ from: number; to: number }>();
   // Adapt the existing draft lifecycle to CM transactions, including edits
   // originating from undo, drop, completions and paste without a DOM input.
-  const events = doc.createElement('span');
+  const events = createDetachedEl(doc, 'span');
   const emit = (name: string) => events.dispatchEvent(new win.Event(name));
   const paste = async (view: EditorView, file: File) => {
     const { from, to } = view.state.selection.main, target = { from, to };

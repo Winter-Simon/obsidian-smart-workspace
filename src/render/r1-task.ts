@@ -47,7 +47,7 @@ export function renderR1TaskRow(plugin: SmartHomepagePlugin, parent: HTMLElement
     attr: { type: "button", "aria-label": todo.completed ? "重新打开任务" : "完成任务", "aria-disabled": String(!canCheck) }
   });
   mark.disabled = !canCheck;
-  if (!canCheck) mark.setAttr("title", todo.children.length ? "父任务由子任务完成状态自动聚合" : "请从项目来源更新完成状态");
+  if (!canCheck) mark.setAttr("title", todo.children.length ? "完成状态随子任务自动更新" : "请从项目来源更新完成状态");
   mark.addEventListener("click", () => {
     mark.disabled = true;
     void plugin.setCalendarTodoCompleted(todo, !todo.completed)
@@ -271,7 +271,7 @@ export function renderR1TaskInspector(
       .addEventListener("click", () => plugin.openFocusForTodo(todo));
   }
   if (todo.children.length) parent.createDiv({
-    cls: "sws-r1-inspector-hint", text: "父任务完成状态由子任务自动聚合，不能在此强制勾选。"
+    cls: "sws-r1-inspector-hint", text: "完成状态随子任务自动更新，无法手动勾选。"
   });
   // A1: moving a root task changes its single planned date, never duplicates it.
   if (todo.source === "ordinary" && todo.stableId && calendarMovePolicy(todo.source, false).movable) {
@@ -453,7 +453,7 @@ export function renderR1ProjectTaskInspector(
   }
 
   if (task.children.length) parent.createDiv({
-    cls: "sws-r1-inspector-hint", text: "父任务由子任务自动聚合完成状态"
+    cls: "sws-r1-inspector-hint", text: "完成状态随子任务自动更新"
   });
   else {
     const button = parent.createEl("button", {

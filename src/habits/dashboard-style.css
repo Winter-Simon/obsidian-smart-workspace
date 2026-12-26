@@ -84,7 +84,8 @@
 .sws-habits-modal .sws-hb-setting-glyph { display:inline-flex; align-items:center; color:var(--text-muted); }
 .sws-habits-modal .sws-hb-setting-glyph svg { width:15px;height:15px; }
 .sws-habits-modal .sws-segmented-control { width:fit-content; flex:0 0 auto; background:transparent; border:1px solid var(--sws-hb-line); box-shadow:none; padding:2px; }
-.sws-habits-modal .sws-segmented-control-button { flex:0 0 30px; width:30px; min-width:30px; padding:4px; display:grid; place-items:center; }
+.sws-habits-modal .sws-hb-kind .sws-segmented-control-button { flex:0 0 auto; width:auto; min-width:52px; padding:4px 10px; white-space:nowrap; }
+.sws-habits-modal .sws-hb-quantity-expand[hidden] { display:none; }
 .sws-habits-modal .sws-segmented-control-button svg { width:16px;height:16px; }
 .sws-habits-modal .sws-hb-icon-head > button { flex:0 0 var(--sws-control-height-standard); height:var(--sws-control-height-standard); width:var(--sws-control-height-standard); background:var(--sws-hb-control); border-radius:var(--sws-radius-md); border:1px solid var(--sws-border-soft); box-shadow:none; }
 .sws-habits-modal .sws-hb-icon-head > button:hover { color:var(--smart-accent); background:var(--sws-hb-hover); }

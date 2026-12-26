@@ -63,7 +63,7 @@ export function captureSelection(path: string, text: string, from: number, to: n
   if (!fenced && !literal && !yaml) heading = headingOf(first) ?? heading;
   const nextLine = end < text.length ? text.slice(end + 1, lineEnd(text, end + 1)) : '';
   const column = first.includes('|') && (table.test(first) || table.test(nextLine) ||
-    first.replace(/!?\[\[[^\[\]]+\]\]/g, '').includes('|'));
+    first.replace(/!?\[\[[^[\]]+\]\]/g, '').includes('|'));
   const unsupported = !!fenced || !!literal || yaml || column || fence.test(first) || underline.test(nextLine) ||
     /^(?: {4}|\t| *\|| *---\s*$| *\$\$| *%%)/.test(first);
   if (!unsupported && !section.test(first) && !list.test(first)) {
@@ -127,7 +127,7 @@ export function wiki(path: string, subpath = '', alias = '', embed = false): str
 }
 export function excerpt(selected: Selection): string {
   const { path, block, heading } = selected;
-  const anchor = block ? '#^' + block : heading && !/[\[\]|#]/.test(heading) ? '#' + heading : '';
+  const anchor = block ? '#^' + block : heading && !/[[\]|#]/.test(heading) ? '#' + heading : '';
   return selected.quote.split(/\r?\n/).map(line => '> ' + line).join('\n') + '\n> ' + wiki(path, anchor, fileName(path));
 }
 export function appendExcerpt(current: string, clip: string): string {
@@ -138,10 +138,10 @@ export type DescriptionLink = { from: number; to: number; path: string; link: st
 export function descriptionLinks(text: string): DescriptionLink[] {
   if (!text.includes('[[')) return [];
   const result: DescriptionLink[] = [];
-  const pattern = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|\\!?\[\[|(!?)\[\[([^\[\]#|\n]+)(#[^\[\]|\n]*)?(?:\|([^\[\]\n]*))?\]\]/g;
+  const pattern = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`|\\!?\[\[|(!?)\[\[([^[\]#|\n]+)(#[^[\]|\n]*)?(?:\|([^[\]\n]*))?\]\]/g;
   for (const m of text.matchAll(pattern)) {
     if (!m[2]) continue;
-    result.push({ from: m.index!, to: m.index! + m[0].length, path: m[2], embed: !!m[1],
+    result.push({ from: m.index, to: m.index + m[0].length, path: m[2], embed: !!m[1],
       link: m[2] + (m[3] ?? ''), label: m[4] && !/^\d+(x\d+)?$/.test(m[4]) ? m[4] : fileName(m[2]) });
   }
   return result;

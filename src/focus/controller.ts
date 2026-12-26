@@ -1,8 +1,9 @@
 import { attachFocusStartProbe, type FocusStartProbe } from "./start-latency-probe";
+import { noteWithReflection } from "./journal-rule";
 import { FocusStore } from "./store";
 import { captureTodoTimeBudget } from "./todo-time-budget";
 import { effectiveSeconds, finishPhase, focusClock, newFocusPhase, nextBreak, phaseSeconds } from "./time";
-import { normalizeFocusPlan, type ActiveFocusState, type FocusPlan, type FocusRecoveryChoice, type FocusSession, type FocusSource, type FocusJournalMode } from "./types";
+import { normalizeFocusPlan, type ActiveFocusState, type FocusPlan, type FocusRecoveryChoice, type FocusSession, type FocusSource, type FocusJournalMode, type DiaryWriteRequest } from "./types";
 import { assertFocusRuntimeInvariant, assertFocusRuntimeTransition, focusRuntimeKind, type FocusRuntimeKind } from "./runtime-state";
 import { dueStopwatchReminder, type StopwatchReminderKind } from "./time-trace";
 import { applySmartTransition, closeSmartPhase, phasePauseIntervals, smartPhasePaused } from "./smart-focus-clock";
@@ -23,6 +24,7 @@ export interface FocusPerformanceDiagnostics {
   metrics: Partial<Record<FocusPerformanceMetricName, FocusPerformanceDistribution>>;
 }
 export interface FocusJournal {
+  hasLegacyProjection?(id: string): Promise<boolean>;
   project(session: FocusSession): Promise<FocusSession["journal"]>;
   remove(session: FocusSession): Promise<void>;
 }
@@ -32,7 +34,9 @@ export type FocusEvent = "changed" | "tick" | "focus-target" | "round-complete" 
 export class FocusController {
   private current: ActiveFocusState | null = null;
   private queue: Promise<unknown> = Promise.resolve();
-  private readonly pendingJournalWrites = new Set<Promise<void>>();
+  private pendingDiaryCount = 0;
+  private uncertainDiaryCount = 0;
+  get journalStatus() { return { pending: this.pendingDiaryCount, uncertain: this.uncertainDiaryCount }; }
   private readonly pendingTodoBudgetTasks = new Set<Promise<void>>();
   private listeners = new Set<(event: FocusEvent) => void>();
   private ready = false;
@@ -98,8 +102,8 @@ export class FocusController {
     for (;;) {
       const queue = this.queue;
       await queue;
-      await Promise.all([...this.pendingJournalWrites, ...this.pendingTodoBudgetTasks]);
-      if (queue === this.queue && this.pendingJournalWrites.size === 0 && this.pendingTodoBudgetTasks.size === 0) return;
+      await Promise.all(this.pendingTodoBudgetTasks);
+      if (queue === this.queue && this.pendingTodoBudgetTasks.size === 0) return;
     }
   }
   private emit(event: FocusEvent): void {
@@ -123,7 +127,7 @@ export class FocusController {
     this.queue = work.catch(() => {});
     return work;
   }
-  async initialize(): Promise<void> {
+  async initialize(options: { deferJournal?: boolean } = {}): Promise<void> {
     return this.serial(async () => {
       const loaded = await this.store.active();
       assertFocusRuntimeInvariant(loaded);
@@ -145,7 +149,7 @@ export class FocusController {
         interrupted.recoveryRequired = true;
         await this.commit(interrupted);
       }
-      await this.retryJournalInternal();
+      if (!options.deferJournal) await this.retryJournalInternal();
       this.emit("changed");
     });
   }
@@ -506,6 +510,8 @@ export class FocusController {
       state.session.status = keep ? "completed" : "discarded";
       state.session.note = [state.session.note, note.trim()].filter(Boolean).join("\n");
       if (!keep) state.session.journal.cleanupPending = true;
+      // A completed session alone is never an authorization to create a note.
+      else state.session.journal = { startLogged: true, endLogged: true };
     }
     // A durable ending checkpoint makes archive/clear retries idempotent after a crash.
     await this.commit(state);
@@ -514,7 +520,7 @@ export class FocusController {
   private async archiveAndClear(session: FocusSession): Promise<FocusSession> {
     const retrying = this.pendingArchiveSession !== undefined;
     try {
-      await this.store.archive(session);
+      await this.archiveVerified(session);
       this.pendingArchiveSession = undefined;
       this.archiveRetryDelayMs = 1_000;
       this.nextArchiveRetryAt = 0;
@@ -529,7 +535,10 @@ export class FocusController {
     }
     await this.clearCurrent();
     this.emit("history"); this.emit("changed");
-    this.scheduleJournalRetry(structuredClone(session));
+    if (session.status === "discarded") {
+      try { await this.journal.remove(session); await this.store.remove(session); }
+      catch { this.emit("journal-pending"); }
+    }
     return session;
   }
   async recover(choice: FocusRecoveryChoice): Promise<void> {
@@ -561,33 +570,31 @@ export class FocusController {
   }
 
   /** Add final settlement facts to an already archived session idempotently. */
-  async appendCompletedOutcome(sessionId: string, done: string, nextStep: string): Promise<FocusSession | null> {
+  async appendCompletedOutcome(sessionId: string | Pick<FocusSession, "id" | "startedAt">, done: string, nextStep: string): Promise<FocusSession | null> {
     return this.serial(async () => {
-      const session = (await this.store.history(true)).find(item => item.id === sessionId && item.status === "completed");
-      if (!session) return null;
+      const session = typeof sessionId === "string" ? (await this.store.history()).find(item => item.id === sessionId)
+        : await this.store.readSession(sessionId);
+      if (!session || session.status !== "completed") return null;
       const lines = [done.trim() ? `本次做到：${done.replace(/[\r\n]+/g, " ").trim()}` : "", nextStep.trim() ? `下一步：${nextStep.replace(/[\r\n]+/g, " ").trim()}` : ""].filter(Boolean);
       const next = [...new Set(lines)].filter(line => !session.note.split("\n").includes(line));
       if (!next.length) return session;
       session.note = [session.note, ...next].filter(Boolean).join("\n");
-      session.journal = await this.journal.project(session);
-      await this.store.archive(session);
+      await this.archiveVerified(session);
       this.emit("history");
       return session;
     });
   }
 
   /** Persist the single reflection collected by the final Focus surface. */
-  async appendReflection(sessionId: string, reflection: string): Promise<FocusSession | null> {
+  async appendReflection(sessionId: string | Pick<FocusSession, "id" | "startedAt">, reflection: string): Promise<FocusSession | null> {
     return this.serial(async () => {
-      const session = (await this.store.history(true)).find(item => item.id === sessionId && item.status === "completed");
-      if (!session) return null;
-      const text = reflection.replace(/[\r\n]+/g, " ").trim();
-      if (!text) return session;
-      const line = `心得：${text}`;
-      if (session.note.split("\n").includes(line)) return session;
-      session.note = [session.note, line].filter(Boolean).join("\n");
-      session.journal = await this.journal.project(session);
-      await this.store.archive(session);
+      const session = typeof sessionId === "string" ? (await this.store.history()).find(item => item.id === sessionId)
+        : await this.store.readSession(sessionId);
+      if (!session || session.status !== "completed") return null;
+      const note = noteWithReflection(session.note, reflection);
+      if (note === session.note) return session;
+      session.note = note;
+      await this.archiveVerified(session);
       this.emit("history");
       return session;
     });
@@ -618,55 +625,61 @@ export class FocusController {
     this.pendingTodoBudgetTasks.add(operation);
     void operation.finally(() => this.pendingTodoBudgetTasks.delete(operation));
   }
-  async retryJournal(): Promise<void> { return this.serial(() => this.retryJournalInternal()); }
-  private scheduleJournalRetry(session: FocusSession): void {
-    const operation = this.retryJournalForSession(session);
-    this.pendingJournalWrites.add(operation);
-    void operation.finally(() => this.pendingJournalWrites.delete(operation));
+  private async archiveVerified(session: FocusSession): Promise<void> {
+    await this.store.archive(session);
+    const saved = await this.store.readSession(session);
+    if (!saved || saved.id !== session.id || saved.startedAt !== session.startedAt || saved.endedAt !== session.endedAt ||
+        saved.status !== session.status || saved.note !== session.note || saved.effectiveFocusSeconds !== session.effectiveFocusSeconds ||
+        JSON.stringify(saved.journal) !== JSON.stringify(session.journal))
+      throw new Error("Focus history was not confirmed");
   }
-  private async retryJournalForSession(snapshot: FocusSession): Promise<void> {
-    try {
-      if (snapshot.status === "discarded") {
-        await this.journal.remove(snapshot);
-        await this.store.remove(snapshot);
-        return;
+
+  /** Serialize approval with deletion, reflection and recovery. A retry always uses the first durable request. */
+  async requestJournal(identity: Pick<FocusSession, "id" | "startedAt">, request: DiaryWriteRequest): Promise<void> {
+    return this.serial(async () => {
+      const saved = await this.store.readSession(identity);
+      if (!saved || saved.id !== identity.id || saved.startedAt !== identity.startedAt || saved.status !== "completed" ||
+          saved.endedAt === null || saved.effectiveFocusSeconds < 60)
+        throw new Error("No eligible Focus session");
+      if (saved.journal.written) return;
+      if (!saved.journal.request) {
+        saved.journal = { startLogged: true, endLogged: true, request: structuredClone(request) };
+        await this.archiveVerified(saved);
+        this.pendingDiaryCount++;
       }
-      const projected = await this.journal.project(snapshot);
-      await this.serial(async () => {
-        const latest = await this.store.readSession(snapshot);
-        if (!latest) return;
-        if (latest.status === "discarded") {
-          await this.journal.remove(latest);
-          await this.store.remove(latest);
-          this.emit("history");
-          return;
-        }
-        if (latest.status !== "completed" || latest.endedAt !== snapshot.endedAt || latest.journal.endLogged) return;
-        if (latest.note !== snapshot.note || latest.effectiveFocusSeconds !== snapshot.effectiveFocusSeconds) {
-          this.scheduleJournalRetry(latest);
-          return;
-        }
-        latest.journal = projected;
-        await this.store.archive(latest);
-        this.emit("history");
-      });
-    } catch { this.emit("journal-pending"); }
+      try {
+        await this.completeJournal(saved);
+        this.pendingDiaryCount = Math.max(0, this.pendingDiaryCount - 1);
+      } catch (error) {
+        this.emit("journal-pending");
+        throw error;
+      }
+    });
   }
+  private async completeJournal(session: FocusSession): Promise<void> {
+    await this.journal.project(session);
+    session.journal = { startLogged: true, endLogged: true, written: true };
+    await this.archiveVerified(session);
+    this.emit("history");
+  }
+  async retryJournal(): Promise<void> { return this.serial(() => this.retryJournalInternal()); }
   private async retryJournalInternal(): Promise<void> {
+    this.pendingDiaryCount = this.uncertainDiaryCount = 0;
     const sessions = await this.store.history(true);
-    if (this.current && !sessions.some(session => session.id === this.current!.session.id))
-      sessions.push(structuredClone(this.current.session));
     for (const session of sessions) {
       try {
-        if (session.status === "discarded") { await this.journal.remove(session); await this.store.remove(session); continue; }
         if (this.pendingArchiveSession?.id === session.id) continue;
-        if (session.journal.startLogged && (session.endedAt === null || session.journal.endLogged)) continue;
-        session.journal = await this.journal.project(session);
-        if (this.current?.session.id === session.id && this.current.session.endedAt === null) {
-          const next = structuredClone(this.current); next.session.journal = session.journal;
-          await this.commit(next);
-        } else await this.store.archive(session);
-      } catch { this.emit("journal-pending"); }
+        if (session.status === "discarded") { await this.journal.remove(session); await this.store.remove(session); continue; }
+        if (session.status !== "completed" || session.endedAt === null || session.effectiveFocusSeconds < 60) continue;
+        if (!session.journal.request) {
+          if (session.journal.endLogged || session.journalMode === "off") continue;
+          // An old "endLogged: false" could be an implicit default. Only an actual
+          // projection with a saved target and text is safe to resume.
+          if (!await this.journal.hasLegacyProjection?.(session.id)) { this.uncertainDiaryCount++; continue; }
+        }
+        await this.completeJournal(session);
+      } catch { this.pendingDiaryCount++; }
     }
+    if (this.pendingDiaryCount || this.uncertainDiaryCount) this.emit("journal-pending");
   }
 }

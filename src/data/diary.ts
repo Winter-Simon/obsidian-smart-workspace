@@ -170,13 +170,16 @@ export const ensureDailyNoteReady = trackVaultOperation('diary:ensureDailyNoteRe
   return created;
 });
 
-async function buildReadyDiaryContent(app: App, settings: SmartHomepageSettings, date: string): Promise<string> {
+export async function buildReadyDiaryContent(app: App, settings: SmartHomepageSettings, date: string): Promise<string> {
   let template = "";
   const templateFile = settings.diaryTemplatePath ? app.vault.getAbstractFileByPath(normalizePath(settings.diaryTemplatePath)) : null;
   if (templateFile instanceof TFile) template = await app.vault.read(templateFile);
-  if (!template.trim()) template = "";
-  template = ensureDiaryDateMetadata(template, date);
-  return removeLegacyTodoSection(template, settings.todoHeading);
+  return renderDiaryTemplate(template, date, settings.todoHeading);
+}
+
+export function renderDiaryTemplate(template: string, date: string, todoHeading: string): string {
+  const body = ensureDiaryDateMetadata(template.trim() ? template : "", date);
+  return removeLegacyTodoSection(body, todoHeading);
 }
 
 /** Reconcile a date diary against active template IDs without mutating existing task blocks. */
@@ -704,7 +707,7 @@ export const appendTodaySubTodo = trackVaultOperation('diary:appendTodaySubTodo'
   }
   await processLegacyTodoFile(app,todo.file, (content) => {
     const target = locateTodoTask(parseTodayTodos(content, settings.todoHeading, todo.file), { id: todo.stableId, filePath: todo.file.path, taskText: todo.text, depth: 0, lineHint: todo.line });
-    if (!target || !("endLine" in target)) throw new Error("父待办已变化，子待办未写入，请刷新后重试。");
+    if (!target || !("endLine" in target)) throw new Error("上层待办已变化，未添加子待办。请刷新后重试。");
     return appendSubTodoAt(content, target.endLine, value, createTodoStableId());
   });
   return null;

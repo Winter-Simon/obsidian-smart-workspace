@@ -182,8 +182,12 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
           return;
         }
       }
-      patchHeaderContext(parent, level === 'week' ? t('navigation.planner') : level === 'projects' ? t('navigation.projects') : level === 'journey' ? t('navigation.achievements') : '', level === 'week' ? plannerRangeLabel : '');
-      if (level === 'week' && toolbar) header?.append(toolbar);
+      if (level === 'week' && header) {
+        patchHeaderContext(parent, '', '');
+        header.hidden = false;
+        header.createSpan({ cls: 'sws-page-context-subtitle', text: plannerRangeLabel });
+        if (toolbar) header.append(toolbar);
+      } else patchHeaderContext(parent, level === 'projects' ? t('navigation.projects') : level === 'journey' ? t('navigation.achievements') : '', '');
     }
   };
   const host: WorkspaceHeaderHost = {
@@ -223,7 +227,9 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
           openDiaryLink: options.openDiaryLink,
           saveKeyEvent: options.saveKeyEvent,
           readCalendarKeyEvents: options.readCalendarKeyEvents, readProjectDeadlines: options.readProjectDeadlines,
-          onSelectProjectDeadline: options.onSelectProjectDeadline,
+          onSelectProjectDeadline: options.onSelectProjectDeadline ?? (options.onOpenProject ? deadline => {
+            void host.setWorkspaceLevel('projects').then(() => options.onOpenProject?.(deadline.projectId));
+          } : undefined),
           showKeyEvents: settings.calendarMonthShowKeyEvents, showProjectDeadlines: settings.calendarProjectDeadlinesEnabled,
           reviewLayers: settings.calendarReviewDisplayLayers, hideOtherRecipients: settings.calendarHideOtherRecipients,
           saveDisplay: options.saveCalendarDisplay,
@@ -467,7 +473,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     setIcon(inboxButton, 'inbox');
     inboxButton.addEventListener('click', () => isInbox() ? restoreInbox(false) : openInbox());
   }
-  parent.dataset.swsIsolated = 'true'; parent.setAttribute('aria-label', runtime.isolationNotice);
+  parent.dataset.swsIsolated = 'true'; parent.setAttribute('aria-label', runtime.isolationNotice ? t('tasks.isolated') : t('navigation.workspace'));
   mounted = mountTodoWorkspace(content, runtime, {
     ...options, inheritedShell: true, statisticsHeader,
     planner: {
@@ -475,7 +481,8 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
       queueCollapsed: settings.plannerQueueCollapsed,
       columnWidth: normalizePlannerColumnWidth(settings.plannerColumnWidth),
       readProjectDeadlines: options.readProjectDeadlines,
-      capacityByWeekday: settings.plannerCapacityByWeekday,
+      get capacityByWeekday() { return settings.plannerCapacityByWeekday; },
+      get capacityDays() { return settings.plannerCapacityDays; },
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       initialWeek: () => {
         if (plannerWeekStart) return plannerWeekStart;
@@ -516,6 +523,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     const previousBackfill = settings.habitAllowBackfill;
     Object.assign(settings, appearance);
     if (previousBackfill !== settings.habitAllowBackfill) habitPage?.refresh();
+    if (appearance.plannerCapacityByWeekday || appearance.plannerCapacityDays) current.refreshPlannerCapacity();
     if (appearance.plannerColumnWidth !== undefined)
       current.setPlannerColumnWidth(normalizePlannerColumnWidth(settings.plannerColumnWidth));
     if (appearance.quantityTodoIcon !== undefined)

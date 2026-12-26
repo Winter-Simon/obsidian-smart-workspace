@@ -1,5 +1,6 @@
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { PRIMARY_NAV_ITEMS, renderPrimaryNavIcon, type PrimaryNavItem } from './header';
+import type { SmartHomepageSettings } from '../settings/model';
 import { t, type MessageKey } from '../i18n/messages';
 
 export type PrimaryWorkspaceLevel = PrimaryNavItem['id'];
@@ -14,6 +15,25 @@ export const WORKSPACE_PAGES: readonly NavEntry<WorkspaceDestination>[] = [
   { id: 'habits', label: '习惯', icon: 'sprout' },
   { id: 'statistics', label: '统计', icon: 'chart-no-axes-combined' },
 ];
+type RibbonPreferences = Pick<SmartHomepageSettings, 'workspaceRibbonEnabled' | 'workspaceRibbonMode' | 'workspaceRibbonPages'>;
+
+// Read the legacy switch before merging defaults. A missing switch means no preference.
+export function ribbonPreferences(raw: Record<string, unknown>): RibbonPreferences {
+  const mode = raw.workspaceRibbonMode;
+  const workspaceRibbonMode = mode === 'single' || mode === 'all' || mode === 'custom' || mode === 'hidden'
+    ? mode : raw.workspaceRibbonEnabled === true ? 'all' : raw.workspaceRibbonEnabled === false ? 'hidden' : 'single';
+  const selected = new Set(Array.isArray(raw.workspaceRibbonPages) ? raw.workspaceRibbonPages : []);
+  const pages = WORKSPACE_PAGES.filter(page => selected.has(page.id)).map(page => page.id);
+  return { workspaceRibbonMode, workspaceRibbonEnabled: workspaceRibbonMode !== 'hidden',
+    workspaceRibbonPages: pages.length ? pages : ['dispatch'] };
+}
+
+export function ribbonPages(settings: RibbonPreferences) {
+  if (settings.workspaceRibbonMode === 'all') return WORKSPACE_PAGES;
+  if (settings.workspaceRibbonMode !== 'custom') return [];
+  return WORKSPACE_PAGES.filter(page => settings.workspaceRibbonPages.includes(page.id));
+}
+
 const pageLabelKeys: Partial<Record<WorkspaceDestination, MessageKey>> = {
   dispatch: 'navigation.today', inbox: 'navigation.tasks', week: 'navigation.planner',
   calendar: 'navigation.calendar', projects: 'navigation.projects', habits: 'navigation.habits',
@@ -92,9 +112,9 @@ export function syncPrimaryRibbonNavigation<T extends string>(navigation: Readon
 }
 
 // Resolve only our registered buttons, at key time: native drag order and CSS
-// order can both differ from registration order. Never dispatch a Ribbon click.
+// order can both differ from registration order. A compact ribbon uses the header order instead.
 export function cyclePrimaryRibbon<T extends string>(event: KeyboardEvent, root: HTMLElement | null, current: string,
-  navigation: ReadonlyMap<T, HTMLElement>, navigate: (level: T) => void): void {
+  navigation: ReadonlyMap<T, HTMLElement>, navigate: (level: T) => void, menuOrder?: readonly T[]): void {
   if (!root?.isConnected || event.defaultPrevented || event.key !== 'Tab' ||
       event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
   const doc = root.ownerDocument, win = doc.defaultView;
@@ -103,19 +123,19 @@ export function cyclePrimaryRibbon<T extends string>(event: KeyboardEvent, root:
   if (target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox],.cm-editor,.markdown-source-view,.modal-container,dialog,[role=dialog],.menu,[role=menu]')) return;
   if (Array.from(doc.querySelectorAll('.modal-container,dialog[open],[role=dialog],.menu,[role=menu],:popover-open')).some(el =>
       el.getClientRects().length && el.checkVisibility({checkVisibilityCSS: true}))) return;
-  const visible = [...navigation].flatMap(([level, el]) => {
+  const visible = menuOrder ?? [...navigation].flatMap(([level, el]) => {
     if (el.ownerDocument !== doc || !el.isConnected || !el.closest('.workspace-ribbon') ||
         el.closest('[hidden],[inert],[aria-hidden=true]') || !el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return [];
     const box = el.getBoundingClientRect();
     return box.width && box.height && box.right > 0 && box.left < win.innerWidth && box.bottom > 0 && box.top < win.innerHeight
       ? [{ level, el, box }] : [];
   }).sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left ||
-    (a.el.compareDocumentPosition(b.el) & win.Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-  const index = visible.findIndex(item => item.level === (current === 'dossiers' ? 'projects' : current));
+    (a.el.compareDocumentPosition(b.el) & win.Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)).map(item => item.level);
+  const index = visible.findIndex(level => level === (current === 'dossiers' ? 'projects' : current));
   const next = index < 0 ? visible[event.shiftKey ? visible.length - 1 : 0]
     : visible[(index + (event.shiftKey ? -1 : 1) + visible.length) % visible.length];
-  if (!next || next.level === current) return;
+  if (!next || next === current) return;
   event.preventDefault();
   event.stopPropagation();
-  navigate(next.level);
+  navigate(next);
 }

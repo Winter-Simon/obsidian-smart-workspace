@@ -71,13 +71,14 @@ export class FocusStartModal extends Modal {
     });
     const timing = content.createDiv("sws-focus-timing");
     const timingSummary = timing.createDiv("sws-focus-timing-summary");
-    const timingCopy = timingSummary.createSpan({ cls: "sws-focus-timing-copy", attr: { "aria-label": t('focus.timerPreview') } });
+    timingSummary.createSpan({ cls: "sws-focus-timing-copy", text: "00:00", attr: { "aria-label": t('focus.timerPreview') } });
     const timingFields = timing.createDiv("sws-focus-timing-fields");
     const advanced = content.createEl("details", { cls: "sws-focus-advanced" });
     advanced.createEl("summary", { text: t('focus.advanced') });
     const options = advanced.createDiv("sws-focus-launch-options");
     const renderOptions = () => {
-      timingCopy.setText(focusLaunchClock(this.plan, this.mode));
+      timingSummary.hidden = this.mode !== "stopwatch";
+      timingFields.hidden = this.mode === "stopwatch";
       timingFields.empty();
       const numberFields = fields.filter(field => field.mode === this.mode && field.type === "number");
       timingFields.toggleClass("is-single", numberFields.length === 1);
@@ -88,6 +89,8 @@ export class FocusStartModal extends Modal {
         const decrement = value.createEl("button", { text: "−", cls: "sws-focus-stepper-button", attr: { type: "button", "aria-label": t('focus.decrease', { field: field.label }) } });
         const input = value.createEl("input", { type: "number", attr: { min: "1", max: String(field.max ?? 360), step: "1", "aria-label": field.label } });
         input.value = String(this.plan[field.key]);
+        input.dataset.field = field.key;
+        input.addEventListener("focus", () => input.select());
         input.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
         const increment = value.createEl("button", { text: "+", cls: "sws-focus-stepper-button", attr: { type: "button", "aria-label": t('focus.increase', { field: field.label }) } });
         if (field.unit) value.createSpan({ text: field.unit, cls: "sws-focus-stepper-unit" });
@@ -95,15 +98,10 @@ export class FocusStartModal extends Modal {
           const next = Math.max(1, Math.min(field.max ?? 360, Math.round(candidate) || 1));
           input.value = String(next);
           this.plan = { ...this.plan, [field.key]: next };
-          timingCopy.setText(focusLaunchClock(this.plan, this.mode));
         };
         input.addEventListener("blur", () => commit(Number(input.value)));
         input.addEventListener("keydown", (event) => {
-          if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-            event.preventDefault();
-            return;
-          }
-          if (event.key !== "Enter") return;
+          if (event.isComposing || event.key !== "Enter") return;
           event.preventDefault();
           event.stopPropagation();
           commit(Number(input.value));
@@ -288,11 +286,6 @@ export class FocusStartModal extends Modal {
     catch (error) { new Notice(error instanceof Error ? error.message : t('focus.startFailed')); button.disabled = false; this.submitting = false; }
   }
   onClose(): void { this.sourcePickerCleanup?.(); this.sourcePickerCleanup = undefined; this.modalEl.removeClass("sws-focus-launch-modal"); this.contentEl.empty(); }
-}
-
-function focusLaunchClock(plan: FocusPlan, mode: FocusMode): string {
-  if (mode === "stopwatch") return "00:00";
-  return `${String(mode === "classic" ? plan.classicMinutes : plan.focusMinutes).padStart(2, "0")}:00`;
 }
 
 function matchingFocusTargetId(choices: FocusTargetChoice[], source: FocusSource): string | null {

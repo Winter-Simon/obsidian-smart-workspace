@@ -39,10 +39,10 @@ export function createCalendarEventStrip(parent: HTMLElement, title: string, cla
 }
 export function createCalendarHeaderControls(context: HTMLElement, periodText: string, perspective: CalendarPerspective, compact = false) {
   const navigation = context.createDiv("sws-header-calendar-navigation");
-  const previous = iconButton(navigation, "chevron-left", t("calendar.previousPeriod"));
+  const previous = iconButton(navigation, "chevron-left", t(compact ? "calendar.previousMonth" : "calendar.previousPeriod"));
   const period = navigation.createEl("button", { text: periodText, cls: "sws-header-calendar-period", attr: { type: "button", "aria-label": t("calendar.chooseMonth"), "aria-haspopup": "dialog" } });
   const today = navigation.createEl("button", { text: t("calendar.today"), cls: "sws-header-calendar-today", attr: { type: "button" } });
-  const next = iconButton(navigation, "chevron-right", t("calendar.nextPeriod"));
+  const next = iconButton(navigation, "chevron-right", t(compact ? "calendar.nextMonth" : "calendar.nextPeriod"));
   const views = context.createDiv("sws-header-calendar-views" + (compact ? " sws-p3-calendar-perspectives" : ""));
   views.setAttribute("role", "group"); views.setAttribute("aria-label", t("calendar.views"));
   const perspectives = new Map<CalendarPerspective, HTMLButtonElement>();

@@ -1204,14 +1204,13 @@ export class ProjectCreateModal extends Modal {
     private onEditCover?: () => void
   ) {
     super(app);
-    const today = formatDate(new Date());
     this.value = {
       name: "",
       folder: "",
-      type: options.types[0] ?? "阅读",
+      type: "未分类",
       nature: "普通项目",
       parent: "",
-      startDate: today,
+      startDate: "",
       dueDate: "",
       description: "",
       coverKind: "preset",
@@ -1239,6 +1238,7 @@ export class ProjectCreateModal extends Modal {
     icon.addEventListener('click', () => new ProjectCoverEditorModal(this.app, {
       kind:this.value.coverKind, icon:this.value.coverIcon, tone:this.value.coverTone, path:this.value.coverPath
     }, cover => {
+      this.value.coverChosen = true;
       this.value.coverKind = cover.kind; this.value.coverIcon = cover.icon || 'folder-kanban';
       this.value.coverTone = cover.tone || 'slate'; this.value.coverPath = cover.path || '';
       icon.empty(); setIcon(icon,cover.kind === 'image' ? 'image' : this.value.coverIcon);
@@ -1256,6 +1256,12 @@ export class ProjectCreateModal extends Modal {
       caption.createSpan({text});
       return row;
     };
+    const typeRow = propertyRow('tag',t('projects.typeEntry'));
+    const type = typeRow.createEl('input',{attr:{type:'text','aria-label':t('projects.typeEntry'),
+      'data-sw063':'type',list:'sws-project-type-options',placeholder:t('projects.uncategorized')}});
+    const types = this.contentEl.createEl('datalist'); types.id = 'sws-project-type-options';
+    for (const value of new Set(this.options.types)) if (value && value !== '未分类') types.createEl('option',{value});
+    type.oninput = () => { this.value.type = type.value.trim() || '未分类'; };
     const dueRow = propertyRow('calendar',t('projects.dueDate'));
     const dueButton = dueRow.createEl('button',{text:t('projects.chooseDate'),attr:{type:'button','data-sw063':'choose-due'}});
     const due = dueRow.createEl('input',{attr:{type:'date','aria-label':t('projects.dueDate'),'data-sw063':'due'}});
@@ -1281,7 +1287,22 @@ export class ProjectCreateModal extends Modal {
       label.setText(path); label.title = path;
     });
     folder.addEventListener('blur', () => { folder.hidden = true; });
-    folder.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); change.focus(); } });
+    folder.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); change.focus(); } });
+    const description = this.contentEl.createEl('textarea',{attr:{rows:'2','data-sw063':'description',
+      'aria-label':t('projects.descriptionLabel'),placeholder:t('projects.descriptionPlaceholder')}});
+    description.oninput = () => { this.value.description = description.value; };
+    const preview = this.contentEl.createDiv({cls:'sws-create-preview',attr:{'aria-live':'polite'}});
+    const updatePreview = () => {
+      const { folder, name } = this.value;
+      const path = [this.options.rootLabel,folder,name,name+'.md'].filter(Boolean).join('/');
+      preview.setText(name ? t('projects.preview',{path}) : t('projectNotes.writeMain'));
+    };
+    name.addEventListener('input',updatePreview);
+    folder.addEventListener('input',updatePreview);
+    name.addEventListener('keydown',event=>{
+      if(event.key==='Enter' && !event.isComposing){event.preventDefault();void this.submit();}
+    });
+    updatePreview();
     const datalist = this.contentEl.createEl('datalist'); datalist.id = 'sws-project-folder-options';
     this.options.folders.forEach(folder => datalist.createEl('option',{value:folder}));
     const footer = addModalActions(this.contentEl, [
@@ -1365,6 +1386,7 @@ export class ProjectCreateModal extends Modal {
 
   private async submit(): Promise<void> {
     if (this.submitted) return;
+    this.contentEl.querySelectorAll(".smart-workspace-modal-error").forEach(item => item.remove());
     if (!this.value.name) {
       this.contentEl.createDiv("smart-workspace-modal-error").setText(t('projects.nameRequired'));
       return;
@@ -1380,11 +1402,14 @@ export class ProjectCreateModal extends Modal {
       return;
     }
     this.submitted = true;
+    const submit = this.contentEl.querySelector<HTMLButtonElement>('button.mod-cta');
+    if (submit) submit.disabled = true;
     try {
       await this.onSubmit({ ...this.value });
       this.close();
     } catch (error) {
       this.submitted = false;
+      if (submit) submit.disabled = false;
       this.contentEl.createDiv("smart-workspace-modal-error").setText(error instanceof Error ? error.message : String(error));
     }
   }
