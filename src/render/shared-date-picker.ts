@@ -1,6 +1,6 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import { t } from '../i18n/messages';
-import { uiDate } from '../i18n/language';
+import { uiDate, uiLanguage } from '../i18n/language';
 /** Shared month picker: presentation only. The caller owns all Todo commands. */
 export interface SharedDatePickerOptions {
   anchor: HTMLElement;
@@ -173,7 +173,9 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
     popup.append(grid);
     for (const day of ['planner.monday', 'planner.tuesday', 'planner.wednesday', 'planner.thursday', 'planner.friday', 'planner.saturday', 'planner.sunday'] as const) {
       const label = createDetachedEl(doc, 'span');
-      label.textContent = t(day);
+      const weekday = t(day);
+      label.textContent = uiLanguage() === 'zh-CN' ? weekday.replace(/^周/, '') : weekday;
+      label.setAttribute('aria-label', weekday);
       grid.append(label);
     }
     const first = new Date(month + '-01T00:00:00Z');

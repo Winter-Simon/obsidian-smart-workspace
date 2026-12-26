@@ -1,3 +1,4 @@
+import { editTaskTitle, isTitleTarget, registerTaskRename } from './task-title-editor';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { bindDeferredWidth } from './deferred-width';
 import { setIcon } from 'obsidian';
@@ -74,7 +75,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, into: HTMLElement, cls = '', content = ''): HTMLElementTagNameMap[K] => {
     const item = createDetachedEl(doc, tag); item.className = cls; item.textContent = content; into.append(item); return item;
   };
-  const button = (into: HTMLElement, label: string, fn: () => void, glyph?: string, content = '') => {
+  const button = (into: HTMLElement, label: string, fn: (event:MouseEvent) => void, glyph?: string, content = '') => {
     const item = node('button', into, '', content); item.type = 'button'; item.title = label;
     item.setAttribute('aria-label', label);
     if (glyph) {
@@ -1062,30 +1063,13 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   function closeEditor(): void {
     const previous = activeEditor; activeEditor = null; previous?.dispose();
   }
-  function editTitle(todoId: string, title: HTMLElement, feedback: HTMLElement): void {
+  function editTitle(row: HTMLElement, todoId: string, title: HTMLElement, feedback: HTMLElement, event?: MouseEvent): void {
+    if (drag?.active || !latest.some(todo => todo.todoId === todoId)) return;
     closeEditor();
-    const current = latest.find(todo => todo.todoId === todoId);
-    if (!current) return;
-    const input = createDetachedEl(doc, 'input');
-    input.className = 'sws-p3-planner-title-editor'; input.value = current.title;
-    input.setAttribute('aria-label', t('planner.editTitle')); title.after(input); title.hidden = true;
-    let finished = false;
-    const finish = (commit: boolean) => {
-      if (finished) return; finished = true;
-      const value = input.value.trim();
-      closeEditor();
-      if (commit && value && value !== current.title)
-        void ui.send({ kind: 'patch', todoId, patch: { title: value } }).catch(error => saveError(error, feedback));
-    };
-    activeEditor = { host: input, dispose() { finished = true; input.remove(); title.hidden = false; } };
-    input.addEventListener('blur', () => finish(true));
-    input.addEventListener('keydown', event => {
-      if (event.isComposing || event.key === 'Process') return;
-      if (event.key === 'Escape' || event.key === 'Enter') {
-        event.preventDefault(); event.stopPropagation(); finish(event.key === 'Enter'); title.focus();
-      }
-    });
-    input.focus({ preventScroll: true }); input.select();
+    activeEditor=editTaskTitle({row,button:title,title,event,finish(value) {
+      activeEditor=null;
+      if (value) void ui.send({kind:'patch',todoId,patch:{title:value}}).catch(error=>saveError(error,feedback));
+    }});
   }
   function editProject(todoId: string, trigger: HTMLElement, feedback: HTMLElement): void {
     closeEditor();
@@ -1124,7 +1108,15 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     check.className = 'sws-p3-planner-task-check'; check.setAttribute('aria-pressed', String(todo.completed));
     const content = node('div', row, 'sws-p3-planner-task-content');
     const title = button(content, t('planner.editTitleAction', { title: todo.title }),
-      () => editTitle(todo.todoId, title, feedback), undefined, todo.title);
+      event => { if (!event.detail) editTitle(row,todo.todoId,title,feedback); }, undefined, todo.title);
+    const rename = () => editTitle(row, todo.todoId, title, feedback);
+    registerTaskRename(row, rename);
+    registerTaskRename(title, rename);
+    row.addEventListener('dblclick',event=>{
+      if (!isTitleTarget(event,title)) return;
+      event.stopPropagation();
+      editTitle(row,todo.todoId,title,feedback,event);
+    });
     title.className = 'sws-p3-planner-task-title';
     if (todo.projectId) {
       const sub = node('div', content, 'sws-p3-planner-task-sub');

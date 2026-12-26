@@ -1,7 +1,7 @@
 import { buildFocusDailySummary } from '../focus/statistics';
 import type { ConfirmedFocusHistory } from '../focus/workspace-bridge';
 import type { TodoOverview, TodoStore } from '../todo/store';
-import { formatDate } from '../utils/date';
+import { todoCompletion } from '../todo/completion-date';
 
 type Task = { id: string; title: string; projectId: string | null; at: number };
 type Session = { id: string; todoId?: string; title: string; note: string; seconds: number; at: number };
@@ -20,8 +20,8 @@ export class ReviewIndex {
   }
   private update(todo: TodoOverview, notify?: (date: string) => void) {
     const id = todo.todoId, previous = this.dates.get(id);
-    const at = todo.completedAt ? Date.parse(todo.completedAt) : NaN;
-    const date = todo.completed && !todo.deleted && Number.isFinite(at) ? formatDate(new Date(at)) : null;
+    const completion = todoCompletion(todo);
+    const date = completion?.date;
     if (previous && date !== previous) {
       const day = this.days.get(previous);
       day?.delete(id);
@@ -29,7 +29,8 @@ export class ReviewIndex {
       this.dates.delete(id);
       notify?.(previous);
     }
-    if (!date) return;
+    if (!completion || !date) return;
+    const { at } = completion;
     let day = this.days.get(date);
     if (!day) this.days.set(date, day = new Map<string, Task>());
     const last = day.get(id);

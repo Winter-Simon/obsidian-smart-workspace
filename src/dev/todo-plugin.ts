@@ -1,6 +1,7 @@
 import type { CalendarDisplayPatch } from '../render/todo-calendar';
 import { InteractionTraceService, readRecentInteractionTrace, type InteractionTraceInput } from '../data/interaction-trace';
-import { Component, FileSystemAdapter, getLanguage, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
+import { renameFocusedTask } from '../render/task-title-editor';
+import { Component, Scope, FileSystemAdapter, getLanguage, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
 import { migrateThoughtMetadata } from '../thoughts/library';
 import { join, resolve } from 'node:path';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
@@ -21,6 +22,8 @@ import { desktopStartup, mainWorkspaceLeaves } from '../settings/desktop-startup
 import { t } from '../i18n/messages';
 import { formatDate, todayDateOnly } from '../utils/date';
 import { DiaryPaths } from '../notes/diary-paths';
+import { WritingStore, type WritingPort } from '../notes/writing-history';
+import { installWriting } from '../notes/writing-editor';
 import { NoteActions } from '../notes/actions';
 import { refreshReviews, registerReview } from '../notes/review-view';
 import { KeyEventDialog, NoteWarning } from '../notes/dialogs';
@@ -65,7 +68,14 @@ class IsolatedTodoView extends ItemView {
   private projectSurface: ProjectWorkspaceController | null = null;
   private projectChoices: IsolatedTodoPlugin['projects'] = [];
   private removeFlush: (() => void) | null = null;
-  constructor(leaf: WorkspaceLeaf, host: IsolatedTodoPlugin) { super(leaf); this.host = host; }
+  constructor(leaf: WorkspaceLeaf, host: IsolatedTodoPlugin) {
+    super(leaf);
+    this.host = host;
+    this.scope = new Scope(this.app.scope);
+    this.scope.register([], 'F2', event => {
+      if (!event.isComposing && renameFocusedTask(this.contentEl)) return false;
+    });
+  }
   getViewType(): string { return viewType; }
   getDisplayText(): string { return this.host.manifest.name; }
   getIcon(): string { return 'sun'; }
@@ -94,6 +104,7 @@ class IsolatedTodoView extends ItemView {
       initialDrafts: this.host.drafts,
       presenter: this.host.presenter,
       noteActions: this.host.noteActions,
+      writing: this.host.writing,
       appearance: {
         ...this.host.visualProfile.appearance,
         headerKicker: display.headerKicker,
@@ -294,6 +305,8 @@ export default class IsolatedTodoPlugin extends Plugin {
 
   runtime!: TodoWorkspaceRuntime;
   presenter!: TodoWorkspacePresenter;
+  private writingStore?: WritingStore;
+  writing?: WritingPort;
   noteActions!: NoteActions;
   private todoRecurrenceClock: ReturnType<typeof startTodoRecurrenceClock> | null = null;
   private todoRecurrenceOpened = false;
@@ -355,6 +368,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance, ...appearance, diaryConfirmation: appearance.diaryConfirmation } };
       Object.assign(this.projectSettings, appearance, { projectFolder: this.projectSettings.projectFolder });
       if (patch.accentColor !== undefined) this.syncModalAccent();
+      if (patch.noteIncludePaste !== undefined) this.writingStore?.notify();
       if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
       if (!refresh) return;
       if (patch.workspaceRibbonMode !== undefined || patch.workspaceRibbonPages !== undefined)
@@ -540,17 +554,18 @@ export default class IsolatedTodoPlugin extends Plugin {
   protected stopFocusRuntime(): Promise<void> { return Promise.resolve(); }
   protected onWorkspaceSettingsChanged(): void {}
   private activeSettingsTab: ActiveWorkspaceSettingsTab | null = null;
-  openFocusSettingsTab(category: 'focus' | 'data' = 'focus'): void {
-    this.activeSettingsTab?.selectCategory(category);
+  openFocusSettingsTab(category: 'focus' | 'data' | 'projects' = 'focus'): void {
     const setting = (this.app as unknown as { setting?: { open?: () => void; openTabById?: (id: string) => void } }).setting;
     setting?.open?.();
     setting?.openTabById?.(this.manifest.id);
-    if (category === 'data') this.activeSettingsTab?.focusDiaryFolder();
+    // Desktop may restore the previous tab during open(), then mount it again.
+    // Select the field on the final tab or queue it for its first render.
+    this.activeSettingsTab?.selectCategory(category, category === 'data' ? 'diaryLocation' :
+      category === 'projects' ? 'projectFolder' : undefined);
   }
 
   openProjectFolderSettings(): void {
-    this.openFocusSettingsTab('data');
-    this.activeSettingsTab?.focusProjectFolder();
+    this.openFocusSettingsTab('projects');
   }
 
   get legacyProjectHost(): SmartHomepagePlugin | null {
@@ -759,6 +774,7 @@ export default class IsolatedTodoPlugin extends Plugin {
           const host = this.legacyProjectHost;
           return host?.flashnoteShortcutPort ? host.flashnoteShortcutPort.update({ enabled }) : false;
         },
+        resetFlashnoteShortcut: () => this.legacyProjectHost?.flashnoteShortcutPort.update({ enabled:false, accelerator:'' }) ?? Promise.resolve(false),
         updateGlobalFlashnoteShortcut: async accelerator => {
           const host = this.legacyProjectHost;
           return host?.flashnoteShortcutPort ? host.flashnoteShortcutPort.update({ accelerator }) : false;
@@ -792,6 +808,13 @@ export default class IsolatedTodoPlugin extends Plugin {
       date => this.diaryPath(formatDate(date)),
     );
       this.addSettingTab(this.activeSettingsTab);
+      const warn = () => { new Notice(t('writing.failure')); };
+      const store = await WritingStore.open(adapter, todayDateOnly(), warn).catch(() => { warn(); return undefined; });
+      if (this.stopping) { await store?.close(); return; }
+      if (store) {
+        this.writingStore = store;
+        this.writing = installWriting(this, store, () => this.visualProfile.appearance.noteIncludePaste === true);
+      }
     }
     this.noteActions = new NoteActions(this);
     registerReview(this);
@@ -1147,6 +1170,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.todoRecurrenceClock?.dispose();
     this.todoRecurrenceClock = null;
     const habitDrain = this.habits?.sealAndDrain();
+    const writingDrain = this.writingStore?.close();
     const reminderDrain = this.reminderService?.stop();
     this.reminderService = null;
     setTodoReminderPanelContext(null);
@@ -1168,6 +1192,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (this.runtime) throw error;
     }));
     if (reminderDrain) flushes.push(reminderDrain);
+    if (writingDrain) flushes.push(writingDrain);
     if (habitDrain) flushes.push(habitDrain.then(() => undefined));
     flushes.push(focusDrain);
     this.backgroundShutdown = (async () => {

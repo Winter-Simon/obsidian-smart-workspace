@@ -32,6 +32,7 @@ interface Options {
   journeySources?: JourneyReadSources;
   retryFocusHistory?: () => void;
   statisticsHeader?: HTMLElement;
+  writing?: import('../notes/writing-history').WritingPort;
   confirmedFocusHistory?: FocusWorkspacePort['confirmedHistory'];
   now?: () => Date;
   onRouteChange?: () => void;
@@ -110,6 +111,7 @@ export function mountTodoRoutePanels(
     history: options.confirmedFocusHistory ?? (() => ({ status: 'loading' })),
     openTask: options.planner?.onOpenTodoDetail ?? options.onOpenTodoDetail,
     toolbar: options.statisticsHeader,
+    writing: options.writing,
   });
   function projectBadge(host: HTMLElement, id: string, className = 'sws-p3-route-project'): HTMLButtonElement {
     const info = projectFor(id), badge = element('button', host, className);

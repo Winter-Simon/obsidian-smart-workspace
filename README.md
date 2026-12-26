@@ -35,7 +35,7 @@ This Windows recording uses Ctrl + Alt + Shift + F10. The daily note also shows 
 
 ## Calendar
 
-Select a day in the monthly calendar to see its tasks and their projects in the sidebar. Pick a past date to revisit what you had planned, or a future date to see what’s coming up. You can set a reminder for a task from there.
+Select a day in **Schedule** to see its tasks, projects and key events. Scroll across months, filter important items or open the sidebar to set a reminder. **Review** uses the local day you completed each task, including tasks that never had a planned date.
 
 ![Click a day in the full month, then switch dates with the agenda sidebar open](docs/images/showcase/en/calendar.gif)
 
@@ -75,11 +75,19 @@ Choose a reminder time and a recipient, then preview the subject and message bef
 
 ## Planner, habits, and statistics
 
-Use **Planner** to schedule overdue and unscheduled tasks against your daily capacity. Check off recurring habits in **Habits**, and open **Statistics** to review completed tasks and focus time.
+Use **Planner** to schedule overdue and unscheduled tasks against your daily capacity. In **Habits**, check in, follow streaks and review up to 52 weeks of history.
+
+In **Statistics**, choose dates to compare completed tasks, effective focus time and writing. Drag over the trend or heatmap to narrow the range. **View details** expands the list below the chart.
+
+Note statistics start when tracking first runs and count confirmed input in the Markdown editor. Pasted text is optional. The vault stores dates, file paths, deletion flags and counts in `.smart-workspace/writing.json`, without the text itself. [See what counts and how daily averages work](README.en.md#statistics).
+
+## Workspace settings
+
+Open **Settings → Smart WorkSpace** to change language, startup, left ribbon and accent color. Press `/` to search all settings, including collapsed options. Choose **Modified** to review changes and reset selected preferences. [Explore settings](README.en.md#workspace-settings).
 
 ## Browser pairing and backups
 
-To use website rules, export the Smart Focus extension from the Pomodoro browser pairing settings, load it in your browser, and confirm the pairing code.
+To use website rules, enable Smart Focus in **Pomodoro**. Export the extension from **Browser connection**, load it in your browser and confirm the pairing code.
 
 To back up your tasks, close Obsidian and copy both your entire vault (including its configuration folder) and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore both copies on the same computer, under the same Windows account, with the vault at its original path.
 

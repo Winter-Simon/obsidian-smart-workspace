@@ -5,7 +5,6 @@ import { createDetachedEl } from "../ui/create-detached-el";
 import { handleAsyncAction } from "../ui/async-action";
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { createCalendarWeekScroll, type CalendarWeekScroll } from "./calendar-week-scroll";
-import { calendarWeekMonth } from "./calendar-week-window";
 import { captureCalendarPerspectiveMotion, type CalendarPerspectiveMotion } from "./calendar-perspective-motion";
 import { Menu, Notice, setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
@@ -13,7 +12,6 @@ import { normalizeCalendarColors } from "../settings/model";
 import { renderCalendarHistory } from "./calendar-history";
 import {
   calendarDayPresentation, calendarListSection, calendarPeriodLabel, calendarOverviewScheduleOrder, calendarOverviewVisibleSchedule, calendarMovePolicy, calendarWeekDates, calendarRecordPreview, calendarPreviewTodos, projectWeeklyNodes,
-  calendarOutlookScheduleOrder, calendarOutlookVisibleSchedule,
   isoWeekNumber, monthAnchor, todoMatchesCalendarFilter, calendarTodoVisibleInCalendar, type CalendarDayCell, type CalendarDaySummary, type CalendarListSection, type CalendarPerspective
 } from "../data/calendar";
 import { calendarTodoMenuPolicy, type CalendarTodoMenuAction } from "../data/calendar-menu";
@@ -178,7 +176,7 @@ function reviewDisplayFor(plugin: SmartHomepagePlugin): Set<CalendarReviewLayer>
 }
 
 function calendarPerspectiveFor(plugin: SmartHomepagePlugin): CalendarPerspective {
-  return calendarPerspectiveStates.get(plugin) ?? "natural";
+  return calendarPerspectiveStates.get(plugin) ?? "schedule";
 }
 
 export async function renderCalendarWorkspace(plugin: SmartHomepagePlugin, parent: HTMLElement): Promise<void> {
@@ -699,7 +697,7 @@ export function updateCalendarToolbar(plugin: SmartHomepagePlugin, root: HTMLEle
     button.setAttr("aria-pressed", String(active));
   });
   const display = root.querySelector<HTMLElement>("[data-calendar-command='display']");
-  if (display) display.toggleClass("is-active", currentPerspective === "review" || (currentPerspective === "natural" && plugin.settings.calendarMonthShowKeyEvents) || plugin.settings.calendarProjectDeadlinesEnabled);
+  if (display) display.toggleClass("is-active", currentPerspective === "review" || plugin.settings.calendarMonthShowKeyEvents || plugin.settings.calendarProjectDeadlinesEnabled);
   const pageRoot = root.closest<HTMLElement>(".smart-homepage-root");
   if (pageRoot) patchCalendarHeaderContext(plugin, pageRoot, root);
 }
@@ -714,7 +712,7 @@ async function setCalendarPerspective(plugin: SmartHomepagePlugin, root: HTMLEle
   if (state.perspectiveFrame && ownerWindow) ownerWindow.cancelAnimationFrame(state.perspectiveFrame);
   const generation = state.perspectiveGeneration = (state.perspectiveGeneration ?? 0) + 1;
   dismissCalendarHoverSurfaces(root);
-  const direction = next === "review" || (next === "natural" && previous === "outlook") ? -1 : 1;
+  const direction = next === "review" ? -1 : 1;
   const restoreFocus = Boolean(root.ownerDocument.activeElement?.closest(".sws-header-calendar-views"));
   const motion = state.activeStage && captureCalendarPerspectiveMotion(state.activeStage, direction);
   state.perspectiveMotion = motion;
@@ -789,7 +787,7 @@ function showCalendarDisplayMenu(plugin: SmartHomepagePlugin, event: MouseEvent)
     menu.showAtMouseEvent(event);
     return;
   }
-  if (calendarPerspectiveFor(plugin) === "natural") menu.addItem((item) => item
+  menu.addItem((item) => item
     .setTitle(t("calendar.keyEvents"))
     .setChecked(plugin.settings.calendarMonthShowKeyEvents)
     .onClick(() => void plugin.setCalendarMonthKeyEvents(!plugin.settings.calendarMonthShowKeyEvents)));
@@ -817,7 +815,7 @@ function renderOverview(
   root.dataset.calendarPerspective = activePerspective;
   const byDate = new Map(entries.map((entry) => [entry.file.basename, entry]));
   const today = todayDateOnly();
-  let activeMonth = calendarWeekMonth(startOfDateOnlyWeek(plugin.calendarAnchorDate)!);
+  let activeMonth = plugin.calendarAnchorDate.slice(0, 7);
   root.dataset.calendarMajorMonth = activeMonth;
   const patchVisibleMonthOwnership = (month: string): void => {
     activeMonth = month;
@@ -846,7 +844,7 @@ function renderOverview(
         ...todos.map((todo): OverviewScheduleItem => ({ kind: "todo", todo })),
         ...deadlines.map((deadline): OverviewScheduleItem => ({ kind: "deadline", deadline }))
       ];
-      const ordered = activePerspective === "outlook" ? all : calendarOverviewScheduleOrder(all);
+      const ordered = calendarOverviewScheduleOrder(all);
       const open = cell.inMonth ? overviewScheduleForDate(activePerspective, ordered, cell.date, today, reviewDisplayFor(plugin)) : [];
       const badges = day.createDiv("sws-calendar-overview-badges");
       if (activePerspective === "review" && cell.date < today) {
@@ -869,7 +867,7 @@ function renderOverview(
         if (entryClosed || hasRecord) badges.createSpan({ text: entryClosed ? t("calendar.closed") : t("calendar.hasJournal"), cls: "sws-calendar-overview-record-badge" });
       }
       const keyEventEligible = activePerspective === "review" ? cell.date <= today : historical;
-      const keyEvents = cell.inMonth && activePerspective !== "outlook" && keyEventEligible && (activePerspective === "review" ? reviewLayers.has("keyEvents") : plugin.settings.calendarMonthShowKeyEvents) ? parseKeyEvents(entry?.content ?? "") : [];
+      const keyEvents = cell.inMonth && keyEventEligible && (activePerspective === "review" ? reviewLayers.has("keyEvents") : plugin.settings.calendarMonthShowKeyEvents) ? parseKeyEvents(entry?.content ?? "") : [];
       const recordArea = day.createDiv("sws-calendar-overview-record");
       if (keyEvents.length) day.insertBefore(recordArea, eventArea);
       const recordRows = renderOverviewRecord(recordArea, keyEvents, open.length === 0);
@@ -909,9 +907,8 @@ function renderOverview(
   };
   const tooltipGuard = suppressNativeTooltips(root);
   const workspace = parent.closest<HTMLElement>(".sws-calendar-workspace");
-  const controller = createCalendarWeekScroll(viewport, grid, plugin.calendarAnchorDate, activePerspective === "review", renderWindowWeek, (weekStart) => {
-    plugin.calendarAnchorDate = addDateOnlyDays(weekStart, 3)!;
-    const month = calendarWeekMonth(weekStart);
+  const controller = createCalendarWeekScroll(viewport, grid, plugin.calendarAnchorDate, activePerspective === "review", renderWindowWeek, (month) => {
+    plugin.calendarAnchorDate = month + "-01";
     if (month !== activeMonth) patchVisibleMonthOwnership(month);
     const period = workspace?.closest(".smart-homepage-root")?.querySelector<HTMLElement>(".sws-header-calendar-period");
     if (period && period.dataset.month !== month) {
@@ -942,9 +939,7 @@ function renderOverview(
       if (!dayState.all.some(item => item.kind === "todo" && item.todo.stableId === todo.stableId)) {
         dayState.all.push({ kind: "todo", todo });
       }
-      const ordered = activePerspective === "outlook"
-        ? calendarOutlookScheduleOrder(dayState.all)
-        : calendarOverviewScheduleOrder(dayState.all);
+      const ordered = calendarOverviewScheduleOrder(dayState.all);
       dayState.all = ordered;
       dayState.ordered = overviewScheduleForDate(activePerspective, ordered, date, todayDateOnly(), reviewDisplayFor(plugin));
       patchOverviewDay(plugin, day, dayState, dayState.capacity, date);
@@ -1017,13 +1012,8 @@ function overviewScheduleForDate(perspective: CalendarPerspective, items: Overvi
   if (perspective === "review") return items
     .filter((item): item is Extract<OverviewScheduleItem, { kind: "todo" }> => item.kind === "todo" && calendarReviewTodoVisible(item.todo, reviewLayers))
     .sort((a, b) => calendarReviewTodoRank(a.todo) - calendarReviewTodoRank(b.todo));
-  if (perspective === "outlook") return date < today ? [] : calendarOutlookScheduleOrder(items);
-  if (perspective === "natural" && date < today) return [];
-  const open = items.filter((item) => item.kind !== "todo" || !item.todo.completed);
-  if (perspective === "natural" && date === today) {
-    return open.filter((item) => item.kind === "deadline" || item.todo.important || Boolean(item.todo.reminderAt));
-  }
-  return open;
+  if (date < today) return [];
+  return items.filter((item) => item.kind !== "todo" || !item.todo.completed);
 }
 
 function overviewScheduleKey(item: OverviewScheduleItem): string {
@@ -1037,16 +1027,10 @@ function overviewTodoKey(todo: CalendarOverviewEntry): string {
 
 function patchOverviewDay(plugin: SmartHomepagePlugin, day: HTMLElement, state: OverviewDayState, capacity: number, date: string): void {
   day.classList.toggle("has-events", state.ordered.length > 0);
-  const effectiveCapacity = state.root.dataset.calendarPerspective === "outlook"
-    ? Math.min(4, Math.max(3, capacity - 1))
-    : Math.max(1, capacity - state.recordRows);
+  const effectiveCapacity = Math.max(1, capacity - state.recordRows);
   day.style.setProperty("--sws-overview-event-capacity", String(effectiveCapacity));
-  const visibleCapacity = state.root.dataset.calendarPerspective === "outlook"
-    ? effectiveCapacity
-    : state.ordered.length > effectiveCapacity ? Math.max(0, effectiveCapacity - 1) : effectiveCapacity;
-  const { visible, hidden } = state.root.dataset.calendarPerspective === "outlook"
-    ? calendarOutlookVisibleSchedule(state.ordered, capacity)
-    : calendarOverviewVisibleSchedule(state.ordered, visibleCapacity);
+  const visibleCapacity = state.ordered.length > effectiveCapacity ? effectiveCapacity - 1 : effectiveCapacity;
+  const { visible, hidden } = calendarOverviewVisibleSchedule(state.ordered, visibleCapacity);
   const visibleKeys = new Set(visible.map(overviewScheduleKey));
   visible.forEach((item) => {
     const key = overviewScheduleKey(item);
@@ -1149,16 +1133,8 @@ function overviewEventClass(todo: CalendarOverviewEntry, date: string): string {
 function toggleOverviewOverflow(plugin: SmartHomepagePlugin, day: HTMLElement, state: OverviewDayState, date: string): void {
   if (state.popover) { closeOverviewOverflow(); return; }
   closeOverviewOverflow();
-  const capacity = state.root.dataset.calendarPerspective === "outlook"
-    ? Math.min(4, Math.max(3, state.capacity - 1))
-    : Math.max(1, state.capacity - state.recordRows);
-  const visibleCapacity = state.root.dataset.calendarPerspective === "outlook"
-    ? capacity
-    : state.ordered.length > capacity ? Math.max(0, capacity - 1) : capacity;
-  const { visible } = state.root.dataset.calendarPerspective === "outlook"
-    ? calendarOutlookVisibleSchedule(state.ordered, state.capacity)
-    : calendarOverviewVisibleSchedule(state.ordered, visibleCapacity);
-  const hidden = state.ordered.slice(visible.length);
+  const capacity = Math.max(1, state.capacity - state.recordRows);
+  const { hidden } = calendarOverviewVisibleSchedule(state.ordered, state.ordered.length > capacity ? capacity - 1 : capacity);
   const popover = state.root.createDiv({ cls: "sws-calendar-hover-preview sws-calendar-overflow-preview", attr: { role: "dialog", "aria-label": t("calendar.moreEventsForDate", { date }) } });
   const heading = popover.createDiv("sws-calendar-hover-preview-head");
   heading.createSpan({ text: t("calendar.moreEvents"), cls: "sws-calendar-hover-preview-kicker" });

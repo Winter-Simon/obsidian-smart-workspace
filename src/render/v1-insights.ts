@@ -5,10 +5,11 @@ import { buildFocusDailySummary, type FocusRangeRecord } from '../focus/statisti
 import type { ConfirmedFocusHistory, FocusHistoryWindow } from '../focus/workspace-bridge';
 import type { MetricPeriodValue } from '../todo/metric-evaluator';
 import type { Todo } from '../todo/model';
+import { todoCompletion } from '../todo/completion-date';
 import { addDateOnlyDays, formatDate } from '../utils/date';
 
 export type V1StatisticsRange = Parameters<typeof projectChartWindow>[2];
-export type StatisticsTask = { id: string; title: string };
+export type StatisticsTask = { id: string; title: string; at: number };
 export interface V1StatisticsOptions {
   now: Date;
   range: V1StatisticsRange;
@@ -52,13 +53,14 @@ export function executionOverview(days: ReadonlyMap<string, readonly StatisticsT
 
 export function indexStatisticsTasks(todos: readonly Todo[], bounds: FocusHistoryWindow) {
   const completedByDay = new Map<string, StatisticsTask[]>();
+  const seen = new Set<string>();
   for (const todo of todos) {
-    if (todo.deleted || !todo.completed || !todo.completedAt) continue;
-    const completed = new Date(todo.completedAt);
-    if (!Number.isFinite(completed.getTime())) continue;
-    const date = formatDate(completed);
+    const completion = todoCompletion(todo);
+    if (!completion || seen.has(todo.todoId)) continue;
+    const { date, at } = completion;
     if (date < bounds.start || date > bounds.end) continue;
-    const task = { id: todo.todoId, title: todo.title };
+    seen.add(todo.todoId);
+    const task = { id: todo.todoId, title: todo.title, at };
     const batch = completedByDay.get(date);
     if (batch) batch.push(task);
     else completedByDay.set(date, [task]);
@@ -78,7 +80,7 @@ export function indexStatisticsFocus(sessions: Extract<ConfirmedFocusHistory, { 
     }
   }
   const valueAt = (date: string) => days.get(date) ?? 0;
-  return { valueAt, heatmap: statisticsHeatmap(days.keys(), valueAt, bounds.end), records, recordsByDay };
+  return { valueAt, days, heatmap: statisticsHeatmap(days.keys(), valueAt, bounds.end), records, recordsByDay };
 }
 
 function statisticsHeatmap(dates: Iterable<string>, valueAt: (date: string) => number, today: string): MetricPeriodValue[] {

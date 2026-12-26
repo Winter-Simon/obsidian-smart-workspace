@@ -255,7 +255,10 @@ export function createFocusedFlashnoteHelperStore(options: {
   return {
     async ensure(script: string): Promise<FocusedFlashnoteHelperArtifact> {
       const hash = hashFocusedFlashnoteScript(script, options.createHash);
-      const helperPath = options.joinPath(options.tempRoot, `capture-helper-${hash}.ps1`);
+      // PowerShell 5.1 cannot resolve a -File path of 260 characters even
+      // when Node wrote it successfully. Keep the usual cache key when it fits.
+      const normalPath = options.joinPath(options.tempRoot, `capture-helper-${hash}.ps1`);
+      const helperPath = normalPath.length < 260 ? normalPath : options.joinPath(options.tempRoot, `c-${hash}.ps1`);
       await options.fileSystem.mkdir(options.tempRoot, { recursive: true });
       let exists = false;
       try {

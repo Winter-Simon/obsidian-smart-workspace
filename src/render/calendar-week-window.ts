@@ -17,9 +17,26 @@ export function calendarWeekIndex(origin: string, date: string): number {
   return (dateOnlyOrdinal(startOfDateOnlyWeek(date)!) - dateOnlyOrdinal(origin)) / 7;
 }
 
-/** The first row with at least half its height visible owns the Header month. */
-export function calendarMajorWeek(scrollTop: number, rowHeight: number): number {
-  return Math.floor(Math.max(0, scrollTop) / rowHeight + 0.5);
+/** Equal-width columns give each date its visible row height as weight.
+ * Work only on the clipped weeks, independently of task counts and overscan. */
+export function calendarVisibleMonth(origin: string, top: number, height: number, rowHeight: number, previous: string): string {
+  if (!(height > 0 && rowHeight > 0)) return previous;
+  const bottom = top + height;
+  const weights = new Map<string, number>();
+  const add = (month: string, area: number) => weights.set(month, (weights.get(month) ?? 0) + area);
+  for (let i = Math.max(0, Math.floor(top / rowHeight)); i < Math.ceil(bottom / rowHeight); i++) {
+    const visible = Math.min(bottom, (i + 1) * rowHeight) - Math.max(top, i * rowHeight);
+    const start = calendarWeekAt(origin, i);
+    const end = addDateOnlyDays(start, 6)!;
+    const spill = start.slice(0, 7) === end.slice(0, 7) ? 0 : Number(end.slice(8));
+    add(start.slice(0, 7), visible * (7 - spill));
+    if (spill) add(end.slice(0, 7), visible * spill);
+  }
+  let winner = previous;
+  for (const [month, weight] of weights) {
+    if (weight > (weights.get(winner) ?? 0) + 1e-6) winner = month;
+  }
+  return winner;
 }
 
 export function calendarWeekWindow(scrollTop: number, height: number, rowHeight: number) {
@@ -30,14 +47,13 @@ export function calendarWeekWindow(scrollTop: number, height: number, rowHeight:
   };
 }
 
-export function calendarWeekMonth(weekStart: string): string {
-  return addDateOnlyDays(weekStart, 3)!.slice(0, 7);
+export function calendarMonthNavigationWeek(date: string): string {
+  return startOfDateOnlyWeek(date.slice(0, 7) + '-01')!;
 }
 
-/** A picked month must own the Header even when the retained day straddles it. */
-export function calendarMonthNavigationWeek(date: string): string {
-  const week = startOfDateOnlyWeek(date)!;
-  const month = date.slice(0, 7);
-  const weekMonth = calendarWeekMonth(week);
-  return weekMonth === month ? week : addDateOnlyDays(week, weekMonth < month ? 7 : -7)!;
+/** Explicit jumps include the target day even when its week straddles two months. */
+export function calendarRevealWeek(date: string, rows: number): string {
+  const first = calendarMonthNavigationWeek(date);
+  const offset = Math.max(0, calendarWeekIndex(first, date) - rows + 1);
+  return calendarWeekAt(first, offset);
 }

@@ -1,3 +1,7 @@
+import type { CalendarPerspective } from './calendar';
+import type { Todo } from '../todo/model';
+import { todoCompletion } from '../todo/completion-date';
+
 export type CalendarReviewLayer = "keyEvents" | "important" | "project" | "completed" | "routine" | "unfinished" | "dayState" | "record";
 export type CalendarReviewPreset = "brief" | "standard" | "complete";
 const ALL_LAYERS: readonly CalendarReviewLayer[] = ["keyEvents", "important", "project", "completed", "routine", "unfinished", "dayState", "record"];
@@ -43,4 +47,33 @@ export type WorkspaceReviewLayer = "keyEvents" | "important" | "project" | "comp
 export function workspaceReviewLayers(value: unknown): WorkspaceReviewLayer[] {
   return normalizeCalendarReviewLayers(value).filter((layer): layer is WorkspaceReviewLayer =>
     layer === "keyEvents" || layer === "important" || layer === "project" || layer === "completed" || layer === "unfinished");
+}
+
+/** Unfinished tasks have no completion date. Their optional review layer still
+ * follows the plan. Invalid completed records never fall back to that layer. */
+export function calendarTaskDate(todo: Todo, perspective: CalendarPerspective): string | null {
+  if (todo.deleted) return null;
+  if (perspective === 'review' && todo.completed) return todoCompletion(todo)?.date ?? null;
+  return todo.scheduledDate;
+}
+
+export function calendarTaskIndex(roots: readonly Todo[], perspective: CalendarPerspective) {
+  const days = new Map<string, Todo[]>();
+  for (const todo of roots) {
+    const date = calendarTaskDate(todo, perspective);
+    if (!date) continue;
+    const items = days.get(date);
+    if (items) items.push(todo);
+    else days.set(date, [todo]);
+  }
+  return days;
+}
+
+const reviewKind = (todo: Todo) => ({
+  completed: todo.completed, important: todo.important, source: todo.projectId ? 'project' : 'ordinary',
+});
+
+export function calendarReviewTasks(day: readonly Todo[], layers: ReadonlySet<CalendarReviewLayer>) {
+  return day.filter(todo => calendarReviewTodoVisible(reviewKind(todo), layers))
+    .sort((a, b) => calendarReviewTodoRank(reviewKind(a)) - calendarReviewTodoRank(reviewKind(b)));
 }

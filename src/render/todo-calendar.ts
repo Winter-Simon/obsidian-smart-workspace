@@ -6,19 +6,18 @@ import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date
 import { Menu, Notice, setIcon } from 'obsidian';
 import type { Todo } from '../todo/model';
 import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
-import { addDateOnlyDays, parseDateOnly } from '../utils/date';
+import { parseDateOnly } from '../utils/date';
 import { calendarAnchorForMonth, calendarPeriodLabel, calendarWeekDates, type CalendarPerspective } from '../data/calendar';
-import { calendarWeekMonth } from './calendar-week-window';
+import { calendarRevealWeek } from './calendar-week-window';
 import { createCalendarWeekScroll } from './calendar-week-scroll';
-import { adjacentCalendarMonth, calendarCellWidthMode, calendarDayProjection, monthRemainder, monthSchedule, type CalendarDayScheduleItem } from './schedule-summary';
+import { adjacentCalendarMonth, calendarCellWidthMode, calendarDayProjection, calendarHoverSummary, monthRemainder, monthSchedule, type CalendarDayScheduleItem } from './schedule-summary';
 import { calendarMonthVisibleCount, calendarTodoMonthRowCapacity } from './calendar-layout';
 import { captureCalendarPerspectiveMotion, type CalendarPerspectiveMotion } from './calendar-perspective-motion';
 import { createCalendarWorkspaceElements, createCalendarStage, createCalendarMonthSurface, createCalendarOverviewElements, createCalendarOverviewDay, createCalendarEventStrip, createCalendarHeaderControls, createCalendarDayInspectorFrame } from './calendar-elements';
 import type { DiaryCalendarKeyEvents, DiaryHistory } from '../data/diary';
 import type { CalendarProjectDeadline } from '../data/calendar-project-deadlines';
 import {
-  calendarReviewPresetLayers, calendarReviewTodoRank,
-  calendarReviewTodoVisible, workspaceReviewLayers,
+  calendarReviewPresetLayers, calendarReviewTasks, calendarTaskDate, calendarTaskIndex, workspaceReviewLayers,
   type CalendarReviewLayer
 } from '../data/calendar-review';
 import { openTodoCreateDialog, type TodoDialogHandle } from './todo-create-dialog';
@@ -38,7 +37,7 @@ interface CalendarOptions {
   sidebar: HTMLElement;
   setDayAvailable(open: boolean, onClosed?: () => void): void;
   selectTask(id: string, animate: boolean): void;
-  setTaskDate(date: string | null): void;
+  setTaskDate(date: string | null, review?: (tasks: readonly Todo[]) => Todo[]): void;
   /** Non-Todo sections remain an explicit original-owner port. */
   readHistory?: (date: string) => Promise<DiaryHistory>;
   getDiarySource?: (date: string) => string | null;
@@ -57,7 +56,7 @@ interface CalendarOptions {
 /** Original V1 Calendar geometry and virtual-week engine, with a narrow new
  * Todo projection. No fake Sidecar/TodayTodo objects or legacy writer calls. */
 export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresenter, options: CalendarOptions) {
-  const { root, content } = createCalendarWorkspaceElements(parent, options.colors, 'natural');
+  const { root, content } = createCalendarWorkspaceElements(parent, options.colors, 'schedule');
   const sidebarColors = Object.entries(options.colors);
   for (const [key, value] of sidebarColors) options.sidebar.style.setProperty(`--sws-calendar-color-${key}`, value);
   root.dataset.isolatedTodoCalendar = 'true'; root.hidden = true;
@@ -65,21 +64,16 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   deadlineStatus.setAttribute('role', 'status'); deadlineStatus.setAttribute('aria-live', 'polite');
   const stage = createCalendarStage(content); stage.dataset.calendarView = 'month';
   const surface = createCalendarMonthSurface(stage), overview = createCalendarOverviewElements(surface);
-  let anchor = options.today(), selectedDate = anchor, perspective: CalendarPerspective = 'natural';
+  let anchor = options.today(), selectedDate = anchor, perspective: CalendarPerspective = 'schedule';
+  overview.root.dataset.calendarPerspective = perspective;
   let monthPicker: SharedDatePickerHandle | undefined;
   let majorMonth = anchor.slice(0, 7), latest = ui.tasks(), disposed = false, cleanupFrame = 0;
   /** Todo facts are indexed once per projection so a cell patch never rescans
    * the whole canonical list. */
-  let tasksByDate = new Map<string, Todo[]>();
+  let tasksByDate = calendarTaskIndex(latest, perspective);
   function reindexTasks(): void {
-    tasksByDate = new Map();
-    for (const todo of latest) {
-      if (todo.deleted || !todo.scheduledDate) continue;
-      const items = tasksByDate.get(todo.scheduledDate);
-      if (items) items.push(todo); else tasksByDate.set(todo.scheduledDate, [todo]);
-    }
+    tasksByDate = calendarTaskIndex(latest, perspective);
   }
-  reindexTasks();
   /** Width is measured once per projection batch; measuring it per cell would
    * force a synchronous layout for every date during the sidebar transition. */
   let measuredWidth = 0;
@@ -162,12 +156,20 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   let overflowActionDepth = 0;
   const reminders = getTodoReminderPanelContext()?.service;
   let hideOtherRecipients = options.hideOtherRecipients ?? false, recipientFrame = 0;
-  const overviewTasksOn = (date: string) => {
-    const tasks = tasksByDate.get(date) ?? [];
+  const visibleRecipients = (tasks: Todo[]) => {
     if (!hideOtherRecipients || !reminders) return tasks;
     return tasks.filter(todo => !todo.reminderAt || !reminders.isExplicitlyAddressedToOthers(todo.todoId));
   };
+  const overviewTasksOn = (date: string) => visibleRecipients(tasksByDate.get(date) ?? []);
+  function reviewRows(tasks: readonly Todo[]): Todo[] {
+    const day = tasks.filter(todo => calendarTaskDate(todo, 'review') === selectedDate);
+    return calendarReviewTasks(visibleRecipients(day), reviewLayers);
+  }
+  function syncDayScope(): void {
+    if (pane) options.setTaskDate(selectedDate, perspective === 'review' ? reviewRows : undefined);
+  }
   const refreshRecipientProjection = () => {
+    if (perspective === 'review') syncDayScope();
     closeOverflow(false);
     closeAllRowHover();
     patchRows();
@@ -231,6 +233,8 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   }
   function setReviewLayers(next: Iterable<CalendarReviewLayer>): void {
     reviewLayers = new Set(workspaceReviewLayers([...next]));
+    closeOverflow(false);
+    if (perspective === 'review') syncDayScope();
     closeAllRowHover();
     patchRows();
     patchHeader();
@@ -253,7 +257,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   }
   function showDisplayMenu(event: MouseEvent): void {
     const menu = new Menu();
-    if (controls && !controls.perspectives.get('natural')?.getClientRects().length) {
+    if (controls && !controls.perspectives.get('schedule')?.getClientRects().length) {
       for (const [key, control] of controls.perspectives)
         menu.addItem(item => item.setTitle(control.textContent ?? '').setChecked(perspective === key).onClick(() => setPerspective(key)));
       menu.addSeparator();
@@ -277,7 +281,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     } else {
       menu.addItem(item => item.setTitle(t('calendar.emphasisOnly')).setChecked(emphasisOnly)
         .onClick(() => setEmphasisOnly(!emphasisOnly)));
-      if (perspective === 'natural') menu.addItem(item => item.setTitle(t("calendar.keyEvents"))
+      menu.addItem(item => item.setTitle(t("calendar.keyEvents"))
         .setChecked(showKeyEvents).onClick(() => changeDisplay({ calendarMonthShowKeyEvents: !showKeyEvents })));
       menu.addItem(item => item.setTitle(t("calendar.projectDeadline")).setChecked(showProjectDeadlines)
         .onClick(() => changeDisplay({ calendarProjectDeadlinesEnabled: !showProjectDeadlines })));
@@ -324,34 +328,23 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     for (const row of dayRows.values()) row.closeHover();
   }
   function shouldReadDiarySummary(date: string): boolean {
-    if (!options.readCalendarKeyEvents || perspective === 'outlook' || date > options.today()) return false;
+    if (!options.readCalendarKeyEvents || date > options.today()) return false;
     return perspective === 'review'
       ? reviewLayers.has('keyEvents')
       : showKeyEvents;
   }
   function visibleKeyEventsFor(row: CalendarDayRow): DiaryCalendarKeyEvents['keyEvents'] {
     const date = row.day.dataset.calendarDate ?? '';
-    if (perspective === 'outlook' || date > options.today()) return [];
+    if (date > options.today()) return [];
     if (perspective === 'review') return reviewLayers.has('keyEvents') ? row.keyEvents : [];
     return showKeyEvents ? row.keyEvents : [];
   }
   function scheduleFor(date: string): { entries: CalendarDayScheduleItem[]; filtered: number } {
     const tasks = overviewTasksOn(date);
-    const deadlines = perspective === 'review' ? [] : deadlinesOn(date);
     if (perspective === 'review') {
-      if (date > options.today()) return { entries: [], filtered: 0 };
-      return { filtered: 0, entries: tasks
-        .filter(todo => calendarReviewTodoVisible({
-          completed: todo.completed, important: todo.important,
-          source: todo.projectId ? 'project' : 'ordinary'
-        }, reviewLayers))
-        .sort((left, right) => calendarReviewTodoRank({
-          completed: left.completed, important: left.important, source: left.projectId ? 'project' : 'ordinary'
-        }) - calendarReviewTodoRank({
-          completed: right.completed, important: right.important, source: right.projectId ? 'project' : 'ordinary'
-        }))
-        .map(todo => ({ kind: 'todo' as const, todo })) };
+      return { filtered: 0, entries: calendarReviewTasks(tasks, reviewLayers).map(todo => ({ kind: 'todo', todo })) };
     }
+    const deadlines = deadlinesOn(date);
     if (date < options.today()) return { entries: [], filtered: 0 };
     return monthSchedule(tasks, deadlines, emphasisOnly);
   }
@@ -386,26 +379,34 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         timer = undefined;
         if (pane || !row.day.isConnected) return;
         const date = row.day.dataset.calendarDate ?? '';
-        const tasks = overviewTasksOn(date);
-        const { entries, filtered } = perspective === 'review' ? scheduleFor(date) : monthSchedule(tasks, deadlinesOn(date), emphasisOnly);
-        const openTasks = entries.flatMap(item => item.kind === 'todo' && !item.todo.completed ? [item.todo] : []);
-        const deadlines = entries.flatMap(item => item.kind === 'deadline' ? [item.deadline] : []);
-        const completed = perspective === 'review'
-          ? entries.filter(item => item.kind === 'todo' && item.todo.completed).length
-          : tasks.filter(todo => todo.completed).length;
-        if (!openTasks.length && !filtered && !completed && !deadlines.length) return;
+        const { entries, filtered } = scheduleFor(date);
+        if (!entries.length && !filtered) return;
+        const summary = calendarHoverSummary(entries, shownScheduleFor(date, row, entries).length);
         closeAllRowHover();
         preview = overview.root.createDiv('sws-calendar-hover-preview sws-calendar-day-hover-preview');
-        const heading = preview.createDiv('sws-calendar-hover-preview-head');
-        heading.createSpan({ text: t("calendar.overview"), cls: 'sws-calendar-hover-preview-kicker' });
+        const heading = preview.createDiv('sws-day-preview-title');
+        setIcon(heading.createSpan({ attr: { 'aria-hidden': 'true' } }), 'calendar-days');
         const parts = parseDateOnly(date);
-        heading.createEl('strong', { text: parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { month: "short", day: "numeric" }) : date, cls: 'sws-calendar-hover-preview-title' });
-        preview.createDiv({ text: t('calendar.openTaskCount', { count: openTasks.length }), cls: 'sws-calendar-hover-count sws-calendar-day-preview-summary' });
-        const list = preview.createDiv('sws-calendar-hover-list');
-        if (filtered) list.createDiv({ text: t('calendar.hiddenTasks', { count: filtered }), cls: 'sws-calendar-hover-task' });
-        openTasks.slice(0, 3).forEach(todo => list.createDiv({ text: (todo.important ? '★ ' : '') + todo.title, cls: 'sws-calendar-hover-task' }));
-        deadlines.forEach(deadline => list.createDiv({ text: t('calendar.projectDeadline') + ' · ' + deadline.projectName, cls: 'sws-calendar-hover-task is-deadline' }));
-        if (completed) preview.createDiv({ text: t('calendar.completedCount', { count: completed }), cls: 'sws-calendar-hover-completed sws-calendar-day-preview-completed' });
+        heading.createEl('strong', { text: parts ? uiDate(new Date(parts.year, parts.month - 1, parts.day), { month: 'short', day: 'numeric' }) : date });
+        const counts = [
+          summary.open && t('calendar.openTaskCount', { count: summary.open }),
+          summary.completed && t('calendar.completedCount', { count: summary.completed }),
+          summary.deadlines && t('calendar.remainingDeadlines', { count: summary.deadlines }),
+        ].filter(Boolean);
+        heading.createSpan({ cls: 'sws-day-preview-count', text: counts.join(' · ') });
+        const list = preview.createDiv('sws-day-preview-items');
+        for (const entry of summary.rows) {
+          const { className, text, tone } = eventAppearance(entry, date);
+          const strip = list.createSpan({ cls: className, text });
+          if (tone) strip.style.setProperty('--sws-calendar-event-tone', 'var(--sws-calendar-color-' + tone + ')');
+          if (entry.kind === 'todo') strip.dataset.todoId = entry.todo.todoId;
+          else strip.dataset.projectDeadlineId = entry.deadline.id;
+        }
+        if (filtered || summary.remaining) {
+          preview.createDiv({ cls: 'sws-day-preview-more', text: [
+            summary.remaining ? '+' + summary.remaining : '', filtered ? t('calendar.hiddenTasks', { count: filtered }) : '',
+          ].filter(Boolean).join(' · ') });
+        }
         positionPreview(row.day, preview); activeHoverPreview = { close };
       }, 350);
     };
@@ -523,7 +524,8 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
           const current = ui.tasks().find(task => task.todoId === todo.todoId);
           if (!current) { item.remove(); return; }
           checkbox.checked = current.completed; item.classList.toggle('is-completed', current.completed);
-          if (perspective === 'outlook' && current.completed) item.remove();
+          // A completion can move the item to a different date or category.
+          if (activeOverflow?.dialog === dialog) closeOverflow(false);
         }).catch(error => {
           checkbox.checked = previous; item.classList.toggle('is-completed', previous);
           let feedback = dialog.querySelector<HTMLElement>('.sws-calendar-overflow-error');
@@ -631,6 +633,18 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     const hasEvents = schedule.length > 0 || visibleKeyEventsFor(row).length > 0;
     if (row.paintedHasEvents !== hasEvents) { row.day.classList.toggle('has-events', hasEvents); row.paintedHasEvents = hasEvents; }
   }
+  function eventAppearance(entry: CalendarDayScheduleItem, date: string) {
+    const className = entry.kind === 'todo'
+      ? 'sws-calendar-event-strip sws-calendar-overview-event ' + eventClass(entry.todo, date)
+      : 'sws-calendar-project-deadline sws-calendar-event-strip sws-calendar-overview-deadline';
+    const text = entry.kind === 'todo' ? entry.todo.title : entry.deadline.projectName;
+    const tone = entry.kind === 'deadline' ? 'projectDeadline' : perspective === 'review'
+      ? !entry.todo.completed ? 'reviewUnfinished' : entry.todo.important ? 'important'
+        : entry.todo.projectId ? 'reviewProject' : 'reviewCompleted'
+      : className.includes('is-important') ? 'important' : className.includes('is-routine') ? 'routine'
+        : className.includes('is-overdue') ? '' : 'normal';
+    return { className, text, tone };
+  }
   /** Keyed strips are reused and reordered only when the visible sequence
    * changes; text is written only when the title or state class differs. */
   function renderEventStrips(date: string, row: CalendarDayRow, shown: readonly CalendarDayScheduleItem[]): void {
@@ -658,15 +672,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         }
         row.nodes.set(key, node);
       }
-      const className = entry.kind === 'todo'
-        ? 'sws-calendar-event-strip sws-calendar-overview-event ' + eventClass(entry.todo, date)
-        : 'sws-calendar-project-deadline sws-calendar-event-strip sws-calendar-overview-deadline';
-      const text = entry.kind === 'todo' ? entry.todo.title : entry.deadline.projectName;
-      const tone = entry.kind === 'deadline' ? 'projectDeadline' : perspective === 'review'
-        ? !entry.todo.completed ? 'reviewUnfinished' : entry.todo.important ? 'important'
-          : entry.todo.projectId ? 'reviewProject' : 'reviewCompleted'
-        : className.includes('is-important') ? 'important' : className.includes('is-routine') ? 'routine'
-          : className.includes('is-overdue') ? '' : 'normal';
+      const { className, text, tone } = eventAppearance(entry, date);
       const signature = className + '\u0001' + text + '\u0001' + tone;
       if (row.nodeText.get(key) === signature) continue;
       row.nodeText.set(key, signature);
@@ -730,9 +736,18 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       });
     }
     return week;
-  }, weekStart => {
-    anchor = addDateOnlyDays(weekStart, 3)!; majorMonth = calendarWeekMonth(weekStart); overview.root.dataset.calendarMajorMonth = majorMonth;
-    patchRows(); patchHeader();
+  }, month => {
+    majorMonth = month;
+    anchor = month + '-01';
+    overview.root.dataset.calendarMajorMonth = month;
+    for (const [date, row] of dayRows) {
+      const major = date.slice(0, 7) === month;
+      if (row.paintedMajor === major) continue;
+      row.day.classList.toggle('is-outside', !major);
+      row.day.classList.toggle('is-major-month', major);
+      row.paintedMajor = major;
+    }
+    patchHeader();
   }, () => {
     if (cleanupFrame) ownerWindow.cancelAnimationFrame(cleanupFrame);
     cleanupFrame = ownerWindow.requestAnimationFrame(() => {
@@ -762,9 +777,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     controller.scrollToDate(date);
     patchHeader();
   }
-  function goToday() {
-    anchor = options.today(); selectedDate = anchor;
-    controller.scrollToDate(anchor);
+  function revealDate(date: string) {
+    closeOverflow(false);
+    closeAllRowHover();
+    controller.scrollToDate(calendarRevealWeek(date, Number(overview.viewport.dataset.visibleWeeks) || 3));
+    if (pane) openDay(date, activeSection);
+    else selectedDate = date;
     patchHeader();
   }
   function patchHeader() {
@@ -775,13 +793,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (!controls?.period.isConnected) {
       context.empty(); controls = createCalendarHeaderControls(context, calendarPeriodLabel(anchor, 'month'), perspective, true);
       controls.previous.addEventListener('click', () => shiftPeriod(-1)); controls.next.addEventListener('click', () => shiftPeriod(1));
-      controls.today.addEventListener('click', goToday);
+      controls.today.addEventListener('click', () => revealDate(options.today()));
       controls.period.addEventListener('click', () => {
         if (monthPicker) { monthPicker.dispose(); return; }
         monthPicker=openSharedDatePicker({ anchor: controls!.period, currentDate: anchor, granularity:'month', onClose:()=>{monthPicker=undefined;}, onConfirm: date=>{
           if (!date) return; const year=Number(date.slice(0,4)), month=Number(date.slice(5,7));
-          anchor=calendarAnchorForMonth(anchor,year,month);selectedDate=calendarAnchorForMonth(selectedDate,year,month);
-          controller.scrollToDate(anchor);patchHeader();
+          revealDate(calendarAnchorForMonth(selectedDate, year, month));
         }});
       });
       for (const [value, button] of controls.perspectives) button.addEventListener('click', () => setPerspective(value));
@@ -797,16 +814,18 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     }
     controls.display.classList.toggle('is-filtered', emphasisOnly && perspective !== 'review');
     controls.display.setAttribute('aria-label', t('calendar.display') + (emphasisOnly && perspective !== 'review' ? ' · ' + t('calendar.emphasisOnly') : ''));
-    controls.display.classList.toggle('is-active', perspective === 'review' || (perspective === 'natural' && showKeyEvents) || showProjectDeadlines);
+    controls.display.classList.toggle('is-active', perspective === 'review' || showKeyEvents || showProjectDeadlines);
   }
   function setPerspective(next: CalendarPerspective) {
     if (next === perspective) return;
-    const previous = perspective;
     perspectiveMotion?.cancel();
-    const direction = next === 'review' || (next === 'natural' && previous === 'outlook') ? -1 : 1;
+    const direction = next === 'review' ? -1 : 1;
     const motion = captureCalendarPerspectiveMotion(stage, direction);
     perspectiveMotion = motion;
     closeOverflow(false); closeAllRowHover(); perspective = next; root.dataset.calendarPerspective = next; overview.root.dataset.calendarPerspective = next;
+    reindexTasks();
+    syncDayScope();
+    patchDayDeadlines();
     // rerenderAtDate remounts every retained week; each new cell is projected
     // during construction, so a second full pass would only repeat that work.
     controller.rerenderAtDate(selectedDate, next === 'review');
@@ -817,6 +836,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   function patchDayDeadlines(): void {
     if (!paneBody || activeSection !== 'items') return;
     paneBody.querySelector('.sws-calendar-day-deadlines')?.remove();
+    if (perspective === 'review') return;
     const deadlines = deadlinesOn(selectedDate);
     if (!deadlines.length) return;
     const section = paneBody.createDiv('sws-calendar-project-deadlines sws-calendar-day-deadlines');
@@ -1037,7 +1057,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       paneBody = pane.inspector.createDiv('sws-calendar-inspector-body');
     }
     pane.title.textContent = date; pane.inspector.setAttribute('aria-label', t("calendar.detailsForDate", { date }));
-    options.setTaskDate(date);
+    syncDayScope();
     if (ui.selectedId) ui.select(null);
     showSection(section);
     options.setDayAvailable(true);
@@ -1065,7 +1085,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       refreshEvents?.(date, titles);
     },
     openDate(date: string) {
-      controller.scrollToDate(date);
+      controller.scrollToDate(calendarRevealWeek(date, Number(overview.viewport.dataset.visibleWeeks) || 3));
       openDay(date, 'items');
     },
     update(todos: readonly Todo[]) { latest = [...todos]; if (disposed || root.hidden) return; reindexTasks(); if (overflowActionDepth === 0) closeOverflow(false); closeAllRowHover(); patchRows(); },

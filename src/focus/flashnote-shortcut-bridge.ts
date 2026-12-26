@@ -25,8 +25,10 @@ export function createFlashnoteShortcutBridge(host: {
       const operation = queue.then(async () => {
         if (stopped) return false;
         const previous = host.read(), controller = host.controller();
-        const accelerator = normalizeGlobalShortcut(captured.accelerator ?? previous.accelerator);
-        if (!accelerator || captured.enabled !== undefined && typeof captured.enabled !== 'boolean') return false;
+        // The original unbound preference can only be restored together with explicit disablement.
+        const clear = captured.enabled === false && captured.accelerator === '';
+        const accelerator = clear ? '' : normalizeGlobalShortcut(captured.accelerator ?? previous.accelerator);
+        if (accelerator == null || !clear && !accelerator || captured.enabled !== undefined && typeof captured.enabled !== 'boolean') return false;
         const next = { enabled: captured.enabled ?? previous.enabled, accelerator };
         const oldRegistration = controller.registered ? controller.accelerator : null;
         if (next.enabled && !controller.enable(next.accelerator, () => host.invoke()).ok) return false;

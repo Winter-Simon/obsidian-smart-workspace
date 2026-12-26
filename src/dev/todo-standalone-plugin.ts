@@ -54,6 +54,7 @@ class EmbeddedFocusRuntime extends SmartHomepagePlugin {
     await super.loadSettings();
     const display = this.workspace.workspaceSettings();
     this.settings.uiLanguage = display.uiLanguage;
+    this.settings.accentColor = display.accentColor;
     this.settings.flashnoteDisplayName = display.flashnoteDisplayName;
     this.settings.diaryFolder = display.diaryFolder;
     this.settings.diaryLocation = display.diaryLocation;
@@ -162,8 +163,8 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
 
   protected override onWorkspaceSettingsChanged(): void {
     if (this.embeddedFocus) {
-      const { diaryFolder, diaryLocation, diaryConfirmation } = this.workspaceSettings();
-      Object.assign(this.embeddedFocus.settings, { diaryFolder, diaryLocation, diaryConfirmation });
+      const { diaryFolder, diaryLocation, diaryConfirmation, accentColor } = this.workspaceSettings();
+      Object.assign(this.embeddedFocus.settings, { diaryFolder, diaryLocation, diaryConfirmation, accentColor });
       const wasEnabled = this.embeddedFocus.settings.flashnoteEnabled;
       applyFocusAppearance(this.embeddedFocus.settings, this.visualProfile.appearance);
       if (wasEnabled !== this.embeddedFocus.settings.flashnoteEnabled) this.embeddedFocus.syncFlashnoteShortcut();

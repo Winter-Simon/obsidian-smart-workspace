@@ -45,7 +45,7 @@ export function mountInspectorFocusTime(host: HTMLElement) {
   function sync() {
     host.dataset.focusExpanded = String(expanded);
     toggle.setAttribute('aria-expanded', String(expanded));
-    compactAmount.hidden = expanded;
+    compactAmount.hidden = expanded || !compactAmount.textContent;
     reveal.inert = !expanded;
     reveal.setAttribute('aria-hidden', String(!expanded));
   }
@@ -63,7 +63,7 @@ export function mountInspectorFocusTime(host: HTMLElement) {
       const hasTime = projection.kind === 'focus' || projection.kind === 'manual';
       const text = projection.kind === 'focus' ? formatFocusDuration(projection.seconds)
         : projection.kind === 'manual' ? formatFocusDuration(projection.minutes * 60)
-        : projection.kind === 'loading' ? t('taskFocus.loading') : projection.kind === 'error' ? t('taskFocus.unavailable') : formatFocusDuration(0);
+        : projection.kind === 'loading' ? t('taskFocus.loading') : projection.kind === 'error' ? t('taskFocus.unavailable') : '';
       const data = projection.kind === 'focus' && sessions ? taskFocusTimeline(sessions, now) : null;
       const next = JSON.stringify([text, projection, data]);
       if (next === signature) return;
@@ -71,7 +71,9 @@ export function mountInspectorFocusTime(host: HTMLElement) {
 
       compactAmount.textContent = projection.kind === 'manual' ? `${text} ${t('taskFocus.manual')}` : text;
       amount.replaceChildren();
-      if (hasTime || projection.kind === 'unrecorded') {
+      amount.hidden = projection.kind === 'unrecorded';
+      compactAmount.hidden = expanded || amount.hidden;
+      if (hasTime) {
         for (const token of text.split(/(\d+)/).filter(Boolean)) {
           make('span', amount, /^\d+$/.test(token) ? 'sws-focus-time-number' : 'sws-focus-time-unit', token);
         }
@@ -79,14 +81,14 @@ export function mountInspectorFocusTime(host: HTMLElement) {
       if (projection.kind === 'manual') make('span', amount, 'sws-focus-time-unit', t('taskFocus.manual'));
       amount.title = projection.kind === 'manual' ? t('taskFocus.manualHelp')
         : projection.kind === 'error' ? projection.message
-        : projection.kind === 'focus' ? t('taskFocus.confirmedCount', { count: projection.sessionCount }) : t('taskFocus.noSessions');
+        : projection.kind === 'focus' ? t('taskFocus.confirmedCount', { count: projection.sessionCount }) : '';
       compactAmount.title = amount.title;
       amount.dataset.kind = projection.kind;
 
       context.hidden = rail.hidden = ticks.hidden = !data;
-      empty.hidden = Boolean(data);
+      empty.hidden = projection.kind !== 'loading' && projection.kind !== 'error';
       empty.textContent = projection.kind === 'loading' ? t('taskFocus.loadingHistory')
-        : projection.kind === 'error' ? t('taskFocus.unavailableHistory') : t('taskFocus.emptyHistory');
+        : projection.kind === 'error' ? t('taskFocus.unavailableHistory') : '';
       date.hidden = !data?.latestDay;
       date.textContent = data?.latestDay ? data.day : '';
       count.textContent = projection.kind === 'focus' ? t('taskFocus.count', { count: projection.sessionCount }) : '';

@@ -8,7 +8,9 @@ import { applyWorkspaceTypography } from '../settings/workspace-typography';
 import type { SmartHomepageSettings } from '../settings/model';
 import { RecurrenceEditor } from '../actions/recurrence-editor';
 import { addDateOnlyDays, dateOnlyOrdinal, todayDateOnly, endOfDateOnlyWeek } from '../utils/date';
-import { habitStatistics, normalizeHabitRule, projectHabitCell, canEditHabitCell, type HabitCell, type HabitDefinition, type HabitGoal, type HabitSnapshot } from './model';
+import { habitDashboard, type HabitDashboardData } from './dashboard-data';
+import { HabitHistory } from './dashboard-history';
+import { habitStatistics, normalizeHabitRule, canEditHabitCell, type HabitCell, type HabitDefinition, type HabitGoal, type HabitSnapshot } from './model';
 import type { HabitDraft, HabitStore } from './store';
 import { habitLiquidPath } from './liquid-progress';
 import { t } from '../i18n/messages';
@@ -45,6 +47,9 @@ class HabitEditModal extends Modal {
 
 export class HabitDashboardPage {
   private snapshot: HabitSnapshot | null = null;
+  private data: HabitDashboardData | null = null;
+  private history: HabitHistory | null = null;
+  private readonly streakLabels = new Map<string, HTMLElement>();
   private end = endOfDateOnlyWeek(todayDateOnly())!;
   private modal: HabitEditModal | null = null;
   private recurrence: RecurrenceEditor | null = null;
@@ -78,7 +83,7 @@ export class HabitDashboardPage {
     this.headerContext?.closest('.smart-homepage-header')?.classList.remove('is-habits-header');
     this.headerContext=null;
   }
-  dispose(): void { this.opened = false; this.detachHeader(); this.closeEditor(); this.parent.empty(); }
+  dispose(): void { this.opened = false; this.history?.dispose(); this.detachHeader(); this.closeEditor(); this.parent.empty(); }
   refresh(): void { if (!this.busy && !this.modal && this.opened) void this.load(); }
   private closeEditor(): void { this.recurrence?.dispose(); this.recurrence = null; const modal=this.modal; this.modal=null; modal?.close(); }
   private editFrame(title: string): HTMLElement {
@@ -96,7 +101,7 @@ export class HabitDashboardPage {
     return modal.contentEl;
   }
   private async load(): Promise<void> {
-    try { this.snapshot = await this.store.read(); if (this.opened) this.render(); }
+    try { this.snapshot = await this.store.read(); this.data = null; if (this.opened) this.render(); }
     catch (error) {
       if (!this.opened || !this.dashboardEl) return;
       this.frame();
@@ -120,6 +125,8 @@ export class HabitDashboardPage {
     if (!this.opened || !this.snapshot || !this.dashboardEl) return;
     if (this.modal) this.closeEditor();
     const today = todayDateOnly(), weekEnd=endOfDateOnlyWeek(today)!, root = this.frame();
+    if (this.data?.today !== today) this.data = habitDashboard(this.snapshot, today);
+    this.streakLabels.clear();
     const days = this.dates();
     this.renderHeaderControls(days,weekEnd);
     const scroll = root.createDiv('sws-hb-scroll');
@@ -136,7 +143,12 @@ export class HabitDashboardPage {
       const row=scroll.createDiv('sws-hb-grid sws-hb-row');
       const labelCell=row.createDiv('sws-hb-label-cell');
       const name=createButton(labelCell,{text:'',label:t('habits.editAccessible',{name:habit.name}),className:'sws-hb-label',onClick:()=>{if(!this.busy)this.editor(habit);}});
-      const icon=name.createSpan({cls:'sws-hb-habit-icon'}); setIcon(icon,habit.icon); name.createSpan({text:habit.name,cls:'sws-hb-habit-name'}); name.title=t('habits.editTitle',{name:habit.name});
+      const icon=name.createSpan({cls:'sws-hb-habit-icon'}); setIcon(icon,habit.icon);
+      const caption = name.createSpan('sws-hb-caption');
+      caption.createSpan({ text: habit.name, cls: 'sws-hb-habit-name' });
+      this.streakLabels.set(habit.habitId, caption.createSpan('sws-hb-streak'));
+      this.paintStreak(habit.habitId);
+      name.title=t('habits.editTitle',{name:habit.name});
       const rowMenu=(event:MouseEvent)=>{event.preventDefault();if(this.busy)return;const last=habit.revisions.at(-1)!;const menu=new Menu();menu.addItem(item=>item.setTitle(t('habits.editAction')).setIcon('pencil').onClick(()=>this.editor(habit)));menu.addItem(item=>item.setTitle(last.lifecycle==='active'?t('habits.disable'):t('habits.reenable')).setIcon(last.lifecycle==='active'?'pause':'play').onClick(()=>this.run(()=>this.store.setLifecycle(habit.habitId,last.lifecycle==='active'?'paused':'active'),()=>this.render())));if(last.lifecycle!=='archived')menu.addItem(item=>item.setTitle(t('habits.archive')).setIcon('archive').onClick(()=>this.run(()=>this.store.setLifecycle(habit.habitId,'archived'),()=>this.render())));menu.showAtMouseEvent(event);};
       name.addEventListener('contextmenu',rowMenu);
       const rowAction=createIconButton(labelCell,{icon:'ellipsis',label:t('habits.rowActions',{name:habit.name}),className:'sws-hb-row-menu',onClick:rowMenu}); rowAction.title=t('habits.rowActions',{name:habit.name});
@@ -154,7 +166,28 @@ export class HabitDashboardPage {
     } else {
       const add=this.iconAction(footer,'plus',t('habits.create'),()=>this.editor(),this.busy); add.classList.add('sws-hb-add');
     }
+    if (this.snapshot.definitions.length) {
+      if (!this.history) this.history = new HabitHistory(root.createDiv('sws-hb-history'));
+      else root.append(this.history.root);
+      this.history.update(this.data);
+    }
   }
+
+  private paintStreak(id: string): void {
+    const { count, daily } = this.data!.streak(id, this.end);
+    this.streakLabels.get(id)?.setText(count < 2 ? '' :
+      t(daily ? 'habits.streakDays' : 'habits.streakTimes', { count }));
+  }
+
+  private paintTotal(): void {
+    const total = this.headerToolbar.querySelector<HTMLElement>('.sws-hb-total');
+    if (!total || !this.data) return;
+    const { due, completed } = this.data.total(this.data.today);
+    total.style.setProperty('--sws-hb-done', (due ? 100 * completed / due : 0) + '%');
+    total.querySelector('strong')?.setText(completed + '/' + due);
+    total.setAttribute('aria-label', t('habits.dayCount', { date: t('navigation.today'), done: completed, due }));
+  }
+
   private renderHeaderControls(days:string[],weekEnd:string):void {
     const toolbar = this.headerToolbar;
     const focused = toolbar.contains(toolbar.ownerDocument.activeElement) ? (toolbar.ownerDocument.activeElement as HTMLElement).dataset.habitHeaderAction : undefined;
@@ -168,6 +201,11 @@ export class HabitDashboardPage {
     filter.classList.add('sws-hb-filter');
     filter.dataset.habitHeaderAction='archive';
     filter.setAttribute('aria-pressed',String(this.showInactive));
+    const total = toolbar.createDiv({ cls: 'sws-hb-total', attr: { role: 'status' } });
+    total.createSpan({ cls: 'sws-hb-progress-ring', attr: { 'aria-hidden': 'true' } });
+    total.createSpan({ text: t('navigation.today') });
+    total.createEl('strong');
+    this.paintTotal();
     if(focused) toolbar.querySelector<HTMLButtonElement>('[data-habit-header-action='+focused+']:not(:disabled)')?.focus();
   }
   private navigate(delta: number): void {
@@ -176,9 +214,7 @@ export class HabitDashboardPage {
     this.render();
   }
   private cell(id:string,date:string): HabitCell {
-    const h=this.snapshot!.definitions.find(h=>h.habitId===id)!;
-    const rec=this.snapshot!.records.find(r=>r.habitId===id&&r.date===date);
-    return projectHabitCell(h,date,todayDateOnly(),rec);
+    return this.data!.cell(id, date);
   }
   private paintCell(button:HTMLButtonElement,id:string,date:string):void {
     const cell=this.cell(id,date), h=this.snapshot!.definitions.find(h=>h.habitId===id)!;
@@ -214,7 +250,15 @@ export class HabitDashboardPage {
   private async run(action:()=>Promise<unknown>,success:()=>void):Promise<void> {
     if(this.busy||!this.opened)return;
     this.busy=true;this.errorEl?.setText('');
-    try{await action();this.snapshot=await this.store.read();this.busy=false;if(this.opened)success();}
+    try {
+      await action();
+      this.snapshot = await this.store.read();
+      this.busy = false;
+      if (this.opened) {
+        this.data = habitDashboard(this.snapshot, todayDateOnly());
+        success();
+      }
+    }
     catch(error){if(this.opened)this.errorEl?.setText(String(error));}
     finally{this.busy=false;}
   }
@@ -223,7 +267,11 @@ export class HabitDashboardPage {
     const cell=this.cell(id,date);
     if(cell.goal?.kind==='quantity'){this.quantityEditor(id,date);return;}
     button.disabled=true;
-    void this.run(()=>this.store.setValue(id,date,cell.status==='completed'?null:1),()=>this.paintCell(button,id,date)).finally(()=>{if(button.isConnected)this.paintCell(button,id,date);});
+    void this.run(() => this.store.setValue(id, date, cell.status === 'completed' ? null : 1), () => {
+      this.paintStreak(id);
+      this.paintTotal();
+      this.history?.update(this.data!, date);
+    }).finally(() => { if (button.isConnected) this.paintCell(button, id, date); });
   }
   private editorActions(root:HTMLElement, actions: {label:string; cta?:boolean; onClick:()=>void}[]):void {
     const footer=root.createDiv({cls:'sws-hb-footer-actions',attr:{role:'group','aria-label':t('habits.actions')}});

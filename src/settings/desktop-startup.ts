@@ -21,8 +21,7 @@ export async function desktopStartup(raw: unknown, adapter: { exists(path: strin
   }> {
   const data = record(raw);
   const appearance = record(data.activeWorkspaceAppearance);
-  const language = isUiLanguage(appearance.uiLanguage) ? appearance.uiLanguage
-    : /^zh(?:[-_](?:cn|hans|sg))?(?:[-_]cn)?$/i.test(locale) ? 'zh-CN' : 'en';
+  const language = isUiLanguage(appearance.uiLanguage) ? appearance.uiLanguage : desktopLanguage(locale);
   if (Object.keys(data).length) return { fresh: false, data, language };
   const paths = [
     `${configDir}/plugins/${pluginId}/environment.json`, `${configDir}/plugins/smart-workspace/data.json`,
@@ -31,7 +30,16 @@ export async function desktopStartup(raw: unknown, adapter: { exists(path: strin
   ];
   if ((await Promise.all(paths.map(path => adapter.exists(path)))).some(Boolean))
     return { fresh: false, data, language };
-  return { fresh: true, language, data: {
+  return { fresh: true, language, data: desktopDefaults(language) };
+}
+
+export function desktopLanguage(locale: string): UiLanguage {
+  return /^zh(?:[-_](?:cn|hans|sg))?(?:[-_]cn)?$/i.test(locale) ? 'zh-CN' : 'en';
+}
+
+/** The comparison baseline is exactly the initial desktop payload, including opt-ins. */
+export function desktopDefaults(language: UiLanguage) {
+  return {
     activeWorkspaceAppearance: {
       flashnoteHeadings: language === 'en' ? ['# Quick capture'] : ['# 闪念', '# 3 浮记', '# 2 浮记', '# 4 浮记'],
       workspaceRibbonMode: 'single',
@@ -41,5 +49,5 @@ export async function desktopStartup(raw: unknown, adapter: { exists(path: strin
       focusJournalMode: 'off', focusJournalRule: { ...journalRule({}), heading: language === 'en' ? '## Focus' : '## 专注' },
       globalFocusShortcutEnabled: false, globalFlashnoteShortcutEnabled: false, globalThoughtShortcutEnabled: false,
     } },
-  } };
+  };
 }

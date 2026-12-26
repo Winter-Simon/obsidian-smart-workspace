@@ -1,6 +1,6 @@
 import { addDateOnlyDays, startOfDateOnlyWeek } from "../utils/date";
 import {
-  WEEK_SCROLL_CENTER, WEEK_SCROLL_ROWS, calendarMajorWeek, calendarWeekAt,
+  WEEK_SCROLL_CENTER, WEEK_SCROLL_ROWS, calendarVisibleMonth, calendarWeekAt,
   calendarWeekGeometry, calendarWeekIndex, calendarWeekWindow
 } from "./calendar-week-window";
 
@@ -27,7 +27,7 @@ export function createCalendarWeekScroll(
   initialDate: string,
   review: boolean,
   renderWeek: (weekStart: string, rowHeight: number) => HTMLElement,
-  onMajorWeek: (weekStart: string) => void,
+  onMajorMonth: (month: string) => void,
   onWindowChange: () => void,
   instrument: (event: "calendar-resize-reconcile" | "calendar-resize-observer-callback", detail?: CalendarResizeDetail) => void = () => {},
   preferredRowHeight?: number
@@ -46,7 +46,8 @@ export function createCalendarWeekScroll(
   let lastWidth = 0;
   let lastTop = 0;
   let lastClientHeight = 0;
-  let major = "";
+  let major = initialDate.slice(0, 7);
+  let announced = false;
   const weeks = new Map<string, HTMLElement>();
   const clearWeeks = () => {
     for (const week of weeks.values()) week.remove();
@@ -99,10 +100,10 @@ export function createCalendarWeekScroll(
       if (cursor !== week) grid.insertBefore(week, cursor);
       cursor = week.nextElementSibling;
     }
-    const nextMajor = calendarWeekAt(origin, calendarMajorWeek(viewport.scrollTop, rowHeight));
+    const nextMajor = calendarVisibleMonth(origin, viewport.scrollTop, viewport.clientHeight, rowHeight, major);
     viewport.dataset.firstWeek = firstDate();
     viewport.dataset.visibleWeeks = String(visibleRows);
-    if (nextMajor !== major) { major = nextMajor; onMajorWeek(major); }
+    if (!announced || nextMajor !== major) { announced = true; major = nextMajor; onMajorMonth(major); }
   };
   const schedule = () => {
     if (frame || disposed) return;

@@ -39,6 +39,17 @@ export function monthRemainder(entries: readonly CalendarDayScheduleItem[], show
   return { display: rest.length ? '+' + rest.length : '', label };
 }
 
+export function calendarHoverSummary(entries: readonly CalendarDayScheduleItem[], shown: number) {
+  const start = shown < entries.length ? shown : 0;
+  const rows = entries.slice(start, start + 5);
+  let completed = 0, deadlines = 0;
+  for (const entry of entries) {
+    if (entry.kind === 'deadline') deadlines++;
+    else if (entry.todo.completed) completed++;
+  }
+  return { rows, remaining: entries.length - start - rows.length, open: entries.length - completed - deadlines, completed, deadlines };
+}
+
 export function adjacentCalendarMonth(anchor: string, delta: number) {
   const start = new Date(anchor + 'T00:00:00Z');
   start.setUTCDate(1);

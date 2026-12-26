@@ -22,7 +22,7 @@ import { mountTodoRecurrenceInspector } from './todo-recurrence-inspector';
 import { createTodayInspectorChildRow, bindTodayInspectorChildRowBehavior, createTodayInspectorSection as section, fillInspectorHeading } from './today-inspector-elements';
 import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from './today-workbench-elements';
 import { bindDeferredWidth } from './deferred-width';
-import { calendarResizePreview, maxInspectorWidth, minInspectorWidth, todoInspectorLayout } from './todo-inspector-layout';
+import { taskInspectorMotion, calendarResizePreview, maxInspectorWidth, minInspectorWidth, todoInspectorLayout } from './todo-inspector-layout';
 import { parseDateOnly } from '../utils/date';
 import type { ConfirmedTodoFocusState, FocusWorkspacePort } from '../focus/workspace-bridge';
 import type { FocusSession } from '../focus/types';
@@ -113,6 +113,7 @@ export interface TodoWorkspaceViewOptions {
   /** The actual V1 Shell owns branding, navigation and page context. */
   inheritedShell?: boolean;
   statisticsHeader?: HTMLElement;
+  writing?: import('../notes/writing-history').WritingPort;
   onProjection?: (todos: readonly Todo[]) => void;
   /** Present the same Today workbench as one Project's execution surface. The
    * Filter is the only Project-specific input; capture, cards, Inspector,
@@ -167,7 +168,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   // bar, so the embedded workbench must not repeat a second page title.
   if (projectScoped) header.hidden = true;
   if (!options.inheritedShell && !projectScoped) button(header, t('tasks.reload'), () => { void runtime.refresh().catch(() => {}); }, 'refresh-cw');
-  const { form, input, errorFeedback: errors } = createTodayCapture(main);
+  const { create: capture, form, input, errorFeedback: errors } = createTodayCapture(main);
   type QuantityIcon = SmartHomepageSettings['quantityTodoIcon'];
   const quantityIconNames: Record<QuantityIcon, string> = {
     growth: 'chart-no-axes-column-increasing', ruler: 'ruler', gauge: 'gauge',
@@ -285,6 +286,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   let inspectorId: string | null = null, disposed = false, closing = false, composing = false;
   let disposeInspectorLayout: (retainView?: boolean) => void = () => {};
   let scopeDate: string | null = null;
+  let reviewRows: ((tasks: readonly Todo[]) => Todo[]) | undefined;
+  let previousCompletedOpen = false;
   let calendarPaneMotion: Animation | undefined;
   let calendarPaneDate: string | null = null;
   let calendarPaneTask: string | null = null;
@@ -378,7 +381,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       inspectorHistoryEntry = false; inspectorForwardAvailable = true; inspectorHistoryRoute = route;
       markInspectorPopState(event);
       applyingInspectorHistory = true; collapsed = true;
-      if (ui.selectedId !== null) ui.select(null); else render();
+      if (ui.selectedId !== null) ui.select(null, null, 'card-selection'); else if (sidebarOpen) render();
       applyingInspectorHistory = false;
       return true;
     }
@@ -435,8 +438,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     if (calendarMode && closeCalendarDay) closeCalendarDay();
     else if (ui.selectedId !== null) {
       const card = cards.get(ui.selectedId)?.host.querySelector<HTMLElement>('.sws-r1-card-body');
-      ui.select(null);
-      card?.focus({ preventScroll: true });
+      ui.select(null, null, 'card-selection');
+      if (!main.inert && card !== doc.activeElement) card?.focus({ preventScroll: true });
     }
     else render();
   };
@@ -470,6 +473,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     layout.style.setProperty('--sws-p3-inspector-width', width + 'px');
   };
   const calendarPreview = calendarResizePreview(layout);
+  const taskMotion = taskInspectorMotion(layout, main, rail, aside);
+  let layoutWidth = 0;
   let paintedInspectorWidth = 0;
   const applyInspectorWidth = () => {
     calendarPreview.clear();
@@ -485,6 +490,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     enabled: () => sidebarOpen && !disposed,
     bounds: () => ({ width: currentInspectorWidth(), min: minInspectorWidth, max: inspectorLimit }),
     preview: width => {
+      taskMotion.stop();
       if (calendarMode && !root.classList.contains('is-narrow')) calendarPreview.resize(paintedInspectorWidth, width);
       paintedInspectorWidth = width;
       paintInspectorWidth(width);
@@ -511,6 +517,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   }
   const updateResponsiveLayout = (width = root.getBoundingClientRect().width) => {
     if (!width) return;
+    if (width !== layoutWidth) taskMotion.stop();
+    layoutWidth = width;
     const { narrow, maxWidth } = todoInspectorLayout(width, calendarMode);
     const wasNarrow = root.classList.contains('is-narrow');
     if (inspectorLimit === maxWidth && narrow === wasNarrow) return;
@@ -568,7 +576,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     confirmedProjectFocusMinutes: options.confirmedProjectFocusMinutes, onRouteChange: () => render(),
     confirmedTodoFocus: focusState, confirmedFocusSessions: options.confirmedFocusSessions,
     journeySources: options.journeySources, retryFocusHistory: options.retryFocusHistory && handleAsyncAction(options.retryFocusHistory), now: options.now,
-    confirmedFocusHistory: options.confirmedFocusHistory, statisticsHeader: options.statisticsHeader,
+    confirmedFocusHistory: options.confirmedFocusHistory, statisticsHeader: options.statisticsHeader, writing: options.writing,
     onToggle: toggleTodo,
   });
   const submit = (action: Promise<unknown>) => { void action.catch(() => {}); };
@@ -616,7 +624,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const monthTask = selectedId ? Array.from(root.querySelectorAll<HTMLElement>('.sws-calendar-overview-event'))
       .find(item => item.dataset.todoId === selectedId) : null;
     const focusTarget = calendarMode ? monthTask ?? selectedDay : taskCard?.isConnected ? taskCard : !main.hidden ? input : null;
-    focusTarget?.focus({ preventScroll: true });
+    if (!main.inert && focusTarget !== doc.activeElement) focusTarget?.focus({ preventScroll: true });
   });
   function remove(id: string) {
     void ui.remove(id).then(() => showUndo(() => ui.undo())).catch(() => {});
@@ -1257,17 +1265,17 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         collapsed = false;
         options.noteActions?.rememberTask(id);
         ui.select(id, null, 'card-selection');
+        // Focus cannot stay on a button in a hidden or inert list.
+        if (calendarMode) inspector.querySelector<HTMLElement>('.sws-p3-calendar-task-back')?.focus({ preventScroll: true });
+        else if (main.inert) toggleSidebar.focus({ preventScroll: true });
+        else if (doc.activeElement === doc.body) body.focus({ preventScroll: true });
       }
     };
-    // The card button owns keyboard/title activation. The row fills in the
-    // background and spacing between its independent interactive controls.
-    row.addEventListener('click', event => {
-      if (event.defaultPrevented || !(event.target instanceof win.Element) ||
-          event.target.closest('button,input,textarea,select,a,[contenteditable="true"]')) return;
-      selectCard(todo.todoId);
-    });
     const sharedBehavior = bindTodayTaskCardBehavior({ row, check, body, title }, todo.todoId, {
       onSelect: selectCard,
+      movesList: () => !sidebarOpen || calendarMode || root.classList.contains('is-narrow'),
+      canRename: () => !closing && !historyPreview(todo.todoId) && !root.classList.contains('is-root-dragging'),
+      onRename: title => submit(ui.send({kind:'patch',todoId:todo.todoId,patch:{title}})),
       onToggle(id) { if (!closing) void toggleTodo(id, id).catch(() => {}); },
       completionMark: projectScoped ? 'today' : undefined,
       completionFeedbackEnabled: () => !calendarMode &&
@@ -1287,53 +1295,6 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       paintQuantityIcon(quantityGlyph);
     };
     let badge: HTMLButtonElement | null = null, count: HTMLButtonElement | null = null;
-    let editing = false;
-    let detachOutsideRename: (() => void) | undefined;
-    row.addEventListener('dblclick', event => {
-      if (historyPreview(todo.todoId) || editing || closing || event.defaultPrevented || event.button !== 0 || root.classList.contains('is-root-dragging')) return;
-      const target = event.target;
-      if (!(target instanceof win.Element)) return;
-      const control = target.closest('button, input, select, textarea, a, [role=button], [contenteditable=true], [data-sws-no-drag]');
-      if ((control && control !== body) || target.closest('.sws-p3-inline-quantity, .sws-r1-card-actions')) return;
-      const current = ui.tasks().find(item => item.todoId === todo.todoId);
-      if (!current) return;
-      event.stopPropagation();
-      editing = true;
-      const caret = title.contains(target) ? title.ownerDocument.caretPositionFromPoint?.(event.clientX, event.clientY) : null;
-      const offset = caret && title.contains(caret.offsetNode) ? caret.offset : current.title.length;
-      const titleStyle = win.getComputedStyle(title);
-      const editor = element('input', row, 'sws-p3-inline-name');
-      editor.type = 'text'; editor.maxLength = 500; editor.value = current.title;
-      editor.setAttribute('aria-label', t('tasks.inlineName'));
-      editor.style.fontFamily = titleStyle.fontFamily;
-      editor.style.fontSize = titleStyle.fontSize;
-      editor.style.fontWeight = titleStyle.fontWeight;
-      body.after(editor);
-      body.hidden = true;
-      let cancelled = false, finished = false, composingTitle = false;
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        detachOutsideRename?.();
-        detachOutsideRename = undefined;
-        const value = editor.value.trim();
-        editor.remove();
-        editing = false;
-        body.hidden = false;
-        if (!cancelled && !historyPreview(todo.todoId) && value && value !== current.title) submit(ui.send({ kind: 'patch', todoId: todo.todoId, patch: { title: value } }));
-      };
-      const leaveTitle = (event: PointerEvent) => {
-        if (event.composedPath().includes(editor)) return;
-        editor.blur();
-        finish();
-      };
-      doc.addEventListener('pointerdown', leaveTitle, true);
-      detachOutsideRename = () => doc.removeEventListener('pointerdown', leaveTitle, true);
-      editor.addEventListener('click', event => event.stopPropagation());
-      editor.addEventListener('compositionstart', () => { composingTitle = true; });
-      editor.addEventListener('compositionend', () => { composingTitle = false; });
-      editor.addEventListener('keydown', event => { if (composingTitle || event.isComposing || event.key === 'Process') return; if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled = event.key === 'Escape'; finish(); } }); editor.addEventListener('blur', finish); editor.focus(); editor.setSelectionRange(offset, offset);
-    });
     // One action slot stays aligned when a card moves between the two lists.
     let flag = false;
     const focus = button(actions, timerLabel(todo.todoId), () => {
@@ -1364,7 +1325,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       get holdingCompletion() { return sharedBehavior.holdingCompletion; },
       cancelCompletionFeedback: () => sharedBehavior.cancelCompletionFeedback(),
       setSelected(selected: boolean) { row.classList.toggle('is-selected', selected); },
-      dispose: () => { detachOutsideRename?.(); sharedBehavior.dispose(); quantity.dispose(); patchChildren.dispose(); }, update(current: Todo) {
+      dispose: () => { sharedBehavior.dispose(); quantity.dispose(); patchChildren.dispose(); }, update(current: Todo) {
       projected = current;
       const timetable = projectRows.get(current.todoId);
       sharedBehavior.update({
@@ -1921,7 +1882,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       // sibling scope as the eventual command, even in one flat Inbox.
       const rootEntry = (todo: Todo) => ({
         id: todo.todoId, rootId: todo.todoId, parentId: null,
-        group: todo.scheduledDate === null ? JSON.stringify(todo.projectId) : undefined,
+        group: todo.scheduledDate === null ? JSON.stringify(todo.projectId) : reviewRows ? todo.scheduledDate : undefined,
       });
       attachDrag(activeList, activeTasks.filter(todo => !todo.completed).map(rootEntry));
       attachDrag(completeList, completedTasks.map(rootEntry));
@@ -1947,10 +1908,80 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     card.update(card.todo);
     reconcileTaskGroups(renderedTasks);
   }
+  function updateSidebar(selected: Todo | null, route: string, routeHidesInspector: boolean) {
+    // Calendar date selection has its own populated Diary/Todo panel; it is not an empty task Inspector.
+    const open = !routeHidesInspector && !collapsed &&
+      (selected !== null || calendarMode && calendarDay || !calendarMode && !projectScoped);
+    // Planner never reserves an Inspector track, including route entry.
+    // A close within the current page can slide out. A route change must
+    // never carry the previous task's description into a different page.
+    const surface = calendarMode ? 'calendar' : route;
+    const changedSurface = inspectorSurface !== surface;
+    const returningId = !open && !changedSurface && main.inert ? inspectorId : null;
+    inspectorSurface = surface;
+    if (!open || changedSurface) cancelInspectorResize();
+    if (open || routeHidesInspector || changedSurface) stopSidebarExit();
+    else if (sidebarOpen && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      stopSidebarExit();
+      root.classList.add('is-inspector-exiting');
+      sidebarExitTimer = win.setTimeout(() => {
+        sidebarExitTimer = undefined;
+        if (disposed || root.classList.contains('is-inspector-open')) return;
+        stopSidebarExit();
+        aside.hidden = true; rail.hidden = true; toggleSidebar.hidden = true;
+        if (!inspectorId) inspector.replaceChildren();
+        updateNarrowDetail();
+        if (returningId && (doc.activeElement === doc.body || doc.activeElement === toggleSidebar)) {
+          cards.get(returningId)?.host.querySelector<HTMLElement>('.sws-r1-card-body')?.focus({ preventScroll: true });
+        }
+      }, 210);
+    }
+    if (calendarMode || changedSurface || routeHidesInspector) taskMotion.stop();
+    else if (sidebarOpen !== open) taskMotion.toggle(open, currentInspectorWidth(), layoutWidth);
+    sidebarOpen = open;
+    root.classList.toggle('is-inspector-open', open); root.classList.toggle('is-inspector-collapsed', !open);
+    const keepUntilExit = !open && root.classList.contains('is-inspector-exiting');
+    aside.hidden = !open && !keepUntilExit;
+    rail.hidden = !open && !keepUntilExit;
+    toggleSidebar.hidden = !open && !keepUntilExit;
+    aside.inert = !open;
+    if (!open) aside.setAttribute('aria-hidden', 'true');
+    else aside.removeAttribute('aria-hidden');
+    if (!keepUntilExit) {
+      inspector.hidden = selected === null;
+      inspectorEmpty.hidden = !open || selected !== null || calendarMode;
+      calendarSidebar.hidden = !calendarMode || !calendarDay || selected !== null;
+      aside.classList.toggle('shows-calendar-day', !calendarSidebar.hidden);
+    }
+    toggleSidebar.setAttribute('aria-expanded', String(open));
+    updateNarrowDetail();
+    // Dispose draft bindings immediately but keep the inert view visible
+    // until the slide finishes. Reopening cancels the previous cleanup.
+    renderInspector(selected, keepUntilExit);
+    const calendarDate = calendarMode && calendarDay && open ? scopeDate : null;
+    const calendarTask = calendarDate ? selected?.todoId ?? null : null;
+    if (calendarDate !== calendarPaneDate || calendarTask !== calendarPaneTask) {
+      calendarPaneMotion?.cancel();
+      calendarPaneMotion = undefined;
+      const changingPane = calendarDate && calendarDate === calendarPaneDate &&
+        (calendarTask === null) !== (calendarPaneTask === null);
+      if (changingPane && !skipCalendarPaneMotion && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const surface = calendarTask ? inspector : calendarSidebar;
+        calendarPaneMotion = surface.animate([
+          { opacity: .72, transform: `translateX(${calendarTask ? 8 : -8}px)` },
+          { opacity: 1, transform: 'translateX(0)' },
+        ], { duration: 160, easing: 'ease-out' });
+      }
+      calendarPaneDate = calendarDate;
+      calendarPaneTask = calendarTask;
+    }
+  }
+
   function render(change?: 'card-selection') {
     if (disposed || batchingRoute) return;
     const route = root.dataset.route ?? 'today';
-    if (route !== lastRenderedRoute) {
+    const changedRoute = route !== lastRenderedRoute;
+    if (changedRoute) {
       if (inspectorHistoryRoute && inspectorHistoryRoute !== route) {
         inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = '';
       }
@@ -1963,27 +1994,30 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       }
       lastRenderedRoute = route;
     }
-    const nextCard = ui.selectedId ? cards.get(ui.selectedId) : undefined;
-    // When Today already shows an Inspector, switching between two rendered
-    // cards only changes their selection and the Inspector's content.
-    if (change === 'card-selection' && !calendarMode && nextCard && sidebarOpen && !collapsed &&
-        (projectScoped ? projectRows.has(nextCard.todo.todoId) :
-          (!root.dataset.route || root.dataset.route === 'today') && nextCard.todo.scheduledDate === today()) &&
-        !outsideTodayDetail && !ui.pendingCount && inspectorId &&
-        inspectorId !== ui.selectedId) {
-      cards.get(inspectorId)?.setSelected(false);
-      nextCard.setSelected(true);
-      syncInspectorHistorySelection(inspectorId, ui.selectedId);
-      lastSelectedId = ui.selectedId;
-      renderInspector(nextCard.todo);
-      return;
-    }
+    const previousSelectedId = lastSelectedId;
+    const hadOutsideDetail = outsideTodayDetail !== null;
     if (ui.selectedId !== outsideTodayDetail) outsideTodayDetail = null;
     if (ui.selectedId !== lastSelectedId) {
-      const previousSelectedId = lastSelectedId;
       if (ui.selectedId !== null && root.dataset.route !== 'planner') collapsed = false;
       lastSelectedId = ui.selectedId;
       syncInspectorHistorySelection(previousSelectedId, ui.selectedId);
+    }
+    // Changing selection does not change the projection. Use only cards
+    // already reconciled on this surface. Commands, cross-page navigation
+    // and selections outside the list still take the full render path.
+    if (change === 'card-selection' && !changedRoute && !calendarMode && !hadOutsideDetail &&
+        !ui.pendingCount && (projectScoped || route === 'today' || route === 'inbox')) {
+      const next = ui.selectedId ? cards.get(ui.selectedId) : undefined;
+      const inScope = next && (projectScoped ? projectRows.has(next.todo.todoId)
+        : next.todo.scheduledDate === (route === 'inbox' ? null : today()));
+      if (inScope || (ui.selectedId === null && collapsed)) {
+        if (previousSelectedId && previousSelectedId !== ui.selectedId) {
+          cards.get(previousSelectedId)?.setSelected(false);
+        }
+        next?.setSelected(true);
+        updateSidebar(next?.todo ?? null, route, false);
+        return;
+      }
     }
     const all = ui.tasks();
     // A child restore token is only valid while its exact sibling topology is
@@ -2022,6 +2056,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         for (const row of rows) projectRows.set(row.todo.todoId, row);
       }
       const tasks = projectScoped ? [...projectRows.values()].map(row => row.todo)
+        : calendarMode && reviewRows ? reviewRows(all)
         : all.filter(todo => inboxMode ? todo.scheduledDate === null : todo.scheduledDate === today());
       for (const todo of tasks) { let card = cards.get(todo.todoId); if (!card) { card = makeCard(todo); cards.set(todo.todoId, card); } card.update(todo); }
       const pendingById = new Map(previews.map(entry => [entry.todo.todoId, entry]));
@@ -2070,70 +2105,11 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const selected = !routeHidesInspector && (!calendarMode || calendarDay)
       ? all.find(todo => todo.todoId === ui.selectedId
         && (projectScoped ? todo.projectId === projectScopeId
-          : calendarMode ? calendarDay && todo.scheduledDate === scopeDate
+          : calendarMode ? calendarDay && cards.has(todo.todoId)
           : inboxMode ? todo.scheduledDate === null
           : todo.scheduledDate === today() || todo.todoId === outsideTodayDetail)) ?? null
       : null;
-    // Calendar date selection has its own populated Diary/Todo panel; it is not an empty task Inspector.
-    const open = !routeHidesInspector && !collapsed &&
-      (selected !== null || calendarMode && calendarDay || !calendarMode && !projectScoped);
-    // Planner never reserves an Inspector track, including route entry.
-    // A close within the current page can slide out. A route change must
-    // never carry the previous task's description into a different page.
-    const surface = calendarMode ? 'calendar' : route;
-    const changedSurface = inspectorSurface !== surface;
-    inspectorSurface = surface;
-    if (!open || changedSurface) cancelInspectorResize();
-    if (open || routeHidesInspector || changedSurface) stopSidebarExit();
-    else if (sidebarOpen && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      stopSidebarExit();
-      root.classList.add('is-inspector-exiting');
-      sidebarExitTimer = win.setTimeout(() => {
-        sidebarExitTimer = undefined;
-        if (disposed || root.classList.contains('is-inspector-open')) return;
-        stopSidebarExit();
-        aside.hidden = true; rail.hidden = true; toggleSidebar.hidden = true;
-        if (!inspectorId) inspector.replaceChildren();
-        updateNarrowDetail();
-      }, 210);
-    }
-    sidebarOpen = open;
-    root.classList.toggle('is-inspector-open', open); root.classList.toggle('is-inspector-collapsed', !open);
-    const keepUntilExit = !open && root.classList.contains('is-inspector-exiting');
-    aside.hidden = !open && !keepUntilExit;
-    rail.hidden = !open && !keepUntilExit;
-    toggleSidebar.hidden = !open && !keepUntilExit;
-    aside.inert = !open;
-    if (!open) aside.setAttribute('aria-hidden', 'true');
-    else aside.removeAttribute('aria-hidden');
-    if (!keepUntilExit) {
-      inspector.hidden = selected === null;
-      inspectorEmpty.hidden = !open || selected !== null || calendarMode;
-      calendarSidebar.hidden = !calendarMode || !calendarDay || selected !== null;
-      aside.classList.toggle('shows-calendar-day', !calendarSidebar.hidden);
-    }
-    toggleSidebar.setAttribute('aria-expanded', String(open));
-    updateNarrowDetail();
-    // Dispose draft bindings immediately but keep the inert view visible
-    // until the slide finishes. Reopening cancels the previous cleanup.
-    renderInspector(selected, keepUntilExit);
-    const calendarDate = calendarMode && calendarDay && open ? scopeDate : null;
-    const calendarTask = calendarDate ? selected?.todoId ?? null : null;
-    if (calendarDate !== calendarPaneDate || calendarTask !== calendarPaneTask) {
-      calendarPaneMotion?.cancel();
-      calendarPaneMotion = undefined;
-      const changingPane = calendarDate && calendarDate === calendarPaneDate &&
-        (calendarTask === null) !== (calendarPaneTask === null);
-      if (changingPane && !skipCalendarPaneMotion && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        const surface = calendarTask ? inspector : calendarSidebar;
-        calendarPaneMotion = surface.animate([
-          { opacity: .72, transform: `translateX(${calendarTask ? 8 : -8}px)` },
-          { opacity: 1, transform: 'translateX(0)' },
-        ], { duration: 160, easing: 'ease-out' });
-      }
-      calendarPaneDate = calendarDate;
-      calendarPaneTask = calendarTask;
-    }
+    updateSidebar(selected, route, routeHidesInspector);
     options.onProjection?.(all);
     routePanels?.update(all);
     for (const [list, binding] of drags) if (!root.contains(list)) { binding.dispose(); drags.delete(list); }
@@ -2221,6 +2197,11 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (active === calendarMode) return;
       cancelInspectorResize();
       calendarMode = active; calendarDay = false; closeCalendarDay = closeDay;
+      if (!active && reviewRows) {
+        reviewRows = undefined;
+        capture.hidden = false;
+        complete.open = previousCompletedOpen;
+      }
       root.classList.toggle('sws-p3-calendar-mode', active);
       if (active) { todaySelection = ui.selectedId; todayCollapsed = collapsed; collapsed = false; main.hidden = true; root.append(errors, undoHost); ui.select(null); }
       else {
@@ -2242,17 +2223,22 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         else onClosed();
       }
     },
-    setDateScope(date: string | null) {
-    if (date !== null && !parseDateOnly(date)) throw Error('Invalid task surface date');
-    const dateChanged = scopeDate !== date;
-    scopeDate = date;
-    if (dateChanged && calendarMode && ui.selectedId !== null) ui.select(null);
-    if (date) root.dataset.scopeDate = date; else delete root.dataset.scopeDate;
-    form.querySelector('button[type="submit"]')?.setAttribute('aria-label', date ? t('tasks.addDay') : t('tasks.addToday'));
-    empty.textContent = date ? t('tasks.noDay') : t('tasks.noToday');
-    input.setAttribute('aria-label', date ? t('tasks.newDay') : t('tasks.newToday'));
-    render();
-  }, snapshotDrafts() { return draftSession.snapshot(); }, async flush() {
+    setDateScope(date: string | null, review?: (tasks: readonly Todo[]) => Todo[]) {
+      if (review && !reviewRows) { previousCompletedOpen = complete.open; complete.open = true; }
+      if (!review && reviewRows) complete.open = previousCompletedOpen;
+      reviewRows = review;
+      capture.hidden = Boolean(review);
+      if (date !== null && !parseDateOnly(date)) throw Error('Invalid task surface date');
+      const dateChanged = scopeDate !== date;
+      scopeDate = date;
+      if (dateChanged && calendarMode && ui.selectedId !== null) ui.select(null);
+      if (date) root.dataset.scopeDate = date; else delete root.dataset.scopeDate;
+      form.querySelector('button[type="submit"]')?.setAttribute('aria-label', date ? t('tasks.addDay') : t('tasks.addToday'));
+      empty.textContent = date ? t('tasks.noDay') : t('tasks.noToday');
+      input.setAttribute('aria-label', date ? t('tasks.newDay') : t('tasks.newToday'));
+      render();
+    },
+    snapshotDrafts() { return draftSession.snapshot(); }, async flush() {
     closing = true; root.setAttribute('aria-busy', 'true');
     try {
       await flushProjectDescriptionDrafts(ui);
@@ -2262,7 +2248,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   }, dispose() {
     disposed = true; routePanels?.dispose(); unsubscribeTimer?.(); unsubscribeFocusHistory(); unsubscribe(); untrackNotes?.(); draftSession.dispose(); disposeInspectorLayout(); if (!options.presenter) ui.dispose();
     deletionConfirmation.dispose(); actualTimeDialog.dispose(); dismissUndo(); observer.disconnect(); drags.forEach(binding => binding.dispose()); drags.clear(); cards.forEach(card => card.dispose()); cards.clear();
-    cancelInspectorResize(); stopSidebarExit(); calendarPaneMotion?.cancel();
+    cancelInspectorResize(); taskMotion.stop(); stopSidebarExit(); calendarPaneMotion?.cancel();
     win.removeEventListener('popstate', onInspectorPopState, true);
     win.removeEventListener('auxclick', onInspectorAuxClick, true);
     const marker = readInspectorHistoryMarker(win.history.state), baseMarker = readInspectorHistoryBaseMarker(win.history.state);

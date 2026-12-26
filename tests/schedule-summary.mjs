@@ -28,9 +28,9 @@ test('Calendar days have a stable priority order, separate deadline counts and d
 test('Adjacent month navigation preserves the intended year and month across short months and boundary weeks',()=>{
   for(const [date,delta,month] of [['2026-12-26',1,'2027-01'],['2027-01-01',-1,'2026-12'],['2024-01-31',1,'2024-02'],['2026-03-31',-1,'2026-02']]){
     const next=view.adjacentCalendarMonth(date,delta);
-    const thursday=new Date(next+'T00:00:00Z');
-    thursday.setUTCDate(thursday.getUTCDate()+3);
-    assert.equal(thursday.toISOString().slice(0,7),month);
+    const offset=(Date.parse(month+'-01T00:00:00Z')-Date.parse(next+'T00:00:00Z'))/86400000;
+    assert.ok(offset>=0 && offset<7, 'The first week must include day 1 of '+month);
+    assert.equal(new Date(next+'T00:00:00Z').getUTCDay(),1);
   }
 });
 test('Planner reports counts first, then partial estimates and only explicit daily limits',()=>{

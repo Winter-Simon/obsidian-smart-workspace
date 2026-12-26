@@ -295,6 +295,14 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const settingsGroups = [channelGroup, connectionGroup, deliveryGroup, contactsFold, templatesFold];
   const stopDisclosureMotion: (() => void)[] = [];
   if (settingsOnly) {
+    const preferences: Record<string,HTMLElement> = {
+      enabled:globalRow, systemNotificationsEnabled:systemGlobalRow, 'smtp.provider':providerRow,
+      'smtp.from':sender.parentElement!, credential:credential.parentElement!, 'smtp.host':hostInput.parentElement!,
+      'smtp.port':port.parentElement!, 'smtp.username':username.parentElement!, 'smtp.security':tlsRow,
+      personalRecipient:defaultRecipientInput.parentElement!, selfSenderName:selfSenderName.parentElement!,
+      otherSenderName:otherSenderName.parentElement!, contacts:contactsFold, subjectTemplate:globalSubjectRow, template:globalTemplateRow,
+    };
+    for (const [key,row] of Object.entries(preferences)) row.dataset.pref='mail.'+key;
     body.append(...settingsGroups);
     for (const node of [dateRow, timeRow, saveDate, clearDate, systemRow, taskRow,
       contactRow, subjectRow, templateRow, saveTemplate, previewButton, history]) detached.append(node);

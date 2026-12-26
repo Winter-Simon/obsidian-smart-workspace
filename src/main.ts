@@ -5532,7 +5532,7 @@ export default class SmartHomepagePlugin extends Plugin {
       this.openFocusActiveModal();
       return;
     }
-    new FocusStartModal(this.app, subject, draftPlan ?? this.focusCoordinator.plan(), this.settings.focusDisplayGlyph, { body: this.settings.focusFontCjk, numeric: this.settings.focusFontNumeric }, source, targets ?? null, async (value) => {
+    new FocusStartModal(this.app, subject, draftPlan ?? this.focusCoordinator.plan(), this.settings.focusDisplayGlyph, { body: this.settings.focusFontCjk, numeric: this.settings.focusFontNumeric, accent: this.settings.accentColor }, source, targets ?? null, async (value) => {
       const started = await this.focusCoordinator.start(value.subject, value.source, value.plan);
       if (!started) throw new Error("已有一条活动专注。");
       if (this.settings.focusFloatEnabled) void this.focusCoordinator.showDesktop();

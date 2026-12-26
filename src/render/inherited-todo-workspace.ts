@@ -219,7 +219,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
           sidebar: mounted!.calendarSidebar, setDayAvailable: mounted!.setCalendarDay.bind(mounted),
           selectTask: mounted!.selectCalendarTask.bind(mounted),
           onToggle: mounted!.toggleTodo,
-          setTaskDate: date => mounted!.setDateScope(date),
+          setTaskDate: (date, review) => mounted!.setDateScope(date, review),
           readHistory: options.readCalendarHistory, renderDiaryMarkdown: options.renderDiaryMarkdown,
           getDiarySource: options.getDiarySource, openDiarySource: options.openDiarySource,
           openDiaryLink: options.openDiaryLink,

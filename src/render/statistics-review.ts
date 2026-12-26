@@ -1,286 +1,326 @@
-import { createDetachedEl } from "../ui/create-detached-el";
+import { createDetachedEl } from '../ui/create-detached-el';
 import type { Todo } from '../todo/model';
-import { addDateOnlyDays, formatDate, formatTime } from '../utils/date';
+import { formatDate } from '../utils/date';
 import type { FocusWorkspacePort } from '../focus/workspace-bridge';
-import type { MetricPeriodValue } from '../todo/metric-evaluator';
-import { focusDuration } from './focus-report';
-import { drawDeskChart } from './project-data-desk-chart';
-import { renderProjectRecordCalendar } from './project-record-calendar';
+import { indexWriting, type WritingPort } from '../notes/writing-history';
 import { t } from '../i18n/messages';
+import { indexStatisticsFocus, indexStatisticsTasks } from './v1-insights';
 import {
-  executionOverview, indexStatisticsFocus, indexStatisticsTasks, statisticsCalendarStart, statisticsTrend, statisticsTrendWindow,
-  type V1StatisticsRange,
-} from './v1-insights';
+  focusSeries, previousPeriod, rangeToRestore, samePeriod, shift, taskSeries, writingSeries,
+  type Category, type Period, type RangeSelection, type ReviewSeries,
+} from './statistics-data';
+import { amountText, icon, metricTitle, statButton, totalText } from './statistics-format';
+import { statisticsControls, choice, statsPopup } from './statistics-controls';
+import type { Gestures, StatsHit } from './statistics-gesture';
+import { annualHeatmap } from './statistics-heatmap';
+import { trendPlot } from './statistics-trend';
+import { statisticsDetails } from './statistics-details';
 
-const ranges = [['week', 'stats.review.days7'], ['month', 'stats.review.days30']] as const;
-const tabs = [['execution', 'stats.review.execution'], ['focus', 'stats.review.focus']] as const;
-const duration = focusDuration;
-type Tab = typeof tabs[number][0];
 type Ports = {
   now: () => Date;
   history: FocusWorkspacePort['confirmedHistory'];
   toolbar?: HTMLElement;
+  writing?: WritingPort;
   openTask?: (todoId: string) => void;
 };
-type FocusIndex = { status: 'ready'; index: ReturnType<typeof indexStatisticsFocus> }
-  | { status: 'loading' } | { status: 'error'; message: string };
-type CalendarView = {
-  host: HTMLElement;
-  today: string;
-  heatmap: readonly MetricPeriodValue[];
-  select: ReturnType<typeof renderProjectRecordCalendar>;
-};
 
-export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
-  const doc = panel.ownerDocument;
-  let tab: Tab = 'execution';
-  let range: V1StatisticsRange = 'month';
-  let anchor: string | undefined;
-  let selected: string | undefined;
-  let today = '';
+function mount(panel: HTMLElement, ports: Ports) {
+  const doc = panel.ownerDocument, win = doc.defaultView!;
+  const page = createDetachedEl(doc,'div');
+  page.className = 'sws-sr-page';
+  const toolbar = ports.toolbar ?? page.createDiv();
+  const status = page.createDiv({cls:'sws-sr-status', attr:{role:'status'}});
+  const content = page.createDiv('sws-sr-content');
+  const top = content.createDiv('sws-sr-overview');
+  const summary = top.createDiv('sws-sr-summary');
+  const label = summary.createDiv('sws-sr-metric');
+  const unit = statButton(summary, 'sws-sr-unit', t('stats.review.selectUnit'));
+  const unitName = unit.createSpan();
+  icon(unit,'chevron-down');
+  const figures = summary.createDiv('sws-sr-figures');
+  const total = figures.createDiv('sws-sr-value');
+  const avg = figures.createDiv('sws-sr-average');
+  avg.createSpan({text:t('stats.review.avg')});
+  const average = avg.createSpan();
+  const coverage = summary.createDiv('sws-sr-coverage');
+  const calendar = top.createEl('section',{ cls:'sws-sr-calendar' });
+  const chart = content.createDiv('sws-sr-chart');
+  const detail = content.createEl('section',{ cls:'sws-sr-detail' });
+  const tip = page.createDiv({ cls:'sws-sr-tip', attr:{ 'aria-hidden':'true' } });
+  tip.hidden = true;
+
+  let today = formatDate(ports.now());
+  const initial = () => ({ start:shift(today,-29), end:today });
+  let range = initial(), year = +today.slice(0,4), rolling = true;
+  let original: RangeSelection | undefined;
+  let active = false, category: Category = 'tasks', books = false;
+  let detailYear: number | undefined;
+  let expanded = false, day: string | undefined, heat = true, compare = false, mean = false;
+  const bars = { tasks:true, focus:true, notes:false };
   let latest: readonly Todo[] = [];
-  let executionIndex: ReturnType<typeof indexStatisticsTasks> | undefined;
-  let focusIndex: FocusIndex | undefined;
-  let emptyFocus: ReturnType<typeof indexStatisticsFocus> | undefined;
-  let active = false;
-  let calendarScroll: number | undefined;
-  const calendars = new Map<Tab, CalendarView>();
-  let currentCalendar: CalendarView | undefined;
-  let trend: ReturnType<typeof drawDeskChart> | undefined;
-  let detailDay: string | undefined;
-  let detailStatus: string | undefined;
-  let detailIndex: ReturnType<typeof indexStatisticsTasks> | ReturnType<typeof indexStatisticsFocus> | undefined;
+  let current: ReviewSeries | undefined, tasks: ReviewSeries | undefined, focus: ReviewSeries | undefined;
+  let writing: ReturnType<typeof indexWriting> | undefined;
+  let unsubscribe: (() => void) | undefined, writingFrame = 0;
+  let compact = false, awaitingSize = false;
+  const highlighted: Element[] = [];
+  function clear() {
+    for (const node of highlighted) node.classList.remove('is-linked');
+    highlighted.length = 0;
+    tip.hidden = true;
+  }
+  function mark(hit?: StatsHit) {
+    clear();
+    if (!hit || !active) return;
+    const target = hit.node.getBoundingClientRect(), box = page.getBoundingClientRect();
+    const column = trend.forDay(hit.start);
+    if (column) {
+      highlighted.push(column.node);
+      if (column.bar) highlighted.push(column.bar);
+    }
+    if (heat) highlighted.push(...map.highlight(hit));
+    for (const el of highlighted) el.classList.add('is-linked');
+    tip.empty();
+    tip.createSpan({text:hit.caption});
+    tip.createEl('strong',{text:hit.value});
+    if (hit.previous) tip.createEl('small',{text:hit.previous});
+    tip.hidden = false;
+    const scale = box.width / (page.offsetWidth || 1);
+    const left = (target.left + target.width / 2 - box.left) / scale;
+    const y = (target.top - box.top) / scale + (hit.y ?? 0);
+    const top = y - tip.offsetHeight - 8;
+    tip.style.left = Math.max(0,Math.min(page.clientWidth-tip.offsetWidth,left-tip.offsetWidth/2)) + 'px';
+    tip.style.top = (top < panel.scrollTop ? y + (hit.y !== undefined ? 10 : target.height/scale+5) : top) + 'px';
+  }
+  const actions: Gestures = {
+    select(value) {
+      if (value.start === value.end) {
+        showDay(value.start);
+      } else change(value);
+    },
+    mark,
+    preview(value, first, last) {
+      controls.preview(value ?? range);
+      if (heat) map.paint(value ?? range);
+      if (first?.x !== undefined || !value) trend.brush(value, first, last);
+    },
+  };
+  const map = annualHeatmap(calendar, actions, y => {
+    year = y;
+    clear();
+    refreshCalendar();
+  });
+  const trend = trendPlot(chart, actions);
+  const details = statisticsDetails(detail, panel, {
+    task:ports.openTask, file:ports.writing && (path => ports.writing?.open(path)), day:showDay,
+  },toggle);
+  function showDay(date?: string) {
+    if (!current) return;
+    clear();
+    expanded = true;
+    day = date && (range.start !== date || range.end !== date) ? date : undefined;
+    if (day && heat && +day.slice(0,4) !== year) {
+      detailYear ??= year;
+      year = +day.slice(0,4);
+      refreshCalendar();
+    } else if (!day && detailYear !== undefined) {
+      year = detailYear;
+      detailYear = undefined;
+      refreshCalendar();
+    } else map.select(day ?? (range.start === range.end ? range.start : undefined));
+    details.update(current,range,today,true,day,true);
+  }
+  function toggle() {
+    if (!current) return;
+    expanded = !expanded;
+    day = undefined;
+    if (detailYear !== undefined) { year = detailYear; detailYear = undefined; refreshCalendar(); }
+    map.select(range.start === range.end ? range.start : undefined);
+    details.update(current,range,today,expanded,day,true);
+  }
+  function change(next: Period) {
+    if (samePeriod(range,next)) return;
+    if (original && samePeriod(original.range,next)) { back(); return; }
+    original = rangeToRestore({ range, year: detailYear ?? year, rolling }, original);
+    rolling = false;
+    range = next;
+    year = +range.end.slice(0,4);
+    day = undefined;
+    detailYear = undefined;
+    expanded = range.start === range.end;
+    redraw(true);
+  }
+  function back() {
+    if (!original) return;
+    ({ range, year, rolling } = original);
+    original = day = undefined;
+    detailYear = undefined;
+    expanded = range.start === range.end;
+    redraw(true);
+  }
 
-  const toolbar = ports.toolbar ?? createDetachedEl(doc, 'div');
-  toolbar.classList.add('sws-sr-toolbar');
-  const switcher = toolbar.createDiv({ cls: 'sws-sr-switch', attr: { role: 'group', 'aria-label': t('stats.review.content') } });
-  const tabButtons = tabs.map(([id, key]) => ({
-    id,
-    button: addButton(switcher, t(key), () => {
-      if (tab === id) return;
-      tab = id;
-      render(false);
-    }),
-  }));
-  const periods = toolbar.createDiv({ cls: 'sws-sr-switch', attr: { role: 'group', 'aria-label': t('stats.review.range') } });
-  const rangeButtons = ranges.map(([id, key]) => {
-    const button = addButton(periods, t(key), () => {
-      if (range === id) return;
-      range = id;
-      render();
-    });
-    button.dataset.statsRange = id;
-    return { id, button };
+  const controls = statisticsControls(toolbar,page,{
+    choose(value) {
+      category = value;
+      redraw(true);
+    },
+    range:change, back,
+    options(menu,close) {
+      const set = (action: () => void) => () => { close(); action(); };
+      const group = menu.createDiv('sws-sr-menu-mode');
+      choice(group,t('stats.review.bars'),bars[category],set(() => { bars[category] = true; refreshChart(true); }));
+      choice(group,t('stats.review.line'),!bars[category],set(() => { bars[category] = false; refreshChart(true); }));
+      const comparable = !!previousPeriod(range);
+      choice(menu,t('stats.review.compare'),comparable && compare,set(() => {
+        compare = !compare; refreshChart(true);
+      })).disabled = !comparable;
+      choice(menu,t('stats.review.mean'),mean,set(() => { mean = !mean; refreshChart(false); }));
+      choice(menu,t('stats.review.heat'),heat,set(() => {
+        heat = !heat; refreshCalendar();
+      }));
+      choice(menu,t(expanded ? 'stats.review.collapse' : 'stats.review.details'),null,set(toggle)).disabled = !current;
+    },
+  });
+  const closeUnits = statsPopup(page,unit,false,(menu,close) => {
+    for (const files of [false,true]) {
+      choice(menu,metricTitle(files ? 'documents' : 'characters'),files === books,() => {
+        close();
+        if (files !== books) { books = files; redraw(true); }
+      });
+    }
   });
 
-  const grid = createDetachedEl(doc, 'div');
-  grid.className = 'sws-sr-grid';
-  const chart = grid.createEl('section', { cls: 'sws-sr-section sws-sr-chart' });
-  const header = chart.createDiv('sws-sr-headline');
-  const label = header.createDiv('sws-sr-metric');
-  const title = label.createEl('h3');
-  const total = label.createEl('strong', { cls: 'sws-sr-value' });
-  const details = grid.createEl('section', { cls: 'sws-sr-section sws-sr-detail' });
-  const heading = details.createEl('h3', { attr: { 'aria-live': 'polite' } });
-  const detailBody = details.createDiv('sws-sr-detail-body');
-
-  function addButton(host: HTMLElement, text: string, run: () => void) {
-    const button = host.createEl('button', { text, attr: { type: 'button' } });
-    button.onclick = run;
-    return button;
+  function refreshCalendar() {
+    top.classList.toggle('without-heat', !heat);
+    calendar.hidden = !heat;
+    if (current && heat) map.update(current,range,year,today,compact,day ?? (range.start === range.end ? range.start : undefined));
   }
-
-  function hide() {
+  function refreshChart(animate: boolean) {
+    clear();
+    if (current) trend.update(current,range,today,{bars:bars[category],compare,mean},animate);
+  }
+  const observer = new ResizeObserver(() => {
     if (!active) return;
-    active = false;
-    trend?.dispose();
-    trend?.plot.remove();
-    trend = undefined;
-    currentCalendar = undefined;
-    detailIndex = undefined;
+    const width = page.clientWidth;
+    if (!width) return;
+    if (awaitingSize) { redraw(false, width); return; }
+    const narrow = width < 486;
+    if (narrow !== compact) {
+      compact = narrow;
+      refreshCalendar();
+    }
+    if (trend.needsSize()) refreshChart(false);
+  });
+  function read(): ReviewSeries | string {
+    const bounds = { start:'1000-01-01', end:today };
+    if (category === 'tasks') return tasks ??= taskSeries(indexStatisticsTasks(latest,bounds));
+    if (category === 'focus') {
+      if (focus) return focus;
+      const result = ports.history();
+      if (result.status !== 'ready') return result.status === 'loading' ? t('stats.review.loadingFocus')
+        : t('stats.review.focusReadError',{error:result.message});
+      return focus = focusSeries(indexStatisticsFocus(result.sessions,bounds));
+    }
+    const source = ports.writing?.read();
+    if (!source) return t('writing.failure');
+    writing ??= indexWriting(source,!!ports.writing?.includePaste());
+    return writingSeries(writing,books);
   }
-
-  function render(reveal = true) {
-    const nextToday = formatDate(ports.now());
-    if (nextToday !== today) {
-      today = nextToday;
-      executionIndex = focusIndex = emptyFocus = undefined;
-    }
-    const calendarStart = statisticsCalendarStart(today);
-    if (anchor && anchor < calendarStart) anchor = selected = undefined;
-    // A 30-day window ending on January 1 still needs the last 29 days of December.
-    const bounds = { start: addDateOnlyDays(calendarStart, -29)!, end: today };
-    const window = statisticsTrendWindow(today, range, anchor);
-    if (selected && (selected < window.start || selected > window.end)) selected = window.end;
-    let day = selected ?? window.end;
-    const execution = tab === 'execution';
-    const focused = (doc.activeElement?.shadowRoot?.activeElement ?? doc.activeElement) as HTMLElement | null;
-    if (!active) {
-      active = true;
-      panel.replaceChildren();
-      if (!ports.toolbar) panel.append(toolbar);
-    }
-    panel.classList.add('sws-v1-statistics', 'sws-statistics-review');
-    for (const control of tabButtons) control.button.setAttribute('aria-pressed', String(tab === control.id));
-    for (const control of rangeButtons) control.button.setAttribute('aria-pressed', String(range === control.id));
-
-    if (execution) executionIndex ??= indexStatisticsTasks(latest, bounds);
-    else if (!focusIndex) {
-      const history = ports.history(bounds);
-      focusIndex = history.status === 'ready' ? { status: 'ready', index: indexStatisticsFocus(history.sessions, bounds) } : history;
-    }
-    const focusStatus = execution || focusIndex?.status === 'ready' ? undefined
-      : focusIndex?.status === 'error' ? t('stats.review.focusReadError', { error: focusIndex.message })
-        : t('stats.review.loadingFocus');
-    const metric = execution ? executionIndex! : focusIndex?.status === 'ready' ? focusIndex.index
-      : (emptyFocus ??= indexStatisticsFocus([], bounds));
-    panel.setAttribute('aria-busy', String(!execution && focusIndex?.status === 'loading'));
-
-    const overview = execution ? executionOverview(executionIndex!.completedByDay, window) : undefined;
-    const simple = overview !== undefined && overview.kind !== 'trend';
-    periods.hidden = execution && executionIndex!.completedByDay.size < 2;
-    if (overview?.kind === 'one') day = overview.date;
-    else if (overview?.kind === 'trend' && !selected && !executionIndex!.completedByDay.has(day)) {
-      day = Array.from(executionIndex!.completedByDay.keys()).filter(date => date >= window.start && date <= window.end).sort().at(-1) ?? day;
-    }
-    chart.hidden = simple;
-    grid.classList.toggle('is-summary', simple);
-    let calendar = calendars.get(tab);
-    const focusedDay = focused?.dataset.heatmapDate;
-    if (!calendar || calendar.today !== today || !sameHeatmap(calendar.heatmap, metric.heatmap)) {
-      const host = createDetachedEl(doc, 'section');
-      host.className = 'sws-sr-section sws-sr-calendar';
-      currentCalendar?.host.remove();
-      panel.insertBefore(host, grid.parentElement === panel ? grid : null);
-      const select = renderProjectRecordCalendar(host, {
-        date: day, today, validFrom: calendarStart,
-        series: metric.heatmap, scale: 1, unit: '',
-        scrollLeft: calendarScroll, saveScrollLeft: left => { calendarScroll = left; },
-        summary: {
-          title: t('stats.review.yearHeatmap', { year: today.slice(0, 4) }),
-          formatValue: value => execution ? t('stats.review.items', { count: value }) : duration(value),
-        },
-        select: date => {
-          anchor = selected = date;
-          render(false);
-        },
-      });
-      calendar = { host, today, heatmap: metric.heatmap, select };
-      calendars.set(tab, calendar);
-    } else if (currentCalendar !== calendar) {
-      currentCalendar?.host.remove();
-      panel.insertBefore(calendar.host, grid.parentElement === panel ? grid : null);
-      const viewport = calendar.host.querySelector('.sws-record-calendar-viewport');
-      if (viewport && calendarScroll !== undefined) viewport.scrollLeft = calendarScroll;
-    }
-    currentCalendar = calendar;
-    calendar.select(day, reveal);
-    if (focusedDay && !focused?.isConnected) {
-      calendar.host.querySelector('.sws-record-calendar-viewport')?.shadowRoot?.querySelector<HTMLButtonElement>(`[data-heatmap-date="${focusedDay}"]`)?.focus({ preventScroll: true });
-    }
-    if (!panel.contains(grid)) panel.append(grid);
-
-    const hadPlotFocus = Boolean(focused && trend?.plot.contains(focused));
-    // Reuse the last measured size until ResizeObserver sees the replacement.
-    const initialSize = trend?.size();
-    trend?.dispose();
-    trend?.plot.remove();
-    trend = undefined;
-    if (overview && overview.kind !== 'trend') {
-      if (overview.kind === 'one') {
-        showDetails(overview.date, metric);
-        const date = day === today ? t('calendar.today') : day + ' ';
-        heading.setText(t(overview.count === 1 ? 'stats.review.completedOne' : 'stats.review.completedCount', { date, count: overview.count }));
-      } else {
-        detailIndex = undefined;
-        heading.setText(t(overview.kind === 'empty' ? 'stats.review.firstCompletion' : 'stats.review.emptyRange'));
-        detailBody.replaceChildren();
-      }
+  function redraw(animate = false, width = page.clientWidth) {
+    clear();
+    controls.update(range,today,!!original);
+    // Coming from Projects or Habits, the shared pane can still be hidden.
+    // Wait for its first nonzero size instead of building two provisional
+    // half-year grids and discarding them before the first desktop paint.
+    awaitingSize = !width;
+    if (awaitingSize) return;
+    const data = read();
+    status.hidden = typeof data !== 'string';
+    content.hidden = !status.hidden;
+    if (typeof data === 'string') {
+      current = undefined;
+      status.setText(data);
+      details.reset();
       return;
     }
-    const data = statisticsTrend(metric.valueAt, window);
-    title.setText(t(execution ? 'stats.review.taskTrend' : 'stats.review.focusTrend'));
-    total.setText(execution ? t('stats.review.items', { count: data.total }) : focusStatus ? '—' : duration(data.total));
-    const series = focusStatus ? [] : execution ? data.trend : data.trend.map(point => ({ ...point, value: Number(point.value) / 60 }));
-    trend = drawDeskChart(chart, series, window.end, window.length, execution ? t('stats.review.itemUnit') : t('stats.review.minuteUnit'), null, undefined, {
-      date: day, integerCounts: execution,
-      initialSize,
-      onSelect(date) {
-        selected = date;
-        if (currentCalendar === calendar) calendar?.select(date);
-        showDetails(date, metric);
-      },
-    });
-
-    showDetails(day, metric);
-    if (hadPlotFocus) trend.plot.querySelector('svg')?.focus({ preventScroll: true });
-
-    function showDetails(date: string, metric: NonNullable<typeof detailIndex>) {
-      if (detailDay === date && detailIndex === metric && detailStatus === focusStatus && !simple) return;
-      detailDay = date;
-      detailStatus = focusStatus;
-      detailIndex = metric;
-      const taskId = (doc.activeElement as HTMLElement | null)?.dataset.statsTask;
-      heading.setText(`${date} · ${t(execution ? 'stats.review.completionDetails' : 'stats.review.focusDetails')}`);
-      detailBody.replaceChildren();
-      if (focusStatus) {
-        detailBody.createEl('p', { text: focusStatus, attr: { role: 'status' } });
-        return;
-      }
-      if ('completedByDay' in metric) {
-        const tasks = metric.completedByDay.get(date);
-        if (!tasks?.length) {
-          detailBody.createEl('p', { text: t('stats.review.noTasksCompleted') });
-          return;
-        }
-        const list = detailBody.createEl('ul', { cls: 'sws-sr-completions' });
-        for (const task of tasks) {
-          const row = list.createEl('li');
-          row.createSpan({ cls: 'sws-sr-done-mark', text: '✓', attr: { 'aria-hidden': 'true' } });
-          if (ports.openTask) {
-            row.classList.add('is-actionable');
-            const item = addButton(row, task.title, () => ports.openTask?.(task.id));
-            item.dataset.statsTask = task.id;
-            if (taskId === task.id) item.focus({ preventScroll: true });
-          } else row.createSpan({ text: task.title });
-        }
-        return;
-      }
-
-      const records = metric.recordsByDay.get(date);
-      if (!records?.length) {
-        detailBody.createEl('p', { text: t('stats.review.noFocusRecords') });
-        return;
-      }
-      const list = detailBody.createEl('ul');
-      for (const record of records) {
-        const row = list.createEl('li', { cls: 'sws-sr-session' });
-        const started = new Date(record.session.startedAt);
-        const time = formatDate(started) === date ? formatTime(started) : `${formatDate(started).slice(5)} ${formatTime(started)}`;
-        row.createEl('time', { text: time, attr: { datetime: started.toISOString(), 'aria-label': t('stats.review.startedAt', { time }) } });
-        row.createSpan({ text: record.session.subject });
-        row.createEl('strong', { text: duration(record.secondsByDate.get(date)!) });
-      }
-    }
+    current = data;
+    // The scrollbar gutter is stable. Read the plot geometry before
+    // changing the summary and heatmap to avoid intermediate layouts.
+    compact = width < 486;
+    refreshChart(animate);
+    const result = data.summary(range);
+    const note = category === 'notes';
+    label.hidden = note;
+    unit.hidden = !note;
+    (note ? unitName : label).setText(metricTitle(data.metric));
+    totalText(total,data.metric,result.total);
+    avg.hidden = result.average === null;
+    average.setText(amountText(data.metric,result.average));
+    avg.title = t('stats.review.avgHint',{count:result.days}) + (note && books ? ' · ' + t('stats.review.filesHint') : '');
+    coverage.hidden = !data.from || data.from < range.start;
+    if (data.from) coverage.setText(t('stats.review.start',{date:data.from}));
+    refreshCalendar();
+    details.update(data,range,today,expanded,day);
   }
-
+  function invalidateWriting() {
+    writing = undefined;
+    if (!writingFrame && active && category === 'notes') writingFrame = win.requestAnimationFrame(() => {
+      writingFrame = 0;
+      if (active && category === 'notes') redraw();
+    });
+  }
   return {
     update(todos: readonly Todo[]) {
-      if (latest !== todos) {
-        latest = todos;
-        executionIndex = undefined;
+      const now = formatDate(ports.now());
+      const dateChanged = today !== now;
+      if (dateChanged) {
+        today = now;
+        if (rolling) { range = initial(); year = +today.slice(0,4); }
+        if (original?.rolling) { original.range = initial(); original.year = +today.slice(0,4); }
+        tasks = focus = undefined;
       }
-      render();
+      const changed = latest !== todos;
+      if (changed) { latest = todos; tasks = undefined; }
+      panel.classList.add('sws-v1-statistics','sws-statistics-review');
+      if (active && page.parentElement === panel && !dateChanged && !(changed && category === 'tasks')) return;
+      if (!active) {
+        active = true;
+        unsubscribe = ports.writing?.subscribe(invalidateWriting);
+        observer.observe(page);
+        panel.addEventListener('scroll',clear,{passive:true});
+      }
+      if (page.parentElement !== panel) panel.replaceChildren(page);
+      redraw();
     },
     refreshFocus() {
-      focusIndex = undefined;
-      if (active && tab === 'focus') render();
+      focus = undefined;
+      if (active && category === 'focus') redraw();
     },
-    hide,
+    hide() {
+      if (!active) return;
+      active = false;
+      clear();
+      unsubscribe?.();
+      unsubscribe = writing = current = undefined;
+      if (writingFrame) win.cancelAnimationFrame(writingFrame);
+      writingFrame = 0;
+      observer.disconnect();
+      panel.removeEventListener('scroll',clear);
+      controls.close();
+      closeUnits();
+      details.reset();
+      map.cancel();
+      trend.cancel();
+    },
   };
 }
 
-function sameHeatmap(left: readonly MetricPeriodValue[], right: readonly MetricPeriodValue[]) {
-  return left === right || (left.length === right.length &&
-    left.every((point, i) => point.periodKey === right[i].periodKey && point.value === right[i].value));
+// The common Today shell constructs all route controllers at startup. Keep
+// chart nodes, input listeners and projections lazy until Statistics is opened.
+export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
+  let view: ReturnType<typeof mount> | undefined;
+  return {
+    update(todos: readonly Todo[]) { (view ??= mount(panel,ports)).update(todos); },
+    refreshFocus() { view?.refreshFocus(); },
+    hide() { view?.hide(); },
+  };
 }

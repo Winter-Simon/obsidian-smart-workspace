@@ -106,6 +106,7 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   defaultReviewDays: tab("data", "review", "review-defaults"),
   defaultProjectReviewDays: tab("data", "projects", "project-defaults"),
 
+  noteIncludePaste: managed("data", "data", "maintenance", "workspace-control", "在数据与备份中管理输入字数的统计范围。"),
   habitAllowBackfill: managed("workspace", "general", "opening", "workspace-control", "由单插件工作台常用设置统一管理全部习惯的历史打卡权限。"),
   openOnStartup: tab("home", "general", "opening"),
   openWhenEmpty: tab("home", "general", "opening"),

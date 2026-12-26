@@ -8,7 +8,7 @@ import { extractDiaryRecord } from "./diary-editor";
 
 export type CalendarView = "month" | "week" | "list";
 export type CalendarMonthPresentation = "overview" | "agenda";
-export type CalendarPerspective = "review" | "natural" | "outlook";
+export type CalendarPerspective = "schedule" | "review";
 export type CalendarFilter = "all" | "important" | "project" | "habit" | "ordinary" | "completed";
 export type CalendarListSection = "inbox" | "overdue" | "today" | "tomorrow" | "next-seven" | "later" | "completed";
 
@@ -20,91 +20,6 @@ export interface CalendarDayCell {
   selected: boolean;
   isoWeek: number;
 }
-
-export interface CalendarPerspectiveWindow {
-  perspective: CalendarPerspective;
-  coreStart: string;
-  coreEnd: string;
-  gridStart: string;
-  gridEnd: string;
-}
-
-export function calendarPerspectiveWindow(
-  perspective: CalendarPerspective,
-  anchor: string,
-  today = todayDateOnly()
-): CalendarPerspectiveWindow {
-  if (perspective === "natural") {
-    const month = monthAnchor(anchor);
-    const parts = parseDateOnly(month)!;
-    const nextMonth = parts.month === 12
-      ? formatDateOnly({ year: parts.year + 1, month: 1, day: 1 })
-      : formatDateOnly({ year: parts.year, month: parts.month + 1, day: 1 });
-    const coreEnd = addDateOnlyDays(nextMonth, -1)!;
-    const cells = calendarVisibleMonthCells(month, today, today);
-    return {
-      perspective,
-      coreStart: month,
-      coreEnd,
-      gridStart: cells[0]?.date ?? month,
-      gridEnd: cells.at(-1)?.date ?? coreEnd
-    };
-  }
-  const safeAnchor = parseDateOnly(anchor) ? anchor : today;
-  const coreStart = perspective === "outlook" ? safeAnchor : addDateOnlyDays(safeAnchor, -29)!;
-  const coreEnd = perspective === "outlook" ? addDateOnlyDays(safeAnchor, 29)! : safeAnchor;
-  const gridStart = startOfDateOnlyWeek(coreStart) ?? coreStart;
-  const endWeekStart = startOfDateOnlyWeek(coreEnd) ?? coreEnd;
-  const gridEnd = addDateOnlyDays(endWeekStart, 6) ?? coreEnd;
-  return { perspective, coreStart, coreEnd, gridStart, gridEnd };
-}
-
-export function calendarPerspectiveCells(
-  perspective: CalendarPerspective,
-  anchor: string,
-  selectedDate: string,
-  today = todayDateOnly()
-): CalendarDayCell[] {
-  if (perspective === "natural") return calendarVisibleMonthCells(anchor, selectedDate, today);
-  const window = calendarPerspectiveWindow(perspective, anchor, today);
-  const count = dateOnlyOrdinal(window.gridEnd) - dateOnlyOrdinal(window.gridStart) + 1;
-  return Array.from({ length: Math.max(0, count) }, (_, index) => {
-    const date = addDateOnlyDays(window.gridStart, index)!;
-    const parts = parseDateOnly(date)!;
-    return {
-      date,
-      day: parts.day,
-      inMonth: date >= window.coreStart && date <= window.coreEnd,
-      today: date === today,
-      selected: date === selectedDate,
-      isoWeek: isoWeekNumber(date)
-    };
-  });
-}
-
-/** Keep Inspector arrow navigation inside the visible period until its core date range ends. */
-export function calendarInspectorAnchorForDate(perspective: CalendarPerspective, anchor: string, date: string): string {
-  const window = calendarPerspectiveWindow(perspective, anchor);
-  return date >= window.coreStart && date <= window.coreEnd ? anchor : date;
-}
-
-export function calendarPerspectiveDirection(from: CalendarPerspective, to: CalendarPerspective): "past" | "future" | "none" {
-  const rank: Record<CalendarPerspective, number> = { review: 0, natural: 1, outlook: 2 };
-  if (rank[to] === rank[from]) return "none";
-  return rank[to] > rank[from] ? "future" : "past";
-}
-
-export function calendarPerspectivePeriodLabel(perspective: CalendarPerspective, anchor: string): string {
-  if (perspective === "natural") return calendarPeriodLabel(anchor, "month");
-  const { coreStart, coreEnd } = calendarPerspectiveWindow(perspective, anchor);
-  const start = parseDateOnly(coreStart)!;
-  const end = parseDateOnly(coreEnd)!;
-  const range = start.year === end.year
-    ? start.month + "/" + start.day + "—" + end.month + "/" + end.day
-    : start.year + "/" + start.month + "/" + start.day + "—" + end.year + "/" + end.month + "/" + end.day;
-  return (perspective === "outlook" ? "未来30天" : "过去30天") + " · " + range;
-}
-
 
 export interface CalendarDaySummary {
   date: string;
@@ -323,32 +238,11 @@ export function calendarOverviewScheduleOrder<T extends CalendarOverviewSchedule
     .map(({ item }) => item);
 }
 
-/** Outlook scans dated work only. Daily template instances are maintenance, not future commitments. */
-export function calendarOutlookScheduleOrder<T extends CalendarOverviewScheduleItem & (
-  | { kind: "todo"; todo: { dailyTaskId?: string } }
-  | { kind: "deadline" }
-)>(items: readonly T[]): T[] {
-  return items
-    .map((item, index) => ({ item, index }))
-    .filter(({ item }) => item.kind === "deadline" || (!item.todo.completed && calendarTodoVisibleInCalendar(item.todo)))
-    .sort((left, right) => {
-      const rank = (item: T): number => item.kind === "deadline" ? 0 : item.todo.important ? 1 : 2;
-      return rank(left.item) - rank(right.item) || left.index - right.index;
-    })
-    .map(({ item }) => item);
-}
-
 /** Apply one capacity to the complete schedule stream and report all hidden items (including deadlines). */
 export function calendarOverviewVisibleSchedule<T>(items: readonly T[], capacity: number): { visible: T[]; hidden: T[] } {
   const limit = Number.isFinite(capacity) ? Math.max(0, Math.floor(capacity)) : 0;
   const visible = items.slice(0, limit);
   return { visible, hidden: items.slice(limit) };
-}
-
-/** Outlook reserves one row for +N after three scan items, or four when its week grows. */
-export function calendarOutlookVisibleSchedule<T>(items: readonly T[], weekRows: number): { visible: T[]; hidden: T[] } {
-  const itemLimit = Math.min(4, Math.max(3, Math.floor(weekRows) - 1));
-  return calendarOverviewVisibleSchedule(items, itemLimit);
 }
 
 /**

@@ -46,7 +46,7 @@ export function createCalendarHeaderControls(context: HTMLElement, periodText: s
   const views = context.createDiv("sws-header-calendar-views" + (compact ? " sws-p3-calendar-perspectives" : ""));
   views.setAttribute("role", "group"); views.setAttribute("aria-label", t("calendar.views"));
   const perspectives = new Map<CalendarPerspective, HTMLButtonElement>();
-  for (const [value, label] of [["natural", t("calendar.thisMonth")], ["outlook", t("calendar.outlook")], ["review", t("calendar.review")]] as const) {
+  for (const [value, label] of [["schedule", t("calendar.schedule")], ["review", t("calendar.review")]] as const) {
     const button = views.createEl("button", {
       text: label,
       cls: "sws-header-calendar-perspective" + (perspective === value ? " is-active" : ""),

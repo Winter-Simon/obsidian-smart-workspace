@@ -1,4 +1,4 @@
-import { mountJournalSettings } from "./journal-settings";
+import { mountJournalSettings, type JournalSurface } from "./journal-settings";
 import { t } from '../i18n/messages';
 import { handleAsyncAction } from "../ui/async-action";
 import { ButtonComponent, Menu, Notice, Setting, setIcon } from "obsidian";
@@ -48,11 +48,11 @@ export function parseSmartFocusRules(text: string, site: boolean): string[] | nu
   return [...new Set(normalized as string[])];
 }
 export function mountSmartFocusSettings(
-  rows: Record<VisibleSmartFocusKey, Setting>, read: () => Partial<SmartHomepageSettings>, host: SmartFocusSettingsHost, syncVisibility?: () => void,
+  rows: Record<VisibleSmartFocusKey, Setting>, read: () => Partial<SmartHomepageSettings>, host: SmartFocusSettingsHost, syncVisibility?: () => void, surface?: JournalSurface,
 ): void {
   const persist = async (patch: SmartFocusProductPatch): Promise<boolean> => {
     try { await host.save(patch); return true; }
-    catch { new Notice("智能专注设置保存失败，未应用本次更改。"); return false; }
+    catch { new Notice(t('prefs.smartSave')); return false; }
   };
   rows.smartFocusEnabled.addToggle(toggle => toggle.setValue(read().smartFocusEnabled === true).onChange(async enabled => {
     if (!await persist({ smartFocusEnabled: enabled })) toggle.setValue(read().smartFocusEnabled === true);
@@ -61,6 +61,7 @@ export function mountSmartFocusSettings(
   const catalogRow=rows.smartFocusCatalog;
   catalogRow.settingEl.classList.add("sws-focus-catalog-setting");
   mountSmartFocusCatalogEditor(catalogRow.controlEl,read,host, () => {
+    surface?.panel.expand('prefs.browser');
     const section = rows.smartFocusBrowserKey.settingEl;
     section.scrollIntoView({ block: "center" });
     connect.focus({ preventScroll: true });
@@ -72,7 +73,7 @@ export function mountSmartFocusSettings(
     input.inputEl.addEventListener("change", handleAsyncAction(async () => {
       const value = Number(input.getValue());
       if (!input.getValue().trim() || !Number.isFinite(value) || value < 0 || value > 60) {
-        new Notice("容忍期请输入 0–60 秒。"); return;
+        new Notice(t('prefs.graceRange')); return;
       }
       await persist({ smartFocusGraceMs: normalizeSmartGraceMs(value * 1000) });
       input.setValue(String(normalizeSmartGraceMs(read().smartFocusGraceMs) / 1000));
@@ -97,7 +98,7 @@ export function mountSmartFocusSettings(
     for (const store of stores) {
       new ButtonComponent(choices).setButtonText(store.name).onClick(async () => {
         try { await shell.openExternal(store.url); }
-        catch { state.textContent = "无法打开扩展商店，请在更多操作中选择离线安装扩展。"; }
+        catch { state.textContent = t('prefs.storeFailed'); }
       });
     }
     const install = new ButtonComponent(actions).setButtonText(t('settings.installExtension'));
@@ -138,10 +139,10 @@ export function mountSmartFocusSettings(
         const error = await host.openExtensionFolder!();
         if (error) throw new Error(error);
         offline.close();
-        state.textContent = "扩展已准备好。首次使用请在浏览器加载打开的文件夹；更新后请在扩展管理页点击重新加载。";
+        state.textContent = t('prefs.loadFolder');
       } catch (error) {
-        new Notice("扩展导出失败，请检查库目录写入权限。");
-        state.textContent = "无法准备或打开扩展目录：" + (error instanceof Error ? error.message : "请检查库目录写入权限后重试。");
+        new Notice(t('prefs.exportFailed'));
+        state.textContent = t('prefs.extensionFolder',{reason:error instanceof Error ? error.message : t('prefs.folderPermission')});
       } finally { button.setDisabled(false); }
     });
   }
@@ -151,7 +152,7 @@ export function mountSmartFocusSettings(
   const browserName = () => detected === "msedge" ? "Edge" : "Chrome";
   let verifiedBrowser = "";
   const recordVersion = (app: "chrome" | "msedge", version?: string) => {
-    verifiedBrowser = (app === "msedge" ? "Edge" : "Chrome") + (version ? " · Smart Focus " + version : " · 扩展未提供版本号");
+    verifiedBrowser = (app === "msedge" ? "Edge" : "Chrome") + (version ? " · Smart Focus " + version : t('prefs.unknownVersion'));
   };
   const connect = actions.createEl("button", { text: t('settings.connectBrowser') });
   const approve = actions.createEl("button", { text: t('settings.approvePairing') });
@@ -166,7 +167,7 @@ export function mountSmartFocusSettings(
     const key = validBrowserKey(prior) ? prior : Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
     const session = startBrowserSetup(key, (app, code) => {
       detected = app;
-      state.textContent = browserName() + " 请求连接 · 请核对浏览器中的短码 " + code;
+      state.textContent = t('prefs.pairCode',{browser:browserName(),code});
       approve.hidden = false;
     });
     setup = session;
@@ -174,21 +175,21 @@ export function mountSmartFocusSettings(
       approve.disabled = true;
       if (read().smartFocusBrowserKey !== prior || (prior !== key && !await persist({smartFocusBrowserKey:key}))) { session.cancel(); return; }
       session.approve();
-      state.textContent = "已确认，等待浏览器保存配对…";
+      state.textContent = t('prefs.waitingPair');
     });
     try {
       if (await session.ready) {
         cancel.hidden = false;
-        state.textContent = "在浏览器中点击「请求连接」，然后回到这里核对短码。";
+        state.textContent = t('prefs.requestPair');
         await shell.openExternal("http://127.0.0.1:47832/smart-focus/connect");
       }
       const result = await session.result;
       approve.hidden = cancel.hidden = true;
       if (result === "paired") {
-        state.textContent = "正在验证 " + browserName() + " 的连接…";
+        state.textContent = t('prefs.verifying',{browser:browserName()});
         const verified = await checkBrowserPairing(key, undefined, undefined, undefined, undefined, detected, recordVersion);
-        state.textContent = verified === "connected" ? verifiedBrowser + " · 已通过连接检测" : "已交换密钥，尚未验证连接。请点击「测试连接」。";
-      } else state.textContent = result === "busy" ? "连接端口正在使用，请稍后重试。" : result === "expired" ? "连接请求已过期，请重新发起。" : "连接已取消。";
+        state.textContent = verified === "connected" ? verifiedBrowser + t('prefs.pairPassed') : t('prefs.pairPending');
+      } else state.textContent = result === "busy" ? t('prefs.portBusy') : result === "expired" ? t('prefs.pairExpired') : t('prefs.pairCancelled');
     } finally {
       session.cancel(); setup = undefined; busy = false; connect.disabled = false;
       approve.hidden = cancel.hidden = true; approve.disabled = false;
@@ -200,8 +201,8 @@ export function mountSmartFocusSettings(
     const key = validBrowserKey(existing) ? existing
       : Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join("");
     if (key !== existing && !await persist({ smartFocusBrowserKey: key })) return;
-    try { await navigator.clipboard.writeText(key); new Notice("配对密钥已复制，请粘贴至浏览器扩展选项。"); }
-    catch { new Notice("复制失败，请允许剪贴板访问后重试。"); }
+    try { await navigator.clipboard.writeText(key); new Notice(t('prefs.keyCopied')); }
+    catch { new Notice(t('prefs.copyDenied')); }
     refresh();
   };
   const unpair = async () => {
@@ -212,32 +213,32 @@ export function mountSmartFocusSettings(
   test.onClick(async () => {
     if (busy) return;
     const key=read().smartFocusBrowserKey;
-    if(!validBrowserKey(key)){state.textContent="请先点击「连接浏览器」完成配对。";return}
-    busy=true;test.setDisabled(true);state.textContent="正在检测扩展（最多 35 秒）";
+    if(!validBrowserKey(key)){state.textContent=t('prefs.connectFirst');return}
+    busy=true;test.setDisabled(true);state.textContent=t('prefs.verifyExtension');
     try{
       const result=await checkBrowserPairing(key, undefined, undefined, undefined, undefined, undefined, recordVersion);
       if(read().smartFocusBrowserKey!==key){refresh();return}
-      state.textContent=result==="connected"?verifiedBrowser+" · 配对验证成功 · "+(host.status()==="connected"?"域名已上报":"等待活动网站")
-        :result==="key-mismatch"?"收到扩展请求 · 密钥不一致"
-        :result==="port-unavailable"?"检测端口 47832 被占用"
-        :"未收到扩展请求 · 请确认扩展已启用并重新加载";
-    }catch{state.textContent="连接检测失败"}
+      state.textContent=result==="connected"?verifiedBrowser+t('prefs.pairSuccess')+(host.status()==="connected"?t('prefs.reported'):t('prefs.waitPage'))
+        :result==="key-mismatch"?t('prefs.keyMismatch')
+        :result==="port-unavailable"?t('prefs.portInUse')
+        :t('prefs.noRequest');
+    }catch{state.textContent=t('prefs.testFailed')}
     finally{busy=false;test.setDisabled(false)}
   });
   const testRules = async () => {
     if (busy) return;
     const key = read().smartFocusBrowserKey;
-    if (!validBrowserKey(key)) { state.textContent = "请先连接浏览器。"; return; }
+    if (!validBrowserKey(key)) { state.textContent = t('prefs.noBrowser'); return; }
     busy = true;
-    state.textContent = "请在 35 秒内切换到要测试的普通网页。仅测试当前全局规则。";
+    state.textContent = t('prefs.testSite');
     try {
       const result = await checkBrowserPairing(key, undefined, undefined, undefined, ({app,host}) => {
         const { match, kind } = assessForeground(smartFocusDefaults(read()), app, {app,host,fresh:true});
-        if (!match) { state.textContent = "当前网站无法识别。"; return; }
-        const rule = match.source === "default" ? "默认策略" : (kind === "app" ? "应用规则 " : "网站规则 ") + match.value;
-        state.textContent = host + " · " + rule + " · " + (match.decision === "allow" ? "允许专注" : "超出容忍期后中断");
+        if (!match) { state.textContent = t('prefs.siteUnknown'); return; }
+        const rule = match.source === "default" ? t('prefs.defaultPolicy') : (kind === "app" ? t('prefs.ruleApp') : t('prefs.ruleSite')) + match.value;
+        state.textContent = host + " · " + rule + " · " + (match.decision === "allow" ? t('prefs.allowed') : t('prefs.interruptAfter'));
       });
-      if (result !== "connected") state.textContent = result === "port-unavailable" ? "检测端口正在使用，请稍后重试。" : "未收到网站。请使用新版扩展，在普通浏览器窗口打开网页后重试。";
+      if (result !== "connected") state.textContent = result === "port-unavailable" ? t('prefs.portTryLater') : t('prefs.siteUnavailable');
     } finally { busy=false; }
   };
   actions.append(more);
@@ -253,21 +254,6 @@ export function mountSmartFocusSettings(
     const bounds = more.getBoundingClientRect();
     menu.showAtPosition({ x: bounds.right, y: bounds.bottom, left: true }, more.ownerDocument);
   };
-  mountJournalSettings(rows.focusJournalMode, read, host);
-}
-
-export function mountStandaloneSmartFocusSettings(parent: HTMLElement, read: () => Partial<SmartHomepageSettings>, host: SmartFocusSettingsHost): void {
-  const enabled = new Setting(parent).setName(t('settings.enableSmartFocus')).setDesc(t('settings.enableSmartFocusHelp'));
-  const journal = new Setting(parent).setName(t('settings.focusJournal')).setDesc(t('settings.focusJournalHelp'));
-  const catalog = new Setting(parent);
-  catalog.infoEl.hidden = true;
-  const grace = new Setting(parent).setName(t('settings.gracePeriod')).setDesc(t('settings.gracePeriodHelp'));
-  const pair = new Setting(parent).setName(t('settings.browserSettings')).setDesc(t('settings.browserSettingsHelp'));
-  const sync = () => {
-    const off = read().smartFocusEnabled !== true;
-    for (const row of [catalog, grace, pair]) row.settingEl.dataset.unavailable = String(off);
-  };
-  mountSmartFocusSettings({smartFocusEnabled:enabled, smartFocusCatalog:catalog, smartFocusGraceMs:grace,
-    smartFocusBrowserKey:pair, focusJournalMode:journal}, read, host, sync);
-  sync();
+  surface?.panel.onDispose(()=>{ setup?.cancel(); if (offline.open) offline.close(); });
+  mountJournalSettings(rows.focusJournalMode, read, host, surface);
 }

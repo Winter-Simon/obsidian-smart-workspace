@@ -1,3 +1,4 @@
+import { registerTaskRename, deferCardDetails, editTaskTitle, isTitleTarget, type TaskTitleEditor } from './task-title-editor';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { t } from '../i18n/messages';
@@ -59,6 +60,9 @@ export interface TodayTaskCardBehaviorState {
 }
 export interface TodayTaskCardBehaviorCallbacks {
   onSelect(id: string): void;
+  onRename?(title:string): void;
+  canRename?(): boolean;
+  movesList?(): boolean;
   onToggle(id: string): void;
   /** Share the mark independently of Today/Inbox list exit animations. */
   completionMark?: 'today';
@@ -169,9 +173,35 @@ export function bindTodayTaskCardBehavior(
     }
   };
 
-  const select = () => callbacks.onSelect(taskId);
+  const {row,body,title} = parts;
+  let editor: TaskTitleEditor | undefined;
+  let pending: (()=>void) | undefined;
+  const canEdit = () => !!callbacks.onRename && !editor && (callbacks.canRename?.() ?? true);
+  const select = (event: MouseEvent) => {
+    if (!isTitleTarget(event,body) || event.detail > 1 || editor) return;
+    const open = () => { pending=undefined; callbacks.onSelect(taskId); };
+    pending?.();
+    if (event.detail && canEdit() && callbacks.movesList?.()) pending=deferCardDetails(row,event,open);
+    else open();
+  };
+  const edit = (event?: MouseEvent) => {
+    if (!canEdit() || (event && !isTitleTarget(event,body))) return;
+    event?.stopPropagation();
+    pending?.();
+    pending=undefined;
+    editor=editTaskTitle({row,button:body,title,event,finish(value) {
+      editor=undefined;
+      if(value && canEdit()) callbacks.onRename?.(value);
+    }});
+  };
+  if (callbacks.onRename) registerTaskRename(body, edit);
+  const focus = () => row.classList.toggle('is-title-focused',body.matches(':focus-visible'));
+  const blur = () => row.classList.remove('is-title-focused');
+  row.addEventListener('click',select);
+  row.addEventListener('dblclick',edit);
+  body.addEventListener('focus',focus);
+  body.addEventListener('blur',blur);
   const toggle = () => callbacks.onToggle(taskId);
-  parts.body.addEventListener('click', select);
   parts.check.addEventListener('click', toggle);
   return {
     get holdingCompletion() { return holdingCompletion(); },
@@ -216,7 +246,12 @@ export function bindTodayTaskCardBehavior(
       previousCompleted = state.completed;
     },
     dispose() {
-      parts.body.removeEventListener('click', select);
+      pending?.();
+      editor?.dispose();
+      row.removeEventListener('click',select);
+      row.removeEventListener('dblclick',edit);
+      body.removeEventListener('focus',focus);
+      body.removeEventListener('blur',blur);
       parts.check.removeEventListener('click', toggle);
       clearFeedback();
     },

@@ -6,19 +6,47 @@
 
 Open **Smart WorkSpace** from the command palette or the left ribbon. A new installation keeps your existing tabs open. It uses Simplified Chinese or English based on Obsidian’s language. You can change the language, startup behavior and global shortcuts in settings.
 
-The left ribbon starts with one workspace icon. Under **Workspace → Navigation → Left ribbon**, show all pages, select individual pages or hide the shortcuts. To open the workspace with Obsidian, enable **Open at startup** under **Workspace → General**.
+In **Settings → Smart WorkSpace**, you can set the language, startup behavior, left ribbon and accent color. The ribbon starts with one Home icon. Show all pages, choose individual pages or hide the shortcuts. Use **Appearance & layout → Navigation order** to reorder the page menu.
 
 1. Add a task in **Today** to schedule it today. Leave a task unscheduled and drag it to a date in **Planner** when you are ready.
 2. Press play beside a task. Click the running or paused timer to bring the same timer window back.
 3. Keep a session with at least 60 seconds of active focus to save it to history. Add a reflection there, or select **Also add to daily note** and review the destination, heading and text before confirming.
 4. Open the daily review. Expand a completed task to see that day's individual sessions and reflections. Select its title to return to the task.
 
+## Workspace settings
+
+Press `/` inside the settings page to search in English or Chinese. Press Enter to open the first result and Esc to go back one level. If a control depends on a feature that is off, search takes you to that prerequisite. **Modified** shows differences from the defaults. Confirm before resetting one setting, a group or all eligible preferences. Folder bindings, permissions, external connections, contacts, rule libraries and records are preserved.
+
+- **Tasks & reminders** covers notifications and email. Verify the sending account before editing recipients and templates.
+- **Calendar & planning** controls event colors, review filters, column width and daily capacity.
+- **Projects** includes note folders and card layout. Turn off automatic columns to choose between two and six columns.
+- **Habits** controls backfilling. **Pomodoro** covers journal entries, shortcuts and timer appearance. Enable Smart Focus for app and website rules and **Browser connection**.
+- **Quick Capture** has its own shortcut, heading and time style. Use **Data & backups** for the shared daily note location, templates and note statistics. Changing the folder requires confirmation before writing and leaves existing notes in place.
+
+## Calendar and habits
+
+**Schedule** keeps tasks on their planned dates. The month covering the most visible space determines the heading and date colors. **Review** shows completed tasks on their actual local completion dates, including tasks with no scheduled date. Check the selected categories to see which tasks are included. The optional unfinished layer uses planned dates. Double-click a task title or an unused area on the card to rename it. Enter saves and Esc cancels.
+
+In **Habits**, the header counts today's completed and scheduled habits even while viewing another week. Streaks skip days off. The expandable heatmap shows the daily check-in rate for up to 52 weeks.
+
+## Statistics
+
+Choose **Tasks**, **Focus** or **Notes** without losing your date range. Select a day or drag over a range. Use the arrow beside the dates to return to your previous multi-day range. **View details** expands below the trend. Scroll through the full list or return from a single day to the original range. The menu controls chart type, previous-period comparison, average line and year heatmap. Averages include covered days with no activity. Longer periods show daily averages at the indicated interval.
+
+**Notes** counts confirmed input in the vault's Markdown editor from the first day tracking starts. Earlier days are marked as untracked. Composing text counts once on commit. Replacements count new input. Deleting text does not reduce the count. Whitespace, undo, redo and unverified or external edits are excluded. Editors or input methods that omit input signals can undercount. **Notes edited** counts unique files across the range and averages daily unique files.
+
+**Data & backups → Include pasted text** records pasted characters only while enabled. Turning it off excludes past paste counts from the display without erasing them. The vault file `.smart-workspace/writing.json` contains the start date, relative file paths, deletion flags and daily counts, without any typed text. Renames update paths and deleted files retain their totals. This is separate from optional local activity logging.
+
 ## Daily notes
 
 Quick Capture and Focus share a confirmed folder and filename, with separate headings. You can use Obsidian's daily notes configuration, choose a folder, or explicitly select the vault root. Skipping the Quick Capture preview keeps the draft. Focus entries use the session's start date. The daily review splits active time across dates.
 
-**Write to daily notes** defaults to **Choose each time**. You can also select **Never** or enable automatic entries after confirming the destination. Select **Skip this time** for an exception. Interruption details are omitted by default. Include the total or individual interruptions, or exclude interrupted sessions from automatic entries.
+Under **Pomodoro**, **Write to daily notes** defaults to **Choose each time**. You can also select **Never** or enable automatic entries after confirming the destination. Select **Skip this time** for an exception. Expand **Journal details** to preview the entry. Interruption details are omitted by default. Include the total or individual interruptions, or exclude interrupted sessions from automatic entries.
 
 ## Projects
 
 A new project starts with a single Markdown note. Its description goes in the body. Create an additional note when you need one and confirm its filename first. Existing notes and links keep their original names when you change languages.
+
+## Backups
+
+Close Obsidian and copy the entire vault, including hidden folders and plugin configuration, along with `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore the pair under the same Windows account on the same computer at the original vault path.

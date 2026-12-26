@@ -77,6 +77,8 @@ export class TodoReminderService {
   constructor(private readonly options: ReminderServiceOptions, raw: unknown = null) {
     this.state = raw === null ? emptyReminderData() : normalizeReminderData(raw);
   }
+  /** Settings search must not copy task overrides or the reminder delivery log. */
+  settingsSnapshot(): ReminderSettings { return structuredClone(this.state.settings); }
   snapshot(): ReminderPersisted { return structuredClone(this.state); }
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener); return () => this.listeners.delete(listener);

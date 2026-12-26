@@ -1,3 +1,4 @@
+import { readFocusLaunchColors } from '../focus/launch-colors';
 import { handleAsyncAction } from "../ui/async-action";
 import { Modal, Notice, setIcon } from "obsidian";
 import { localizedFocusLaunchOptions, focusPickerProjects, focusPickerRecent, focusPickerMatches, focusProjectMetricOptions, focusSourceWithMetricChoice, focusChoiceKeepsSubject, type FocusTargetChoice, type FocusTargetGroups } from "../focus/launch-model";
@@ -22,7 +23,7 @@ export class FocusStartModal extends Modal {
     initialSubject: string,
     plan: FocusPlan,
     private glyph: string,
-    private fonts: { body: string; numeric: string },
+    private appearance: { body: string; numeric: string; accent?: string },
     initialSource: FocusSource,
     private targets: FocusTargetGroups | null,
     private onSubmit: (value: FocusLaunchValue) => Promise<void>,
@@ -37,8 +38,11 @@ export class FocusStartModal extends Modal {
   onOpen(): void {
     const content = this.contentEl; content.empty(); this.modalEl.addClass("sws-modal-surface"); content.addClass("smart-workspace-modal", "sws-focus-launcher");
     this.modalEl.addClass("sws-focus-launch-modal");
-    const bodyFont = this.fonts.body || DEFAULT_FOCUS_CJK_FONT;
-    const numericFont = this.fonts.numeric || DEFAULT_FOCUS_NUMERIC_FONT;
+    const colors = readFocusLaunchColors(content.ownerDocument, this.appearance.accent);
+    content.style.setProperty("--interactive-accent", colors.accent);
+    content.style.setProperty("--sws-focus-selected-text", colors.ink);
+    const bodyFont = this.appearance.body || DEFAULT_FOCUS_CJK_FONT;
+    const numericFont = this.appearance.numeric || DEFAULT_FOCUS_NUMERIC_FONT;
     content.style.setProperty("--sws-focus-font-display", bodyFont);
     content.style.setProperty("--sws-focus-font-cjk", bodyFont);
     content.style.setProperty("--sws-focus-font-latin", numericFont);

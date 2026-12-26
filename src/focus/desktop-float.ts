@@ -1,3 +1,4 @@
+import { readFocusLaunchColors } from './launch-colors';
 import { uiLanguage } from "../i18n/language";
 import { t } from "../i18n/messages";
 import { messages } from "../i18n/catalog";
@@ -20,7 +21,7 @@ import { focusMetricLiveText, type FocusMetricSnapshot } from "./metric-preview"
 export type FocusFloatDensity = "standard" | "compact" | "sidebar" | "orb";
 export type FocusMiniDensity = Exclude<FocusFloatDensity, "standard">;
 export type FocusFloatDockSide = "left" | "right";
-export interface FloatPreferences extends FocusTimerSizePreferences { enabled: boolean; topmost: boolean; rememberPosition: boolean; position?: { x: number; y: number }; density?: FocusFloatDensity; defaultDensity?: FocusFloatDensity; lastMiniDensity?: FocusMiniDensity; stopwatchReferenceMinutes?: number; dockSide?: FocusFloatDockSide; glyph?: string; iconMode?: 'project' | 'default'; iconImage?: string; fontBody?: string; fontNumeric?: string; orbSize?: number; orbFollowTheme?: boolean; orbAppearance?: FocusOrbAppearance; }
+export interface FloatPreferences extends FocusTimerSizePreferences { enabled: boolean; topmost: boolean; rememberPosition: boolean; position?: { x: number; y: number }; density?: FocusFloatDensity; defaultDensity?: FocusFloatDensity; lastMiniDensity?: FocusMiniDensity; stopwatchReferenceMinutes?: number; dockSide?: FocusFloatDockSide; glyph?: string; iconMode?: 'project' | 'default'; iconImage?: string; launchAccent?: string; fontBody?: string; fontNumeric?: string; orbSize?: number; orbFollowTheme?: boolean; orbAppearance?: FocusOrbAppearance; }
 export interface FloatBridge {
   preferences(): FloatPreferences;
   plan(): FocusPlan;
@@ -400,8 +401,27 @@ export class FocusDesktopFloat {
       this.positionPersistenceArmed = false;
       this.nativeOrbWindow = orbWindow;
       this.orbThemeCheckedAt = 0;
-      win.on("show", () => this.reapplyTopmost());
-      win.on("restore", () => { this.minimized = false; this.reapplyTopmost(); });
+      // Prewarming must not trigger synchronous native IPC while the workspace
+      // animates. Only a visible window can receive commands and pointer hovers.
+      const shown = () => {
+        if (this.window !== win || this.disposed) return;
+        if (this.timer === null) this.timer = window.setInterval(() => void this.poll(), orbWindow ? 50 : 100);
+        if (this.hoverTimer === null) {
+          this.hoverTimer = window.setInterval(() => {
+            if (this.nativeMoving || this.minimized || this.hidden) return;
+            this.syncCompactNativeHover();
+            this.syncOrbDetailsHover();
+          }, 90);
+        }
+        this.reapplyTopmost();
+      };
+      win.on("show", shown);
+      win.on("hide", () => {
+        if (this.window !== win) return;
+        this.stopWindowPolling();
+        this.closeOrbDetailWindow();
+      });
+      win.on("restore", () => { this.minimized = false; shown(); });
       win.on("minimize", () => { this.minimized = true; });
       win.on("unmaximize", () => { this.resize(); this.reapplyTopmost(); });
       this.screenCleanup?.();
@@ -414,14 +434,19 @@ export class FocusDesktopFloat {
         this.nativeMoving = false;
         this.nativeOrbWindow = false;
         this.window = null; this.ready = null; this.screenCleanup?.(); this.screenCleanup = null;
-        if (this.timer) window.clearInterval(this.timer);
-        this.timer = null;
-        if (this.hoverTimer) window.clearInterval(this.hoverTimer);
-        this.hoverTimer = null;
-        this.nativeHover = false;
-        this.nativeHoverOutsideSince = null;
+        this.stopWindowPolling();
       });
-      win.on("close", (event) => { if (!this.disposed) { event.preventDefault(); this.hidden = true; this.forceVisible = false; win.hide(); } });
+      win.on("close", (event) => {
+        if (this.disposed || this.window !== win) return;
+        this.hidden = true;
+        this.forceVisible = false;
+        // The host may already have closed a remote BrowserWindow by the
+        // time the native close event reaches the vault renderer.
+        try {
+          event.preventDefault();
+          if (!win.isDestroyed()) win.hide();
+        } catch { /* The closed event releases polling and the window. */ }
+      });
       const settlePosition = () => {
         if (this.positionSettleTimer) window.clearTimeout(this.positionSettleTimer);
         this.positionSettleTimer = null;
@@ -475,10 +500,6 @@ export class FocusDesktopFloat {
       win.webContents.on("render-process-gone", () => { if (this.window === win) this.destroyNativeWindow(); });
       await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(focusFloatHtml(uiLanguage()))}${focusOwnerFragment(this.runtime)}`);
       if (this.disposed) { win.destroy(); return; }
-      this.timer = window.setInterval(() => void this.poll(), orbWindow ? 50 : 100);
-      // Whole-card hover (including the vertical island) is a DOM projection.
-      // OS drag regions suppress :hover; native cursor bounds drive controls.
-      this.hoverTimer = window.setInterval(() => { if (this.nativeMoving) return; this.syncCompactNativeHover(); this.syncOrbDetailsHover(); }, 90);
     })().catch(error => { this.window?.destroy(); this.window = null; this.ready = null; throw error; });
     return this.ready;
   }
@@ -584,7 +605,15 @@ export class FocusDesktopFloat {
   private async performPresentationUpdate(probe?: FocusStartProbe): Promise<void> {
     if (this.prepareTask) { probe?.mark("float-passive-prepare-wait"); await this.prepareTask; probe?.mark("float-passive-prepare-ok"); }
     const active = this.focus.active;
-    if (!active) { if (this.sessionId) { this.sessionId = ""; this.forceVisible = false; this.window?.hide(); } return; }
+    if (!active) {
+      if (this.sessionId) {
+        this.sessionId = "";
+        this.hidden = true;
+        this.forceVisible = false;
+        this.window?.hide();
+      }
+      return;
+    }
     if ((!this.bridge.preferences().enabled && !this.forceVisible) || this.disposed) { this.window?.hide(); return; }
     const isNew = active.session.id !== this.sessionId;
     if (isNew) { this.projectMetric = null; this.reminder = null; this.reminderReturnDensity = null; this.sessionId = active.session.id; this.hidden = false; this.density = this.preferredSessionDensity(); this.returnDensity = this.density; this.dockSide = this.bridge.preferences().dockSide === "left" ? "left" : "right"; this.ending = false; this.continuedPhase = null; this.breakAttentionUntil = 0; }
@@ -676,7 +705,8 @@ export class FocusDesktopFloat {
         }).catch(() => {});
       }
     }
-    const payload = { todoBudget, ending: this.ending, orbSize: this.nativeOrbSize, orbFollowTheme: prefs.orbFollowTheme !== false, orbAppearance: normalizeFocusOrbAppearance(prefs.orbAppearance), orbProgress: orbProgress?.percent ?? 0, orbProgressHint: orbProgress?.hint ?? '', orbProgressDetail: orbProgress?.detail ?? '', orbProjectIcon: this.orbProjectIcon, iconImage: prefs.iconImage, hasProject: Boolean(active?.session.source.projectId), trace, metric, orbTheme: this.nativeOrbWindow ? this.orbTheme : null, reminder: !this.ending && this.reminder?.sessionId === active?.session.id ? this.reminder?.kind ?? null : null, mode: active?.session.plan.mode ?? null, active: Boolean(active), density: this.density, dockSide: this.dockSide, dark: activeDocument.body.classList.contains("theme-dark"), glyph: prefs.glyph ?? "🍅", fontBody: prefs.fontBody ?? "", fontNumeric: prefs.fontNumeric ?? "", pinIcon: this.bridge.pinIcon?.() ?? "", subject: active?.session.subject ?? "", context: active ? focusSourcePresentation(active.session.source).label : t('focus.noAssociation'), clock: active?.recoveryRequired ? focusTimerDigits(active, active.lastHeartbeatAt) : this.focus.clock, state: lifecycle === "recovering" ? t('focus.recovery') : checkpoint ? t('focus.goalReached') : awaiting ? "" : lifecycle === "paused" ? t('focus.paused') : phase?.kind === "long-break" ? t('focus.longBreak') : phase?.kind === "short-break" ? t('focus.shortBreak') : active?.session.plan.mode === "stopwatch" ? t('focus.stopwatch') : t('focus.working'), roundNumber: roundCompleted ? active!.session.segments.filter(s => s.kind === "focus").length : visual.round, breakAlreadyEnded: fallbackCompleted && !phase && active?.session.segments.at(-1)?.kind !== "focus", roundCompleted, completedSeconds: roundCompleted ? lastRound?.actualSeconds ?? 0 : 0, visualKind: visual.kind, smartFeedback: visual.smartFeedback, smartLabel: visual.smartLabel ? visual.label : "", manualPaused: visual.manualPaused, stateIcon: this.bridge.stateIcon?.(visual.icon) ?? "", roundFallback: this.bridge.globalCheckpointAvailable?.() === false, breakAttention: Date.now() < this.breakAttentionUntil, phaseKind: phase?.kind ?? "focus", phaseMinutes, paused: lifecycle === "paused", break: Boolean(phase && phase.kind !== "focus"), awaiting, recovery: lifecycle === "recovering", checkpoint, topmost: this.pinned, hasContext: Boolean(active?.session.source.todoPath || active?.session.source.projectId), initialize, targetsChanged, draftChanged, draft: this.draft, targets: active ? null : this.targets, error: this.error };
+    const launchColors = active ? undefined : readFocusLaunchColors(activeDocument, prefs.launchAccent);
+    const payload = { launchColors, todoBudget, ending: this.ending, orbSize: this.nativeOrbSize, orbFollowTheme: prefs.orbFollowTheme !== false, orbAppearance: normalizeFocusOrbAppearance(prefs.orbAppearance), orbProgress: orbProgress?.percent ?? 0, orbProgressHint: orbProgress?.hint ?? '', orbProgressDetail: orbProgress?.detail ?? '', orbProjectIcon: this.orbProjectIcon, iconImage: prefs.iconImage, hasProject: Boolean(active?.session.source.projectId), trace, metric, orbTheme: this.nativeOrbWindow ? this.orbTheme : null, reminder: !this.ending && this.reminder?.sessionId === active?.session.id ? this.reminder?.kind ?? null : null, mode: active?.session.plan.mode ?? null, active: Boolean(active), density: this.density, dockSide: this.dockSide, dark: activeDocument.body.classList.contains("theme-dark"), glyph: prefs.glyph ?? "🍅", fontBody: prefs.fontBody ?? "", fontNumeric: prefs.fontNumeric ?? "", pinIcon: this.bridge.pinIcon?.() ?? "", subject: active?.session.subject ?? "", context: active ? focusSourcePresentation(active.session.source).label : t('focus.noAssociation'), clock: active?.recoveryRequired ? focusTimerDigits(active, active.lastHeartbeatAt) : this.focus.clock, state: lifecycle === "recovering" ? t('focus.recovery') : checkpoint ? t('focus.goalReached') : awaiting ? "" : lifecycle === "paused" ? t('focus.paused') : phase?.kind === "long-break" ? t('focus.longBreak') : phase?.kind === "short-break" ? t('focus.shortBreak') : active?.session.plan.mode === "stopwatch" ? t('focus.stopwatch') : t('focus.working'), roundNumber: roundCompleted ? active!.session.segments.filter(s => s.kind === "focus").length : visual.round, breakAlreadyEnded: fallbackCompleted && !phase && active?.session.segments.at(-1)?.kind !== "focus", roundCompleted, completedSeconds: roundCompleted ? lastRound?.actualSeconds ?? 0 : 0, visualKind: visual.kind, smartFeedback: visual.smartFeedback, smartLabel: visual.smartLabel ? visual.label : "", manualPaused: visual.manualPaused, stateIcon: this.bridge.stateIcon?.(visual.icon) ?? "", roundFallback: this.bridge.globalCheckpointAvailable?.() === false, breakAttention: Date.now() < this.breakAttentionUntil, phaseKind: phase?.kind ?? "focus", phaseMinutes, paused: lifecycle === "paused", break: Boolean(phase && phase.kind !== "focus"), awaiting, recovery: lifecycle === "recovering", checkpoint, topmost: this.pinned, hasContext: Boolean(active?.session.source.todoPath || active?.session.source.projectId), initialize, targetsChanged, draftChanged, draft: this.draft, targets: active ? null : this.targets, error: this.error };
     const script = `window.render(${JSON.stringify(payload)})`;
     if (!probe) await this.waitForRenderer(this.window.webContents.executeJavaScript(script));
     else {
@@ -979,6 +1009,13 @@ export class FocusDesktopFloat {
     } catch (error) { this.error = error instanceof Error ? error.message : String(error); await this.paint().catch(()=>{}); }
     finally { this.busy = false; }
   }
+  private stopWindowPolling(): void {
+    if (this.timer !== null) window.clearInterval(this.timer);
+    if (this.hoverTimer !== null) window.clearInterval(this.hoverTimer);
+    this.timer = this.hoverTimer = null;
+    this.nativeHover = false;
+    this.nativeHoverOutsideSince = null;
+  }
   private destroyNativeWindow(): void {
     this.closeOrbDetailWindow();
     this.nativeMoving = false;
@@ -987,12 +1024,7 @@ export class FocusDesktopFloat {
     this.screenCleanup?.(); this.screenCleanup = null;
     if (this.positionSettleTimer) window.clearTimeout(this.positionSettleTimer);
     this.positionSettleTimer = null;
-    if (this.timer) window.clearInterval(this.timer);
-    this.timer = null;
-    if (this.hoverTimer) window.clearInterval(this.hoverTimer);
-    this.hoverTimer = null;
-    this.nativeHover = false;
-    this.nativeHoverOutsideSince = null;
+    this.stopWindowPolling();
     const win = this.window;
     this.window = null;
     this.ready = null;

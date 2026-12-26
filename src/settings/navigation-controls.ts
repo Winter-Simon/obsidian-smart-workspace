@@ -3,7 +3,7 @@ import { normalizeGlobalShortcut } from '../actions/global-flashnote-shortcut';
 import { orderedWorkspacePages, type WorkspaceDestination } from '../render/primary-ribbon-navigation';
 
 export function mountShortcutRecorder(parent: HTMLElement, accelerator: string, supported: boolean,
-  commit: (value: string) => Promise<void>, label = t('settings.recordCaptureShortcut')): void {
+  commit: (value: string) => Promise<void>, label = t('settings.recordCaptureShortcut')) {
   const button = parent.createEl('button', { text: accelerator || t('settings.recordShortcut'),
     attr: { type: 'button', 'aria-label': label } });
   button.disabled = !supported;
@@ -12,11 +12,14 @@ export function mountShortcutRecorder(parent: HTMLElement, accelerator: string, 
     recording = false;
     button.textContent = accelerator || t('settings.recordShortcut');
     button.setAttribute('aria-pressed', 'false');
+    button.classList.remove('sws-shortcut-recording');
   }
   stop();
   button.onclick = () => {
+    if (button.hasAttribute('aria-busy')) return;
     if (recording) { stop(); return; }
     recording = true;
+    button.classList.add('sws-shortcut-recording');
     button.textContent = t('settings.pressShortcut');
     button.setAttribute('aria-pressed', 'true');
     button.focus();
@@ -34,15 +37,14 @@ export function mountShortcutRecorder(parent: HTMLElement, accelerator: string, 
     const value = normalizeGlobalShortcut([...mods, key].join('+'));
     if (!value) { button.textContent = t('settings.invalidShortcut'); return; }
     stop();
-    button.disabled = true;
-    void commit(value).finally(() => { button.disabled = !supported; });
+    button.setAttribute('aria-busy','true');
+    void commit(value).finally(() => button.removeAttribute('aria-busy'));
   };
+  return { setAccelerator(value: string) { accelerator = value; if (!recording) stop(); } };
 }
 
 export function mountPageOrder(parent: HTMLElement, read: () => string[], save: (ids: string[]) => Promise<boolean>): void {
-  const defaults = orderedWorkspacePages([]).map(page => page.id);
   const list = parent.createEl('ol', { cls: 'sws-page-order', attr: { 'aria-label': t('settings.pageOrderAria') } });
-  const reset = parent.createEl('button', { text: t('settings.reset'), attr: { type: 'button' } });
   let dragging: WorkspaceDestination | undefined;
   function clearDrag() {
     dragging = undefined;
@@ -64,7 +66,6 @@ export function mountPageOrder(parent: HTMLElement, read: () => string[], save: 
     clearDrag();
     list.replaceChildren();
     const pages = orderedWorkspacePages(read());
-    reset.disabled = pages.every((page, index) => page.id === defaults[index]);
     pages.forEach((page, index) => {
       const row = list.createEl('li');
       row.draggable = true;
@@ -112,6 +113,5 @@ export function mountPageOrder(parent: HTMLElement, read: () => string[], save: 
       row.ondragend = clearDrag;
     });
   }
-  reset.onclick = () => setOrder(defaults);
   render();
 }

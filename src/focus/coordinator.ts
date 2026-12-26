@@ -203,6 +203,7 @@ export class FocusCoordinator {
           glyph: settings.focusDisplayGlyph,
           iconMode: settings.focusIconMode,
           iconImage: settings.focusIconImage,
+          launchAccent: settings.accentColor,
           fontBody: settings.focusFontCjk,
           fontNumeric: settings.focusFontNumeric,
           orbSize: settings.focusOrbSize,

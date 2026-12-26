@@ -537,6 +537,9 @@ export function mountCanonicalProjectPanel(
         parts.row.classList.add('sws-p3-project-task');
         const behavior = bindTodayTaskCardBehavior(parts, task.todoId, {
           onSelect: value => ui.select(value),
+          movesList: () => true,
+          canRename: () => !dragging && !disposed,
+          onRename: title => submit(()=>ui.send({kind:'patch',todoId:task.todoId,patch:{title}})),
           onToggle: value => submit(() => ui.toggle(value, value)),
         });
         cleaners.push(() => behavior.dispose());

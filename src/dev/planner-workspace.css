@@ -365,10 +365,6 @@
 .sws-p3-isolated .sws-p3-planner-task-title[hidden],
 .sws-p3-isolated .sws-p3-planner-project[hidden],
 .sws-p3-isolated .sws-p3-planner-estimate-action[hidden] { display: none; }
-.sws-p3-isolated .sws-p3-planner-title-editor {
-  width: 100%; min-width: 0; padding: 0 2px; height: 24px;
-  font: inherit; font-size: var(--planner-task-size); user-select: text;
-}
 .sws-p3-isolated .sws-p3-planner-inline-picker { display: block; min-width: 0; max-width: 100%; }
 .sws-p3-isolated .sws-p3-planner-inline-picker .sws-p3-project-trigger {
   min-width: 0; padding: 1px 5px; height: auto; font-size: var(--planner-meta-size, 11px);

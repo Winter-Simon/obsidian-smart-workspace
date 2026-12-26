@@ -298,6 +298,7 @@ export interface SmartHomepageSettings {
   statisticsMonthHoverTone: SmartStatisticsMonthHoverTone;
   statisticsMonthHoverDelaySeconds: number;
   modalOpacity: number;
+  noteIncludePaste: boolean;
   habitAllowBackfill: boolean;
   dossierTrendEnabled: boolean;
   recentDossierLimit: number;
@@ -574,6 +575,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   statisticsMonthHoverTone: "purple",
   statisticsMonthHoverDelaySeconds: 1,
   modalOpacity: 100,
+  noteIncludePaste: false,
   habitAllowBackfill: false,
   dossierTrendEnabled: true,
   recentDossierLimit: 8,
