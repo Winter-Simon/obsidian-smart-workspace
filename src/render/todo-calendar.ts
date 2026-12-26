@@ -36,7 +36,7 @@ interface CalendarOptions {
   colors: Record<string, string>;
   taskSurface: HTMLElement;
   sidebar: HTMLElement;
-  setDayAvailable(open: boolean): void;
+  setDayAvailable(open: boolean, onClosed?: () => void): void;
   selectTask(id: string, animate: boolean): void;
   setTaskDate(date: string | null): void;
   /** Non-Todo sections remain an explicit original-owner port. */
@@ -840,8 +840,16 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     rememberSectionScroll();
     sectionMotion?.cancel(); sectionMotion = undefined;
     const previous = selectedDate;
-    closeOverflow(false); closeAllRowHover(); historyGeneration++; releaseDiaryRender(); parkSurface(); pane?.inspector.remove(); pane = undefined; paneBody = undefined; historyBody = undefined;
-    options.setDayAvailable(false); ui.select(null); patchDay(previous);
+    closeOverflow(false); closeAllRowHover(); historyGeneration++; releaseDiaryRender();
+    const closing = pane?.inspector;
+    pane = undefined; paneBody = undefined; historyBody = undefined; inspectorTabs = undefined;
+    // The workspace keeps the exiting panel inert until the grid finishes.
+    // A rapid reopen may already have moved the shared list to another day.
+    options.setDayAvailable(false, closing ? () => {
+      if (closing.contains(options.taskSurface)) parkSurface();
+      closing.remove();
+    } : undefined);
+    ui.select(null); patchDay(previous);
   }
   function showSection(section: typeof activeSection, animate = false) {
     if (!paneBody || !pane) return;

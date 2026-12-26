@@ -295,6 +295,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   let lastSelectedId: string | null = ui.selectedId;
   let outsideTodayDetail: string | null = null;
   let sidebarOpen = false, sidebarExitTimer: number | undefined;
+  let releaseCalendarPane: (() => void) | undefined;
   let inspectorSurface = '';
   const inspectorHistoryKey = '__swsTodoInspector';
   const inspectorHistoryBaseKey = '__swsTodoInspectorBase';
@@ -424,6 +425,8 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     if (sidebarExitTimer !== undefined) win.clearTimeout(sidebarExitTimer);
     sidebarExitTimer = undefined;
     root.classList.remove('is-inspector-exiting', 'is-narrow-detail-exiting');
+    releaseCalendarPane?.();
+    releaseCalendarPane = undefined;
   };
   // Closing clears the task selection. The next click (even on the same card)
   // must reopen, without exposing an empty Inspector toggle.
@@ -2088,7 +2091,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       sidebarExitTimer = win.setTimeout(() => {
         sidebarExitTimer = undefined;
         if (disposed || root.classList.contains('is-inspector-open')) return;
-        root.classList.remove('is-inspector-exiting');
+        stopSidebarExit();
         aside.hidden = true; rail.hidden = true; toggleSidebar.hidden = true;
         if (!inspectorId) inspector.replaceChildren();
         updateNarrowDetail();
@@ -2230,7 +2233,15 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       }
       updateResponsiveLayout();
     },
-    setCalendarDay(open: boolean) { calendarDay = open; if (open) collapsed = false; render(); },
+    setCalendarDay(open: boolean, onClosed?: () => void) {
+      calendarDay = open;
+      if (open) collapsed = false;
+      render();
+      if (onClosed) {
+        if (sidebarExitTimer !== undefined) releaseCalendarPane = onClosed;
+        else onClosed();
+      }
+    },
     setDateScope(date: string | null) {
     if (date !== null && !parseDateOnly(date)) throw Error('Invalid task surface date');
     const dateChanged = scopeDate !== date;

@@ -1115,26 +1115,6 @@
   grid-template-rows:minmax(0,1fr);
 }
 .sws-p3-calendar-mode .sws-calendar-content.is-calendar-resizing {transform-origin:0 0;will-change:scale;}
-/* Resolve the seven-column month once per disclosure. Slide the two
-   boundary elements as a pair instead of resizing every date each frame. */
-.sws-p3-product-layout.sws-p3-isolated.sws-p3-calendar-mode:not(.is-narrow) > .sws-r1-today-layout {transition:none;}
-.sws-p3-product-layout.sws-p3-isolated.sws-p3-calendar-mode:not(.is-narrow):is(.is-inspector-open,.is-inspector-exiting) > .sws-r1-today-layout {
-  --sws-p3-sidebar-progress:1; transition:none;
-}
-@media (prefers-reduced-motion:no-preference) {
-  .sws-p3-product-layout.sws-p3-calendar-mode:not(.is-narrow) > .sws-r1-today-layout > :is(.sws-p3-sidebar-rail,.sws-r1-today-side) {
-    --sws-p3-inspector-width:inherit;
-    transition:transform 180ms cubic-bezier(.2,.8,.2,1), opacity 150ms ease;
-  }
-  .sws-p3-product-layout.sws-p3-calendar-mode:not(.is-narrow).is-inspector-exiting > .sws-r1-today-layout > :is(.sws-p3-sidebar-rail,.sws-r1-today-side) {
-    transform:translateX(calc(var(--sws-p3-inspector-width) + 24px));
-  }
-  @starting-style {
-    .sws-p3-product-layout.sws-p3-calendar-mode:not(.is-narrow).is-inspector-open > .sws-r1-today-layout > :is(.sws-p3-sidebar-rail,.sws-r1-today-side) {
-      transform:translateX(calc(var(--sws-p3-inspector-width) + 24px));
-    }
-  }
-}
 .sws-p3-product-layout.sws-p3-calendar-mode > .sws-r1-today-layout > .sws-r1-today-side { max-height:100%; }
 .sws-calendar-overflow-item .sws-p3-overflow-task {
   flex:1; min-width:0; text-align:start; padding:2px 4px; border:0; background:transparent; box-shadow:none;
@@ -1746,6 +1726,12 @@
 .sws-p3-product-layout .sws-r1-today-card > .sws-r1-task-check { grid-area:1 / 2 / -1; }
 .sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > :is(button.sws-r1-card-body,input.sws-p3-inline-name) {
   grid-area:1 / 3 / -1; align-self:center; width:100%; height:auto; min-width:0; padding:0;
+}
+/* Keep the whole title clickable. Only its editor hugs the text, up to the
+   available grid track, including while composing characters. */
+.sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > input.sws-p3-inline-name {
+  justify-self:start; field-sizing:content; box-sizing:border-box;
+  width:auto; min-width:min(100%,1.25em); max-width:100%; padding-inline:4px;
 }
 .sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card.has-project-link > :is(button.sws-r1-card-body,input.sws-p3-inline-name) {
   grid-row:1;
@@ -2830,7 +2816,7 @@ dialog.sws-p3-reminder-dialog {
 }
 .sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > input.sws-p3-inline-name:focus {
   border: 1px solid var(--interactive-accent); border-radius: 6px;
-  outline: none; box-shadow: none; padding-inline: 4px;
+  outline: none; box-shadow: none;
 }
 
 /* Right-side task properties share the project picker's quiet pointer feedback. */
