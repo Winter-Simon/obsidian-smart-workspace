@@ -6,8 +6,9 @@ import { t, type MessageKey } from '../i18n/messages';
 export type PrimaryWorkspaceLevel = PrimaryNavItem['id'];
 export type WorkspaceDestination = PrimaryWorkspaceLevel | 'inbox' | 'habits';
 type NavEntry<T extends string> = { id: T; label: string; icon: string };
+export const TODAY_PAGE = { id: 'dispatch', label: '今日', icon: 'home' } as const;
 export const WORKSPACE_PAGES: readonly NavEntry<WorkspaceDestination>[] = [
-  { id: 'dispatch', label: '今日', icon: 'home' },
+  TODAY_PAGE,
   { id: 'inbox', label: '待办', icon: 'inbox' },
   { id: 'week', label: '规划', icon: 'calendar-range' },
   { id: 'calendar', label: '日历', icon: 'calendar-days' },
@@ -83,10 +84,7 @@ export function createRibbonEntries<T extends WorkspaceDestination>(host: Primar
     action.addClass("sws-ribbon-nav");
     action.setAttribute('aria-label', label);
     action.dataset.smartWorkspaceNav = item.id;
-    action.empty();
-    const icon = action.createSpan({ cls: "sws-primary-nav-icon", attr: { "aria-hidden": "true" } });
-    renderPrimaryNavIcon(icon, item);
-    icon.firstElementChild?.classList.add("svg-icon");
+    renderRibbonIcon(action, item);
     action.addEventListener("pointerenter", () => void host.prefetch(item.id));
     action.addEventListener("focus", () => void host.prefetch(item.id));
     navigation.set(item.id, action);
@@ -99,15 +97,26 @@ export function createRibbonEntries<T extends WorkspaceDestination>(host: Primar
   return navigation;
 }
 
+export function renderRibbonIcon(action: HTMLElement, item: NavEntry<WorkspaceDestination>): void {
+  action.empty();
+  const icon = action.createSpan({ cls: "sws-primary-nav-icon", attr: { "aria-hidden": "true" } });
+  renderPrimaryNavIcon(icon, item);
+  icon.firstElementChild?.classList.add("svg-icon");
+}
+
+export function syncRibbonAction(action: HTMLElement, active: boolean, railFillColor: string): void {
+  action.toggleClass("is-active", active);
+  action.removeClass("is-pending");
+  delete action.dataset.swsNavPending;
+  action.setAttribute("aria-current", active ? "page" : "false");
+  if (railFillColor) action.style.setProperty("--sws-rail-fill", railFillColor);
+  else action.style.removeProperty("--sws-rail-fill");
+}
+
 export function syncPrimaryRibbonNavigation<T extends string>(navigation: ReadonlyMap<T, HTMLElement>, level: T | null, railFillColor: string): void {
   for (const [id, action] of navigation) {
     const active = level === id;
-    action.toggleClass("is-active", active);
-    action.removeClass("is-pending");
-    delete action.dataset.swsNavPending;
-    action.setAttribute("aria-current", active ? "page" : "false");
-    if (railFillColor) action.style.setProperty("--sws-rail-fill", railFillColor);
-    else action.style.removeProperty("--sws-rail-fill");
+    syncRibbonAction(action, active, railFillColor);
   }
 }
 

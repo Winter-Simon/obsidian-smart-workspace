@@ -1,6 +1,6 @@
 import type { CalendarDisplayPatch } from '../render/todo-calendar';
 import { InteractionTraceService, readRecentInteractionTrace, type InteractionTraceInput } from '../data/interaction-trace';
-import { addIcon, removeIcon, Component, FileSystemAdapter, getLanguage, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
+import { Component, FileSystemAdapter, getLanguage, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type WorkspaceLeaf } from 'obsidian';
 import { migrateThoughtMetadata } from '../thoughts/library';
 import { join, resolve } from 'node:path';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
@@ -15,7 +15,7 @@ import type { TodoWorkspaceViewOptions } from '../render/todo-workspace';
 import { TodoWorkspacePresenter } from '../render/todo-workspace-presenter';
 import type { SmartHomepageSettings, SmartOpenMode } from '../settings/model';
 import { mountHeaderPagePicker } from '../render/header-page-picker';
-import { createRibbonEntries, orderedWorkspacePages, ribbonPages, WORKSPACE_PAGES, workspacePageLabel, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
+import { createRibbonEntries, orderedWorkspacePages, renderRibbonIcon, ribbonPages, syncRibbonAction, TODAY_PAGE, WORKSPACE_PAGES, workspacePageLabel, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
 import { setUiLanguage, uiLanguage } from '../i18n/language';
 import { desktopStartup, mainWorkspaceLeaves } from '../settings/desktop-startup';
 import { t } from '../i18n/messages';
@@ -56,12 +56,6 @@ import { encryptMailSecret, decryptMailSecret, hasMatchingMailCredential,
 declare const __SWS_FOCUS_START_PROBE__: boolean;
 const focusStartProbeEnabled = typeof __SWS_FOCUS_START_PROBE__ !== 'undefined' && __SWS_FOCUS_START_PROBE__;
 const viewType = 'smart-workspace-desktop-view';
-// The stepped S from the workspace logo, drawn on Obsidian's 100-unit icon grid.
-const workspaceIcon = 'smart-workspace-desktop-launcher';
-const workspaceGlyph = '<g fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">'
-  + '<rect x="9" y="9" width="82" height="82" rx="16"/>'
-  + '<path d="M69 29H37Q30 29 30 36V43Q30 50 37 50H63Q70 50 70 57V64Q70 71 63 71H31"/>'
-  + '</g>';
 const commandId = 'open-workspace';
 
 class IsolatedTodoView extends ItemView {
@@ -899,12 +893,11 @@ export default class IsolatedTodoPlugin extends Plugin {
     const single = settings.workspaceRibbonMode === 'single';
     if (single && !this.workspaceLauncher) {
       // Use the normal open command so an existing page is never reset to Today.
-      addIcon(workspaceIcon, workspaceGlyph);
-      this.register(() => removeIcon(workspaceIcon));
-      const launcher = this.addRibbonIcon(workspaceIcon, 'Smart WorkSpace', () => void this.openWithFocus());
+      const launcher = this.addRibbonIcon(TODAY_PAGE.icon, 'Smart WorkSpace', () => void this.openWithFocus());
       launcher.setAttribute('aria-label', t('navigation.openWorkspace'));
       launcher.dataset.smartWorkspaceNav = 'workspace';
       launcher.addClass('sws-ribbon-nav');
+      renderRibbonIcon(launcher, TODAY_PAGE);
       this.workspaceLauncher = launcher;
     }
     this.workspaceLauncher?.classList.toggle('sws-navigation-disabled', !single);
@@ -930,8 +923,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     const accent = this.visualProfile.appearance.accentColor ?? DEFAULT_SETTINGS.accentColor;
     const fill = this.visualProfile.appearance.railFillColor || (accent === '#140bc0' ? 'var(--sws-default-blue,#140bc0)' : accent);
     syncPrimaryRibbonNavigation(this.navigation, level, fill);
-    this.workspaceLauncher?.classList.toggle('is-active', level !== null);
-    this.workspaceLauncher?.setAttribute('aria-current', level ? 'page' : 'false');
+    if (this.workspaceLauncher) syncRibbonAction(this.workspaceLauncher, level !== null, fill);
     if (level && !this.app.workspace.containerEl.ownerDocument.hidden) this.traceService?.transitionSurface('workspace:' + level);
     else this.traceService?.closeSurface();
   }
