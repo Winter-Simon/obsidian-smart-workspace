@@ -1,7 +1,5 @@
-import type { DataAdapter } from 'obsidian';
 import { parseDateOnly } from '../utils/date';
 
-const path = '.smart-workspace/writing.json';
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 export function writingLength(text: string): number {
@@ -90,6 +88,12 @@ function decode(raw: string): WritingHistory {
   return { version: 1, from: data.from, files };
 }
 
+interface WritingPersistence {
+  loadOrCreate(initial: string): Promise<string>;
+  write(next: string): Promise<void>;
+  writeOnPageHide(next: string): void;
+}
+
 /** Separate from preferences and UI telemetry. Only committed per-file counts
  * are buffered. An external restore or an unknown format must never be overwritten. */
 export class WritingStore {
@@ -98,23 +102,20 @@ export class WritingStore {
   private timer?: number;
   private chain = Promise.resolve();
   private dirty = false;
+  private saving = false;
   private closed = false;
   private warned = false;
 
   private constructor(
-    private adapter: DataAdapter, readonly history: WritingHistory, private saved: string,
+    private file: WritingPersistence, readonly history: WritingHistory,
     private warn: () => void, private clock: Window,
   ) {
     for (const file of history.files) if (!file.removed) this.live.set(file.path, file);
   }
 
-  static async open(adapter: DataAdapter, today: string, warn: () => void, clock: Window = window) {
-    if (!await adapter.exists(path)) {
-      if (!await adapter.exists('.smart-workspace')) await adapter.mkdir('.smart-workspace');
-      await adapter.write(path, JSON.stringify({ version: 1, from: today, files: [] }));
-    }
-    const raw = await adapter.read(path);
-    return new WritingStore(adapter, decode(raw), raw, warn, clock);
+  static async open(file: WritingPersistence, today: string, warn: () => void, clock: Window = window) {
+    const raw = await file.loadOrCreate(JSON.stringify({ version: 1, from: today, files: [] }));
+    return new WritingStore(file, decode(raw), warn, clock);
   }
 
   subscribe(listener: () => void) {
@@ -158,28 +159,41 @@ export class WritingStore {
     this.dirty = true;
     if (!this.timer) this.timer = this.clock.setTimeout(() => {
       this.timer = undefined;
-      void this.flush().catch(() => {
-        if (!this.warned) { this.warned = true; this.warn(); }
-      });
+      void this.savePending();
       this.notify();
     }, 1250);
   }
 
-  flush() {
+  private warnOnce() {
+    if (!this.warned) { this.warned = true; this.warn(); }
+  }
+
+  savePending() {
+    return this.flush().catch(() => this.warnOnce());
+  }
+
+  saveOnPageHide() {
+    if (!this.dirty && !this.saving) return;
+    try {
+      this.file.writeOnPageHide(JSON.stringify(this.history));
+      this.dirty = false;
+      this.warned = false;
+    } catch { this.warnOnce(); }
+  }
+
+  private flush() {
     const save = this.chain.then(async () => {
       if (!this.dirty) return;
       const next = JSON.stringify(this.history);
       this.dirty = false;
+      this.saving = true;
       try {
-        this.saved = await this.adapter.process(path, raw => {
-          if (raw !== this.saved) throw Error('Note input history has changed on disk');
-          return next;
-        });
+        await this.file.write(next);
         this.warned = false;
       } catch (error) {
         this.dirty = true;
         throw error;
-      }
+      } finally { this.saving = false; }
     });
     this.chain = save.catch(() => {});
     return save;

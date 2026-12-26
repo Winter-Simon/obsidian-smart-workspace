@@ -1,17 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { runtime } from './support/runtime.mjs';
 
 const { writingLength, WritingBuffer, WritingStore, indexWriting } = await runtime(['notes/writing-history']);
 const first = '2026-12-31', next = '2027-01-01';
 const a = '研究/光.md', b = '记录.md';
 function memory(initial) {
-  let raw = initial, writes = 0;
+  let raw = initial, saved, writes = 0;
+  function publish(content) {
+    assert.equal(raw, saved);
+    raw = saved = content;
+    writes++;
+  }
   return {
-    exists: async path => path === '.smart-workspace' || raw !== undefined,
-    read: async () => raw,
-    write: async (_path, content) => { raw = content; writes++; },
-    process: async (_path, change) => { raw = change(raw); writes++; return raw; },
+    loadOrCreate: async content => {
+      saved = raw;
+      if (raw === undefined) publish(content);
+      return raw;
+    },
+    write: async content => publish(content),
+    writeOnPageHide: publish,
+    restore: content => { raw = content; },
     data: () => raw, writes: () => writes,
   };
 }
@@ -91,7 +103,174 @@ test('Malformed or externally changed histories are preserved, never replaced by
   const disk=memory();
   const store=await WritingStore.open(disk,first,()=>{},globalThis);
   store.record(b,first,1);
-  await disk.write('','external');
+  disk.restore('external');
   await assert.rejects(store.close());
   assert.equal(disk.data(),'external');
+});
+
+test('Window reload saves pending counts even before the batch timer. Only quit joins the host task list', async () => {
+  const { installWriting } = await runtime(['notes/writing-editor']);
+  const win = new EventTarget(), events = new Map(), pending = [], errors = [];
+  const host = {
+    app: {
+      vault: { on() {} },
+      workspace: {
+        containerEl: { ownerDocument: { defaultView: win } },
+        on(name, callback) { events.set(name, callback); },
+      },
+    },
+    registerDomEvent(el, name, fn) { el.addEventListener(name, fn); },
+    registerEvent() {}, registerEditorExtension() {},
+  };
+  const disk = memory();
+  const store = await WritingStore.open(disk, first, () => errors.push('io'), globalThis);
+  try {
+    installWriting(host, store, () => false);
+    store.record(a, first, 4);
+    win.dispatchEvent(new Event('pagehide'));
+    win.dispatchEvent(new Event('pagehide'));
+    assert.deepEqual(JSON.parse(disk.data()).files[0]?.days[first], [4,0]);
+    // A resumed window must still accept subsequent input.
+    store.record(a, first, 3);
+    const tasks = { addPromise(promise) { pending.push(promise); } };
+    events.get('quit')(tasks);
+    assert.equal(pending.length, 1);
+    win.dispatchEvent(new Event('pagehide'));
+    await Promise.all(pending);
+    assert.deepEqual(JSON.parse(disk.data()).files[0].days[first], [7,0]);
+    assert.deepEqual(errors, []);
+  } finally { await store.close(); }
+  assert.equal(disk.writes(), 3);
+});
+
+test('Desktop writes keep the last intact snapshot until replacement, even during immediate page hide', async t => {
+  const { WritingFile } = await runtime(['notes/writing-file']);
+  const root = await mkdtemp(join(tmpdir(), 'sw-writing-'));
+  const dir = join(root, '.smart-workspace'), path = join(dir, 'writing.json');
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const files = new WritingFile(root);
+  const notices = [];
+  const store = await WritingStore.open(files, first, () => notices.push('warning'), globalThis);
+  const snapshot = async () => JSON.parse(await readFile(path, 'utf8'));
+  const original = await snapshot();
+  assert.deepEqual(original, {version:1,from:first,files:[]});
+  try {
+    store.record(a, first, 4);
+    store.saveOnPageHide();
+    assert.deepEqual((await snapshot()).files[0].days[first], [4,0]);
+    store.record(a, first, 2);
+    const saving = store.savePending();
+    await Promise.resolve();
+    store.record(a, first, 3);
+    store.saveOnPageHide();
+    await saving;
+    assert.deepEqual((await snapshot()).files[0].days[first], [9,0]);
+    store.record(a, first, 1);
+    await store.savePending();
+    assert.deepEqual((await snapshot()).files[0].days[first], [10,0]);
+    assert.deepEqual(notices, []);
+  } finally { await store.close(); }
+  assert.deepEqual(await readdir(dir), ['writing.json']);
+
+  const reopened = await WritingStore.open(new WritingFile(root), next, () => notices.push('warning'), globalThis);
+  assert.deepEqual(reopened.history.files[0].days[first], [10,0]);
+  reopened.record(a, next, 2);
+  await writeFile(path, 'external restore', 'utf8');
+  reopened.saveOnPageHide();
+  await reopened.savePending();
+  await assert.rejects(reopened.close());
+  assert.deepEqual(notices, ['warning']);
+  assert.equal(await readFile(path, 'utf8'), 'external restore');
+  assert.deepEqual(await readdir(dir), ['writing.json']);
+});
+
+test('Quit task waits for disk completion and includes changes made while another batch was saving', async () => {
+  const { installWriting } = await runtime(['notes/writing-editor']);
+  const disk = memory(), publish = disk.write;
+  const store = await WritingStore.open(disk, first, assert.fail, globalThis);
+  let release, quit;
+  const gate = new Promise(resolve => { release = resolve; });
+  disk.write = async content => { await gate; await publish(content); };
+  installWriting({
+    app: {
+      vault: { on() {} },
+      workspace: {
+        containerEl: { ownerDocument: {} },
+        on(name, fn) { if (name === 'quit') quit = fn; },
+      },
+    },
+    registerEvent() {}, registerEditorExtension() {},
+  }, store, () => false);
+  try {
+    store.record(a, first, 5);
+    const ongoing = store.savePending();
+    await Promise.resolve();
+    store.record(b, next, 3);
+    let joined, done = false;
+    quit({ addPromise(task) { joined = task.then(() => { done = true; }); } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(done, false);
+    assert.deepEqual(JSON.parse(disk.data()).files, []);
+    release();
+    await Promise.all([ongoing, joined]);
+    assert.equal(done, true);
+    assert.deepEqual(JSON.parse(disk.data()).files.map(f => f.days), [{[first]:[5,0]}, {[next]:[3,0]}]);
+  } finally { release(); await store.close(); }
+});
+
+test('Local history refuses redirected folders, non-files and unreadable content without replacing them', async t => {
+  const { WritingFile } = await runtime(['notes/writing-file']);
+  const dir = await mkdtemp(join(tmpdir(), 'sw-writing-guard-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const target = join(dir, 'target'), root = join(dir, 'vault');
+  await mkdir(target);
+  await mkdir(root);
+  const link = join(root, '.smart-workspace');
+  await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const open = () => WritingStore.open(new WritingFile(root), first, assert.fail, globalThis);
+  await assert.rejects(open());
+  assert.deepEqual(await readdir(target), []);
+  await rm(link);
+  const path = join(link, 'writing.json');
+  await mkdir(path, { recursive: true });
+  await assert.rejects(open());
+  assert.deepEqual(await readdir(path), []);
+  await rm(path, { recursive: true });
+  for (const data of [Buffer.alloc(0), Buffer.from([255,254,123]), Buffer.from('{"version":2}')]) {
+    await writeFile(path, data);
+    await assert.rejects(open());
+    assert.deepEqual(await readFile(path), data);
+  }
+  assert.deepEqual(await readdir(link), ['writing.json']);
+});
+
+test('Page hide removes only its own superseded stage before the renderer disappears', async t => {
+  const { WritingFile } = await runtime(['notes/writing-file']);
+  const root = await mkdtemp(join(tmpdir(), 'sw-writing-stage-'));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const files = new WritingFile(root);
+  const store = await WritingStore.open(files, first, assert.fail, globalThis);
+  const dir = join(root, '.smart-workspace'), path = join(dir, 'writing.json');
+  const unrelated = join(dir, '.writing-unrelated.tmp');
+  await writeFile(unrelated, 'other');
+  const read = files.read.bind(files);
+  let release, staged;
+  const wait = new Promise(resolve => { release = resolve; });
+  const ready = new Promise(resolve => { staged = resolve; });
+  files.read = async () => { staged(); await wait; return read(); };
+  try {
+    store.record(a, first, 3);
+    const batch = store.savePending();
+    await ready;
+    assert.equal((await readdir(dir)).length, 3);
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).files, []);
+    store.record(a, first, 5);
+    store.saveOnPageHide();
+    assert.deepEqual((await readdir(dir)).sort(), ['.writing-unrelated.tmp', 'writing.json']);
+    assert.equal(await readFile(unrelated, 'utf8'), 'other');
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).files[0].days[first], [8,0]);
+    release();
+    await batch;
+    assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).files[0].days[first], [8,0]);
+  } finally { release(); await store.close(); }
 });

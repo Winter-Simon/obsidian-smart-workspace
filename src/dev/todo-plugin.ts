@@ -23,6 +23,7 @@ import { t } from '../i18n/messages';
 import { formatDate, todayDateOnly } from '../utils/date';
 import { DiaryPaths } from '../notes/diary-paths';
 import { WritingStore, type WritingPort } from '../notes/writing-history';
+import { WritingFile } from '../notes/writing-file';
 import { installWriting } from '../notes/writing-editor';
 import { NoteActions } from '../notes/actions';
 import { refreshReviews, registerReview } from '../notes/review-view';
@@ -809,7 +810,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     );
       this.addSettingTab(this.activeSettingsTab);
       const warn = () => { new Notice(t('writing.failure')); };
-      const store = await WritingStore.open(adapter, todayDateOnly(), warn).catch(() => { warn(); return undefined; });
+      const store = await WritingStore.open(new WritingFile(this.environmentRoot), todayDateOnly(), warn).catch(() => { warn(); return undefined; });
       if (this.stopping) { await store?.close(); return; }
       if (store) {
         this.writingStore = store;
