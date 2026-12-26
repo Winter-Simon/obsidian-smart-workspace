@@ -1473,7 +1473,10 @@
 .sws-p3-product-layout:is([data-route="today"],[data-route="inbox"],[data-route="project"]:where([data-project-scope])) {
   --sws-capture-heading-gap:11px;
 }
-.sws-p3-product-layout:is([data-route="today"],[data-route="inbox"],[data-route="project"]:where([data-project-scope])) > .sws-r1-today-layout > .sws-r1-today-main { padding-top:8px; padding-inline:24px; }
+.sws-p3-product-layout:is([data-route="today"],[data-route="inbox"],[data-route="project"]:where([data-project-scope])) > .sws-r1-today-layout > .sws-r1-today-main {
+  /* Give up the outer gutters before shrinking a 356px card. */
+  padding-top:8px; padding-inline:clamp(8px, (100% - 356px) / 2, 24px);
+}
 .sws-p3-product-layout:is([data-route="today"],[data-route="inbox"],[data-route="project"]:where([data-project-scope])) .sws-r1-today-quick-add { min-height:44px; padding-block:3px; }
 .sws-p3-product-layout:is([data-route="today"],[data-route="inbox"]) .sws-r1-today-header { margin-block-end:var(--sws-capture-heading-gap); }
 /* The project caption lives in the shell masthead, not in the task lane. */
@@ -2430,6 +2433,33 @@ dialog.sws-p3-reminder-dialog {
 .sws-r1-card-subcount-value{display:flex;align-items:center;justify-content:center;gap:0;min-width:0;margin:0;width:calc(var(--sws-progress-rest,16px) + 24px)}
 .sws-r1-card-subcount-current,.sws-r1-card-subcount-target{overflow:hidden;text-overflow:ellipsis}
 .sws-r1-card-subcount-current,.sws-r1-card-subcount-slash,.sws-r1-card-subcount-target{text-align:center}
+/* In a compact list, titles and progress editors no longer compete for one row.
+   The project link shares the lower row with progress, below the focus action. */
+@container sws-p3-task-list (max-width:355px) {
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-list .sws-r1-task-row.sws-r1-today-card {
+    padding-inline-start:5px;
+  }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-list .sws-r1-today-card > button.sws-completion-control {
+    margin-inline:0;
+  }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-list .sws-r1-today-card.has-card-progress {
+    --sws-card-project-row:auto;
+  }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-card.has-card-progress > :is(button.sws-r1-card-body,input.sws-p3-inline-name) {
+    grid-area:1 / 3 / 2 / 5; translate:none;
+  }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-card.has-card-progress > .sws-r1-card-actions { grid-row:1; }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-card.has-card-progress > .sws-p3-card-project-link { translate:none; }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-card.has-card-progress > :is(.sws-r1-card-subcount,.sws-p3-inline-quantity) {
+    grid-area:2 / 4 / 3 / 6;
+  }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-list .sws-r1-today-card > :is(.sws-p3-inline-quantity.is-editable,button.sws-r1-card-subcount:not(:disabled))::after {
+    inset:0;
+  }
+  .sws-p3-product-layout:not(.sws-p3-calendar-mode) .sws-r1-today-card > .sws-p3-inline-quantity .sws-progress-value-field:focus-within {
+    width:clamp(var(--sws-progress-rest),var(--sws-progress-edit-width,84px),6ch);
+  }
+}
 .sws-p3-inline-quantity-goal{min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
 .sws-p3-inline-quantity-unit{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-start:2px;color:var(--text-muted);text-align:left}
 @media(prefers-reduced-motion:reduce){

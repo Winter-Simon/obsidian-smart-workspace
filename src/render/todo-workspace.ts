@@ -21,6 +21,7 @@ import { projectTodoDateLabel, projectTodoRows, type ProjectTodoRow } from './pr
 import { mountTodoRecurrenceInspector } from './todo-recurrence-inspector';
 import { createTodayInspectorChildRow, bindTodayInspectorChildRowBehavior, createTodayInspectorSection as section, fillInspectorHeading } from './today-inspector-elements';
 import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from './today-workbench-elements';
+import { maxInspectorWidth, minInspectorWidth, todoInspectorLayout } from './todo-inspector-layout';
 import { parseDateOnly } from '../utils/date';
 import type { ConfirmedTodoFocusState, FocusWorkspacePort } from '../focus/workspace-bridge';
 import type { FocusSession } from '../focus/types';
@@ -128,13 +129,6 @@ function newTodoId(win: Window): string {
   const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-const minInspectorWidth = 300;
-const maxInspectorWidth = 530;
-const inspectorRailWidth = 24;
-// Keep the list above its 355 px compact-card breakpoint after 48 px of padding.
-const minTodoListWidth = 404;
-const minSplitWidth = minTodoListWidth + inspectorRailWidth + minInspectorWidth;
-const calendarInspectorBreakpoint = 820;
 let nextSidebarId = 0;
 /** P3 isolated product surface. Reuses the accepted compact UI vocabulary and
  * live-drag implementation; all entity writes go through the injected runtime. */
@@ -445,7 +439,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   toggleSidebar.setAttribute('aria-controls', aside.id);
   let updateInspector: ((todo: Todo) => void) | null = null;
   let preferredInspectorWidth = 400;
-  let surfaceWidth = 0;
+  let inspectorLimit = maxInspectorWidth;
   const preference = `sws-isolated-todo-width:${options.preferenceKey}`;
   const disclosureKey = (name: string) => `sws-isolated-todo-${name}:${options.preferenceKey}`;
   const readDisclosure = (name: string) => {
@@ -464,22 +458,20 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const saved = Number(win.localStorage.getItem(preference));
     if (saved >= minInspectorWidth && saved <= maxInspectorWidth) preferredInspectorWidth = Math.round(saved);
   } catch { /* optional presentation preference */ }
-  const availableInspectorWidth = () => !calendarMode && surfaceWidth >= minSplitWidth
-    ? Math.min(maxInspectorWidth, Math.floor(surfaceWidth - minTodoListWidth - inspectorRailWidth))
-    : maxInspectorWidth;
-  const currentInspectorWidth = () => Math.min(preferredInspectorWidth, availableInspectorWidth());
+  splitter.setAttribute('aria-valuemin', String(minInspectorWidth));
+  const currentInspectorWidth = () => Math.min(preferredInspectorWidth, inspectorLimit);
   const applyInspectorWidth = () => {
     const width = currentInspectorWidth();
     layout.style.setProperty('--sws-p3-inspector-width', `${width}px`);
     layout.style.setProperty('--sws-r1-today-inspector-width', `${width}px`);
-    splitter.setAttribute('aria-valuemax', String(availableInspectorWidth()));
+    splitter.setAttribute('aria-valuemax', String(inspectorLimit));
     splitter.setAttribute('aria-valuenow', String(width));
   };
   const saveInspectorWidth = () => {
     try { win.localStorage.setItem(preference, String(preferredInspectorWidth)); } catch { /* optional presentation preference */ }
   };
   const resizeInspector = (next: number) => {
-    const width = Math.max(minInspectorWidth, Math.min(availableInspectorWidth(), Math.round(next)));
+    const width = Math.max(minInspectorWidth, Math.min(inspectorLimit, Math.round(next)));
     if (width === currentInspectorWidth()) return false;
     preferredInspectorWidth = width;
     applyInspectorWidth();
@@ -491,8 +483,19 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     event.preventDefault();
     if (resizeInspector(currentInspectorWidth() + (event.key === 'ArrowLeft' ? 20 : -20))) saveInspectorWidth();
   });
-  splitter.addEventListener('pointerdown', event => { if (event.button !== 0) return; event.preventDefault(); splitter.setPointerCapture(event.pointerId); splitter.classList.add('is-dragging'); });
-  splitter.addEventListener('pointermove', event => { if (splitter.hasPointerCapture(event.pointerId)) resizeInspector(layout.getBoundingClientRect().right - event.clientX); });
+  // Start at the displayed width, wherever the pointer landed on the 24px rail.
+  let dragStartX = 0, dragStartWidth = 0;
+  splitter.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    dragStartX = event.clientX;
+    dragStartWidth = currentInspectorWidth();
+    splitter.setPointerCapture(event.pointerId);
+    splitter.classList.add('is-dragging');
+  });
+  splitter.addEventListener('pointermove', event => {
+    if (splitter.hasPointerCapture(event.pointerId)) resizeInspector(dragStartWidth + dragStartX - event.clientX);
+  });
   splitter.addEventListener('lostpointercapture', () => splitter.classList.remove('is-dragging'));
   splitter.addEventListener('pointerup', event => { if (splitter.hasPointerCapture(event.pointerId)) { splitter.releasePointerCapture(event.pointerId); saveInspectorWidth(); } });
   function updateNarrowDetail() {
@@ -506,15 +509,15 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     if (detailSurface) main.setAttribute('aria-hidden', 'true'); else main.removeAttribute('aria-hidden');
     toggleSidebar.setAttribute('aria-label', detailOpen ? t('tasks.backToList') : t('tasks.collapseSidebar'));
     toggleSidebar.title = detailOpen ? t('tasks.backToList') : t('tasks.collapseSidebar');
-    splitter.inert = detailSurface;
+    splitter.inert = detailSurface || inspectorLimit === minInspectorWidth;
   }
   const updateResponsiveLayout = () => {
     const width = root.getBoundingClientRect().width;
     if (width === 0) return;
-    surfaceWidth = width;
+    const { narrow, maxWidth } = todoInspectorLayout(width, calendarMode);
+    inspectorLimit = maxWidth;
     applyInspectorWidth();
     const wasNarrow = root.classList.contains('is-narrow');
-    const narrow = width < (calendarMode ? calendarInspectorBreakpoint : minSplitWidth);
     root.classList.toggle('is-narrow', narrow);
     updateNarrowDetail();
     if (narrow && !wasNarrow && sidebarOpen && ui.selectedId !== null)
@@ -1374,6 +1377,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const targetChars = measure ? digits(measure.target) + 1 + Array.from(measure.unit).reduce((n,ch)=>n+(ch.charCodeAt(0)>255?2:1),0) : digits(current.children.length);
       row.classList.toggle('has-project-link', !!current.projectId && !projectScoped);
       row.classList.toggle('has-child-count', current.children.length > 0);
+      row.classList.toggle('has-card-progress', !!measure || current.children.length > 0);
       row.dataset.progressCurrent = String(currentChars); row.dataset.progressTarget = String(targetChars);
       row.dataset.progressTargetDigits = String(measure ? digits(measure.target) : digits(current.children.length));
       updateQuantityIcon();
