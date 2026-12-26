@@ -4,6 +4,7 @@ import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { fillInspectorHeading } from './today-inspector-elements';
 import { MAIL_PROVIDER_PRESETS } from '../actions/email-reminder';
+import { bindReminderDraft, reminderFormAccess } from './reminder-settings-draft';
 import { mountReminderScheduleFields } from './reminder-schedule-fields';
 import { openReminderEditorDialog } from './reminder-editor-dialog';
 import { mountReminderRecipientPicker } from './reminder-recipient-picker';
@@ -291,7 +292,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const deliveryGroup = group(t('reminder.deliverySettings'), [defaultRecipientInput.parentElement!, selfSenderName.parentElement!, otherSenderName.parentElement!]);
   const saveDelivery = create(deliveryGroup, 'button', '', t('reminder.saveDelivery'));
   saveDelivery.type = 'button';
-  saveDelivery.onclick = () => saveSmtp.click();
+  const deliveryError = create(deliveryGroup, 'p', 'sws-p3-reminder-error');
+  deliveryError.setAttribute('role', 'alert');
   const settingsGroups = [channelGroup, connectionGroup, deliveryGroup, contactsFold, templatesFold];
   const stopDisclosureMotion: (() => void)[] = [];
   if (settingsOnly) {
@@ -339,10 +341,10 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   }
   let disposed = false;
   let savingPreferences = false;
-  const perform = async (fn: () => Promise<unknown>) => {
-    error.textContent = '';
+  const perform = async (fn: () => Promise<unknown>, feedback = error) => {
+    feedback.textContent = '';
     try { await fn(); if (!disposed) refresh(); }
-    catch (e) { if (!disposed) { error.textContent = e instanceof Error ? e.message : t('reminder.error'); refresh(); } }
+    catch (e) { if (!disposed) { feedback.textContent = e instanceof Error ? e.message : t('reminder.error'); refresh(); } }
   };
   const dialog = host.closest('dialog');
   const cancelSchedule = host.querySelector<HTMLButtonElement>('.sws-p3-reminder-cancel');
@@ -406,8 +408,12 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   systemEnabled.addEventListener('change', () => {
     systemEnabledDraft = systemEnabled.checked; systemEnabledChanged = true; taskPreferenceRevision++; updateSaveAction(); refresh();
   });
+  const validatedRecipient = (value: string) => {
+    try { return recipientEmail(value); }
+    catch { throw Error(t('reminder.invalidTo')); }
+  };
   saveContact.addEventListener('click', () => { void perform(async () => {
-    const address = recipientEmail(contactEmail.value);
+    const address = validatedRecipient(contactEmail.value);
     const name = contactName.value.trim();
     if (!name) throw Error(t('reminder.missingContact'));
     const state = service.snapshot();
@@ -476,21 +482,16 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     }))).join('\n\n────────\n\n');
   }); });
   for (const input of [date, time]) input.addEventListener('change', () => { preview.textContent = ''; });
-  let smtpDirty = false;
-  let namesDirty = false;
   let connectionTesting = false;
-  let configurationSaving = false;
-  let smtpRevision = 0;
-  const markSmtpDirty = () => {
-    smtpDirty = true; smtpRevision++; deliveryStatus = '';
-    refresh();
-  };
-  for (const input of [sender, defaultRecipientInput, hostInput, port, username, provider, security, credential]) {
-    input.addEventListener('input', markSmtpDirty);
-    input.addEventListener('change', markSmtpDirty);
-  }
-  for (const input of [selfSenderName, otherSenderName]) input.addEventListener('input', () => {
-    namesDirty = true; smtpRevision++; saveSmtp.disabled = configurationSaving;
+  const smtpDraft = bindReminderDraft(saveSmtp, [sender, hostInput, port, username, provider, security, credential], () => {
+    deliveryStatus = '';
+    testConnection.disabled = true;
+    note.textContent = t('reminder.dirtyConfig');
+    connectionMeta.dataset.state = 'dirty';
+  });
+  const deliveryDraft = bindReminderDraft(saveDelivery, [defaultRecipientInput, selfSenderName, otherSenderName], () => {
+    deliveryError.textContent = '';
+    testConnection.disabled = true;
   });
   provider.addEventListener('change', () => {
     const key = provider.value as ReminderSettings['smtp']['provider'];
@@ -505,7 +506,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     refresh();
   });
   testConnection.addEventListener('click', () => {
-    if (smtpDirty || connectionTesting) return;
+    if (smtpDraft.dirty || deliveryDraft.dirty || connectionTesting) return;
     connectionTesting = true;
     testConnection.disabled = true;
     deliveryStatus = '';
@@ -518,39 +519,36 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     });
   });
   saveSmtp.addEventListener('click', () => {
-    if (configurationSaving) return;
-    configurationSaving = true;
-    refresh();
-    void perform(async () => {
-      try {
-        const revision = smtpRevision;
-        const providerKey = provider.value as ReminderSettings['smtp']['provider'];
-        if (smtpDirty && !providerKey) throw Error(t('reminder.providerRequired'));
-        const recipient = defaultRecipientInput.value.trim() ? recipientEmail(defaultRecipientInput.value) : '';
-        const old = service.snapshot().settings;
-        const savedRecipient = old.personalRecipient || old.defaultRecipients[0] || '';
-        const authorization = credential.value;
-        const patch: Partial<ReminderSettings> = {
-          selfSenderName: selfSenderName.value.trim() || DEFAULT_SELF_SENDER_NAME,
-          otherSenderName: otherSenderName.value.trim() || DEFAULT_OTHER_SENDER_NAME,
-        };
-        if (smtpDirty) {
-          patch.smtp = { provider: providerKey, from: sender.value.trim(), host: hostInput.value.trim(),
-            port: Number(port.value), security: security.value as ReminderSettings['smtp']['security'], username: username.value.trim() };
-          if (recipient !== savedRecipient) {
-            patch.personalRecipient = recipient || undefined;
-            patch.defaultRecipients = recipient ? [recipient] : [];
-          }
-        }
-        await service.updateSettings(patch);
-        if (authorization.trim()) {
-          await owner.saveCredential(authorization);
-          if (credential.value === authorization) credential.value = '';
-        }
-        if (smtpRevision === revision) { smtpDirty = false; namesDirty = false; }
-        deliveryStatus = service.connectionStatus().message;
-      } finally { configurationSaving = false; }
-    });
+    void perform(() => smtpDraft.save(async () => {
+      refresh();
+      const providerKey = provider.value as ReminderSettings['smtp']['provider'];
+      if (!providerKey) throw Error(t('reminder.providerRequired'));
+      const authorization = credential.value;
+      await service.updateSettings({ smtp: { provider: providerKey, from: sender.value.trim(), host: hostInput.value.trim(),
+        port: Number(port.value), security: security.value as ReminderSettings['smtp']['security'], username: username.value.trim() } });
+      if (authorization.trim()) {
+        await owner.saveCredential(authorization);
+        if (credential.value === authorization) credential.value = '';
+      }
+      deliveryStatus = service.connectionStatus().message;
+    }));
+  });
+  saveDelivery.addEventListener('click', () => {
+    void perform(() => deliveryDraft.save(async () => {
+      const recipient = defaultRecipientInput.value.trim() ? validatedRecipient(defaultRecipientInput.value) : '';
+      const old = service.settingsSnapshot();
+      const savedRecipient = old.personalRecipient || old.defaultRecipients[0] || '';
+      const patch: Partial<ReminderSettings> = {
+        selfSenderName: selfSenderName.value.trim() || DEFAULT_SELF_SENDER_NAME,
+        otherSenderName: otherSenderName.value.trim() || DEFAULT_OTHER_SENDER_NAME,
+      };
+      if (recipient !== savedRecipient) {
+        patch.personalRecipient = recipient || undefined;
+        patch.defaultRecipients = recipient ? [recipient] : [];
+      }
+      await service.updateSettings(patch);
+      deliveryStatus = service.connectionStatus().message;
+    }), deliveryError);
   });
   const refresh = () => {
     if (disposed) return;
@@ -567,20 +565,20 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const hasSchedule = Boolean(reminderDraftFromValue(current?.reminderAt ?? ''));
     const connection = service.connectionStatus();
     note.textContent = savingPreferences ? t('reminder.preferencesSaving')
-      : settingsOnly ? configurationSaving ? t('reminder.savingConfig')
-        : smtpDirty ? t('reminder.dirtyConfig') : deliveryStatus || connection.message : pending
+      : settingsOnly ? smtpDraft.saving ? t('reminder.savingConfig')
+        : smtpDraft.dirty ? t('reminder.dirtyConfig') : deliveryStatus || connection.message : pending
       ? t(pending === 'enabled' ? 'reminder.confirmChannels' : 'reminder.confirmDeliveryRecipient')
       : '';
     note.hidden = settingsOnly ? false : !note.textContent;
     clearDate.hidden = !hasSchedule && !pending && previous?.operation !== 'clear';
-    const canTest = connection.state === 'needs-test' || connection.state === 'connected';
-    testConnection.disabled = smtpDirty || configurationSaving || connectionTesting || !canTest;
-    saveSmtp.disabled = configurationSaving || (!smtpDirty && !namesDirty);
+    const access = reminderFormAccess(data.settings.enabled, connection.state, {
+      smtpDirty: smtpDraft.dirty, deliveryDirty: deliveryDraft.dirty, testing: connectionTesting,
+    });
+    testConnection.disabled = !access.test;
     if (settingsOnly) {
       connectionGroup.dataset.unavailable = String(!data.settings.enabled);
-      for (const section of [deliveryGroup, contactsFold, templatesFold])
-        section.dataset.unavailable = String(!data.settings.enabled || connection.state !== 'connected');
-      saveDelivery.disabled = saveSmtp.disabled;
+      deliveryGroup.dataset.unavailable = String(!access.sender);
+      for (const section of [contactsFold, templatesFold]) section.dataset.unavailable = String(!access.extras);
     }
     globalEnabled.checked = data.settings.enabled;
     systemGlobalEnabled.checked = data.settings.systemNotificationsEnabled;
@@ -614,9 +612,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     }
     contacts.setChoices(choices, pending === true && !recipientChanged ? null : chosenRecipient ?? '');
     const c = data.settings.smtp;
-    if (settingsOnly && !smtpDirty) {
+    if (settingsOnly && !smtpDraft.dirty) {
       sender.value = c.from;
-      defaultRecipientInput.value = data.settings.personalRecipient || data.settings.defaultRecipients[0] || '';
       hostInput.value = c.host;
       port.value = String(c.port);
       username.value = c.username;
@@ -624,13 +621,14 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
       security.value = c.security;
     }
     if (settingsOnly) {
-      if (!namesDirty) {
+      if (!deliveryDraft.dirty) {
+        defaultRecipientInput.value = data.settings.personalRecipient || data.settings.defaultRecipients[0] || '';
         const savedSelfSender = data.settings.selfSenderName ?? DEFAULT_SELF_SENDER_NAME;
         selfSenderName.value = savedSelfSender === DEFAULT_SELF_SENDER_NAME ? '' : savedSelfSender;
         selfSenderName.placeholder = localizeDefaultText('reminder.defaultSelfSender', DEFAULT_SELF_SENDER_NAME);
         otherSenderName.value = data.settings.otherSenderName ?? DEFAULT_OTHER_SENDER_NAME;
       }
-      if (!smtpDirty) provider.value = c.provider === 'custom' && !c.host ? '' : c.provider;
+      if (!smtpDraft.dirty) provider.value = c.provider === 'custom' && !c.host ? '' : c.provider;
       const selectedProvider = provider.value as ReminderSettings['smtp']['provider'] | '';
       const preset = selectedProvider && selectedProvider !== 'custom' ? MAIL_PROVIDER_PRESETS[selectedProvider] : null;
       providerHelp.textContent = preset
@@ -641,7 +639,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
       credential.placeholder = connection.state === 'needs-credential'
         ? t('reminder.enterCredential') : t('reminder.credentialHint');
       connectionMeta.textContent = t('reminder.summary', { sender: connection.sender || t('reminder.unset'), recipient: connection.recipient || t('reminder.useSender') });
-      connectionMeta.dataset.state = smtpDirty ? 'dirty' : connection.state;
+      connectionMeta.dataset.state = smtpDraft.dirty ? 'dirty' : connection.state;
     }
     history.replaceChildren();
     for (const record of allRecords) {
