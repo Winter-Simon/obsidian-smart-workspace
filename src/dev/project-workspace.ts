@@ -320,7 +320,7 @@ export function mountProjectWorkspace(
     projectContext = header;
     createIconButton(header, { icon: "arrow-left", label: t("focus.backToProjects"), className: "sws-project-v8-back", onClick: () => visit(null) });
     projectIdentity = header.createDiv("sws-project-v3-identity sws-project-masthead-identity");
-    const cover = projectIdentity.createDiv(`sws-project-dossier-cover is-${project.cover.tone ?? "slate"}`);
+    const cover = projectIdentity.createDiv(`sws-project-dossier-cover is-${project.cover.tone ?? "theme"}`);
     if (project.cover.kind === "image" && project.cover.path)
       cover.createEl("img", { attr: { src: app.vault.adapter.getResourcePath(project.cover.path), alt: "" } });
     else setIcon(cover, project.cover.icon || "folder-kanban");

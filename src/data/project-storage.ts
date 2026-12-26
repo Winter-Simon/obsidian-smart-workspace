@@ -11,6 +11,7 @@ import { formatDate } from "../utils/date";
 import { findHeadingSection, parseSemanticHeading } from "../utils/markdown";
 import { parseProjectLogs, projectLogTimeline } from "./dossier-logic";
 import { createProjectStableId } from "./project-identity";
+import { projectIconCover } from "./project-create";
 import { inheritSharedMachineOrigin, readSyncedMachineStore, sharedMachineJournalEnabled, writeSyncedMachineStore } from "./machine-sync-store";
 import {
   aggregateMetricRecords,
@@ -640,7 +641,7 @@ export const updateProjectPresentationSidecar = trackVaultOperation('project-sto
     sidecar.description = description.trim();
     sidecar.cover = cover.kind === "image" && cover.path
       ? { kind: "image", path: normalizePath(cover.path) }
-      : { kind: "preset", icon: cover.icon || "folder-kanban", tone: cover.tone || "slate" };
+      : projectIconCover(cover.icon, cover.tone);
   }, options);
 });
 
@@ -755,11 +756,11 @@ function featuredMetricIds(frontmatter: Record<string, unknown>, metrics: Numeri
 }
 
 export function defaultProjectCover(type: string): ProjectCover {
-  if (/健康|运动|健身/.test(type)) return { kind: "preset", icon: "activity", tone: "mint" };
-  if (/学习|读书|研究/.test(type)) return { kind: "preset", icon: "book-open", tone: "sky" };
-  if (/创作|写作/.test(type)) return { kind: "preset", icon: "pen-tool", tone: "violet" };
-  if (/工作|事业/.test(type)) return { kind: "preset", icon: "briefcase-business", tone: "amber" };
-  return { kind: "preset", icon: "folder-kanban", tone: "slate" };
+  if (/健康|运动|健身/.test(type)) return projectIconCover("activity");
+  if (/学习|读书|研究/.test(type)) return projectIconCover("book-open");
+  if (/创作|写作/.test(type)) return projectIconCover("pen-tool");
+  if (/工作|事业/.test(type)) return projectIconCover("briefcase-business");
+  return projectIconCover();
 }
 
 function substantiveEvents(logs: ReturnType<typeof parseProjectLogs>, frontmatter: Record<string, unknown>, migrationDate: string, projectId: string): ProjectMachineEvent[] {

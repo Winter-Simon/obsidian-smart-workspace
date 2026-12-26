@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runtime } from './support/runtime.mjs';
 
 class TFile {}
-const sw=await runtime(['data/project-create','dev/standalone-project-create','data/project-context-files',
+const sw=await runtime(['data/project-create','data/project-storage','dev/standalone-project-create','data/project-context-files',
   'data/daily-todo-fence','data/status','data/project-context-store','i18n/language'],
   {stringifyYaml: JSON.stringify, parseYaml: JSON.parse, normalizePath: path => path, TFile, Plugin: class {}, Modal: class {}, Component: class {}});
 const draft={name:'厨房改造',folder:'',type:'未分类',nature:'普通项目',startDate:'',dueDate:'',description:'',
@@ -24,6 +24,17 @@ test('A name-only project keeps a stable id, a readable type and one initial sta
   assert.equal(sw.normalizeProjectStatus('进行中',true),'已完成');
   assert.equal(sw.normalizeProjectStatus('已完成',false),'已完成');
   assert.equal(sw.normalizeProjectStatus('进行中',undefined),'进行中');
+});
+
+test('Uncolored project icons follow the workspace without pinning a tone in Markdown',()=>{
+  const auto={...draft,coverTone:undefined};
+  assert.equal(keys(sw.projectCreateMarkdown(auto,'project-p')).项目封面,undefined);
+  for (const [type,icon] of [['未分类','folder-kanban'],['研究','book-open'],['工作','briefcase-business'],
+    ['健身','activity'],['写作','pen-tool']]) assert.deepEqual(sw.defaultProjectCover(type),{kind:'preset',icon});
+  const chosen={...auto,coverIcon:'lucide-flag',coverChosen:true};
+  assert.deepEqual(keys(sw.projectCreateMarkdown(chosen,'project-p')).项目封面,{kind:'preset',icon:'lucide-flag'});
+  for(const tone of ['slate','green','amber']) assert.deepEqual(
+    keys(sw.projectCreateMarkdown({...chosen,coverTone:tone},'project-p')).项目封面,{kind:'preset',icon:'lucide-flag',tone});
 });
 
 test('Only an explicit additional note uses the current language, avoids collisions and stays in the previewed directory',()=>{

@@ -593,23 +593,9 @@
 }
 .smart-homepage-root .sws-project-first button.sws-project-first-action {
   display:inline-flex; align-items:center; justify-content:center; gap:7px; cursor:pointer;
-  max-width:100%; min-height:40px; height:auto; padding:9px 19px 9px 16px;
-  border:0; border-radius:9px; background:var(--sws-project-action, var(--interactive-accent)); color:var(--text-on-accent);
-  box-shadow:0 1px 2px var(--background-modifier-box-shadow);
-  font-size:var(--font-ui-medium, 14px); font-weight:550; line-height:1.4; white-space:normal;
-}
-.theme-dark .smart-homepage-root .sws-project-first button.sws-project-first-action {
-  --sws-project-action:color-mix(in srgb, var(--interactive-accent) 64%, var(--background-primary));
-  color:#fff;
-}
-.smart-homepage-root .sws-project-first button.sws-project-first-action:hover {
-  background:color-mix(in srgb, var(--sws-project-action, var(--interactive-accent)) 90%, #fff);
-}
-.smart-homepage-root .sws-project-first button.sws-project-first-action:active {
-  background:color-mix(in srgb, var(--sws-project-action, var(--interactive-accent)) 87%, #000);
-}
-.smart-homepage-root .sws-project-first button.sws-project-first-action:focus-visible {
-  outline:2px solid var(--interactive-accent); outline-offset:3px;
+  max-width:100%; min-height:40px; height:auto; padding:8px 18px 8px 15px;
+  border-radius:9px;
+  font-size:var(--font-ui-medium, 14px); font-weight:500; line-height:1.4; white-space:normal;
 }
 .smart-homepage-root .sws-project-first-action svg { display:block; width:17px; height:17px; stroke-width:2; }
 .smart-homepage-root .sws-project-first-location {
@@ -624,8 +610,16 @@
   grid-template-rows:auto;
 }
 
-.sws-project-create-modal textarea[data-sw063="description"] {
-  width:100%; min-width:0; min-height:60px; resize:vertical; padding:8px 10px;
+.sws-project-create-modal textarea[data-sw063="description"],
+.sws-project-edit-modal textarea.sws-project-description-input {
+  box-sizing:border-box; width:100%; min-width:0; field-sizing:content; height:auto;
+  min-height:calc(1lh + 18px); max-height:min(30dvh, 12lh + 18px); overflow-y:auto; resize:none;
+  padding:8px 10px; line-height:1.5; border-radius:7px; border:1px solid var(--background-modifier-border);
+  background:var(--background-primary); box-shadow:none;
+}
+.sws-project-create-modal textarea[data-sw063="description"]:focus,
+.sws-project-edit-modal textarea.sws-project-description-input:focus {
+  border-color:var(--interactive-accent); box-shadow:none;
 }
 .sws-additional-note, .sws-additional-note label { display:grid; gap:10px; }
 .sws-additional-note input { width:100%; min-width:0; }

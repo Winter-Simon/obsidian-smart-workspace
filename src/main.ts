@@ -84,7 +84,7 @@ import type { ProjectItem } from "./data/projects";
 import type { ProjectOverallWeights } from "./data/project-progress";
 import { createProjectFile, createProjectStableId, ensureProjectStableId, loadProjects, updateProjectProperties } from "./data/projects";
 import { duplicateProjectIdentityGroups, normalizeProjectSourcePath, repairDuplicateProjectIdentities } from "./data/project-identity";
-import { buildProjectUpdateFrontmatter } from "./data/project-create";
+import { buildProjectUpdateFrontmatter, projectIconCover } from "./data/project-create";
 import type { ProjectCreateOptions, ProjectCreateValue } from "./data/projects";
 import { normalizeTimerImage } from "./focus/timer-icon";
 import { isNotificationImagePath, resolveNotificationImagePath } from "./data/notification-image";
@@ -4139,7 +4139,7 @@ export default class SmartHomepagePlugin extends Plugin {
       if (targetPath !== project.sidecar.bodyPath) await updateProjectStoragePaths(this.app, project.stableId, targetPath);
       await updateProjectPresentation(this.app, project, value.description, value.coverKind === "image"
         ? { kind: "image", path: value.coverPath }
-        : { kind: "preset", icon: value.coverIcon, tone: value.coverTone });
+        : projectIconCover(value.coverIcon, value.coverTone));
       if (deadlineEvent) await upsertProjectMachineEvent(this.app, project.stableId, deadlineEvent);
       this.recordInteractionTrace({ event: "project-edit", surface: "workspace:projects", category: "management", action: deadlineEvent ? "edit-with-deadline" : "edit", target: "project", result: "success" });
       await this.refreshHomepage();
@@ -4155,7 +4155,7 @@ export default class SmartHomepagePlugin extends Plugin {
       description: project.description,
       coverKind: project.cover.kind,
       coverIcon: project.cover.icon ?? "folder-kanban",
-      coverTone: project.cover.tone ?? "slate",
+      coverTone: project.cover.tone,
       coverPath: project.cover.path ?? ""
     }, () => {
       const projects = this.lastProjectWorkspaceData?.projects ?? this.lastDispatchData?.projects ?? [];

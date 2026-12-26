@@ -9,7 +9,7 @@ import { markdownCacheFor } from './markdown-cache';
 import { dateOnlyOrdinal, formatDate } from '../utils/date';
 import { projectDeadlineChangedEvent } from './project-structural-history';
 import { sharedMachineJournalEnabled } from './machine-sync-store';
-import { buildProjectUpdateFrontmatter, type ProjectCreateDraft } from './project-create';
+import { buildProjectUpdateFrontmatter, projectIconCover, type ProjectCreateDraft } from './project-create';
 import { serializeOwnerWrite } from '../utils/serialized-write';
 import * as storage from './project-storage';
 
@@ -234,7 +234,7 @@ export async function editProjectDetails(app: App, project: ProjectItem, draft: 
   if (!target || !target.toLowerCase().endsWith('.md') || target.split('/').some(part => !part || part === '..' || part === '.') || target.startsWith('/') || target.includes(':')) throw new Error('Invalid Project destination');
   if (target !== source && !project.hasPersistentId) throw new Error('Project rename requires a stable identity and historical reference review');
   const cover: storage.ProjectCover = draft.coverKind === 'image' ? { kind: 'image', path: draft.coverPath }
-    : { kind: 'preset', icon: draft.coverIcon, tone: draft.coverTone };
+    : projectIconCover(draft.coverIcon, draft.coverTone);
   const event = projectDeadlineChangedEvent(project.stableId, date, project.dueDate ? formatDate(project.dueDate) : '', draft.dueDate);
   if (!Number.isFinite(dateOnlyOrdinal(date))) throw new Error('Invalid Project edit date');
   await serializeOwnerWrite(app.vault.adapter, `project-edit:${project.stableId}`, async () => {

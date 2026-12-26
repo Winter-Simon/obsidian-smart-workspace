@@ -1182,25 +1182,41 @@
 
 }
 
-.smart-workspace-primary-action,
-.smart-homepage-root button.mod-cta,
-.smart-workspace-modal button.mod-cta {
-  border: 1px solid color-mix(in srgb, var(--text-normal) 28%, var(--background-modifier-border));
-  border-radius: 5px;
-  background: var(--background-primary);
-  box-shadow: inset 2px 0 color-mix(in srgb, var(--color-red) 72%, transparent);
-  color: var(--text-normal);
-  font-weight: 600;
+.smart-workspace-modal, .sws-modal-surface {
+  --sws-action-accent: var(--sws-modal-accent, var(--sws-default-blue, #140bc0));
 }
 
-.smart-workspace-primary-action:hover,
+:is(.sws-project-create-modal, .sws-project-edit-modal, .sws-project-cover-editor-modal) {
+  --interactive-accent: var(--sws-action-accent);
+  --text-accent: var(--interactive-accent);
+}
+
+.smart-workspace-primary-action,
+:is(.smart-homepage-root, .smart-workspace-modal) button.mod-cta {
+  --sws-action-color: var(--sws-action-accent, var(--interactive-accent));
+  border: 1px solid color-mix(in srgb, var(--sws-action-color) 16%, var(--background-primary));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--sws-action-color) 6%, var(--background-primary));
+  box-shadow: none;
+  color: color-mix(in srgb, var(--sws-action-color) 32%, var(--text-normal));
+  font-weight: 500;
+}
+
+.smart-workspace-primary-action:hover:where(:not(:disabled)),
+:is(.smart-homepage-root, .smart-workspace-modal) button.mod-cta:hover:where(:not(:disabled)) {
+  border-color: color-mix(in srgb, var(--sws-action-color) 26%, var(--background-primary));
+  background: color-mix(in srgb, var(--sws-action-color) 10%, var(--background-primary));
+}
+
+.smart-workspace-primary-action:active:where(:not(:disabled)),
+:is(.smart-homepage-root, .smart-workspace-modal) button.mod-cta:active:where(:not(:disabled)) {
+  background: color-mix(in srgb, var(--sws-action-color) 14%, var(--background-primary));
+}
+
 .smart-workspace-primary-action:focus-visible,
-.smart-homepage-root button.mod-cta:hover,
-.smart-homepage-root button.mod-cta:focus-visible,
-.smart-workspace-modal button.mod-cta:hover,
-.smart-workspace-modal button.mod-cta:focus-visible {
-  border-color: color-mix(in srgb, var(--text-normal) 45%, var(--background-modifier-border));
-  background: var(--background-modifier-hover);
+:is(.smart-homepage-root, .smart-workspace-modal) button.mod-cta:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .smart-workspace-content {
@@ -11187,32 +11203,65 @@ details[open] > summary .smart-homepage-toggle-mark::before {
 .sws-project-cover-editor-modal { width: min(44rem, calc(100vw - 2rem)); max-width: min(44rem, calc(100vw - 2rem)); }
 .sws-project-cover-editor-modal .modal-content { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; min-width: 0; max-height: min(88vh, 56rem); overflow-x: hidden; overflow-y: auto; }
 .sws-project-cover-source-tabs { display: flex; gap: .4rem; margin-block-end: .75rem; }
-.sws-project-cover-source-tabs button.is-active { color: var(--text-on-accent); background: var(--interactive-accent); }
+.sws-project-cover-editor-modal :is(.sws-project-cover-source-tabs, .sws-project-icon-categories, .sws-project-icon-grid, .sws-project-cover-tone-grid) button {
+  background: transparent; box-shadow: none;
+}
+.sws-project-cover-editor-modal :is(.sws-project-cover-source-tabs, .sws-project-icon-categories, .sws-project-icon-grid, .sws-project-cover-tone-grid) button:hover {
+  background: var(--background-modifier-hover);
+}
+.sws-project-cover-editor-modal :is(.sws-project-cover-source-tabs, .sws-project-icon-categories) button.is-active {
+  color: color-mix(in srgb, var(--interactive-accent) 32%, var(--text-normal));
+  background: color-mix(in srgb, var(--interactive-accent) 9%, var(--background-primary));
+}
 .sws-project-cover-panel { flex: 0 0 auto; min-width: 0; min-height: 0; overflow: visible; }
 .sws-project-icon-search { box-sizing: border-box; width: 100%; min-width: 0; margin-block-end: .55rem; }
 .sws-project-icon-categories { display: flex; flex-wrap: wrap; gap: .35rem; margin-block-end: .55rem; }
 .sws-project-icon-categories button { min-height: 1.9rem; padding: .22rem .58rem; border-radius: 999px; font-size: .78em; }
-.sws-project-icon-categories button.is-active { border-color: var(--interactive-accent); background: var(--interactive-accent); color: var(--text-on-accent); }
 .sws-project-icon-result-count { margin-block-end: .4rem; color: var(--text-muted); font-size: .78em; }
 .sws-project-icon-browser,
 .sws-project-image-browser { min-width: 0; max-height: none; overflow: visible; scrollbar-gutter: auto; }
 .sws-project-icon-grid { box-sizing: border-box; width: 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(2.75rem, 100%), 1fr)); gap: .35rem; overflow-x: hidden; }
 .sws-project-icon-grid button { box-sizing: border-box; display: grid; place-items: center; width: 100%; min-width: 0; aspect-ratio: 1; padding: .45rem; }
-.sws-project-icon-grid button.is-active { outline: 2px solid var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary)); }
+.sws-project-cover-editor-modal :is(.sws-project-icon-grid, .sws-project-cover-tone-grid, .sws-project-image-grid) button.is-active {
+  outline: 2px solid var(--interactive-accent); outline-offset: -2px;
+  background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-primary));
+  color: color-mix(in srgb, var(--interactive-accent) 32%, var(--text-normal));
+}
+.sws-project-cover-editor-modal :is(.sws-project-icon-grid, .sws-project-cover-tone-grid, .sws-project-image-grid) button:focus-visible {
+  outline: 2px solid currentColor; outline-offset: -3px;
+}
 .sws-project-icon-more { width: 100%; margin-block-start: .5rem; }
 .sws-project-cover-tone-section { margin-block-start: .9rem; }
-.sws-project-cover-tone-section h3 { margin: 0 0 .45rem; font-size: .95em; }
+.sws-project-tone-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
+.sws-project-tone-heading h3 { margin: 0; font-size: .95em; }
+.sws-project-tone-heading button.sws-project-follow-accent {
+  display: inline-flex; gap: .35rem; padding: 0 .45rem; height: 26px; font-size: var(--font-ui-smaller);
+  color: var(--text-muted); background: transparent; border: 0; box-shadow: none;
+}
+.sws-project-follow-accent svg { display: block; width: 14px; height: 14px; }
+.sws-project-tone-heading button[aria-pressed=true] { color: color-mix(in srgb, var(--interactive-accent) 32%, var(--text-normal)); }
+.sws-project-tone-heading button:hover { background: var(--background-modifier-hover); }
 .sws-project-cover-tone-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(6.5rem, 100%), 1fr)); gap: .35rem; min-width: 0; }
-.sws-project-cover-tone { display: flex; align-items: center; gap: .4rem; min-width: 0; padding: .4rem .5rem; text-align: start; }
-.sws-project-cover-tone.is-active { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.sws-project-cover-tone-grid .sws-project-cover-tone {
+  display: flex; align-items: center; justify-content: flex-start; gap: .4rem; min-width: 0; padding: .4rem .5rem;
+  height: auto; min-height: 32px; white-space: normal; overflow-wrap: anywhere; text-align: start;
+}
 .sws-project-cover-tone-swatch { flex: 0 0 1.1rem; width: 1.1rem; height: 1.1rem; border: 1px solid var(--background-modifier-border); border-radius: 50%; background: var(--sws-project-cover-tone, var(--background-modifier-border)); }
 .sws-project-image-grid { box-sizing: border-box; width: 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8rem, 100%), 1fr)); gap: .5rem; overflow-x: hidden; }
 .sws-project-image-grid button { box-sizing: border-box; display: grid; grid-template-rows: auto auto; align-content: start; gap: .3rem; width: 100%; height: auto; min-width: 0; min-height: 0; padding: .35rem; overflow: visible; white-space: normal; line-height: normal; }
 .sws-project-image-viewport { display: grid; place-items: center; width: 100%; min-width: 0; min-height: 6.5rem; aspect-ratio: 4 / 3; max-height: 12rem; overflow: hidden; border-radius: var(--radius-s); background: var(--background-secondary); }
 .sws-project-image-grid img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; border-radius: var(--radius-s); object-fit: contain; object-position: center; }
-.sws-project-image-grid button.is-active { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .sws-project-image-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78em; }
 .sws-project-cover-footer { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: .45rem; margin-block-start: .8rem; }
+.sws-project-cover-footer button { height: 32px; padding: 0 14px; }
+.sws-project-cover-footer button:not(.mod-cta) { color: var(--text-muted); background: transparent; }
+.sws-project-cover-footer button:not(.mod-cta):hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+
+.smart-homepage-root :is(.sws-project-cover, .sws-project-dossier-cover).is-theme {
+  --sws-project-cover-tone: var(--interactive-accent);
+  color: color-mix(in srgb, var(--interactive-accent) 50%, var(--text-normal));
+  background: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-primary));
+}
 
 .sws-project-cover.is-slate, .sws-project-dossier-cover.is-slate, .sws-achievement-badge-mark.is-slate, .sws-project-cover-tone.is-slate { --sws-project-cover-tone: #7d8792; }
 .sws-project-cover.is-violet, .sws-project-dossier-cover.is-violet, .sws-achievement-badge-mark.is-violet, .sws-project-cover-tone.is-violet { --sws-project-cover-tone: #8d6bd1; }
@@ -12636,7 +12685,7 @@ details[open] > summary .smart-homepage-toggle-mark::before {
 }
 
 /* Keep the left action column scrollable in short windows. */
-.workspace-ribbon:is(.mod-primary, .mod-left) > .side-dock-actions.sws-ribbon-actions {
+.workspace-ribbon:is(.mod-primary, .mod-left) > .side-dock-actions[data-smart-workspace-ribbon-actions] {
   min-height: 0;
   justify-content: flex-start;
   overflow-y: auto;
@@ -25388,7 +25437,8 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
 }
 .sws-project-create-modal .modal-content button.sws-project-create-icon {
   order:-1; display:grid; place-items:center; flex:none; width:36px; height:36px; padding:0; border-radius:9px;
-  color:var(--interactive-accent); background:color-mix(in srgb,var(--interactive-accent) 10%,transparent);
+  color:color-mix(in srgb,var(--sws-project-cover-tone,var(--interactive-accent)) 50%,var(--text-normal));
+  background:color-mix(in srgb,var(--sws-project-cover-tone,var(--interactive-accent)) 10%,var(--background-primary));
 }
 .sws-project-create-modal .sws-project-create-icon svg {width:20px;height:20px;}
 .sws-project-create-modal .sws-create-name-field {display:grid;gap:6px;min-width:0;}
@@ -25417,10 +25467,8 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
 }
 .sws-project-create-modal .sws-create-footer .setting-item-control {justify-content:flex-end;gap:8px;}
 .sws-project-create-modal .smart-workspace-modal .sws-create-footer button.mod-cta {
-  height:32px; padding:0 14px; border:none; border-radius:6px; background:var(--interactive-accent);
-  color:var(--text-on-accent); box-shadow:none; font-weight:600; cursor:pointer;
+  height:32px; padding:0 14px; cursor:pointer;
 }
-.sws-project-create-modal .smart-workspace-modal .sws-create-footer button.mod-cta:hover {background:var(--interactive-accent-hover);}
 .sws-project-create-modal .modal-content button:not(.mod-cta):hover {background:var(--background-modifier-hover);color:var(--text-normal);}
 .sws-project-create-modal .modal-content :is(button,input):focus-visible {outline:2px solid var(--interactive-accent);outline-offset:2px;}
 .sws-project-card-grid.has-continuations { grid-auto-rows:1fr; }

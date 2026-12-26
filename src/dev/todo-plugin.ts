@@ -15,7 +15,7 @@ import type { TodoWorkspaceViewOptions } from '../render/todo-workspace';
 import { TodoWorkspacePresenter } from '../render/todo-workspace-presenter';
 import type { SmartHomepageSettings, SmartOpenMode } from '../settings/model';
 import { mountHeaderPagePicker } from '../render/header-page-picker';
-import { createRibbonEntries, orderedWorkspacePages, renderRibbonIcon, ribbonPages, syncRibbonAction, TODAY_PAGE, WORKSPACE_PAGES, workspacePageLabel, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
+import { createRibbonEntries, orderedWorkspacePages, ribbonPages, syncRibbonPageVisibility, syncWorkspaceLauncher, WORKSPACE_PAGES, workspacePageLabel, type WorkspaceDestination, cyclePrimaryRibbon, syncPrimaryRibbonNavigation, type PrimaryWorkspaceLevel } from '../render/primary-ribbon-navigation';
 import { setUiLanguage, uiLanguage } from '../i18n/language';
 import { desktopStartup, mainWorkspaceLeaves } from '../settings/desktop-startup';
 import { t } from '../i18n/messages';
@@ -354,6 +354,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.reminderPluginData = next;
       this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance, ...appearance, diaryConfirmation: appearance.diaryConfirmation } };
       Object.assign(this.projectSettings, appearance, { projectFolder: this.projectSettings.projectFolder });
+      if (patch.accentColor !== undefined) this.syncModalAccent();
       if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
       if (!refresh) return;
       if (patch.workspaceRibbonMode !== undefined || patch.workspaceRibbonPages !== undefined)
@@ -385,6 +386,16 @@ export default class IsolatedTodoPlugin extends Plugin {
     return this.saveWorkspaceAppearance({ plannerQueueCollapsed: collapsed }, false);
   }
   visualProfile = { appearance: {} as Partial<SmartHomepageSettings>, hasBranding: false, referenceShellOnly: false };
+  // Obsidian mounts dialogs beside the workspace, outside its theme scope.
+  // Only SW controls consume this variable. Leave the host's accent untouched.
+  private readonly modalDocuments = new Set<Document>();
+  private syncModalAccent(): void {
+    const accent = this.workspaceSettings().accentColor;
+    for (const doc of this.modalDocuments) {
+      if (accent === DEFAULT_SETTINGS.accentColor) doc.body.style.removeProperty('--sws-modal-accent');
+      else doc.body.style.setProperty('--sws-modal-accent', accent || 'var(--interactive-accent)');
+    }
+  }
   private obsidianDiaryFolder: string | undefined;
   private diaryFormat?: string;
   private diaryConfigInvalid = false;
@@ -806,6 +817,21 @@ export default class IsolatedTodoPlugin extends Plugin {
     });
     const workspace = this.app.workspace;
     registerNativeTooltipGuards(this);
+    this.modalDocuments.add(workspace.containerEl.ownerDocument);
+    workspace.iterateAllLeaves(leaf => { this.modalDocuments.add(leaf.view.containerEl.ownerDocument); });
+    this.syncModalAccent();
+    this.registerEvent(workspace.on('window-open', (_owner, win) => {
+      this.modalDocuments.add(win.document);
+      this.syncModalAccent();
+    }));
+    this.registerEvent(workspace.on('window-close', (_owner, win) => {
+      win.document.body?.style.removeProperty('--sws-modal-accent');
+      this.modalDocuments.delete(win.document);
+    }));
+    this.register(() => {
+      for (const doc of this.modalDocuments) doc.body?.style.removeProperty('--sws-modal-accent');
+      this.modalDocuments.clear();
+    });
     workspace.onLayoutReady(() => {
       if (this.stopping) return;
       this.registerEvent(workspace.on('layout-change', () => this.openWhenWorkspaceEmpty()));
@@ -890,17 +916,10 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
   private syncNavigationVisibility(): void {
     const settings = this.workspaceSettings();
-    const single = settings.workspaceRibbonMode === 'single';
-    if (single && !this.workspaceLauncher) {
-      // Use the normal open command so an existing page is never reset to Today.
-      const launcher = this.addRibbonIcon(TODAY_PAGE.icon, 'Smart WorkSpace', () => void this.openWithFocus());
-      launcher.setAttribute('aria-label', t('navigation.openWorkspace'));
-      launcher.dataset.smartWorkspaceNav = 'workspace';
-      launcher.addClass('sws-ribbon-nav');
-      renderRibbonIcon(launcher, TODAY_PAGE);
-      this.workspaceLauncher = launcher;
-    }
-    this.workspaceLauncher?.classList.toggle('sws-navigation-disabled', !single);
+    this.workspaceLauncher = syncWorkspaceLauncher({
+      addRibbonIcon: (icon, title, action) => this.addRibbonIcon(icon, title, action),
+      openWorkspace: () => void this.openWithFocus(),
+    }, this.workspaceLauncher, settings.workspaceRibbonMode);
     // Obsidian owns each button until unload. Register only requested pages, once.
     const pages = ribbonPages(settings);
     const missing = pages.filter(page => !this.navigation.has(page.id));
@@ -914,8 +933,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       }, missing);
       for (const [id, action] of additions) this.navigation.set(id, action);
     }
-    for (const [id, action] of this.navigation)
-      action.classList.toggle('sws-navigation-disabled', !pages.some(page => page.id === id));
+    syncRibbonPageVisibility(this.navigation, pages);
     const active = this.app.workspace.getActiveViewOfType(IsolatedTodoView);
     this.syncNavigation(active?.activeDestination() ?? null);
   }
@@ -923,7 +941,6 @@ export default class IsolatedTodoPlugin extends Plugin {
     const accent = this.visualProfile.appearance.accentColor ?? DEFAULT_SETTINGS.accentColor;
     const fill = this.visualProfile.appearance.railFillColor || (accent === '#140bc0' ? 'var(--sws-default-blue,#140bc0)' : accent);
     syncPrimaryRibbonNavigation(this.navigation, level, fill);
-    if (this.workspaceLauncher) syncRibbonAction(this.workspaceLauncher, level !== null, fill);
     if (level && !this.app.workspace.containerEl.ownerDocument.hidden) this.traceService?.transitionSurface('workspace:' + level);
     else this.traceService?.closeSurface();
   }

@@ -10,7 +10,7 @@ import type { SmartHomepageSettings } from "../settings";
 import { daysBetween, formatDate, parseDate } from "../utils/date";
 import { observeProjectProgress, readProjectProgressDeltas } from "./project-progress-snapshots";
 import type { ProjectCreateDraft } from "./project-create";
-import { buildProjectCreateFrontmatter, projectCreateMarkdown } from "./project-create";
+import { buildProjectCreateFrontmatter, projectCreateMarkdown, projectIconCover } from "./project-create";
 import { normalizeProjectStatus } from "./status";
 import { markdownCacheFor } from "./markdown-cache";
 import { isProjectBodyPath } from "./project-path";
@@ -384,6 +384,6 @@ export async function createProjectFile(app: App, settings: SmartHomepageSetting
   const migration = await ensureProjectStorageMigration(app, settings, file, await app.vault.read(file));
   await updateProjectPresentationSidecar(app, migration.snapshot.projectId, value.description ?? "", value.coverKind === "image"
     ? { kind: "image", path: value.coverPath }
-    : { kind: "preset", icon: value.coverIcon || "folder-kanban", tone: value.coverTone || "slate" });
+    : projectIconCover(value.coverIcon, value.coverTone));
   return file;
 }

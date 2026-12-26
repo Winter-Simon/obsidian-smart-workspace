@@ -56,7 +56,7 @@ export async function renderDossier(
       createIconButton(title, { icon: "arrow-left", label: "返回上一工作页面", className: "sws-project-v8-back", onClick: () => void plugin.navigateBack() });
     }
     title.classList.add('has-project-cover');
-    const cover = title.createDiv(`sws-project-dossier-cover is-${data.project.cover.tone ?? "slate"}`);
+    const cover = title.createDiv(`sws-project-dossier-cover is-${data.project.cover.tone ?? "theme"}`);
     if (data.project.cover.kind === "image" && data.project.cover.path) cover.createEl("img", { attr: { src: plugin.app.vault.adapter.getResourcePath(data.project.cover.path), alt: "" } });
     else setIcon(cover, data.project.cover.icon || "folder-kanban");
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runtime } from './support/runtime.mjs';
 
-const { cyclePrimaryRibbon, ribbonPreferences, ribbonPages, WORKSPACE_PAGES, orderedWorkspacePages, desktopStartup } =
+const { syncWorkspaceLauncher, syncRibbonPageVisibility, cyclePrimaryRibbon, ribbonPreferences, ribbonPages, WORKSPACE_PAGES, orderedWorkspacePages, desktopStartup } =
   await runtime(['render/primary-ribbon-navigation', 'settings/desktop-startup']);
 
 test('One workspace launcher on first install and on the earlier unconfigured 2.1 preview', async () => {
@@ -11,6 +11,57 @@ test('One workspace launcher on first install and on the earlier unconfigured 2.
     const prefs = ribbonPreferences(raw);
     assert.equal(prefs.workspaceRibbonMode, 'single');
     assert.deepEqual(ribbonPages(prefs), []);
+  }
+});
+test('A native house opens the workspace without page styling and yields to pinned shortcuts', () => {
+  const calls = [];
+  const classes = new Set();
+  const button = {
+    dataset: {}, attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); } },
+  };
+  let opens = 0;
+  const host = {
+    addRibbonIcon(icon, title, action) { calls.push({icon, title, action}); return button; },
+    openWorkspace() { opens++; },
+  };
+  let launcher;
+  for (const mode of ['all', 'custom', 'hidden', 'single', 'all', 'custom', 'hidden', 'single']) {
+    launcher = syncWorkspaceLauncher(host, launcher, mode);
+    if (!launcher) {
+      assert.notEqual(mode, 'single');
+      assert.equal(calls.length, 0);
+      continue;
+    }
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].icon, 'house');
+    assert.equal(calls[0].title, 'Smart WorkSpace');
+    assert.deepEqual([...classes], mode === 'single' ? [] : ['sws-navigation-disabled']);
+    assert.equal(launcher.attributes['aria-current'], undefined);
+    assert.ok(launcher.attributes['aria-label']);
+    assert.equal(launcher.dataset.smartWorkspaceNav, 'workspace');
+  }
+  calls[0].action();
+  assert.equal(opens, 1);
+});
+test('Only pinned pages enable scrolling and the shared native ribbon keeps its own tooltips', () => {
+  const attributes = new Set(), hidden = new Set();
+  const parentElement = {
+    matches: selector => selector === '.side-dock-actions',
+    toggleAttribute(name, on) { if (on) attributes.add(name); else attributes.delete(name); },
+  };
+  const navigation = new Map(WORKSPACE_PAGES.map(({id}) => [id, {
+    parentElement, classList: { toggle(name, on) {
+      assert.equal(name, 'sws-navigation-disabled');
+      if (on) hidden.add(id); else hidden.delete(id);
+    } },
+  }]));
+  for (const mode of ['all', 'single', 'custom', 'hidden', 'all', 'single']) {
+    const pages = ribbonPages(ribbonPreferences({ workspaceRibbonMode: mode }));
+    syncRibbonPageVisibility(navigation, pages);
+    assert.deepEqual([...attributes], pages.length ? ['data-smart-workspace-ribbon-actions'] : []);
+    assert.deepEqual([...navigation.keys()].filter(id => !hidden.has(id)), pages.map(page => page.id));
   }
 });
 test('Legacy visibility survives an upgrade and does not change page order or startup behavior', () => {

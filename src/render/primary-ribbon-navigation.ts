@@ -6,9 +6,8 @@ import { t, type MessageKey } from '../i18n/messages';
 export type PrimaryWorkspaceLevel = PrimaryNavItem['id'];
 export type WorkspaceDestination = PrimaryWorkspaceLevel | 'inbox' | 'habits';
 type NavEntry<T extends string> = { id: T; label: string; icon: string };
-export const TODAY_PAGE = { id: 'dispatch', label: '今日', icon: 'home' } as const;
 export const WORKSPACE_PAGES: readonly NavEntry<WorkspaceDestination>[] = [
-  TODAY_PAGE,
+  { id: 'dispatch', label: '今日', icon: 'home' },
   { id: 'inbox', label: '待办', icon: 'inbox' },
   { id: 'week', label: '规划', icon: 'calendar-range' },
   { id: 'calendar', label: '日历', icon: 'calendar-days' },
@@ -63,11 +62,44 @@ interface PrimaryRibbonHost<T extends string> {
   prefetch(level: T): void | Promise<void>;
 }
 
+// The launcher is a native command, not a destination in the page navigation.
+export function syncWorkspaceLauncher(
+  host: Pick<PrimaryRibbonHost<WorkspaceDestination>, 'addRibbonIcon'> & { openWorkspace(): void },
+  launcher: HTMLElement | undefined, mode: RibbonPreferences['workspaceRibbonMode'],
+): HTMLElement | undefined {
+  if (!launcher && mode === 'single') {
+    // Keep the registered title stable so Obsidian remembers the user's ribbon order.
+    launcher = host.addRibbonIcon('house', 'Smart WorkSpace', () => host.openWorkspace());
+    launcher.setAttribute('aria-label', t('navigation.openWorkspace'));
+    launcher.dataset.smartWorkspaceNav = 'workspace';
+  }
+  launcher?.classList.toggle('sws-navigation-disabled', mode !== 'single');
+  return launcher;
+}
+
 /** Original Obsidian Ribbon projection. The Plugin owns addRibbonIcon cleanup;
  * the host owns routing and prefetch, never a second task/navigation Store. */
 export function createPrimaryRibbonNavigation(host: PrimaryRibbonHost<PrimaryWorkspaceLevel>): Map<PrimaryWorkspaceLevel, HTMLElement> {
-  return createRibbonEntries(host, PRIMARY_NAV_ITEMS);
+  const navigation = createRibbonEntries(host, PRIMARY_NAV_ITEMS);
+  syncRibbonPageVisibility(navigation, PRIMARY_NAV_ITEMS);
+  return navigation;
 }
+
+// Obsidian shares this container with all plugins. An sws-* class would also
+// suppress native tooltips on every unrelated button in the ribbon.
+const ribbonScrollAttribute = 'data-smart-workspace-ribbon-actions';
+function ribbonContainers(navigation: ReadonlyMap<string, HTMLElement>) {
+  return new Set([...navigation.values()].map(action => action.parentElement).filter(node => node?.matches('.side-dock-actions')));
+}
+
+export function syncRibbonPageVisibility<T extends WorkspaceDestination>(
+  navigation: ReadonlyMap<T, HTMLElement>, pages: readonly NavEntry<T>[],
+): void {
+  const visible = new Set(pages.map(page => page.id));
+  for (const [id, action] of navigation) action.classList.toggle('sws-navigation-disabled', !visible.has(id));
+  for (const container of ribbonContainers(navigation)) container?.toggleAttribute(ribbonScrollAttribute, visible.size > 0);
+}
+
 export function createRibbonEntries<T extends WorkspaceDestination>(host: PrimaryRibbonHost<T>, itemsToRegister: readonly NavEntry<T>[]): Map<T, HTMLElement> {
   const navigation = new Map<T, HTMLElement>();
   itemsToRegister.forEach((item) => {
@@ -84,39 +116,30 @@ export function createRibbonEntries<T extends WorkspaceDestination>(host: Primar
     action.addClass("sws-ribbon-nav");
     action.setAttribute('aria-label', label);
     action.dataset.smartWorkspaceNav = item.id;
-    renderRibbonIcon(action, item);
+    action.empty();
+    const icon = action.createSpan({ cls: "sws-primary-nav-icon", attr: { "aria-hidden": "true" } });
+    renderPrimaryNavIcon(icon, item);
+    icon.firstElementChild?.classList.add("svg-icon");
     action.addEventListener("pointerenter", () => void host.prefetch(item.id));
     action.addEventListener("focus", () => void host.prefetch(item.id));
     navigation.set(item.id, action);
   });
-  const containers = new Set([...navigation.values()].map(action => action.parentElement).filter(node => node?.matches('.side-dock-actions')));
-  for (const container of containers) container?.classList.add('sws-ribbon-actions');
+  const containers = ribbonContainers(navigation);
   host.registerCleanup(() => {
-    for (const container of containers) container?.classList.remove('sws-ribbon-actions');
+    for (const container of containers) container?.removeAttribute(ribbonScrollAttribute);
   });
   return navigation;
-}
-
-export function renderRibbonIcon(action: HTMLElement, item: NavEntry<WorkspaceDestination>): void {
-  action.empty();
-  const icon = action.createSpan({ cls: "sws-primary-nav-icon", attr: { "aria-hidden": "true" } });
-  renderPrimaryNavIcon(icon, item);
-  icon.firstElementChild?.classList.add("svg-icon");
-}
-
-export function syncRibbonAction(action: HTMLElement, active: boolean, railFillColor: string): void {
-  action.toggleClass("is-active", active);
-  action.removeClass("is-pending");
-  delete action.dataset.swsNavPending;
-  action.setAttribute("aria-current", active ? "page" : "false");
-  if (railFillColor) action.style.setProperty("--sws-rail-fill", railFillColor);
-  else action.style.removeProperty("--sws-rail-fill");
 }
 
 export function syncPrimaryRibbonNavigation<T extends string>(navigation: ReadonlyMap<T, HTMLElement>, level: T | null, railFillColor: string): void {
   for (const [id, action] of navigation) {
     const active = level === id;
-    syncRibbonAction(action, active, railFillColor);
+    action.toggleClass("is-active", active);
+    action.removeClass("is-pending");
+    delete action.dataset.swsNavPending;
+    action.setAttribute("aria-current", active ? "page" : "false");
+    if (railFillColor) action.style.setProperty("--sws-rail-fill", railFillColor);
+    else action.style.removeProperty("--sws-rail-fill");
   }
 }
 

@@ -2572,7 +2572,7 @@ dialog.sws-p3-reminder-dialog {
   display: none;
 }
 
-.workspace-ribbon .sws-ribbon-nav.sws-navigation-disabled { display: none; }
+.workspace-ribbon [data-smart-workspace-nav].sws-navigation-disabled { display: none; }
 .sws-active-settings-pane .sws-ribbon-choice {
   display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px;
   border-radius: 6px; cursor: pointer; font-size: var(--font-ui-small);
@@ -2686,7 +2686,7 @@ dialog.sws-p3-reminder-dialog {
 .sws-diary-key-events form { display: flex; gap: 6px; align-items: center; }
 .sws-diary-key-events input { min-width: 0; flex: 1; }
 
-.theme-dark .sws-ribbon-nav, .theme-dark .smart-homepage-root, .theme-dark .sws-active-settings { --sws-default-blue: #a69dff; }
+.theme-dark :is(.sws-ribbon-nav, .smart-homepage-root, .sws-active-settings, .smart-workspace-modal, .sws-modal-surface) { --sws-default-blue: #a69dff; }
 
 /* The diary binding prompt appears outside the workspace view. */
 .notice.sws-flashnote-diary-notice {

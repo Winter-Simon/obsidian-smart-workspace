@@ -2,7 +2,7 @@ import { t } from '../i18n/messages';
 import { App, Modal, Notice, Setting, TFile, TextAreaComponent, TextComponent, getIconIds, setIcon } from "obsidian";
 import { addDays, formatDate, formatTime, parseDateOnly, todayDateOnly } from "../utils/date";
 import type { ProjectCreateOptions, ProjectCreateValue } from "../data/projects";
-import { validateProjectDateRange } from "../data/project-create";
+import { projectIconCover, validateProjectDateRange } from "../data/project-create";
 import type { HealthFinding } from "../data/health-check";
 import type { SubTodoDetailsValue, TodoDetailsValue } from "../data/todo-types";
 import type { TodoReminderDraft } from "../data/todo-reminder";
@@ -1215,7 +1215,6 @@ export class ProjectCreateModal extends Modal {
       description: "",
       coverKind: "preset",
       coverIcon: "folder-kanban",
-      coverTone: "slate",
       coverPath: "",
       ...initial
     };
@@ -1234,14 +1233,21 @@ export class ProjectCreateModal extends Modal {
     this.modalEl.addClass("sws-project-create-modal");
     const header = createModalHeader(this.contentEl, { title: t('projects.create') });
     const icon = header.createEl('button', {cls:'sws-project-create-icon',attr:{type:'button','aria-label':t('projects.chooseIcon'),'data-sw063':'icon'}});
-    setIcon(icon,this.value.coverIcon);
+    const renderIcon = () => {
+      if (icon.dataset.tone) icon.classList.remove('is-' + icon.dataset.tone);
+      icon.dataset.tone = this.value.coverTone ?? 'theme';
+      icon.classList.add('sws-project-cover-tone', 'is-' + icon.dataset.tone);
+      icon.empty();
+      setIcon(icon, this.value.coverKind === 'image' ? 'image' : this.value.coverIcon);
+    };
+    renderIcon();
     icon.addEventListener('click', () => new ProjectCoverEditorModal(this.app, {
       kind:this.value.coverKind, icon:this.value.coverIcon, tone:this.value.coverTone, path:this.value.coverPath
     }, cover => {
       this.value.coverChosen = true;
       this.value.coverKind = cover.kind; this.value.coverIcon = cover.icon || 'folder-kanban';
-      this.value.coverTone = cover.tone || 'slate'; this.value.coverPath = cover.path || '';
-      icon.empty(); setIcon(icon,cover.kind === 'image' ? 'image' : this.value.coverIcon);
+      this.value.coverTone = cover.tone; this.value.coverPath = cover.path || '';
+      renderIcon();
     }).open());
     // Identity is the main input; metadata is optional and stays in the reading flow.
     const nameField = this.contentEl.createEl('label',{cls:'sws-create-name-field'});
@@ -1416,7 +1422,7 @@ export class ProjectCreateModal extends Modal {
 }
 
 export const PROJECT_COVER_TONES: ReadonlyArray<{ key: NonNullable<ProjectCover["tone"]>; label: string }> = [
-  { key: "slate", label: "无 / 中性灰" },
+  { key: "slate", label: "中性灰" },
   { key: "violet", label: "紫" },
   { key: "indigo", label: "靛蓝" },
   { key: "blue", label: "蓝" },
@@ -1520,7 +1526,7 @@ export function isProjectCoverImagePath(path: string): boolean {
 export class ProjectCoverEditorModal extends Modal {
   private source: ProjectCover["kind"];
   private selectedIcon: string;
-  private selectedTone: NonNullable<ProjectCover["tone"]>;
+  private selectedTone: ProjectCover["tone"];
   private selectedImagePath: string;
   private query = "";
   private iconQuery = "";
@@ -1537,7 +1543,7 @@ export class ProjectCoverEditorModal extends Modal {
     super(app);
     this.source = initial.kind;
     this.selectedIcon = initial.icon || "folder-kanban";
-    this.selectedTone = initial.tone || "slate";
+    this.selectedTone = initial.tone;
     this.selectedImagePath = initial.path || "";
     this.iconCategory = preferredProjectIconCategory(this.selectedIcon);
   }
@@ -1667,23 +1673,31 @@ export class ProjectCoverEditorModal extends Modal {
     search.addEventListener("input", () => { this.query = search.value.trim(); this.iconQuery = this.query; this.limit = 120; draw(); });
     draw();
     const toneSection = parent.createDiv("sws-project-cover-tone-section");
-    toneSection.createEl("h3", { text: t('projects.tone') });
+    const heading = toneSection.createDiv("sws-project-tone-heading");
+    heading.createEl("h3", { text: t('projects.tone') });
+    const follow = heading.createEl("button", { cls: "sws-project-follow-accent", attr: { type: "button" } });
+    const indicator = follow.createSpan({ attr: { "aria-hidden": "true" } });
+    follow.createSpan({ text: t('projects.followAccent') });
     const tones = toneSection.createDiv("sws-project-cover-tone-grid");
+    const chooseTone = (tone?: ProjectCover["tone"]) => {
+      this.selectedTone = tone;
+      follow.setAttr("aria-pressed", String(!tone));
+      setIcon(indicator, tone ? "rotate-ccw" : "check");
+      tones.querySelectorAll("button").forEach(item => {
+        const active = item.dataset.toneKey === tone;
+        item.toggleClass("is-active", active);
+        item.setAttr("aria-pressed", String(active));
+      });
+    };
+    follow.addEventListener("click", () => chooseTone());
     PROJECT_COVER_TONES.forEach(({ key }) => {
       const label = t(`projects.coverTone.${key}`);
-      const button = tones.createEl("button", { cls: `sws-project-cover-tone is-${key}${key === this.selectedTone ? " is-active" : ""}`, attr: { type: "button", "data-tone-key": key, "aria-label": t("projects.toneLabel", { label }), "aria-pressed": String(key === this.selectedTone), title: label } });
+      const button = tones.createEl("button", { cls: `sws-project-cover-tone is-${key}`, attr: { type: "button", "data-tone-key": key, "aria-label": t("projects.toneLabel", { label }), title: label } });
       button.createSpan({ cls: "sws-project-cover-tone-swatch", attr: { "aria-hidden": "true" } });
       button.createSpan({ text: label });
-      button.addEventListener("click", () => {
-        this.selectedTone = key;
-        Array.from(tones.children).forEach((raw) => {
-          const item = raw as HTMLElement;
-          const active = item.dataset.toneKey === key;
-          item.toggleClass("is-active", active);
-          item.setAttr("aria-pressed", String(active));
-        });
-      });
+      button.addEventListener("click", () => chooseTone(key));
     });
+    chooseTone(this.selectedTone);
   }
 
   private renderImagePanel(parent: HTMLElement): void {
@@ -1729,7 +1743,7 @@ export class ProjectCoverEditorModal extends Modal {
     try {
       await this.onSubmit(this.source === "image"
         ? { kind: "image", path: this.selectedImagePath }
-        : { kind: "preset", icon: this.selectedIcon, tone: this.selectedTone });
+        : projectIconCover(this.selectedIcon, this.selectedTone));
       this.close();
     } catch (error) {
       new Notice(`项目图标未保存：${error instanceof Error ? error.message : String(error)}`);

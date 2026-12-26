@@ -1,4 +1,5 @@
 import { stringifyYaml } from 'obsidian';
+import type { ProjectCover } from './project-storage';
 
 export interface ProjectCreateDraft {
   name: string;
@@ -12,8 +13,14 @@ export interface ProjectCreateDraft {
   coverChosen?: boolean;
   coverKind: "preset" | "image";
   coverIcon: string;
-  coverTone: "slate" | "violet" | "indigo" | "blue" | "sky" | "cyan" | "green" | "mint" | "yellow" | "amber" | "orange" | "red" | "rose" | "pink" | "brown";
+  coverTone?: ProjectCover["tone"];
   coverPath: string;
+}
+
+// A missing tone follows the current workspace accent. Never store the theme's
+// resolved color in a project note or replace an explicitly chosen neutral gray.
+export function projectIconCover(icon?: string, tone?: ProjectCover['tone']): ProjectCover {
+  return { kind: 'preset', icon: icon || 'folder-kanban', ...(tone ? { tone } : {}) };
 }
 
 export function validateProjectDateRange(startDate: string, dueDate: string): string | null {
@@ -49,7 +56,7 @@ export function projectCreateMarkdown(value: ProjectCreateDraft, id: string): st
     metadata['项目封面'] = { kind:'image', path:value.coverPath };
   } else if (value.coverKind === 'preset' && (value.coverChosen ||
     (value.coverIcon && value.coverIcon !== 'folder-kanban') || (value.coverTone && value.coverTone !== 'slate'))) {
-    metadata['项目封面'] = { kind:'preset', icon:value.coverIcon || 'folder-kanban', tone:value.coverTone || 'slate' };
+    metadata['项目封面'] = projectIconCover(value.coverIcon, value.coverTone);
   }
   const description = value.description?.trim();
   const body = description ? '\n# 项目正文\n\n' + description + '\n' : '';

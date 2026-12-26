@@ -41,7 +41,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     const action = path ? options.createProject : options.chooseFolder;
     if (action) {
       const button = createButton(empty, {
-        text: t(path ? 'projects.create' : 'projects.chooseRoot'), className: 'sws-project-first-action', onClick: action,
+        text: t(path ? 'projects.create' : 'projects.chooseRoot'), className: 'sws-project-first-action mod-cta', onClick: action,
       });
       const icon = button.createSpan({ attr: { 'aria-hidden': 'true' } });
       setIcon(icon, path ? 'plus' : 'folder-open');
@@ -211,8 +211,8 @@ function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, pro
   card.dataset.projectPath = project.file.path;
   const top = card.createDiv("sws-project-card-top");
   const cover = options.readOnly && !options.onEditCover
-    ? top.createDiv(`sws-project-cover is-${project.cover.tone ?? "slate"}`)
-    : top.createEl("button", { cls: `sws-project-cover is-${project.cover.tone ?? "slate"}`, attr: { type: "button", "aria-label": t("projects.changeCover", { name: project.name }) } });
+    ? top.createDiv(`sws-project-cover is-${project.cover.tone ?? "theme"}`)
+    : top.createEl("button", { cls: `sws-project-cover is-${project.cover.tone ?? "theme"}`, attr: { type: "button", "aria-label": t("projects.changeCover", { name: project.name }) } });
   if (project.cover.kind === "image" && project.cover.path) {
     cover.createEl("img", { attr: { src: plugin.app.vault.adapter.getResourcePath(project.cover.path), alt: "" } });
   } else setIcon(cover, project.cover.icon || "folder-kanban");
