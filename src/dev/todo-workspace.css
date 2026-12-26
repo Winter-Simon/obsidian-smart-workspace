@@ -2511,25 +2511,37 @@ dialog.sws-p3-reminder-dialog {
   .sws-progress-value-field,.sws-p3-product-layout .sws-r1-today-card > .sws-p3-inline-quantity input.sws-p3-inline-quantity-input,.sws-p3-product-layout .sws-r1-today-card > .sws-p3-inline-quantity.is-editable::before{transition:none}
 }
 
-/* Today's metrics share one baseline. The page picker measures the real
-   remaining width after brand, commands and localized duration. */
+/* The two equal tracks keep Today centered as the timer and counts change.
+   The popover uses the normal wrapping flex layout without a picker gap. */
 .smart-homepage-root .sws-page-context.is-page-identity.is-today-summary {
-  gap:14px; padding-inline:4px; white-space:nowrap; color:var(--text-muted);
-  font-size:var(--sws-task-meta-type,12px); line-height:1.4;
+  --sws-summary-gap:14px;
+  gap:var(--sws-summary-gap); padding-inline:4px; white-space:nowrap; color:var(--text-muted);
+  font-size:var(--sws-picker-type,14px); font-weight:500; line-height:1.3;
 }
-.sws-today-metric, .sws-today-mark { display:inline-flex; align-items:center; flex:none; }
-.sws-today-metric { gap:5px; }
+.smart-homepage-root .smart-homepage-header .sws-header-tool-slot:not(.is-open) > .sws-page-context.is-today-summary {
+  display:inline-grid; grid-template-columns:repeat(2,1fr); gap:0 var(--sws-tools-gap,12px);
+  padding-inline:0;
+}
+.sws-today-metric, .sws-today-mark, .sws-today-tasks {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+}
+.sws-today-tasks { gap:var(--sws-summary-gap); }
+.sws-today-metric { gap:5px; height:var(--sws-picker-height,32px); }
 .sws-today-metric[hidden], .sws-today-metric .sws-today-label[hidden] {display:none;}
 .sws-today-value {
   color:color-mix(in srgb,var(--text-normal) 80%,var(--text-muted));
-  font:500 1.06em/1.4 var(--sws-font-numeric,Calibri,Arial,sans-serif);
+  font:500 1em/1.3 var(--sws-font-numeric,Calibri,Arial,sans-serif);
   font-variant-numeric:tabular-nums;
 }
-.sws-today-mark svg { display:block; width:15px; height:15px; stroke-width:1.8; }
+.sws-today-mark svg { display:block; width:var(--sws-picker-icon,18px); height:var(--sws-picker-icon,18px); stroke-width:1.8; }
 .sws-today-progress-ring circle { fill:none; stroke:var(--smart-accent,var(--interactive-accent)); stroke-width:2; }
 .sws-today-progress-ring circle:first-child { stroke:currentColor; opacity:.24; }
-.sws-header-tool-slot:not(.is-open) .is-today-summary.is-compact-summary { gap:10px; }
+.sws-header-tool-slot:not(.is-open) .is-today-summary.is-compact-summary { --sws-summary-gap:10px; }
 .sws-header-tool-slot:not(.is-open) .is-compact-summary .sws-today-label { display:none; }
+.smart-homepage-root .sws-header-tool-slot.is-open .sws-page-context.is-today-summary { row-gap:4px; }
+.sws-header-tool-slot.is-open .sws-today-tasks {
+  max-width:100%; flex-wrap:wrap; justify-content:flex-start; row-gap:4px;
+}
 
 /* The mounted project surface already owns the host's remaining block size.
  * Pass that space to execution after any heading / completion notice. */
@@ -2696,6 +2708,10 @@ dialog.sws-p3-reminder-dialog {
 .smart-homepage-header.sws-has-page-picker .sws-masthead-brand > :is(.sws-app-wordmark,.sws-app-header-title) {
   flex: none; max-width: none; white-space: nowrap;
 }
+.smart-homepage-header.sws-has-page-picker .sws-compact-brand .sws-homepage-inline-brand { display:none; }
+.smart-homepage-header.sws-has-page-picker .sws-compact-brand .sws-app-wordmark-name {
+  max-width:var(--sws-brand-width,none); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
 .smart-homepage-header.sws-has-page-picker .sws-homepage-inline-brand > .smart-homepage-branding-image {
   max-width: 100%;
 }
@@ -2704,15 +2720,15 @@ dialog.sws-p3-reminder-dialog {
 }
 .sws-header-page-group {
   /* Reserve the same space for both locales. The highlight fits the active label. */
-  --sws-picker-width: 128px;
+  --sws-picker-width:128px; --sws-picker-height:32px; --sws-picker-icon:18px; --sws-picker-type:14px;
   grid-column: 2; grid-row: 1; position: relative; left: var(--sws-picker-shift, 0px); width: var(--sws-picker-width);
   display: flex; align-items: center; min-width: 0;
 }
 .sws-header-page-group > button.sws-header-page-picker {
   position: relative; z-index: 1; display: flex; align-items: center; justify-content: center;
-  width: max-content; max-width: 100%; margin-inline: auto; height: 32px; padding: 0;
+  width: max-content; max-width: 100%; margin-inline: auto; height: var(--sws-picker-height); padding: 0;
   --input-shadow: none; --input-shadow-hover: none;
-  color: var(--text-normal); font-size: 14px; font-weight: 600;
+  color: var(--text-normal); font-size: var(--sws-picker-type); font-weight: 600; line-height: 1.3;
   border: 0; background: transparent; box-shadow: none; border-radius: 7px;
 }
 .sws-header-tool-slot:not(.is-open) {
@@ -2730,7 +2746,7 @@ dialog.sws-p3-reminder-dialog {
   background: transparent; box-shadow: none;
 }
 .sws-picker-pill {
-  box-sizing: border-box; display: inline-grid; grid-template-columns: 18px minmax(0, max-content) 12px;
+  box-sizing: border-box; display: inline-grid; grid-template-columns: var(--sws-picker-icon) minmax(0, max-content) 12px;
   align-items: center; max-width: 100%; height: 100%; gap: 5px; padding-inline: 9px; border-radius: 7px;
 }
 .sws-picker-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -2738,7 +2754,7 @@ dialog.sws-p3-reminder-dialog {
   background: var(--background-modifier-hover);
 }
 .sws-header-page-picker .sws-picker-glyph,.sws-header-page-picker .sws-picker-chevron { display: inline-flex; }
-.sws-header-page-picker .sws-picker-glyph svg { color:var(--interactive-accent); width:18px; height:18px; }
+.sws-header-page-picker .sws-picker-glyph svg { color:var(--interactive-accent); width:var(--sws-picker-icon); height:var(--sws-picker-icon); }
 .sws-header-page-picker .sws-picker-chevron svg { color:var(--text-muted); width:12px; height:12px; }
 .smart-homepage-root .smart-homepage-header .sws-header-tool-slot > .sws-page-context {
   display: inline-flex; flex-wrap: nowrap; align-items: center; width: max-content;

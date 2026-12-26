@@ -76,7 +76,8 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     // Measure the original single-row toolbar even while its popover is open.
     if (wasOpen) tools.classList.remove('is-open');
     const leading = context.querySelector<HTMLElement>(
-      '.sws-project-v3-unified-header > .sws-project-v3-identity, .sws-header-calendar-navigation, .sws-sr-switch:first-child, .sws-hb-nav, .sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle');
+      '.sws-project-v3-unified-header > .sws-project-v3-identity, .sws-header-calendar-navigation, .sws-sr-switch:first-child, .sws-hb-nav, ' +
+      '.is-today-summary > .sws-focus-header-total, .sws-page-context:not(.is-today-summary) > .sws-page-context-subtitle');
     const slot = group.getBoundingClientRect();
     const picker = pill.getBoundingClientRect();
     const scale = group.offsetWidth ? slot.width / group.offsetWidth : 1;
@@ -100,7 +101,14 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     const textEnd = Math.max(brandStart, wordmark?.getBoundingClientRect().right ?? brandStart,
       brandTitle?.getBoundingClientRect().right ?? brandStart);
     const actionsStart = actions.getBoundingClientRect().left;
-    const available = actionsStart - textEnd - 2 * edgeGap;
+    const today = context.classList.contains('is-today-summary');
+    const center = picker.left - pickerShift * scale;
+    const midpoint = center + picker.width / 2;
+    // Keep both summary tracks the same width. Optional artwork can shrink
+    // before the picker moves or a label collides with the command buttons.
+    const available = (today
+      ? 2 * Math.min(midpoint - textEnd, actionsStart - midpoint)
+      : actionsStart - textEnd) - 2 * edgeGap;
     const measure = () => {
       const rect = context.getBoundingClientRect();
       const lead = leading?.getBoundingClientRect();
@@ -109,10 +117,10 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     };
 
     context.style.removeProperty('--sws-project-title-limit');
-    const today = context.classList.contains('is-today-summary');
     context.classList.remove('is-compact-summary');
     let { before, after } = measure();
-    if (today && after > available) {
+    const compact = today && Math.max(0, before) + after > available;
+    if (compact) {
       context.classList.add('is-compact-summary');
       ({ before, after } = measure());
     }
@@ -130,15 +138,21 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     const folded = !calendar && context.getBoundingClientRect().width > 0 && Math.max(0, before) + after > available;
     const rowBefore = folded ? 0 : Math.max(0, before);
     const rowAfter = folded ? picker.width + gap + 28 * scale : after;
-    const center = picker.left - pickerShift * scale;
-    brand.style.removeProperty('--sws-brand-width');
-    const min = brand.getBoundingClientRect().right + edgeGap + rowBefore;
+    if (!today) {
+      brand.classList.remove('sws-compact-brand');
+      brand.style.removeProperty('--sws-brand-width');
+    }
+    const min = today ? center : brand.getBoundingClientRect().right + edgeGap + rowBefore;
     const max = actionsStart - edgeGap - rowAfter;
     const pickerLeft = Math.min(Math.max(center, min), max);
     pickerShift = (pickerLeft - center) / scale;
     setLength(group, '--sws-picker-shift', pickerShift);
     setLength(group, '--sws-tools-offset', (picker.left - before - slot.left) / scale);
-    setLength(brand, '--sws-brand-width', Math.max(0, (pickerLeft - rowBefore - edgeGap - brandStart) / scale));
+    const brandEnd = pickerLeft - rowBefore - edgeGap;
+    // Do not bring the illustration back as the summary folds. Its minimum
+    // slot accounts for the 14px gap and a 30px image.
+    if (today) brand.classList.toggle('sws-compact-brand', compact || brandEnd - textEnd < 44 * scale);
+    setLength(brand, '--sws-brand-width', Math.max(0, (brandEnd - brandStart) / scale));
     group.classList.toggle('is-tools-folded', folded);
     more.hidden = !folded;
     if (wasOpen && folded) {
@@ -232,6 +246,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     header.classList.remove('sws-has-page-picker');
     context.classList.remove('sws-empty-tools', 'sws-project-heading');
     context.style.removeProperty('--sws-project-title-limit');
+    brand.classList.remove('sws-compact-brand');
     brand.style.removeProperty('--sws-brand-width');
     header.insertBefore(context, group); group.remove();
   } };

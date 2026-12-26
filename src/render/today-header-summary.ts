@@ -24,6 +24,9 @@ export function createTodayHeaderSummary(doc: Document) {
   const done = metric(doc, t('today.summaryDoneLabel'), 'square-check');
   const progress = metric(doc, t('today.summaryProgressLabel'), '');
   focus.item.classList.add('sws-focus-header-total');
+  const tasks = createDetachedEl(doc, 'span');
+  tasks.className = 'sws-today-tasks';
+  tasks.append(done.item, progress.item);
   const ring = createDetachedSvg(doc, 'svg');
   ring.classList.add('sws-today-progress-ring');
   ring.setAttribute('viewBox', '0 0 16 16');
@@ -36,7 +39,7 @@ export function createTodayHeaderSummary(doc: Document) {
     mounted: (context: HTMLElement) => focus.item.parentElement === context,
     mount(context: HTMLElement) {
       context.classList.add('is-today-summary');
-      context.append(focus.item, done.item, progress.item);
+      context.append(focus.item, tasks);
     },
     setFocus(text: string) { focus.update(text, t('focus.todayEffective') + ' ' + text); },
     setTasks(summary: TodoProgressSummary) {

@@ -52,21 +52,20 @@
 .sws-hb-page button.sws-hb-cell.is-future { opacity:.24; }
 .sws-hb-page button.sws-hb-cell.is-not-due { opacity:.42; }
 .sws-hb-page button.sws-hb-cell:is(.is-completed,.is-partial) {
-  color:color-mix(in srgb,var(--smart-accent) 60%,var(--text-normal));
+  color:var(--smart-accent);
 }
 .sws-hb-page button.sws-hb-cell:not(:disabled):focus-visible {
   outline:2px solid currentColor; outline-offset:1px;
 }
 .sws-hb-ring { fill:none;stroke:currentColor;stroke-width:1.25; }
-.sws-hb-liquid-fill { fill:color-mix(in srgb,currentColor 26%,transparent); stroke:none; transform-box:view-box; transform-origin:0 0; animation:sws-hb-liquid-drift 3.2s linear infinite; }
+.sws-hb-liquid-fill { fill:color-mix(in srgb,currentColor 43%,transparent); stroke:none; transform-box:view-box; transform-origin:0 0; animation:sws-hb-liquid-drift 3.2s linear infinite; }
 @keyframes sws-hb-liquid-drift { from{transform:translateX(0)} to{transform:translateX(-32px)} }
 .sws-hb-cell.is-partial .sws-hb-ring { stroke:color-mix(in srgb,var(--text-muted) 45%,transparent); stroke-width:1.15; }
-.sws-hb-done {
-  fill:color-mix(in srgb,var(--smart-accent) 10%,transparent);
-  stroke:color-mix(in srgb,currentColor 24%,transparent);
+.sws-hb-done { fill:currentColor; stroke:currentColor; }
+.sws-hb-check { fill:none;stroke:var(--text-on-accent);stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round; }
+@supports (color:contrast-color(red)) {
+  .sws-hb-check { stroke:contrast-color(var(--smart-accent)); }
 }
-.sws-hb-cell:not(:disabled):hover .sws-hb-done { fill:color-mix(in srgb,var(--smart-accent) 15%,transparent); }
-.sws-hb-check { fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round; }
 .sws-hb-footer { display:flex; justify-content:center; margin-top:18px; }
 .sws-hb-page .sws-hb-add { width:36px; height:36px; }
 .sws-hb-page .sws-hb-add svg { width:20px;height:20px; }
