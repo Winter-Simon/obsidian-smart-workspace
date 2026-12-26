@@ -35,7 +35,7 @@ import { DEFAULT_REMINDER_STATE, registerReminderLoop, stopReminderLoop, Reminde
 import { BackgroundTasks, recordBackgroundShutdown, waitForPreviousBackgroundShutdown } from "./utils/background-tasks";
 import { DEFAULT_MAIL_CREDENTIAL_STATE, decryptMailSecret, encryptMailSecret, hasMatchingMailCredential, mailCredentialFingerprint, mailCredentialStorageAvailable, sendLocalSmtpMail, todoReminderMailMessage, validateSmtpConfiguration, type MailCredentialState } from "./actions/email-reminder";
 import { bringObsidianToFront, captureWindowContext, clearNotificationContexts, consumeNotificationContext, NotificationContext, restoreWindowAfterNotification, sendSmartNotification } from "./actions/notifications";
-import { GlobalFlashnoteShortcutController, normalizeGlobalShortcut, resolveElectronGlobalShortcut } from "./actions/global-flashnote-shortcut";
+import { GlobalFlashnoteShortcutController, normalizeGlobalShortcut, releaseShortcutsOnPageHide, resolveElectronGlobalShortcut } from "./actions/global-flashnote-shortcut";
 import { FlashnoteCaptureWindowController, resolveFocusedFlashnoteRuntime, type FocusedFlashnoteDraft, type FocusedFlashnoteSubmitEvent } from "./actions/focused-flashnote-capture";
 import { ConfirmActionModal, DateInputModal, DiaryMergeConflictModal, HealthCheckModal, ProjectCoverEditorModal, ProjectCreateModal, ReviewWizardModal, ReviewWizardOptions, ReviewWizardResult, SubtaskEditModal, SubtaskInputModal, TextInputModal, TodoEditModal, TodoInputModal, TodoReminderModal, TodayTodoCreateModal, type TodayTodoCreateValue } from "./actions/modals";
 import { OpinionCreateModal, OpinionReviewModal } from "./actions/opinion-modals";
@@ -611,15 +611,7 @@ export default class SmartHomepagePlugin extends Plugin {
     if (typeof __SWS_FOCUS_REHEARSAL_VAULT_ROOT__ !== "undefined") return;
     this.initializeFocusHostFlashnoteCapture();
     this.registerFocusHostCommands();
-    const shortcutRuntime = Platform.isWin
-      ? resolveElectronGlobalShortcut()
-      : null;
-    this.globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(shortcutRuntime);
-    this.globalFocusShortcut = new GlobalFlashnoteShortcutController(shortcutRuntime);
-    // A renderer reload can bypass the plugin unload hook while Electron retains the OS registration.
-    this.registerDomEvent(window, "pagehide", () => this.globalFlashnoteShortcut.disable());
-    this.registerGlobalFlashnoteShortcut();
-    this.registerGlobalFocusShortcut();
+    this.initializeGlobalShortcuts();
     this.runBackground("focus-host-flashnote-prewarm", async active => {
       if (active()) await this.flashnoteCaptureWindow.prewarm();
     });
@@ -860,18 +852,7 @@ export default class SmartHomepagePlugin extends Plugin {
         await this.refreshHomepage();
       }).open()
     });
-    this.globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(
-      Platform.isWin ? resolveElectronGlobalShortcut() : null
-    );
-    this.globalFocusShortcut = new GlobalFlashnoteShortcutController(
-      Platform.isWin ? resolveElectronGlobalShortcut() : null
-    );
-    this.globalThoughtShortcut = new GlobalFlashnoteShortcutController(this.thoughtDesktop ? resolveElectronGlobalShortcut() : null);
-    // A renderer reload can bypass the plugin unload hook while Electron retains the OS registration.
-    this.registerDomEvent(window, "pagehide", () => this.globalFlashnoteShortcut.disable());
-    this.registerGlobalFlashnoteShortcut();
-    this.registerGlobalFocusShortcut();
-    this.registerGlobalThoughtShortcut();
+    this.initializeGlobalShortcuts();
     this.runBackground("flashnote-prewarm", async (active) => {
       if (active()) await this.flashnoteCaptureWindow.prewarm();
     });
@@ -3635,6 +3616,21 @@ export default class SmartHomepagePlugin extends Plugin {
       true,
       this.notificationIdentity("homepage")
     );
+  }
+
+  private initializeGlobalShortcuts(): void {
+    const runtime = Platform.isWin || this.thoughtDesktop ? resolveElectronGlobalShortcut() : null;
+    this.globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(Platform.isWin ? runtime : null);
+    this.globalFocusShortcut = new GlobalFlashnoteShortcutController(Platform.isWin ? runtime : null);
+    this.globalThoughtShortcut = new GlobalFlashnoteShortcutController(this.thoughtDesktop ? runtime : null);
+    releaseShortcutsOnPageHide(this, window, {
+      flashnote: this.globalFlashnoteShortcut,
+      focus: this.globalFocusShortcut,
+      thought: this.globalThoughtShortcut,
+    });
+    this.registerGlobalFlashnoteShortcut();
+    this.registerGlobalFocusShortcut();
+    if (this.thoughtDesktop) this.registerGlobalThoughtShortcut();
   }
 
   globalFlashnoteShortcutStatus(): { supported: boolean; registered: boolean; accelerator: string } {

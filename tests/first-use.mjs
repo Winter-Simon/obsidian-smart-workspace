@@ -64,3 +64,43 @@ test('A conflicting shortcut keeps the original bindings and names just the affe
     }
   }
 });
+
+test('Renderer reload only releases shortcuts owned by that SW window, including later changes',async()=>{
+  const { GlobalFlashnoteShortcutController, releaseShortcutsOnPageHide }=await runtime(['actions/global-flashnote-shortcut']);
+  const held=new Set(['Ctrl+Alt+F12']);
+  const api={
+    register(key){if(held.has(key))return false;held.add(key);return true;},
+    unregister(key){assert.ok(held.delete(key),'unexpected release of '+key);},
+    isRegistered(key){return held.has(key);},
+  };
+  function loadWindow(full){
+    const target=new EventTarget();
+    const host={registerDomEvent(el,type,fn){el.addEventListener(type,fn);}};
+    const flashnote=new GlobalFlashnoteShortcutController(api);
+    const focus=new GlobalFlashnoteShortcutController(api);
+    const thought=new GlobalFlashnoteShortcutController(full?api:null);
+    releaseShortcutsOnPageHide(host,target,{flashnote,focus,thought});
+    assert.ok(flashnote.enable('Ctrl+Alt+F9',()=>{}).ok);
+    assert.ok(focus.enable('Alt+L',()=>{}).ok);
+    if(full)assert.ok(thought.enable('Ctrl+Alt+F11',()=>{}).ok);
+    return {hide(){target.dispatchEvent(new Event('pagehide'));},flashnote,focus,thought};
+  }
+  const embedded=loadWindow(false);
+  assert.equal(embedded.focus.replace('Ctrl+Alt+F12',()=>{}).reason,'unavailable');
+  assert.ok(embedded.focus.replace('Ctrl+Alt+F10',()=>{}).ok);
+  embedded.hide();
+  assert.deepEqual([...held],['Ctrl+Alt+F12']);
+  const full=loadWindow(true);
+  embedded.hide();
+  embedded.flashnote.dispose();
+  assert.ok(full.flashnote.registered && full.focus.registered && full.thought.registered);
+  full.hide();
+  assert.deepEqual([...held],['Ctrl+Alt+F12']);
+  assert.ok(full.focus.enable('Alt+L',()=>{}).ok);
+  const conflict=new GlobalFlashnoteShortcutController(api);
+  assert.equal(conflict.enable('Alt+L',()=>{}).reason,'unavailable');
+  conflict.dispose();
+  assert.ok(full.focus.registered);
+  full.focus.dispose();
+  assert.deepEqual([...held],['Ctrl+Alt+F12']);
+});

@@ -1,3 +1,5 @@
+import type { Component } from "obsidian";
+
 export interface ElectronGlobalShortcutLike {
   register: (accelerator: string, callback: () => void) => boolean;
   unregister: (accelerator: string) => void;
@@ -91,6 +93,20 @@ export class GlobalFlashnoteShortcutController {
   }
 
   dispose(): void { this.disable(); }
+}
+
+// A renderer reload may skip plugin unload while Electron keeps the process-wide bindings.
+export function releaseShortcutsOnPageHide(
+  owner: Pick<Component, "registerDomEvent">,
+  target: Window,
+  shortcuts: Record<"flashnote" | "focus" | "thought", GlobalFlashnoteShortcutController>,
+): void {
+  owner.registerDomEvent(target, "pagehide", () => {
+    for (const controller of Object.values(shortcuts)) {
+      try { controller.disable(); }
+      catch (error) { console.warn("[Smart WorkSpace] Failed to release a global shortcut on page hide", error); }
+    }
+  });
 }
 
 /** Renderer-safe access through Obsidian's existing Electron remote bridge; no helper process. */
