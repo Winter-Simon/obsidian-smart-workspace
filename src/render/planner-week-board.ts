@@ -1457,8 +1457,31 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
       }
     }
   }
+  // Statistics replaces the contents of the shared panel. Reuse the board
+  // on return, but still reconcile every task through update(). Date headers
+  // and project badges also depend on data outside the task projection.
+  const language = uiLanguage();
+  const projectLabels = () => JSON.stringify(options.projects?.map(({ id, name, icon, tone }) => [id, name, icon, tone]));
+  const labels = projectLabels();
+  let suspended = false;
+  function resume(): boolean {
+    if (!suspended && root.parentElement === host) return true;
+    suspended = false;
+    if (horizonStart !== today() || language !== uiLanguage() || labels !== projectLabels()) {
+      // The shared header may already have taken the previous toolbar.
+      toolbar.remove();
+      return false;
+    }
+    if (root.parentElement === host) return true;
+    host.replaceChildren(root);
+    // Detached scroll containers lose their offset even at the same width.
+    // Re-anchor in the first resize callback, once column widths are known.
+    measuredWidth = 0;
+    showAnchor(anchor);
+    return true;
+  }
   let preferredColumnWidth: PlannerColumnWidth = 0;
-  return { root, update, setColumnWidth(width: PlannerColumnWidth) {
+  return { root, update, resume, setColumnWidth(width: PlannerColumnWidth) {
     if (preferredColumnWidth === width) return;
     preferredColumnWidth = width;
     detachDrag();
@@ -1466,6 +1489,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     else layout.style.removeProperty('--planner-preferred-column-width');
     if (initialized) scrollToDate(anchor);
   }, cancelInteraction() {
+    suspended = true;
     boardSize.disconnect();
     cancelResize();
     settleFold();

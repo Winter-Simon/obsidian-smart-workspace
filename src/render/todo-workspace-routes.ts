@@ -175,7 +175,7 @@ export function mountTodoRoutePanels(
     }
   }
   function planner(todos: Todo[]): void {
-    if (!plannerBoard || !plannerBoard.root.isConnected) {
+    if (!plannerBoard?.resume()) {
       panel.replaceChildren();
       plannerBoard = mountPlannerWeekBoard(panel, ui, {
         onToggle: options.onToggle,

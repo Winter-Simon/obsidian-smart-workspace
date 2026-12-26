@@ -35,6 +35,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   let commandMenu: Menu | undefined;
   commands.onclick = () => {
     if (commandMenu) { commandMenu.hide(); return; }
+    closeTools();
     const popup = commandMenu = new Menu();
     for (const action of Array.from(actions.querySelectorAll<HTMLButtonElement>('button:not(.sws-calendar-more-actions)'))) {
       const label = action.getAttribute('aria-label') || action.title || action.textContent;
@@ -189,8 +190,10 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
       !target.closest('.menu,.modal-container,[role="dialog"],[popover],.sws-shared-date-picker')) closeTools();
   };
   const escape = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !event.defaultPrevented && tools.classList.contains('is-open') &&
-      !doc.querySelector('.menu,.modal-container,.sws-shared-date-picker')) {
+    // Obsidian may consume the first Escape while the toggle still has
+    // focus. Only that button can dismiss its own tray after a handled key.
+    if (event.key === 'Escape' && (!event.defaultPrevented || event.target === more) &&
+      tools.classList.contains('is-open') && !doc.querySelector('.menu,.modal-container,.sws-shared-date-picker,dialog[open],:popover-open')) {
       closeTools(); more.focus();
     }
   };
