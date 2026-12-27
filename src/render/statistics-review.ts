@@ -225,11 +225,27 @@ function mount(panel: HTMLElement, ports: Ports) {
     clear();
     if (current) trend.update(current,range,today,{bars,compare,mean,...chartAppearance(ports.appearance)},animate);
   }
+  // A size container above every heatmap button made each synchronous
+  // header measurement re-evaluate the entire year. Publish one measurement
+  // for the whole page, including height changes when details are expanded.
+  let measuredWidth = 0, measuredHeight = 0;
+  function sizePage(width: number) {
+    const height = panel.clientHeight;
+    if (width === measuredWidth && height === measuredHeight) return;
+    measuredWidth = width;
+    measuredHeight = height;
+    page.dataset.srLayout = width <= 465 ? 'tight' : width < 486 ? 'split' : width <= 660 ? 'stack' : 'wide';
+    page.setCssProps({
+      '--sr-width': width + 'px', '--sr-height': height + 'px',
+      '--sr-day-radius': (width <= 880 ? 1.25 : width >= 1470 ? 3 : 2) + 'px',
+    });
+  }
   const observer = new ResizeObserver(() => {
     if (!active) return;
     const width = page.clientWidth;
     if (!width) return;
     if (awaitingSize) { redraw(false, width); return; }
+    sizePage(width);
     const narrow = width < 486;
     if (narrow !== compact) {
       compact = narrow;
@@ -260,6 +276,7 @@ function mount(panel: HTMLElement, ports: Ports) {
     // half-year grids and discarding them before the first desktop paint.
     awaitingSize = !width;
     if (awaitingSize) return;
+    sizePage(width);
     const data = read();
     status.hidden = typeof data !== 'string';
     content.hidden = !status.hidden;
@@ -313,6 +330,7 @@ function mount(panel: HTMLElement, ports: Ports) {
       if (!active) {
         active = true;
         unsubscribe = ports.writing?.subscribe(invalidateWriting);
+        observer.observe(panel);
         observer.observe(page);
         observer.observe(chart);
         panel.addEventListener('scroll',clear,{passive:true});

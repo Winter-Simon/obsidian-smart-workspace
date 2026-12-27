@@ -2674,6 +2674,14 @@ dialog.sws-p3-reminder-dialog {
 }
 
 .workspace-ribbon [data-smart-workspace-nav].sws-navigation-disabled { display: none; }
+.workspace-ribbon .sws-ribbon-nav.sws-ribbon-dragging {
+  position:relative; z-index:1; opacity:.65; cursor:grabbing;
+  translate:0 var(--sws-ribbon-drag-y,0px); transition:none;
+}
+.sws-ribbon-drop-line {
+  position:fixed; z-index:var(--layer-dragged,999); height:2px; border-radius:2px;
+  background:var(--interactive-accent); pointer-events:none;
+}
 .sws-active-settings-pane .sws-ribbon-choice {
   display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px;
   border-radius: 6px; cursor: pointer; font-size: var(--font-ui-small);

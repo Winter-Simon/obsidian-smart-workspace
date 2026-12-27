@@ -53,7 +53,7 @@ function fixture() {
   let width = 0, height = 230, resize;
   const counts = { calendars: 0, figures: 0 };
   const tabs = [], axes = [], probes = [], cells = [];
-  let grid, tip;
+  let grid, tip, page;
   const doc = { defaultView: {
     matchMedia: () => ({ matches: true }),
     createEl: () => element(),
@@ -70,7 +70,7 @@ function fixture() {
       getBoundingClientRect: () => ({ left: 20, top: 40, width: 12, height: 12 }),
       createDiv: element, createSpan: element,
       createEl: (_, opts) => element(opts), createSvg: (_, opts) => element(opts),
-      replaceChildren(child) { child.parentElement = this; },
+      replaceChildren(child) { child.parentElement = this; page = child; },
       setText() {}, setAttribute() {}, removeAttribute() {}, setCssProps(props) { Object.assign(this.style, props); }, empty() {}, appendText() {},
       matches: () => false, addEventListener() {}, removeEventListener() {},
     };
@@ -105,7 +105,7 @@ function fixture() {
     tabs.find(b => b.dataset.statsMetric === metric).onclick({ detail: 0 });
     return { left: axes[0].x1, bottom: axes[0].y1, days: probes.map(p => [p.style.left, p.style.width, p.style['--sr-x']]) };
   }
-  return { counts, controller, select, get grid() { return grid; }, get tip() { return tip; }, cells, probes,
+  return { counts, controller, select, get page() { return page; }, get grid() { return grid; }, get tip() { return tip; }, cells, probes,
     size(w, h = 230) { width = w; height = h; resize(); } };
 }
 
@@ -193,4 +193,29 @@ test('Statistics waits for the real pane width and reuses an unchanged graph whe
   controller.update([{ todoId: 'done', completed: true, completedAt: '2026-12-27T09:00:00', title: 'Done' }]);
   assert.deepEqual(counts, { calendars: 3, figures: 3 });
   controller.hide();
+});
+
+test('Statistics uses the measured panel on Tab entry, resize and return without a nested size query per day', t => {
+  const original = globalThis.ResizeObserver;
+  t.after(() => { if (original) globalThis.ResizeObserver = original; else delete globalThis.ResizeObserver; });
+  const f = fixture();
+  const tasks = [];
+  f.controller.update(tasks);
+  for (const [w,h,layout,radius] of [[950,640,'wide',2],[1470,810,'wide',3],[880,550,'wide',1.25],
+    [660,550,'stack',1.25],[486,600,'stack',1.25],[485,600,'split',1.25],[465,600,'tight',1.25],
+    [465,490,'tight',1.25],[950,720,'wide',2]]) {
+    f.size(w,h);
+    assert.equal(f.page.dataset.srLayout,layout);
+    assert.equal(f.page.style['--sr-width'],w+'px');
+    assert.equal(f.page.style['--sr-height'],h+'px');
+    assert.equal(f.page.style['--sr-day-radius'],radius+'px');
+  }
+  assert.equal(f.counts.calendars,4);
+  f.controller.hide();
+  f.size(0);
+  f.controller.update(tasks);
+  f.size(400,500);
+  assert.equal(f.page.dataset.srLayout,'tight');
+  assert.equal(f.page.style['--sr-height'],'500px');
+  f.controller.hide();
 });

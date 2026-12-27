@@ -1,3 +1,4 @@
+import { bindRibbonOrder } from './ribbon-order';
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { PRIMARY_NAV_ITEMS, renderPrimaryNavIcon, type PrimaryNavItem } from './header';
 import type { SmartHomepageSettings } from '../settings/model';
@@ -122,6 +123,7 @@ export function createRibbonEntries<T extends WorkspaceDestination>(host: Primar
     icon.firstElementChild?.classList.add("svg-icon");
     action.addEventListener("pointerenter", () => void host.prefetch(item.id));
     action.addEventListener("focus", () => void host.prefetch(item.id));
+    host.registerCleanup(bindRibbonOrder(action, host.leftRibbon));
     navigation.set(item.id, action);
   });
   const containers = ribbonContainers(navigation);

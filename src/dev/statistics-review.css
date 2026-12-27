@@ -1,16 +1,19 @@
 .smart-homepage-root .smart-workspace-content[data-smart-workspace-level="statistics"] {
   width: 100%; max-width: none; margin: 0; padding: 0; background: transparent;
+  container-type: normal;
 }
 .sws-p3-isolated[data-route="statistics"] .sws-r1-today-layout {
   background: transparent; min-height: 0; grid-template-columns: minmax(0, 1fr);
 }
 .sws-p3-isolated[data-route="statistics"] .sws-r1-today-main {
   display: flex; flex-direction: column; min-height: 0; padding: 0; background: transparent;
+  container-type: normal;
 }
 .sws-p3-isolated[data-route="statistics"] .sws-p3-secondary.sws-statistics-review {
   display: block; flex: 1 1 0;
-  min-height: 0; padding: 0 2px 12px; overflow: auto; scrollbar-gutter:stable; overflow-anchor: none;
-  container: sws-statistics-review / size;
+  --sr-bottom-padding:12px;
+  min-height: 0; padding: 0 2px var(--sr-bottom-padding); overflow: auto; scrollbar-gutter:stable; overflow-anchor: none;
+  contain: size;
   font-family: var(--sws-font-body,var(--font-interface)); font-size: clamp(12px,calc(var(--smart-base-font-size,14px) * .93),16px);
 }
 
@@ -104,12 +107,12 @@
    below this first screen, so expanding them cannot shrink the plot. */
 .sws-sr-visuals {
   display:grid;
-  grid-template-rows:auto minmax(clamp(197px,22cqi,246px),1fr);
+  grid-template-rows:auto minmax(clamp(197px,calc(var(--sr-width) * .22),246px),1fr);
   grid-template-columns:minmax(0,1fr);
-  min-height:calc(100cqh - 70px);
+  min-height:calc(var(--sr-height) - var(--sr-bottom-padding) - 70px);
 }
 .sws-sr-overview {
-  display:grid; grid-template-columns:clamp(226px,21%,310px) minmax(0,1fr); align-items:center; gap:3cqi;
+  display:grid; grid-template-columns:clamp(226px,21%,310px) minmax(0,1fr); align-items:center; gap:calc(var(--sr-width) * .03);
   padding:14px 0 27px;
 }
 .sws-sr-summary,.sws-sr-figures { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0; }
@@ -145,14 +148,13 @@
   background-color:transparent; font-size:12px; color:var(--sr-muted); box-shadow:none;
 }
 .sws-sr-grids {display:grid;gap:9px;}
-.sws-sr-heat-grid { --sr-gap:clamp(1px,.22cqi,3px); display:grid; align-items:stretch; grid-template-rows:20px repeat(7,auto); gap:var(--sr-gap); }
+.sws-sr-heat-grid { --sr-gap:clamp(1px,calc(var(--sr-width) * .0022),3px); display:grid; align-items:stretch; grid-template-rows:20px repeat(7,auto); gap:var(--sr-gap); }
 .sws-sr-calendar button.sws-sr-month {
   justify-self:start; width:max-content; padding:0; font-size:11.5px; font-weight:440; line-height:20px;
   text-align:left; color:var(--text-muted); white-space:nowrap;
 }
 .sws-sr-calendar .sws-sr-month:is(:hover,.is-selected) {color:var(--sr-ink);font-weight:600;}
-/* Resolve the radius once per grid. A container unit on each day forces
-   hundreds of size checks when a neighbouring metric changes. */
+/* Use the radius and gap resolved for the panel, not a query per cell. */
 .sws-sr-calendar button.sws-sr-square {
   display:block; width:100%; aspect-ratio:1; max-height:19px; border-radius:var(--sr-day-radius,2px);
   background:var(--sr-track); touch-action:pan-y; position:relative; overflow:visible;
@@ -161,12 +163,6 @@
   content:'';position:absolute;inset:calc(var(--sr-gap) * -.5);pointer-events:auto;
 }
 .sws-sr-calendar button.sws-sr-square.is-last-column::after {inset-inline-end:0;}
-@container sws-statistics-review (max-width:880px) {
-  .sws-sr-heat-grid {--sr-day-radius:1.25px;}
-}
-@container sws-statistics-review (min-width:1470px) {
-  .sws-sr-heat-grid {--sr-day-radius:3px;}
-}
 /* Fade only the paint. Changing the button's opacity creates and removes
    stacking contexts as the pointer crosses populated days. */
 .sws-sr-calendar .sws-sr-square.is-away:not(.is-linked,.is-day) {--sr-day-alpha:48%;}
@@ -186,21 +182,15 @@
 .sws-sr-calendar .is-dragging button {cursor:crosshair;}
 .sws-sr-overview.without-heat {grid-template-columns:1fr; min-height:0;}
 .sws-sr-overview.without-heat .sws-sr-figures {display:grid;grid-template-columns:min(44%,260px) 1fr;align-items:center;}
-@container sws-statistics-review (max-width:660px) {
-  .sws-sr-overview {grid-template-columns:minmax(0,1fr);gap:26px;}
-  .sws-sr-overview .sws-sr-figures {display:grid;grid-template-columns:min(44%,260px) 1fr;align-items:center;}
-  .sws-sr-value {font-size:36px;min-height:43px;}
-  .sws-sr-value.is-long {font-size:26px;}
-  .sws-sr-calendar button.sws-sr-month {font-size:11px;}
-  .sws-sr-heat-grid {--sr-gap:1.5px;}
-}
+.sws-sr-page:not([data-sr-layout="wide"]) .sws-sr-overview {grid-template-columns:minmax(0,1fr);gap:26px;}
+.sws-sr-page:not([data-sr-layout="wide"]) .sws-sr-overview .sws-sr-figures {display:grid;grid-template-columns:min(44%,260px) 1fr;align-items:center;}
+.sws-sr-page:not([data-sr-layout="wide"]) .sws-sr-value {font-size:36px;min-height:43px;}
+.sws-sr-page:not([data-sr-layout="wide"]) .sws-sr-value.is-long {font-size:26px;}
+.sws-sr-page:not([data-sr-layout="wide"]) .sws-sr-calendar button.sws-sr-month {font-size:11px;}
+.sws-sr-page:not([data-sr-layout="wide"]) .sws-sr-heat-grid {--sr-gap:1.5px;}
 /* Below the split-year breakpoint the heatmap needs fourteen rows. */
-@container sws-statistics-review (width < 486px) {
-  .sws-sr-calendar button.sws-sr-square {max-height:clamp(12px,calc(7cqh - 34px),19px);}
-}
-@container sws-statistics-review (max-width:465px) {
-  .sws-sr-overview .sws-sr-summary .sws-sr-figures {display:flex;align-items:flex-start;}
-}
+.sws-sr-page:is([data-sr-layout="split"],[data-sr-layout="tight"]) .sws-sr-calendar button.sws-sr-square {max-height:clamp(12px,calc((var(--sr-height) - var(--sr-bottom-padding)) * .07 - 34px),19px);}
+.sws-sr-page[data-sr-layout="tight"] .sws-sr-overview .sws-sr-summary .sws-sr-figures {display:flex;align-items:flex-start;}
 .sws-sr-chart {position:relative;}
 .sws-sr-plot {position:absolute;inset:0;isolation:isolate;user-select:none;}
 .sws-sr-plot .sws-sr-graph {display:block;width:100%;height:100%;overflow:visible;pointer-events:none;}
@@ -290,12 +280,10 @@
   width:5px;height:9px;flex:none;border:solid var(--sr-tone);border-width:0 1.5px 1.5px 0;
   transform:translateY(-1px) rotate(45deg);margin-inline:3px;
 }
-@container sws-statistics-review (max-width:485px) {
-  .sws-sr-record,.sws-sr-detail-head {gap:5px 8px;font-size:12px;}
-  .sws-sr-record {padding-inline:3px;}
-  .sws-sr-detail-head button.sws-sr-toggle,.sws-sr-detail-head button.sws-sr-return {font-size:12px;padding-inline:3px;}
-  .sws-sr-record time,.sws-sr-amount {font-size:11px;}
-}
+.sws-sr-page:is([data-sr-layout="split"],[data-sr-layout="tight"]) :is(.sws-sr-record,.sws-sr-detail-head) {gap:5px 8px;font-size:12px;}
+.sws-sr-page:is([data-sr-layout="split"],[data-sr-layout="tight"]) .sws-sr-record {padding-inline:3px;}
+.sws-sr-page:is([data-sr-layout="split"],[data-sr-layout="tight"]) :is(.sws-sr-detail-head button.sws-sr-toggle,.sws-sr-detail-head button.sws-sr-return) {font-size:12px;padding-inline:3px;}
+.sws-sr-page:is([data-sr-layout="split"],[data-sr-layout="tight"]) :is(.sws-sr-record time,.sws-sr-amount) {font-size:11px;}
 .sws-sr-page .sws-sr-pop {
   position:fixed;inset:auto;box-sizing:border-box;margin:0;visibility:hidden;
   padding:6px;max-height:calc(100vh - 12px);width:205px;overflow:auto;line-height:1.5;font-size:13px;

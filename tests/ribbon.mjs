@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runtime } from './support/runtime.mjs';
 
-const { syncWorkspaceLauncher, syncRibbonPageVisibility, cyclePrimaryRibbon, ribbonPreferences, ribbonPages, WORKSPACE_PAGES, orderedWorkspacePages, desktopStartup } =
-  await runtime(['render/primary-ribbon-navigation', 'settings/desktop-startup']);
+const { ribbonInsertion, moveRibbonItem, syncWorkspaceLauncher, syncRibbonPageVisibility, cyclePrimaryRibbon, ribbonPreferences, ribbonPages, WORKSPACE_PAGES, orderedWorkspacePages, desktopStartup } =
+  await runtime(['render/ribbon-order', 'render/primary-ribbon-navigation', 'settings/desktop-startup']);
 
 test('One workspace launcher on first install and on the earlier unconfigured 2.1 preview', async () => {
   const { data } = await desktopStartup(null, {exists: async () => false}, '.obsidian', 'smart-workspace-desktop', 'en');
@@ -111,4 +111,36 @@ test('Tab and Shift+Tab work without registered page icons and leave inputs, dia
   body.closest = () => null;
   doc.querySelectorAll = () => [{getClientRects:() => [1],checkVisibility:() => true}];
   assert.equal(press('calendar'), undefined);
+});
+
+test('Dropping above or below a ribbon icon works in both directions for every page pair', () => {
+  const ids = ['dispatch','habits','calendar','inbox','week','projects','statistics'];
+  const rows = ids.map((id,i) => ({item:{id},center:64+i*38}));
+  for (const source of rows) for (const target of rows) {
+    if (source === target) continue;
+    for (const side of [-1,1]) {
+      const items = rows.map(r=>r.item);
+      const predicted = ribbonInsertion(rows,source.item,target.center+side*8);
+      const expected = items.filter(item=>item!==source.item);
+      expected.splice(expected.indexOf(target.item)+(side>0?1:0),0,source.item);
+      const changed = expected.some((v,i)=>v!==items[i]);
+      assert.equal(moveRibbonItem(items,source.item,predicted),changed);
+      assert.deepEqual(items,expected);
+    }
+  }
+});
+
+test('Native hidden items retain their state and unrelated actions keep their relative order', () => {
+  const invisible = {hidden:true}, home = {}, other = {}, projects = {}, last = {}, stale = {};
+  const items = [invisible,home,other,projects,last];
+  const rows = [home,other,projects,last].map((item,i)=>({item,center:[36,70,104,142][i]}));
+  assert.ok(moveRibbonItem(items,home,ribbonInsertion(rows,home,99)));
+  assert.deepEqual(items,[invisible,other,home,projects,last]);
+  assert.ok(moveRibbonItem(items,home,ribbonInsertion(rows,home,167)));
+  assert.deepEqual(items,[invisible,other,projects,last,home]);
+  assert.equal(invisible.hidden,true);
+  for (const [source,anchor] of [[stale,projects],[home,stale],[other,other]]) {
+    assert.equal(moveRibbonItem(items,source,anchor),false);
+    assert.deepEqual(items,[invisible,other,projects,last,home]);
+  }
 });
