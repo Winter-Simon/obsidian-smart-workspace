@@ -47,6 +47,8 @@ export function overviewPopup(anchor: HTMLButtonElement, surface: HTMLElement, r
       if (key.key === 'Escape') {
         key.preventDefault();
         key.stopPropagation();
+        const back = popup.querySelector<HTMLButtonElement>('[data-ov-back]');
+        if (back) { back.click(); return; }
         popup.hidePopover();
         anchor.focus({ preventScroll: true });
       } else if (key.key === 'ArrowDown' || key.key === 'ArrowUp') {

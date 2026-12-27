@@ -11,6 +11,9 @@ export interface OverviewState {
   reverse?: boolean;
   dueOnly?: boolean;
   folded?: Set<string>;
+  compact?: boolean;
+  showIds?: boolean;
+  absoluteDates?: boolean;
 }
 
 /** Only project note properties affect this overlay. Keep history, progress and
@@ -105,6 +108,19 @@ export function selectOverview(rows: OverviewRow[], state: OverviewState, collat
   return { visible, count: base.length, soon: near.length };
 }
 
+/** Partition the current selection, so filtering can promote a previously
+ * unfeatured project. Respect the user's sort order within each group. */
+export function overviewGroups(visible: OverviewRow[]) {
+  const featured: OverviewRow[] = [], next: OverviewRow[] = [], past: OverviewRow[] = [], later: OverviewRow[] = [];
+  for (const row of visible) {
+    if (row.days === null) later.push(row);
+    else if (row.soon && row.days < 0) past.push(row);
+    else if (row.soon && featured.length < 2) featured.push(row);
+    else next.push(row);
+  }
+  return { featured, next, past, later };
+}
+
 export function projectAutoColumns(width: number): number {
   if (!Number.isFinite(width) || width < 397) return 1;
   if (width < 604) return 2;
@@ -119,7 +135,7 @@ export function progressRing(doc: Document, value: number, large: boolean) {
   svg.setAttribute('class', 'sws-ov-ring');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('viewBox', '0 0 100 100');
-  const width = large ? 8 : 15;
+  const width = large ? 100 * 5 / 58 : 100 * 3.7 / 22;
   const radius = 49 - width / 2;
   function arc(cls: string) {
     const circle = doc.createElementNS(ns, 'circle');

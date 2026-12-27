@@ -106,7 +106,16 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     const habits = context.classList.contains('is-habits-context');
     const dates = context.querySelector<HTMLElement>('.sws-sr-controls');
     const stats = !!dates;
-    const centered = today || habits || stats;
+    const overview = context.querySelector<HTMLElement>('.sws-ov-toolbar');
+    const centered = today || habits || stats || !!overview;
+    if (overview) {
+      const room = width - (picker.width + gap + 2 * edgeGap) / scale;
+      setLength(overview, '--sws-ov-room', Math.max(0, room));
+      overview.classList.toggle('is-narrow', room < 200);
+      const label = overview.querySelector<HTMLElement>('.sws-ov-filter-label');
+      overview.classList.remove('is-icon-only');
+      if (label && label.scrollWidth > label.clientWidth + 1) overview.classList.add('is-icon-only');
+    }
     if (stats) setLength(header, '--sws-stats-width', width);
     const center = picker.left - pickerShift * scale;
     const midpoint = center + picker.width / 2;
@@ -146,8 +155,12 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     const flank = Math.max(leading?.getBoundingClientRect().width ?? 0, dates?.getBoundingClientRect().width ?? 0);
     const separate = (habits || stats) && (2 * (flank + gap + picker.width / 2) > available || (stats && width < 702));
     header.classList.toggle('sws-header-secondary-row', separate);
+    // The project picker and filter move together. Keep the full first row for
+    // the brand and global actions, independent of the selected filter's width.
+    const projectRow = !!overview && (after > available || width <= 520);
+    header.classList.toggle('sws-ov-header-wrap', projectRow);
     if (separate) { before = 0; after = picker.width; }
-    const folded = !calendar && !habits && !stats && context.getBoundingClientRect().width > 0 && Math.max(0, before) + after > available;
+    const folded = !calendar && !habits && !stats && !overview && context.getBoundingClientRect().width > 0 && Math.max(0, before) + after > available;
     const rowBefore = folded ? 0 : Math.max(0, before);
     const rowAfter = folded ? picker.width + gap + 28 * scale : after;
     if (!centered) {
@@ -156,14 +169,15 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     }
     const min = centered ? center : brand.getBoundingClientRect().right + edgeGap + rowBefore;
     const max = actionsStart - edgeGap - rowAfter;
-    const pickerLeft = habits || stats ? center : Math.min(Math.max(center, min), max);
+    const pickerLeft = overview ? center - (rowAfter - picker.width) / 2 :
+      habits || stats ? center : Math.min(Math.max(center, min), max);
     pickerShift = (pickerLeft - center) / scale;
     setLength(group, '--sws-picker-shift', pickerShift);
     setLength(group, '--sws-tools-offset', (picker.left - before - slot.left) / scale);
-    const brandEnd = pickerLeft - rowBefore - edgeGap;
+    const brandEnd = (projectRow ? actionsStart : pickerLeft - rowBefore) - edgeGap;
     // Do not bring the illustration back as the summary folds. Its minimum
     // slot accounts for the 14px gap and a 30px image.
-    if (centered) brand.classList.toggle('sws-compact-brand', compact || brandEnd - textEnd < 44 * scale);
+    if (centered) brand.classList.toggle('sws-compact-brand', compact || (projectRow && width < 520) || brandEnd - textEnd < 44 * scale);
     setLength(brand, '--sws-brand-width', Math.max(0, (brandEnd - brandStart) / scale));
     group.classList.toggle('is-tools-folded', folded);
     more.hidden = !folded;
@@ -259,7 +273,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   select(initial);
   return { select, dispose() {
     menu?.hide(); commandMenu?.hide(); commands.remove();
-    header.classList.remove('sws-calendar-reduce-actions', 'sws-calendar-reduce-views', 'sws-calendar-stack-nav', 'sws-header-secondary-row');
+    header.classList.remove('sws-calendar-reduce-actions', 'sws-calendar-reduce-views', 'sws-calendar-stack-nav', 'sws-header-secondary-row', 'sws-ov-header-wrap');
     closeTools(); observer.disconnect(); changes.disconnect();
     doc.removeEventListener('pointerdown', outside); doc.removeEventListener('keydown', escape);
     header.classList.remove('sws-has-page-picker');

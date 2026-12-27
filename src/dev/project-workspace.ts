@@ -60,6 +60,14 @@ export function mountProjectWorkspace(
   }
 
   const projectUi: OverviewState = { search: "", filter: "active", sort: "due" };
+  const displayKey = 'sws-project-overview-display';
+  try {
+    const saved: unknown = app.loadLocalStorage(displayKey);
+    if (isRendererRecord(saved)) {
+      for (const key of ['compact', 'showIds', 'absoluteDates'] as const)
+        if (typeof saved[key] === 'boolean') projectUi[key] = saved[key];
+    }
+  } catch { /* Session defaults when vault-local storage is unavailable. */ }
   const projectSettings = { ...structuredClone(DEFAULT_SETTINGS), ...settings };
   let activeProject: ProjectItem | null = null;
   let projectIdentity: HTMLElement | null = null;
@@ -268,6 +276,15 @@ export function mountProjectWorkspace(
     projectSettings.projectGridDensity = settings.projectGridDensity;
     const unmount = renderProjectWorkspace(facade, root, view.data, {
       readOnly: true,
+      mountOverviewTools: tools => {
+        projectContext = tools;
+        patchHeader();
+      },
+      saveDisplay: () => {
+        const { compact, showIds, absoluteDates } = projectUi;
+        try { app.saveLocalStorage(displayKey, { compact, showIds, absoluteDates }); }
+        catch { /* Keep the session's choices. */ }
+      },
       createProject: focus.createProject,
       chooseFolder: focus.chooseFolder,
       saveOverview: focus.saveOverview,
@@ -288,6 +305,7 @@ export function mountProjectWorkspace(
           await updateProjectDeadline(app, project, expected, next);
           liveNotes.delete(project);
           projectUi.folded?.delete(next ? 'next' : 'later');
+          if (next) projectUi.folded?.delete('past');
           if (focus.onProjectChanged) focus.onProjectChanged();
           else renderList();
         };
@@ -616,6 +634,10 @@ export function mountProjectWorkspace(
     const headerEl = shell.querySelector<HTMLElement>(".smart-homepage-header");
     if (!context.contains(projectContext)) {
       patchHeaderContext(shell, t("navigation.projects"), "");
+      if (!activeProject) {
+        context.append(projectContext);
+        return true;
+      }
       context.setAttribute("data-sw022-project-context", "");
       context.replaceChildren(projectContext);
       headerEl?.addClass("is-project-header");
