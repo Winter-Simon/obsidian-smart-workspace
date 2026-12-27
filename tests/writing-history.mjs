@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { runtime } from './support/runtime.mjs';
@@ -8,6 +8,14 @@ import { runtime } from './support/runtime.mjs';
 const { writingLength, WritingBuffer, WritingStore, indexWriting } = await runtime(['notes/writing-history']);
 const first = '2026-12-31', next = '2027-01-01';
 const a = '研究/光.md', b = '记录.md';
+async function temporaryRoot(t, prefix) {
+  // A runner's TEMP can be an alias. Supply a real vault root as the desktop
+  // host does, leaving any redirects inside the fixture for WritingFile to reject.
+  const root = await mkdtemp(join(await realpath(tmpdir()), prefix));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
 function memory(initial) {
   let raw = initial, saved, writes = 0;
   function publish(content) {
@@ -145,9 +153,8 @@ test('Window reload saves pending counts even before the batch timer. Only quit 
 
 test('Desktop writes keep the last intact snapshot until replacement, even during immediate page hide', async t => {
   const { WritingFile } = await runtime(['notes/writing-file']);
-  const root = await mkdtemp(join(tmpdir(), 'sw-writing-'));
+  const root = await temporaryRoot(t, 'sw-writing-');
   const dir = join(root, '.smart-workspace'), path = join(dir, 'writing.json');
-  t.after(() => rm(root, { force: true, recursive: true }));
   const files = new WritingFile(root);
   const notices = [];
   const store = await WritingStore.open(files, first, () => notices.push('warning'), globalThis);
@@ -220,8 +227,7 @@ test('Quit task waits for disk completion and includes changes made while anothe
 
 test('Local history refuses redirected folders, non-files and unreadable content without replacing them', async t => {
   const { WritingFile } = await runtime(['notes/writing-file']);
-  const dir = await mkdtemp(join(tmpdir(), 'sw-writing-guard-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await temporaryRoot(t, 'sw-writing-guard-');
   const target = join(dir, 'target'), root = join(dir, 'vault');
   await mkdir(target);
   await mkdir(root);
@@ -246,8 +252,7 @@ test('Local history refuses redirected folders, non-files and unreadable content
 
 test('Page hide removes only its own superseded stage before the renderer disappears', async t => {
   const { WritingFile } = await runtime(['notes/writing-file']);
-  const root = await mkdtemp(join(tmpdir(), 'sw-writing-stage-'));
-  t.after(() => rm(root, { force: true, recursive: true }));
+  const root = await temporaryRoot(t, 'sw-writing-stage-');
   const files = new WritingFile(root);
   const store = await WritingStore.open(files, first, assert.fail, globalThis);
   const dir = join(root, '.smart-workspace'), path = join(dir, 'writing.json');
