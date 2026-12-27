@@ -1,6 +1,12 @@
 import { t } from '../i18n/messages';
 import { Notice } from 'obsidian';
 
+export function displayCardTitle(el: HTMLElement, name: string) {
+  const split = /^(.+)-(\d{10,})$/.exec(name);
+  el.textContent = split?.[1] ?? name;
+  if (split) el.createSpan({ cls: 'sws-ov-serial', text: split[2] });
+}
+
 /** One text box in both modes: no native input padding or alternate wrap width. */
 export function mountEditableCardTitle(heading: HTMLElement, label: string, save: (next: string) => Promise<void>, settled?: () => void) {
   const el = heading.createDiv({cls:'sws-project-card-title', text:label});
@@ -12,9 +18,7 @@ export function mountEditableCardTitle(heading: HTMLElement, label: string, save
     el.setAttribute('role','button');
     el.setAttribute('aria-label',t('projects.renameTitle', { name: saved }));
     el.title = saved;
-    const split = /^(.+)-(\d{10,})$/.exec(saved);
-    el.textContent = split?.[1] ?? saved;
-    if (split) el.createSpan({ cls: 'sws-ov-serial', text: split[2] });
+    displayCardTitle(el, saved);
   };
   const end = () => { idle(); settled?.(); };
   idle();

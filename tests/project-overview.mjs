@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime } from './support/runtime.mjs';
 
-const sw = await runtime(['render/project-overview', 'settings/model', 'settings/preference-directory',
+const sw = await runtime(['render/project-overview', 'render/project-card-title', 'settings/model', 'settings/preference-directory',
   'settings/active-workspace-tab', 'data/project-non-todo', 'data/daily-todo-fence'], {
   SuggestModal: class {}, PluginSettingTab: class {}, Modal: class {}, Component: class {}, Plugin: class {}, Setting: class {},
   TFile: class {}, TFolder: class {}, parseYaml: JSON.parse, normalizePath: path => path,
@@ -28,6 +28,39 @@ test('Local days, overdue visibility, cross-year cutoff, hierarchy and duplicate
   assert.deepEqual(rows.find(r => r.project.name === 'day3').lineage, ['today']);
   assert.equal(query(rows, { search: 'absent' }).soon, 3);
   assert.equal(query([]).count, 0);
+});
+
+test('Due soon leads with at most two upcoming projects, then scheduled, overdue and undated groups', () => {
+  const rows = sw.overviewRows([node('overdue', 28), node('now', 29), node('other', 30),
+    node('star A', 32), node('star B', 33), node('undated', null)], today);
+  const groups = patch => {
+    const { visible } = query(rows, patch);
+    const view = sw.overviewGroups(visible);
+    const all = Object.values(view).flat();
+    assert.equal(all.length, visible.length);
+    assert.deepEqual(new Set(all), new Set(visible));
+    return Object.fromEntries(Object.entries(view).map(([group, items]) => [group, names({ visible: items })]));
+  };
+  assert.deepEqual(groups(), { featured: ['now', 'other'], next: ['star A', 'star B'], past: ['overdue'], later: ['undated'] });
+  assert.deepEqual(groups({ reverse: true }).featured, ['star A', 'other']);
+  assert.deepEqual(groups({ search: 'star' }), { featured: ['star A'], next: ['star B'], past: [], later: [] });
+  assert.deepEqual(groups({ dueOnly: true }), { featured: ['now', 'other'], next: ['star A'], past: ['overdue'], later: [] });
+  assert.deepEqual(groups({ search: 'missing' }), { featured: [], next: [], past: [], later: [] });
+});
+
+test('Rescheduling and completion release a lead slot without promoting overdue or paused projects', () => {
+  const first = node('first', 29), second = node('second', 30), third = node('third', 32);
+  const items = [first, second, third, node('hold', 28, { sourceStatus: '暂停' }), node('done', 30, { completed: true })];
+  const groups = () => sw.overviewGroups(query(sw.overviewRows(items, today)).visible);
+  first.project.dueDate = local(27);
+  assert.deepEqual(names({ visible: groups().featured }), ['second', 'third']);
+  assert.deepEqual(names({ visible: groups().past }), ['first']);
+  assert.deepEqual(names({ visible: groups().next }), ['hold']);
+  second.project.completed = true;
+  assert.deepEqual(names({ visible: groups().featured }), ['third']);
+  third.project.dueDate = null;
+  assert.equal(groups().featured.length, 0);
+  assert.deepEqual(names({ visible: groups().later }), ['third']);
 });
 
 test('Retained, pending, abnormal and paused notes never become imminent, even in All', () => {
@@ -87,6 +120,19 @@ test('Both sort directions put missing values last and preserve name, descriptio
     assert.deepEqual(names(query(rows, { search })), [expected]);
 });
 
+test('Only a trailing long ID gets a separate display span, the original remains searchable', () => {
+  const title = name => {
+    const el = { createSpan({ cls, text }) { assert.equal(cls, 'sws-ov-serial'); this.serial = text; } };
+    sw.displayCardTitle(el, name);
+    return [el.textContent, el.serial];
+  };
+  const full = 'SW062-项目验收-1796474451189';
+  assert.deepEqual(title(full), ['SW062-项目验收', '1796474451189']);
+  for (const name of ['SW-043', '2026-12-27', '实验-123456789', '实验-1234567890-甲', '1796474451189'])
+    assert.deepEqual(title(name), [name, undefined]);
+  assert.deepEqual(names(query(sw.overviewRows([node(full, 30)], today), { search: '1796474451189' })), [full]);
+});
+
 test('Automatic grid capacity follows the pane and leaves five and six column preferences intact', () => {
   assert.deepEqual([0, 396, 397, 603, 604, 836, 837, 1048, 1260, 2000].map(sw.projectAutoColumns),
     [1, 1, 2, 2, 3, 3, 4, 5, 6, 6]);
@@ -101,6 +147,8 @@ test('Both SVG rings round each end, compensate cap length and close exactly at 
   for (const large of [false, true]) for (const percent of [0, 1, 59, 75, 99, 100]) {
     const svg = sw.progressRing(doc, percent, large);
     assert.equal(svg.children.length, percent ? 2 : 1);
+    const width = large ? 100 * 5 / 58 : 100 * 3.7 / 22;
+    assert.ok(svg.children.every(part => Number(part.attrs['stroke-width']) === width));
     if (!percent) continue;
     const arc = svg.children[1].attrs;
     assert.equal(arc['stroke-linecap'], 'round');
