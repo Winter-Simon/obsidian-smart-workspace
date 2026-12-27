@@ -580,6 +580,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     confirmedTodoFocus: focusState, confirmedFocusSessions: options.confirmedFocusSessions,
     journeySources: options.journeySources, retryFocusHistory: options.retryFocusHistory && handleAsyncAction(options.retryFocusHistory), now: options.now,
     confirmedFocusHistory: options.confirmedFocusHistory, statisticsHeader: options.statisticsHeader, writing: options.writing,
+    statisticsAppearance: options.appearance,
     onToggle: toggleTodo,
   });
   const submit = (action: Promise<unknown>) => { void action.catch(() => {}); };
@@ -2200,6 +2201,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       finally { batchingRoute = alreadyBatching; if (!alreadyBatching) render(); }
     },
     refreshPlannerCapacity() { routePanels?.refreshPlannerCapacity(); },
+    refreshStatisticsAppearance() { routePanels?.refreshStatisticsAppearance(); },
     setPlannerColumnWidth(width: NonNullable<PlannerSources['columnWidth']>) { routePanels?.setPlannerColumnWidth(width); },
     setQuantityTodoIcon(next: SmartHomepageSettings['quantityTodoIcon']) {
       quantityIcon = next;

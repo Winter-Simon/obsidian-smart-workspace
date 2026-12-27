@@ -14,12 +14,14 @@ import { statisticsControls, choice, statsPopup } from './statistics-controls';
 import type { Gestures, StatsHit } from './statistics-gesture';
 import { annualHeatmap } from './statistics-heatmap';
 import { trendPlot } from './statistics-trend';
+import { chartAppearance, type StatisticsAppearance } from '../settings/statistics-appearance';
 import { statisticsDetails } from './statistics-details';
 
 type Ports = {
   now: () => Date;
   history: FocusWorkspacePort['confirmedHistory'];
   toolbar?: HTMLElement;
+  appearance?: Partial<StatisticsAppearance>;
   writing?: WritingPort;
   openTask?: (todoId: string) => void;
 };
@@ -71,7 +73,7 @@ function mount(panel: HTMLElement, ports: Ports) {
   let active = false, category: Category = 'tasks', books = false;
   let detailYear: number | undefined;
   let expanded = false, day: string | undefined, heat = true, compare = false, mean = false;
-  const bars = { tasks:true, focus:true, notes:false };
+  let bars = false;
   let latest: readonly Todo[] = [];
   let current: ReviewSeries | undefined, tasks: ReviewSeries | undefined, focus: ReviewSeries | undefined;
   let writing: ReturnType<typeof indexWriting> | undefined;
@@ -182,8 +184,8 @@ function mount(panel: HTMLElement, ports: Ports) {
     options(menu,close) {
       const set = (action: () => void) => () => { close(); action(); };
       const group = menu.createDiv('sws-sr-menu-mode');
-      choice(group,t('stats.review.bars'),bars[category],set(() => { bars[category] = true; refreshChart(true); }));
-      choice(group,t('stats.review.line'),!bars[category],set(() => { bars[category] = false; refreshChart(true); }));
+      choice(group,t('stats.review.line'),!bars,set(() => { bars = false; refreshChart(true); }), 'chart-line');
+      choice(group,t('stats.review.bars'),bars,set(() => { bars = true; refreshChart(true); }), 'chart-column');
       const comparable = !!previousPeriod(range);
       choice(menu,t('stats.review.compare'),comparable && compare,set(() => {
         compare = !compare; refreshChart(true);
@@ -192,7 +194,6 @@ function mount(panel: HTMLElement, ports: Ports) {
       choice(menu,t('stats.review.heat'),heat,set(() => {
         heat = !heat; refreshCalendar();
       }));
-      choice(menu,t(expanded ? 'stats.review.collapse' : 'stats.review.details'),null,set(toggle)).disabled = !current;
     },
   });
   const closeUnits = statsPopup(page,unit,false,(menu,close) => {
@@ -211,7 +212,7 @@ function mount(panel: HTMLElement, ports: Ports) {
   }
   function refreshChart(animate: boolean) {
     clear();
-    if (current) trend.update(current,range,today,{bars:bars[category],compare,mean},animate);
+    if (current) trend.update(current,range,today,{bars,compare,mean,...chartAppearance(ports.appearance)},animate);
   }
   const observer = new ResizeObserver(() => {
     if (!active) return;
@@ -308,6 +309,7 @@ function mount(panel: HTMLElement, ports: Ports) {
       if (page.parentElement !== panel) panel.replaceChildren(page);
       redraw();
     },
+    refreshAppearance() { if (active) refreshChart(false); },
     refreshFocus() {
       focus = undefined;
       if (active && category === 'focus') redraw();
@@ -338,6 +340,7 @@ export function createStatisticsReview(panel: HTMLElement, ports: Ports) {
   return {
     update(todos: readonly Todo[]) { (view ??= mount(panel,ports)).update(todos); },
     refreshFocus() { view?.refreshFocus(); },
+    refreshAppearance() { view?.refreshAppearance(); },
     hide() { view?.hide(); },
   };
 }

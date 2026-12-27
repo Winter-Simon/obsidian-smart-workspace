@@ -18,6 +18,7 @@ import { calendarLabels, weekdays } from './preference-directory';
 import { choiceLabels, type PreferencePanel } from './preference-surface';
 import { journalPath, mountShortcut, showSliderValue, type PreferenceHost } from './preference-shared';
 import { mountFocusPreferences } from './preference-focus';
+import { mountChartPreferences } from './preference-statistics';
 
 export function buildPreferencePanel(panel: PreferencePanel, host: PreferenceHost) {
   switch(panel.page) {
@@ -487,4 +488,5 @@ function appearance(panel: PreferencePanel,host: PreferenceHost) {
     showSliderValue(field, ' ms');
     field.sliderEl.addEventListener('change',()=>{void save({progressAnimationDuration:Number(field.sliderEl.value)});});
   });
+  mountChartPreferences(panel,host);
 }

@@ -32,6 +32,7 @@ interface Options {
   journeySources?: JourneyReadSources;
   retryFocusHistory?: () => void;
   statisticsHeader?: HTMLElement;
+  statisticsAppearance?: Partial<import('../settings/statistics-appearance').StatisticsAppearance>;
   writing?: import('../notes/writing-history').WritingPort;
   confirmedFocusHistory?: FocusWorkspacePort['confirmedHistory'];
   now?: () => Date;
@@ -57,7 +58,7 @@ export interface PlannerSources {
  * Planner's mixed queue order is a local display preference. */
 export function mountTodoRoutePanels(
   root: HTMLElement, main: HTMLElement, title: HTMLElement, ui: TodoWorkspacePresenter, options: Options,
-): { update(todos: Todo[]): void; navigate(route: Route): void; refreshPlannerCapacity(): void; setPlannerColumnWidth(width: PlannerColumnWidth): void; openProject(id: string): void; focusProject(id: string): void; refreshFocusProjection(): void; dispose(): void } {
+): { update(todos: Todo[]): void; navigate(route: Route): void; refreshPlannerCapacity(): void; setPlannerColumnWidth(width: PlannerColumnWidth): void; openProject(id: string): void; focusProject(id: string): void; refreshFocusProjection(): void; refreshStatisticsAppearance(): void; dispose(): void } {
   const doc = root.ownerDocument;
   const element = <K extends keyof HTMLElementTagNameMap>(tag: K, host: HTMLElement, cls = '', text = ''): HTMLElementTagNameMap[K] => {
     const node = createDetachedEl(doc, tag); node.className = cls; node.textContent = text; host.append(node); return node;
@@ -111,6 +112,7 @@ export function mountTodoRoutePanels(
     history: options.confirmedFocusHistory ?? (() => ({ status: 'loading' })),
     openTask: options.planner?.onOpenTodoDetail ?? options.onOpenTodoDetail,
     toolbar: options.statisticsHeader,
+    appearance: options.statisticsAppearance,
     writing: options.writing,
   });
   function projectBadge(host: HTMLElement, id: string, className = 'sws-p3-route-project'): HTMLButtonElement {
@@ -324,6 +326,7 @@ export function mountTodoRoutePanels(
     update,
     navigate(next: Route) { route = next; root.dataset.route = route; },
     refreshPlannerCapacity() { if (route === 'planner') plannerBoard?.update(latest); },
+    refreshStatisticsAppearance() { if (route === 'statistics') statistics.refreshAppearance(); },
     setPlannerColumnWidth(width: PlannerColumnWidth) {
       plannerColumnWidth = width;
       if (route === 'planner') plannerBoard?.setColumnWidth(width);

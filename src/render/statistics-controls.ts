@@ -1,5 +1,6 @@
 import { t } from '../i18n/messages';
-import { daysIn, samePeriod, statisticsShortcuts, validPeriod, type Category, type Period } from './statistics-data';
+import { samePeriod, shift, statisticsShortcuts, type Category, type Period } from './statistics-data';
+import { customPeriodPicker } from './statistics-picker';
 import { icon, rangeText, statButton } from './statistics-format';
 
 const categories = [
@@ -122,7 +123,7 @@ function categorySwitch(host: HTMLElement, choose: (value: Category) => void) {
 }
 
 type Close = (restore?: boolean) => void;
-type Populate = (host: HTMLElement, close: Close) => void;
+type Populate = (host: HTMLElement, close: Close, position: () => void) => void;
 
 /** Invoker and native top layer keep outside-click, Escape, and focus
  * behaviour intact even when the header is inside a clipped split. */
@@ -144,9 +145,10 @@ export function statsPopup(host: HTMLElement, trigger: HTMLButtonElement, dates:
     panel.classList.remove('is-positioned');
     if (!showing) return;
     panel.empty();
-    populate(panel, close);
+    panel.classList.remove('is-custom');
+    populate(panel, close, position);
   });
-  panel.addEventListener('toggle', () => {
+  function position() {
     if (!open()) return;
     const rect = trigger.getBoundingClientRect(), client = doc.documentElement;
     const area = host.getBoundingClientRect();
@@ -154,17 +156,21 @@ export function statsPopup(host: HTMLElement, trigger: HTMLButtonElement, dates:
     const maxWidth = Math.max(0, end - edge);
     panel.style.maxWidth = maxWidth + 'px';
     const height = panel.offsetHeight;
-    const start = Math.min(end - panel.offsetWidth, Math.max(edge, rect.left));
+    const start = Math.max(edge, Math.min(end - panel.offsetWidth, dates ? rect.right-panel.offsetWidth : rect.left));
     const below = rect.bottom + 5;
     const top = below + height > client.clientHeight && rect.top > height + 5 ? rect.top - height - 5 : below;
     panel.setCssProps({ left: start + 'px', top: Math.max(5, Math.min(client.clientHeight - height - 5, top)) + 'px' });
     panel.classList.add('is-positioned');
-    (panel.querySelector<HTMLElement>(dates ? 'input' : 'button[aria-pressed=true]') ??
+  }
+  panel.addEventListener('toggle', () => {
+    if (!open()) return;
+    position();
+    (panel.querySelector<HTMLElement>('button[aria-pressed=true]') ??
       panel.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   });
   panel.onkeydown = e => {
     if (e.key === 'Escape') close();
-    else if (!dates && ['ArrowUp', 'ArrowDown','Home','End'].includes(e.key)) {
+    else if (!panel.classList.contains('is-custom') && ['ArrowUp', 'ArrowDown','Home','End'].includes(e.key)) {
       const options = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
       const i = options.findIndex(button => button === doc.activeElement);
       const next = e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 :
@@ -177,55 +183,40 @@ export function statsPopup(host: HTMLElement, trigger: HTMLButtonElement, dates:
   return () => close(false);
 }
 
-export function choice(panel: HTMLElement, label: string, checked: boolean | null, action: () => void) {
-  const button = statButton(panel, 'sws-sr-choice', label);
+export function choice(panel: HTMLElement, label: string, checked: boolean | null, action: () => void, glyph?: string) {
+  const button = statButton(panel, 'sws-sr-choice', label, glyph);
   button.createSpan({ text: label });
   if (checked !== null) button.setAttribute('aria-pressed', String(checked));
-  if (checked) icon(button, 'check');
+  if (checked && !glyph) icon(button, 'check');
   button.onclick = action;
   return button;
 }
 
-function datePicker(host: HTMLElement, period: Period, today: string, apply: (value: Period) => void, close: Close) {
-  const quick = host.createDiv('sws-sr-quick');
-  const ranges = statisticsShortcuts(today);
-  const buttons = (['stats.thisWeek','stats.review.month','stats.review.lastMonth','stats.review.year'] as const)
-    .map((key,i) => choice(quick, t(key), false, () => {
-      start.value = ranges[i].start;
-      end.value = ranges[i].end;
-      validate();
-    }));
-  const fields = host.createDiv('sws-sr-fields');
-  function field(name: string, value: string) {
-    const label = fields.createEl('label', { text: name });
-    const input = label.createEl('input', { attr: { type: 'date', min: '1000-01-01', max: today, 'aria-label': name } });
-    input.value = value;
-    input.oninput = validate;
-    input.onkeydown = e => {
-      if (e.key === 'Enter') { e.preventDefault(); save.click(); }
-    };
-    return input;
+function datePicker(host: HTMLElement, period: Period, today: string, apply: (value: Period) => void, close: Close, position: () => void) {
+  const [week,month,last,year] = statisticsShortcuts(today);
+  const recent = (count: number): [string,Period] =>
+    [t('stats.review.recent',{count}), {start:shift(today,1-count),end:today}];
+  const presets: [string,Period][] = [
+    [t('stats.thisWeek'),week], recent(30), [t('stats.review.month'),month],
+    [t('stats.review.lastMonth'),last], recent(90), [t('stats.review.year'),year],
+  ];
+  const save = (value: Period) => { close(); apply(value); };
+  function shortcuts(restore = false) {
+    host.empty();
+    host.classList.remove('is-custom');
+    const quick = host.createDiv('sws-sr-quick');
+    const match = presets.findIndex(([,range])=>samePeriod(period,range));
+    presets.forEach(([label,range],i)=>choice(quick,label,i===match,()=>save(range)));
+    const custom = choice(host,t('stats.review.custom'),match<0,()=>{
+      host.empty();
+      host.classList.add('is-custom');
+      customPeriodPicker(host,period,today,save,()=>close(),()=>shortcuts(true));
+      position();
+    });
+    if (match>=0) icon(custom,'chevron-right');
+    if (restore) { position(); custom.focus({preventScroll:true}); }
   }
-  const start = field(t('recurrence.startDate'), period.start);
-  const end = field(t('recurrence.endDate'), period.end);
-  const actions = host.createDiv('sws-sr-actions');
-  const count = actions.createSpan({ attr: { 'aria-live': 'polite' } });
-  choice(actions, t('notes.cancel'), null, () => close());
-  const save = choice(actions, t('stats.review.apply'), null, () => {
-    const value = read();
-    if (!validPeriod(value,today)) return;
-    close();
-    apply(value);
-  });
-  const read = () => ({ start: start.value, end: end.value });
-  function validate() {
-    const value = read();
-    save.disabled = !validPeriod(value,today);
-    count.setText(save.disabled ? t(value.end && value.start > value.end ? 'stats.review.order' : 'stats.review.invalid')
-      : t('stats.review.days', { count: daysIn(value) }));
-    buttons.forEach((b,i) => b.setAttribute('aria-pressed', String(samePeriod(ranges[i],value))));
-  }
-  validate();
+  shortcuts();
 }
 
 export function statisticsControls(toolbar: HTMLElement, popupHost: HTMLElement, actions: {
@@ -242,7 +233,7 @@ export function statisticsControls(toolbar: HTMLElement, popupHost: HTMLElement,
   back.title = t('stats.review.original');
   const more = statButton(controls, 'sws-sr-more', t('stats.review.more'), 'ellipsis');
   let period: Period, today: string;
-  const closeDate = statsPopup(popupHost, dates, true, (host,close) => datePicker(host, period, today, actions.range, close));
+  const closeDate = statsPopup(popupHost, dates, true, (host,close,position) => datePicker(host, period, today, actions.range, close, position));
   const closeMore = statsPopup(popupHost, more, false, actions.options);
   function show(range: Period) {
     const label = rangeText(range, today);

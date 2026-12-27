@@ -1,9 +1,39 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime } from './support/runtime.mjs';
-const lib=await runtime(['render/statistics-data','notes/writing-history','render/v1-insights']);
+const lib=await runtime(['render/statistics-data','render/statistics-picker','notes/writing-history','render/v1-insights']);
 const period=(start,end)=>({start,end});
 const yearEnd=period('2026-12-31','2027-01-02');
+test('Date picker supports single days, crossing years, editing either edge and discarding the draft',()=>{
+  const initial=period('2026-12-01','2026-12-10');
+  const draft=lib.periodDraft(initial);
+  draft.pick('2027-01-02');
+  assert.equal(draft.end,undefined);
+  assert.equal(draft.edge,'end');
+  assert.deepEqual(draft.preview('2026-12-31'),yearEnd);
+  assert.equal(draft.end,undefined);
+  draft.pick('2026-12-31');
+  assert.deepEqual(draft.preview(),yearEnd);
+  draft.edit('start');
+  draft.pick('2027-01-03');
+  assert.deepEqual(draft.preview(),period('2027-01-02','2027-01-03'));
+  draft.edit('end');
+  draft.pick('2027-01-02');
+  assert.deepEqual(draft.preview(),period('2027-01-02','2027-01-02'));
+  draft.pick('2026-12-09');
+  draft.pick('2026-12-09');
+  assert.deepEqual(draft.preview(),period('2026-12-09','2026-12-09'));
+  assert.deepEqual(initial,period('2026-12-01','2026-12-10'));
+});
+test('Date picker month navigation clamps leap days, year boundaries and the last available day',()=>{
+  const move=(date,direction)=>lib.moveStatisticsMonth(date,direction,'2028-05-03');
+  assert.equal(move('2028-03-31',-1),'2028-02-29');
+  assert.equal(move('2027-01-31',1),'2027-02-28');
+  assert.equal(move('2028-01-01',-1),'2027-12-01');
+  assert.equal(move('2027-12-31',1),'2028-01-31');
+  assert.equal(move('2028-04-20',1),'2028-05-03');
+  assert.equal(move('1000-01-01',-1),'1000-01-01');
+});
 test('Date shortcuts stop today, custom periods span years and weeks begin on Monday',()=>{
   assert.deepEqual(lib.statisticsShortcuts('2027-01-02'),[
     period('2026-12-28','2027-01-02'),period('2027-01-01','2027-01-02'),
@@ -63,10 +93,13 @@ test('Daily, weekly and calendar month bins use the same previous-period offsets
   const daily=series('2026-12-29','2027-01-02');
   assert.deepEqual(daily.bins.map(b=>b.value),[null,null,9,0,3]);
   assert.ok(daily.bins.every(b=>b.prior===null));
-  const short=series('2026-12-31','2027-02-10');
+  const ninety=series('2026-12-31','2027-03-30');
+  assert.equal(ninety.grain,'day');
+  assert.equal(ninety.bins.length,90);
+  const short=series('2026-12-31','2027-03-31');
   assert.equal(short.grain,'week');
   assert.equal(short.bins[0].value,12/7);
-  assert.equal(short.bins.at(-1).end,'2027-02-10');
+  assert.equal(short.bins.at(-1).end,'2027-03-31');
   assert.equal(series('2026-12-31','2027-02-10',1100).grain,'day');
   const months=series('2026-12-24','2027-07-02');
   assert.equal(months.grain,'month');

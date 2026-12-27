@@ -2,7 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime } from './support/runtime.mjs';
 
-const { createStatisticsReview, trendPaths } = await runtime(['render/statistics-review','render/statistics-trend'], { setIcon() {} });
+const { createStatisticsReview, trendPaths, trendNodes } = await runtime(['render/statistics-review','render/statistics-trend'], { setIcon() {} });
+
+test('Trend nodes omit consecutive zeros and thin out without losing isolated observations', () => {
+  const points = [10,6,10,10,5,8,3,10,null,7,null,10].map((y,x)=>({x,y}));
+  const visible = pitch => trendNodes(points,10,pitch,11.4).map(p=>p.x);
+  assert.deepEqual(visible(13.4),[0,1,4,5,6,7,9,11]);
+  assert.deepEqual(visible(6.7),[1,4,6,9,11]);
+  assert.deepEqual(visible(6.6),[9,11]);
+  assert.equal(trendNodes(points,10,13.4,14).length,5);
+  assert.deepEqual(trendNodes([{x:0,y:10},{x:1,y:10}],10,20,11.4),[]);
+  assert.equal(trendPaths([{x:0,y:5},{x:100,y:0}],10).line,'M0,5C22,5 78,0 100,0');
+});
 
 test('Trend stroke and tinted area stop at missing observations and keep isolated points', () => {
   const data = [null, 8, 4, null, 6, null, 10, 10, null].map((y,x)=>({x,y}));

@@ -1,3 +1,4 @@
+import { statisticsFields } from './statistics-appearance';
 import { messages } from '../i18n/catalog';
 import type { MessageKey } from '../i18n/messages';
 import { orderedWorkspacePages } from '../render/primary-ribbon-navigation';
@@ -172,6 +173,8 @@ add('appearance','prefs.navigation','prefs.order',[['workspacePageOrder','settin
 add('appearance','settings.animations',undefined,[
   ['progressAnimationEnabled','settings.animateFeedback','动效 feedback animation'],['progressAnimationDuration','settings.progressAnimationDuration'],
 ]);
+add('appearance','prefs.advanced','prefs.chartAppearance',statisticsFields.map(({key,label}) =>
+  [key,label,'统计 趋势图 折线 圆点 节点 线条 图表 statistics trend line chart dot markers']));
 add('data','prefs.journalPath',undefined,[
   ['diaryLocation','settings.journalFolder','日记目录 日记文件夹 根目录 绑定 Obsidian journal daily notes folder vault root','protected'],
   ['diaryTemplatePath','settings.newJournalTemplate','日记模板 template','protected'],

@@ -37,6 +37,10 @@ In **Habits**, the header counts today's completed and scheduled habits even whi
 
 Choose **Tasks**, **Focus** or **Notes** without losing your date range. Drag to select a range. The arrow beside the dates in the header restores the previous multi-day range. **View details** opens the full list below the trend. Select a day to see its total and records. Select the date range on the left of the details header to return to your place in the list. **Hide details** on the right closes the list.
 
+Open the date menu to select this week, the last 30 days, this month, last month, the last 90 days or this year. Under **Custom dates**, select a start and end date, then choose **Apply**. You can cross month and year boundaries or select the same day twice. Cancel keeps the current range.
+
+All three metrics share the chart type. The line chart omits dots for consecutive zeros and shows fewer dots in tight spaces. Hover to read any data point. In **Appearance & layout → Advanced settings → Statistics chart appearance**, adjust line width, outer diameter and ring thickness. The preview magnifies the dot 4× and labels its actual inner diameter. Reset here only affects these three settings.
+
 The menu controls chart type, previous-period comparison, average line and year heatmap. Averages include covered days with no activity. **Daily high** shows the largest value on any one day in the selected period, even when the chart groups daily averages by week, month or year.
 
 **Notes** counts confirmed input in the vault's Markdown editor from the first day tracking starts. Earlier days are marked as untracked. Composing text counts once on commit. Replacements count new input. Deleting text does not reduce the count. Whitespace, undo, redo and unverified or external edits are excluded. Editors or input methods that omit input signals can undercount. **Notes edited** counts unique files across the range and averages daily unique files.

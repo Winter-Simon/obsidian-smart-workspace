@@ -1,10 +1,11 @@
 import { completionScale, computeNiceMetricScale, formatMetricTick } from '../data/project-metric-chart';
 import { t } from '../i18n/messages';
+import { nodeGeometry, statisticsFields, type StatisticsAppearance } from '../settings/statistics-appearance';
 import { daysIn, previousPeriod, shift, statisticsTrendBins, type Period, type ReviewSeries, type Trend } from './statistics-data';
 import { amountText, metricTitle, monthText, numberText, rangeText } from './statistics-format';
 import { bindStatisticsGesture, type Gestures, type StatsHit } from './statistics-gesture';
 
-export type ChartOptions = { bars: boolean; compare: boolean; mean: boolean };
+export type ChartOptions = StatisticsAppearance & { bars: boolean; compare: boolean; mean: boolean };
 function grainText({ grain, yearStep }: Trend) {
   if (grain === 'day') return '';
   if (grain === 'week') return t('stats.review.by7');
@@ -45,7 +46,7 @@ export function trendPaths(points: Sample[], base: number) {
       start = x;
       segment = 'M' + x + ',' + y;
     } else {
-      const t = .39, dx = (x - prev.x) * t;
+      const t = .22, dx = (x - prev.x) * t;
       const a = prev.y + t * slope(points[i-2]?.y ?? prev.y, prev.y, y);
       const b = y - t * slope(prev.y, y, next?.y ?? y);
       segment += 'C' + (prev.x + dx) + ',' + a + ' ' + (x - dx) + ',' + b + ' ' + x + ',' + y;
@@ -59,20 +60,41 @@ export function trendPaths(points: Sample[], base: number) {
   return { line, area, ends };
 }
 
-function drawLine(svg: SVGElement, points: Sample[], base: number, comparison: boolean) {
+// Reduce ink independently of hit targets. Never lose a single observed
+// day between two gaps, since it has no connecting line.
+export function trendNodes(points: Sample[], base: number, spacing: number, diameter: number) {
+  const gap = diameter + 2;
+  return points.filter(({ y }, i): boolean => {
+    if (y === null) return false;
+    const before = points[i-1]?.y, after = points[i+1]?.y;
+    if (before == null && after == null) return true;
+    if (y === base && (before === base || after === base)) return false;
+    if (spacing >= gap) return true;
+    return spacing >= gap / 2 && y < (before ?? base) && y < (after ?? base);
+  });
+}
+
+function drawLine(svg: SVGElement, points: Sample[], base: number, spacing: number, options: ChartOptions, comparison: boolean) {
   const { line, area, ends } = trendPaths(points, base);
   if (!line) return;
   if (!comparison && area) {
     const id = 'sws-sr-fill-' + ++gradientSequence;
     const gradient = svg.createSvg('defs').createSvg('linearGradient', { attr: { id, x1:0, x2:0, y1:0, y2:1 } });
-    gradient.createSvg('stop', { attr: { offset:0, 'stop-color':'var(--sr-tone)', 'stop-opacity':.10 } });
-    gradient.createSvg('stop', { attr: { offset:1, 'stop-color':'var(--sr-tone)', 'stop-opacity':.012 } });
+    gradient.createSvg('stop', { attr: { offset:0, 'stop-color':'var(--sr-tone)', 'stop-opacity':.065 } });
+    gradient.createSvg('stop', { attr: { offset:1, 'stop-color':'var(--sr-tone)', 'stop-opacity':.002 } });
     svg.createSvg('path', { cls:'sws-sr-area', attr:{ d:area, fill:'url(#' + id + ')' } });
   }
-  svg.createSvg('path', { cls: comparison ? 'sws-sr-prior' : 'sws-sr-line', attr: comparison ? { d: line } : { d: line, pathLength: 1 } });
-  for (const { x, y, isolated } of ends) {
-    if (!comparison || isolated)
-      svg.createSvg('circle', { cls: comparison ? 'sws-sr-prior-dot' : 'sws-sr-dot', attr: { cx:x, cy:y, r:comparison ? 3 : 3.8 } });
+  if (comparison) {
+    svg.createSvg('path', { cls:'sws-sr-prior', attr:{ d:line } });
+    for (const {x,y,isolated} of ends) if (isolated)
+      svg.createSvg('circle', { cls:'sws-sr-prior-dot', attr:{cx:x,cy:y,r:3.1} });
+    return;
+  }
+  svg.createSvg('path', { cls:'sws-sr-line', attr:{ d:line, pathLength:1, 'stroke-width':options.statisticsLineWidth } });
+  const { radius } = nodeGeometry(options);
+  for (const {x,y} of trendNodes(points,base,spacing,options.statisticsNodeDiameter)) {
+    if (y !== null) svg.createSvg('circle', { cls:'sws-sr-dot',
+      attr:{ cx:x, cy:y, r:radius, 'stroke-width':options.statisticsRingWidth } });
   }
 }
 
@@ -92,7 +114,8 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
     // Reuse its SVG, keyboard targets and hover bindings at the same size.
     if (!animate && w === lastWidth && drawn?.height === h && drawn.data === data &&
         drawn.range === range && drawn.today === today && drawn.options.bars === options.bars &&
-        drawn.options.compare === options.compare && drawn.options.mean === options.mean) return;
+        drawn.options.compare === options.compare && drawn.options.mean === options.mean &&
+        statisticsFields.every(({key})=>drawn!.options[key] === options[key])) return;
     lastWidth = w;
     const old = options.compare ? previousPeriod(range) : undefined;
     const compare = !!old;
@@ -100,7 +123,7 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
     const { bins, grain } = trend, multi = grain !== 'day';
     const { total, average } = data.summary(range);
     const showMean = options.mean && average !== null && average > 0;
-    const useBars = options.bars || bins.length === 1;
+    const useBars = options.bars;
     const draw = animate && !win.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const heights = draw && useBars ? points.map(p => p.bar?.getBoundingClientRect().height ?? 0) : [];
     const focus = points.findIndex(p => p.node === host.ownerDocument.activeElement);
@@ -122,6 +145,7 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
     if (label) meta.createSpan({ text: label });
     meta.hidden = !meta.childElementCount;
     plot.empty();
+    plot.setCssProps({ '--sr-ball': (options.statisticsNodeDiameter+1.3)+'px', '--sr-ring':options.statisticsRingWidth+'px' });
     plot.classList.toggle('is-bars', useBars);
     plot.classList.toggle('is-animated', draw);
     points = [];
@@ -196,8 +220,8 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
       }
       points.push(point);
     }
-    if (!useBars) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.value === null ? null : y(b.value) })), base, false);
-    if (compare) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.prior === null ? null : y(b.prior) })), base, true);
+    if (compare) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.prior === null ? null : y(b.prior) })), base, dx, options, true);
+    if (!useBars) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.value === null ? null : y(b.value) })), base, dx, options, false);
     gesture.set(points, focus >= 0 ? focus : points.length - 1);
     drawn = { data, range, today, options, height: h };
     if (focus >= 0) points[Math.min(focus, points.length-1)]?.node.focus({preventScroll:true});

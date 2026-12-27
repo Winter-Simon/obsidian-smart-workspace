@@ -1,4 +1,5 @@
 import { Setting, setIcon } from 'obsidian';
+import { statisticsFields, STATISTICS_DEFAULTS } from './statistics-appearance';
 import { t, type MessageKey } from '../i18n/messages';
 import { UI_LANGUAGES } from '../i18n/language';
 import { orderedWorkspacePages } from '../render/primary-ribbon-navigation';
@@ -57,6 +58,7 @@ export function displayValue(id: string, values: PreferenceValues): string {
   if (value === undefined) return t('prefs.admin');
   const label = choiceNames[id]?.[String(value)];
   if (label) return t(label);
+  if (typeof value === 'number' && statisticsFields.some(field => field.key === id)) return value.toFixed(1)+' px';
   if (typeof value === 'number' && id.startsWith('focusOrbAppearance.'))
     return orbValueText(id.slice('focusOrbAppearance.'.length),value);
   if (typeof value === 'number' && /Size$|Width$|Height$/.test(id)) return value+' px';
@@ -67,6 +69,8 @@ export function displayValue(id: string, values: PreferenceValues): string {
 function summary(fold: MessageKey, v: PreferenceValues): string {
   const show = (id:string) => displayValue(id,v);
   switch(fold) {
+    case 'prefs.chartAppearance': return statisticsFields.every(({key}) => v[key] === STATISTICS_DEFAULTS[key])
+      ? t('prefs.default') : statisticsFields.map(({key}) => Number(v[key]).toFixed(1)).join(' / ')+' px';
     case 'prefs.pinned': return countLabel((v.workspaceRibbonPages as string[]).length);
     case 'prefs.timer': return show('focusIconMode');
     case 'prefs.orb': return show('focusOrbSize');
@@ -105,6 +109,7 @@ interface Group {
   root: HTMLElement;
   heading: HTMLElement;
   reset: HTMLButtonElement;
+  resetFold?: MessageKey;
 }
 interface Fold {
   trigger: HTMLButtonElement;
@@ -130,7 +135,8 @@ export class PreferencePanel {
       const root = this.root.createEl('section',{cls:'sws-pref-group'});
       const heading = root.createDiv('sws-pref-group-head');
       heading.createEl('h3',{text:t(key)});
-      const reset = button(heading,'sws-pref-reset',()=>this.shell.confirm(heading, item=>item.page===this.page && item.group===key));
+      const reset = button(heading,'sws-pref-reset',()=>this.shell.confirm(reset.parentElement ?? heading,
+        item=>item.page===this.page && item.group===key && (!group?.resetFold || group.resetFold===item.fold)));
       reset.setAttribute('aria-label',t('prefs.resetGroupNamed',{group:t(key)}));
       icon(reset,'rotate-ccw');
       reset.createSpan({text:t('prefs.reset')});
@@ -172,11 +178,22 @@ export class PreferencePanel {
   reset(anchor: HTMLElement, prefix: string) {
     this.shell.confirm(anchor, item => item.page===this.page && (item.id===prefix || item.id.startsWith(prefix+'.')));
   }
+  foldReset(key: MessageKey, group: MessageKey, footer: HTMLElement) {
+    const section = this.groups.get(group)!;
+    section.resetFold = key;
+    section.reset.setAttribute('aria-label',t('prefs.resetGroupNamed',{group:t(key)}));
+    section.reset.hidden = false;
+    footer.append(section.reset);
+  }
   refreshState() { this.shell.refresh(); }
   notify(label:string) { this.shell.notify(label); }
   onRefresh(callback:()=>void) { this.hooks.push(callback); }
   onDispose(callback:()=>void) { this.cleanup.push(callback); }
   onExpand(key:MessageKey,callback:()=>void) { this.folds.get(key)!.onOpen=callback; }
+  previewSummary(key: MessageKey, values: PreferenceValues) {
+    const fold = this.folds.get(key);
+    if (fold) fold.summary.setText(summary(key,values));
+  }
   expanded(key:MessageKey) { return this.folds.get(key)?.trigger.getAttribute('aria-expanded')==='true'; }
   expand(key: MessageKey, open = true) {
     const f=this.folds.get(key);
@@ -219,6 +236,10 @@ export class PreferencePanel {
   }
   refresh(values: PreferenceValues, changed: readonly Preference[]) {
     for(const [key,group] of this.groups) {
+      if(group.resetFold) {
+        group.reset.disabled=!changed.some(r=>r.page===this.page && r.fold===group.resetFold);
+        continue;
+      }
       const hide=!changed.some(r=>r.page===this.page && r.group===key && r.owner!=='protected');
       if(group.reset.hidden!==hide) group.reset.hidden=hide;
     }

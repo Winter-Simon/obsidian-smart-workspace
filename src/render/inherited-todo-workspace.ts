@@ -469,7 +469,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   }
   parent.dataset.swsIsolated = 'true'; parent.setAttribute('aria-label', runtime.isolationNotice ? t('tasks.isolated') : t('navigation.workspace'));
   mounted = mountTodoWorkspace(content, runtime, {
-    ...options, inheritedShell: true, statisticsHeader,
+    ...options, appearance: settings, inheritedShell: true, statisticsHeader,
     planner: {
       ...options.planner,
       queueCollapsed: settings.plannerQueueCollapsed,
@@ -516,6 +516,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   }, updateTypography(appearance: Partial<SmartHomepageSettings>) {
     const previousBackfill = settings.habitAllowBackfill;
     Object.assign(settings, appearance);
+    current.refreshStatisticsAppearance();
     if (previousBackfill !== settings.habitAllowBackfill) habitPage?.refresh();
     if (appearance.plannerCapacityByWeekday || appearance.plannerCapacityDays) current.refreshPlannerCapacity();
     if (appearance.plannerColumnWidth !== undefined)

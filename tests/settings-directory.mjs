@@ -4,6 +4,46 @@ import { runtime } from './support/runtime.mjs';
 
 const lib = await runtime(['settings/preference-directory','settings/desktop-startup','i18n/language']);
 const find = id => lib.directory.find(item => item.id === id);
+test('Statistics appearance defaults and geometry are shared with the chart and sanitized on reload', async () => {
+  const { chartAppearance, nodeGeometry, normalizeActiveWorkspaceSettings, mergeActiveWorkspaceSettings } =
+    await runtime(['settings/statistics-appearance','settings/active-workspace-tab'], {
+      PluginSettingTab:class {}, Modal:class {}, SuggestModal:class {}, AbstractInputSuggest:class {},
+    });
+  const appearance = chartAppearance();
+  assert.deepEqual(appearance,{statisticsLineWidth:2.5,statisticsNodeDiameter:11.4,statisticsRingWidth:2.6});
+  assert.deepEqual(nodeGeometry(appearance),{radius:4.4,innerDiameter:6.2});
+  const old = normalizeActiveWorkspaceSettings({showScrollbars:true,statisticsRingWidth:NaN,statisticsLineWidth:'3'});
+  assert.equal('statisticsRingWidth' in old,false);
+  assert.deepEqual(chartAppearance(old),appearance);
+  const patch = {statisticsLineWidth:9,statisticsNodeDiameter:1,statisticsRingWidth:3.1};
+  const loaded = normalizeActiveWorkspaceSettings(JSON.parse(JSON.stringify(mergeActiveWorkspaceSettings(old,patch))));
+  assert.deepEqual(chartAppearance(loaded),{statisticsLineWidth:4,statisticsNodeDiameter:6,statisticsRingWidth:3});
+  assert.equal(nodeGeometry(loaded).innerDiameter,0);
+  assert.equal(loaded.showScrollbars,true);
+  assert.deepEqual(chartAppearance({statisticsLineWidth:.2,statisticsNodeDiameter:90,statisticsRingWidth:-1}),
+    {statisticsLineWidth:1,statisticsNodeDiameter:14,statisticsRingWidth:.6});
+  assert.equal(chartAppearance({statisticsLineWidth:2.36}).statisticsLineWidth,2.4);
+});
+
+test('Statistics search and the advanced fold reset only address the three chart preferences', async () => {
+  const { displayValue } = await runtime(['settings/preference-surface']);
+  const base=lib.desktopPreferenceDefaults('zh-CN');
+  const state={...base,accentColor:'#329876',showScrollbars:true,statisticsLineWidth:3,statisticsNodeDiameter:10.1,statisticsRingWidth:1.3};
+  const values=lib.preferenceValues(state);
+  const changed=lib.modifiedPreferences(values,lib.preferenceValues(base));
+  const chart=changed.filter(r=>r.page==='appearance' && r.group==='prefs.advanced' && r.fold==='prefs.chartAppearance');
+  assert.deepEqual(chart.map(r=>r.id),['statisticsLineWidth','statisticsNodeDiameter','statisticsRingWidth']);
+  for (const [term,id] of [['统计图表外观','statisticsLineWidth'],['圆点外径','statisticsNodeDiameter'],
+    ['ring thickness','statisticsRingWidth'],['line width','statisticsLineWidth']])
+    assert.ok(lib.searchPreferences(term).some(r=>r.id===id),term);
+  assert.equal(displayValue('statisticsLineWidth',values),'3.0 px');
+  const plan=lib.preferenceReset(chart,base,state);
+  assert.deepEqual(plan.workspace,{statisticsLineWidth:2.5,statisticsNodeDiameter:11.4,statisticsRingWidth:2.6});
+  assert.deepEqual(plan.mail,{});
+  assert.deepEqual(plan.focus,{});
+  const remaining=lib.modifiedPreferences(lib.preferenceValues({...state,...plan.workspace}),lib.preferenceValues(base));
+  assert.deepEqual(remaining.map(r=>r.id).sort(),['accentColor','showScrollbars']);
+});
 test('Workspace scrollbars default to hidden, survive reload and reset independently', async () => {
   const { mergeActiveWorkspaceSettings, normalizeActiveWorkspaceSettings } = await runtime(
     ['settings/active-workspace-tab'], {PluginSettingTab:class {}, Modal:class {}, SuggestModal:class {}, AbstractInputSuggest:class {}});

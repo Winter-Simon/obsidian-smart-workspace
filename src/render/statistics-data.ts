@@ -92,7 +92,7 @@ export type Trend = ReturnType<typeof statisticsTrendBins>;
 export function statisticsTrendBins(data: ReviewSeries, range: Period, width: number, compare: boolean) {
   const days = daysIn(range);
   const grain = days > 3660 ? 'year' : days > 140 ? 'month'
-    : days > Math.max(36, Math.floor(width / 14)) ? 'week' : 'day';
+    : days > Math.max(90, Math.floor(width / 14)) ? 'week' : 'day';
   const yearStep = Math.ceil(days / (100 * 365));
   const bins: TrendBin[] = [];
   for (let start = range.start; start <= range.end;) {

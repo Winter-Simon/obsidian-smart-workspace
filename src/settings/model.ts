@@ -1,3 +1,4 @@
+import { STATISTICS_DEFAULTS, type StatisticsAppearance } from './statistics-appearance';
 import { normalizeCalendarReviewLayers, type CalendarReviewLayer } from "../data/calendar-review";
 import { DEFAULT_FOCUS_ORB_APPEARANCE, FOCUS_ORB_DEFAULT_SIZE, normalizeFocusOrbAppearance, normalizeFocusOrbSize, type FocusOrbAppearance } from "../focus/orb-appearance";
 import { FOCUS_TIMER_DIMENSIONS, normalizeFocusTimerDimension } from "../focus/timer-window-size";
@@ -125,7 +126,7 @@ export function normalizePlannerCapacityByWeekday(value: unknown): PlannerCapaci
   })) as PlannerCapacityByWeekday;
 }
 
-export interface SmartHomepageSettings {
+export interface SmartHomepageSettings extends StatisticsAppearance {
   schemaVersion: number;
   diaryFolder: string;
   diaryLocation?: import('../notes/diary-write').DiaryLocation;
@@ -413,6 +414,7 @@ export function normalizeLegacyCalendarSettings(raw: { calendarHidePastTaskMarke
 }
 
 export const DEFAULT_SETTINGS: SmartHomepageSettings = {
+  ...STATISTICS_DEFAULTS,
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   diaryFolder: "Daily",
   diaryTemplatePath: "Templates/Daily.md",

@@ -17,6 +17,7 @@ import type { SmartFocusSettingsHost } from './smart-focus-settings';
 import { isUiLanguage } from '../i18n/language';
 import { t } from '../i18n/messages';
 import { desktopPreferenceDefaults, preferenceValues, preferenceReset, directory, searchTerms, type PreferencePage, type Preference } from './preference-directory';
+import { statisticsPatch } from './statistics-appearance';
 import { PreferenceSurface } from './preference-surface';
 import { buildPreferencePanel } from './preference-controls';
 import { getTodoReminderPanelContext } from '../render/todo-reminder-panel';
@@ -61,7 +62,7 @@ const colorKeys = ['accentColor', 'railFillColor', 'recordZeroColor'] as const;
 
 export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings> {
   const data = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
-  const result: Partial<Settings> = {};
+  const result: Partial<Settings> = statisticsPatch(data);
   if (isUiLanguage(data.uiLanguage)) result.uiLanguage = data.uiLanguage;
   if (data.diaryLocation === 'obsidian' || data.diaryLocation === 'custom' || data.diaryLocation === 'root')
     result.diaryLocation = data.diaryLocation;
