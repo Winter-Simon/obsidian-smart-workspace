@@ -42,12 +42,22 @@
 .sws-active-settings .sws-pref-surface :is(button, input, select, textarea) {
   margin:0; font-family:inherit; letter-spacing:normal; text-transform:none; box-shadow:none; max-width:100%; min-width:0;
 }
-.sws-active-settings .sws-pref-surface button {
+.sws-active-settings .sws-pref-surface button:where(:not(.mod-warning)) {
   cursor:pointer; padding:4px 8px; min-height:26px; height:auto; border:0; border-radius:8px;
   color:var(--sws-pref-accent); background:transparent; font-size:.92em; font-weight:500; line-height:1.5;
   gap:5px; text-align:start; white-space:normal; overflow-wrap:anywhere; transition:background .13s,color .13s;
 }
-.sws-active-settings .sws-pref-surface button:not(:disabled):hover { background:var(--sws-pref-hover); }
+/* Some themes paint every hovered modal button solid, even rows with their own text colors. */
+.sws-active-settings .sws-pref-surface button:not(.mod-warning):enabled:hover {
+  background:var(--sws-pref-hover); color:var(--sws-pref-accent); box-shadow:none;
+}
+.sws-active-settings .sws-pref-surface button:is(.mod-cta,.sws-pref-action,.sws-pref-reset,[aria-pressed=true]):enabled:hover {
+  background:color-mix(in srgb,var(--sws-pref-accent) 12%,var(--sws-pref-paper));
+}
+.sws-active-settings .sws-pref-surface button[data-danger]:enabled:hover { color:var(--text-error); }
+.sws-settings-editor-row .sws-active-settings .sws-pref-surface button:not(.mod-warning,.mod-cta):disabled {
+  background:transparent; color:var(--sws-pref-sub);
+}
 .sws-active-settings .sws-pref-surface button:disabled { opacity:.58; cursor:default; }
 .sws-active-settings .sws-pref-surface :is(button.mod-cta,button.sws-pref-action,.sws-browser-setup-actions button:first-of-type) {
   color:var(--sws-pref-accent); background:var(--sws-pref-soft);
@@ -108,7 +118,6 @@
 .sws-active-settings .sws-pref-group-head h3 { font-size:.91em; font-weight:550; color:var(--sws-pref-sub); letter-spacing:.02em; }
 .sws-active-settings .sws-pref-surface button.sws-pref-reset { color:var(--sws-pref-sub); font-size:.87em; padding:4px 7px; margin-block:-5px; }
 .sws-pref-reset svg { height:13px; width:13px; }
-.sws-active-settings .sws-pref-group button.sws-pref-reset:hover { color:var(--sws-pref-accent); background:var(--sws-pref-soft); }
 .sws-active-settings .sws-pref-surface :is(.sws-pref-tail,.sws-pref-nav,.sws-pref-result) { font:inherit; color:inherit; justify-content:flex-start; }
 .sws-active-settings .sws-pref-group button.sws-pref-tail {
   width:100%; min-height:var(--sws-pref-row); justify-content:space-between; gap:12px; padding:5px 1px;
@@ -128,7 +137,7 @@
 .sws-active-settings .sws-pref-grid button.sws-pref-nav {
   gap:12px; padding:10px 2px; min-height:calc(var(--sws-pref-row) + 16px); width:100%; min-width:0; border-radius:10px;
 }
-.sws-active-settings .sws-pref-grid button.sws-pref-nav:active { background:var(--sws-pref-soft); }
+.sws-active-settings .sws-pref-grid button.sws-pref-nav:enabled:active { background:var(--sws-pref-soft); }
 .sws-pref-arrow { margin-inline-start:auto; flex:none; transition:transform .15s; }
 .sws-pref-nav:hover .sws-pref-arrow,.sws-pref-result:hover .sws-pref-arrow { transform:translateX(2px); }
 .sws-pref-nav:hover .sws-pref-arrow svg,.sws-pref-result:hover .sws-pref-arrow svg { color:var(--sws-pref-accent); }
