@@ -370,7 +370,7 @@ export function patchProjectDataPanel(plugin: SmartHomepagePlugin, root: HTMLEle
   const storedStyle = current.dataset.metricChartStyle;
   const selectedChartStyle = sameMetric && current.dataset.metricChartStyleOverride === "true"
     && (storedStyle === "dot-bar" || storedStyle === "dot-line") ? storedStyle : undefined;
-  renderProjectData(plugin, staging, { type: "project", project, parent: null, children: [], related: [], source: "" },
+  renderProjectData(plugin, staging, { type: "project", project, related: [], source: "" },
     current.dataset.metricPlotMode === "daily" ? "daily" : "trend", selectedChartStyle);
   const fresh = staging.firstElementChild;
   if (!fresh) return false;
@@ -1682,8 +1682,7 @@ function renderDossierSidebar(plugin: SmartHomepagePlugin, parent: HTMLElement, 
     parent.createEl("h4", { text: "关联" });
     const groups = new Map<string, RelatedFile[]>();
     data.related.forEach((item) => groups.set(item.kind, [...(groups.get(item.kind) ?? []), item]));
-    // 优先顺序：上级项目 / 子项目 / 其他项目 / 日记 / 其他文件
-    const order = ["上级项目", "子项目", "其他项目", "日记", "其他文件", "项目", "决议", "文件"];
+    const order = ["日记", "其他文件", "项目", "决议", "文件"];
     const orderedGroups = Array.from(groups.entries()).sort((a, b) => {
       const ia = order.indexOf(a[0]);
       const ib = order.indexOf(b[0]);
@@ -1706,10 +1705,6 @@ function renderProjectSidebar(parent: HTMLElement, project: ProjectDossierData["
   const typeRow = list.createDiv("smart-dossier-sidebar-row is-type");
   typeRow.createSpan({ text: "项目类型", cls: "smart-dossier-sidebar-label" });
   typeRow.createEl("strong", { text: project.type || "—" });
-
-  const natureRow = list.createDiv("smart-dossier-sidebar-row is-type");
-  natureRow.createSpan({ text: "项目性质", cls: "smart-dossier-sidebar-label" });
-  natureRow.createEl("strong", { text: project.nature || "—" });
 
   const startRow = list.createDiv("smart-dossier-sidebar-row is-dates");
   startRow.createSpan({ text: "起始日期", cls: "smart-dossier-sidebar-label" });

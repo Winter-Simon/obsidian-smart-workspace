@@ -55,7 +55,9 @@ The demo uses the Smart Focus extension on a mock Zhihu page with a global block
 
 ## Projects and progress
 
-The left pane opens the main project note. The pencil opens the displayed file for editing. Use the adjacent **More** menu to switch notes, link an existing note, or create a new one. Each project supports one additional note. Replacing the link preserves both files and their contents.
+Select a project title to enter it. Use **Edit project** in the header for names, covers, types, dates and progress rules. Each project tracks its own tasks, metrics and completion independently of folders or links. Use **Data** for records and analysis.
+
+Edit the main project note directly in the left pane or open the displayed note in a new tab. Use **More** to switch notes, link an existing note, or create a new one. Each project supports one additional note. Replacing the link preserves both files and their contents.
 
 Your tasks and their details sit on the right. Collapse the left pane when you want to work through the list. The project overview calculates progress from the tasks and numeric metrics you choose.
 

@@ -57,15 +57,17 @@ Under **Pomodoro**, **Write to daily notes** defaults to **Choose each time**. Y
 
 ## Projects
 
-In the **Featured** layout, open **Featured projects** from **Project settings** in the header or **Projects** in workspace settings. The default **Due soon first** highlights up to two active projects due today or in the next three days. Choose **Custom** to select one to four open projects, including overdue projects and those without a due date. Use the arrows to reorder them and save. Switching back to automatic selection keeps your custom list.
+In the **Featured** layout, open **Featured projects** from **Project settings** in the header or **Projects** in workspace settings. The default **Due soon first** highlights up to two active projects due today or in the next three days. Choose **Custom** to select one to four open projects, including overdue projects and those without a due date. Drag items or use the arrows to reorder them and save. You can also drag featured cards directly in the overview. Switching back to automatic selection keeps your custom list.
 
 Completed, cancelled, archived and deleted projects leave the featured area. Searches and filters preserve your chosen order. Each project appears once. The rest appear under **Up next**, **Overdue**, and **No due date**. Open **In progress** in the header to filter for projects due soon or overdue. Press `/` to search and `Esc` to clear and close the search.
 
 Use **Project settings** in the header or **Projects → Project overview layout** in workspace settings to switch to **Cards** or **Project list**. Both controls use the same preference. Cards support automatic sizing or 2–6 columns, with fewer columns in narrow panes. Click a list heading again to reverse the sort order. Compact spacing, date display and long ID visibility are saved locally for this vault and leave project names and dates unchanged.
 
-Click an empty part of a row or card to open the project. Click an editable title to rename it or the icon to change its cover. The **More** menu shows progress details, project notes and links to metrics. For editable projects stored directly in the main note, click the date or calendar icon to change or clear the deadline.
+Click a title or an empty part of a card or row to enter the project. Use the pencil in the header to **Edit project**. Change its name, cover, type or dates, or expand **Progress rules** to choose tasks, metrics, weights and completion requirements. Record values and review trends in **Data**. Renaming keeps the project ID, folder and other files in place.
 
-Each project opens with its main note on the left. The pencil opens the displayed file for editing. Use **More** beside the pencil to switch notes, link a note or create one. You can replace the linked note without changing the body of either file.
+Each project tracks its own progress, tasks and completion requirements. Folder nesting, links and historical properties are preserved and do not group projects. Archiving, deleting and restoring affect only the selected project. Tasks still support subtasks.
+
+Edit the main note directly in the left pane. Open the displayed note in a new tab with the external link icon. Use **More** to switch notes, link a note or create one. Replacing the link preserves both notes.
 
 A new project starts with a single Markdown note. Its description goes in the body. Create an additional note when you need one and confirm its filename first. Existing notes and links keep their original names when you change languages.
 

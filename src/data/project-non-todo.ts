@@ -1,3 +1,6 @@
+import { t } from '../i18n/messages';
+import { checkProjectEdit, projectEditPath } from './project-title';
+import { CONTEXT_KEY, checkTarget } from './project-context-files';
 import { assertFrontmatter } from "../utils/frontmatter";
 import { canonical } from "../todo/model";
 import { parseYaml, normalizePath, type App } from 'obsidian';
@@ -10,7 +13,7 @@ import { normalizeProjectStatus } from './status';
 import { dateOnlyOrdinal, daysBetween, formatDate, parseDate, parseDateOnly, todayDateOnly } from '../utils/date';
 import { projectDeadlineChangedEvent } from './project-structural-history';
 import { sharedMachineJournalEnabled } from './machine-sync-store';
-import { buildProjectUpdateFrontmatter, projectIconCover, type ProjectCreateDraft } from './project-create';
+import { buildProjectUpdateFrontmatter, projectIconCover, validateProjectDateRange, type ProjectCreateDraft } from './project-create';
 import { serializeOwnerWrite } from '../utils/serialized-write';
 import * as storage from './project-storage';
 
@@ -204,7 +207,7 @@ export async function saveProjectWeights(app: App, project: ProjectItem, weights
   return normalized;
 }
 
-export async function saveProjectProgressPlan(app: App, project: ProjectItem, plan: storage.ProjectProgressPlan): Promise<void> {
+function validateProgressPlan(plan: storage.ProjectProgressPlan): void {
   if (plan.version !== undefined && plan.version !== 1 && plan.version !== 2) throw new Error('项目进度计划版本无效');
   const seen = new Set<string>();
   for (const member of plan.members) {
@@ -214,6 +217,10 @@ export async function saveProjectProgressPlan(app: App, project: ProjectItem, pl
       throw new Error('项目进度成员、参与状态或权重无效');
     seen.add(identity);
   }
+}
+
+export async function saveProjectProgressPlan(app: App, project: ProjectItem, plan: storage.ProjectProgressPlan): Promise<void> {
+  validateProgressPlan(plan);
   if (plan.version === 1 || plan.version === 2) {
     if (!project.hasPersistentId) throw new Error('项目缺少稳定 ID');
     const expected = canonical(project.phaseOnePlan ?? null);
@@ -256,17 +263,50 @@ export async function upsertProjectEvent(app: App, project: ProjectItem, event: 
 }
 
 
+export interface ProjectEditGuard {
+  root: string;
+  source: string;
+  allowed: () => boolean;
+  plan?: storage.ProjectProgressPlan;
+}
+
+function checkEditFields(fields: Record<string, unknown>, project: ProjectItem, rawOwner: boolean) {
+  const date = (value: Date | null) => value ? formatDate(value) : '';
+  const status = normalizeProjectStatus(fieldText(fields['状态']), fields['完成情况']);
+  if (fieldText(fields['项目ID'] ?? fields.id ?? '').trim() !== project.stableId ||
+      (fields['项目保留状态'] ?? 'active') !== 'active' || CONTEXT_KEY in fields ||
+      status !== (project.sourceStatus ?? project.status) || fieldText(fields['项目类型']).trim() !== project.type ||
+      date(parseDate(fields['起始日期'])) !== date(project.startDate) || date(parseDate(fields['计划日期'])) !== date(project.dueDate) ||
+      canonical(storage.readProgressPlan(fields['项目评价一期']) ?? null) !== canonical(project.phaseOnePlan ?? null) ||
+      (rawOwner && canonical(fields['项目封面'] ?? storage.defaultProjectCover(project.type)) !== canonical(project.cover)))
+    throw Error(t('projects.editConflict'));
+}
+
 /** Caught-error compensation only. A process crash still needs a durable operation/recovery manifest. */
-export async function editProjectDetails(app: App, project: ProjectItem, draft: ProjectCreateDraft, destination: string, date: string): Promise<void> {
+export async function editProjectDetails(app: App, project: ProjectItem, draft: ProjectCreateDraft, destination: string, date: string, guard?: ProjectEditGuard): Promise<void> {
   draft = JSON.parse(JSON.stringify(draft)) as ProjectCreateDraft;
-  const source = project.file.path, target = normalizePath(destination);
+  const source = guard?.source ?? project.file.path, target = normalizePath(destination);
+  const plan = guard?.plan && structuredClone(guard.plan);
+  if (guard) {
+    const error = validateProjectDateRange(draft.startDate, draft.dueDate);
+    if (error) throw Error(error);
+    if (target !== projectEditPath(source, draft.name)) throw Error(t('projects.editConflict'));
+    if (plan) {
+      if (plan.version !== 2 || !storage.readProgressPlan(plan)) throw Error(t('projects.planInvalid'));
+      validateProgressPlan(plan);
+    }
+  }
   if (!target || !target.toLowerCase().endsWith('.md') || target.split('/').some(part => !part || part === '..' || part === '.') || target.startsWith('/') || target.includes(':')) throw new Error('Invalid Project destination');
   if (target !== source && !project.hasPersistentId) throw new Error('Project rename requires a stable identity and historical reference review');
   const cover: storage.ProjectCover = draft.coverKind === 'image' ? { kind: 'image', path: draft.coverPath }
     : projectIconCover(draft.coverIcon, draft.coverTone);
   const event = projectDeadlineChangedEvent(project.stableId, date, project.dueDate ? formatDate(project.dueDate) : '', draft.dueDate);
   if (!Number.isFinite(dateOnlyOrdinal(date))) throw new Error('Invalid Project edit date');
-  await serializeOwnerWrite(app.vault.adapter, `project-edit:${project.stableId}`, async () => {
+  const write = async () => {
+    if (guard) {
+      if (!guard.allowed()) throw Error(t('projects.editConflict'));
+      await checkProjectEdit(app, guard.root, project, source, target);
+    }
     if (target !== source && app.vault.getAbstractFileByPath(target)) throw new Error('Project destination already exists');
     const rawOwner = await bodyOwner(app, project);
     if (!rawOwner && !sharedMachineJournalEnabled(app.vault.adapter)) throw new Error('Project edit requires shared Journal');
@@ -275,32 +315,64 @@ export async function editProjectDetails(app: App, project: ProjectItem, draft: 
       if (!baseline || baseline.bodyPath !== source) throw new Error('Project owner path changed; reload before editing');
     }
     const original = await app.vault.read(project.file);
+    if (guard) checkEditFields(metadata(original), project, rawOwner);
+    const updateCover = !guard || !!draft.coverChosen;
+    const patch = buildProjectUpdateFrontmatter(draft);
+    if (guard) {
+      if (draft.type === project.type) delete patch['项目类型'];
+      if (draft.startDate === (project.startDate ? formatDate(project.startDate) : '')) delete patch['起始日期'];
+      if (!event) delete patch['计划日期'];
+    }
     const owned = (sidecar: storage.ProjectSidecar) => JSON.stringify({ bodyPath: sidecar.bodyPath, description: sidecar.description, cover: sidecar.cover, events: sidecar.events });
     let bodyWritten: string | undefined, before: storage.ProjectSidecar | undefined, applied: storage.ProjectSidecar | undefined;
     const body = (raw: string) => raw.replace(/^---\r?\n[\s\S]*?\r?\n---/, '');
     try {
       const parent = target.split('/').slice(0, -1).join('/');
-      if (parent && !await app.vault.adapter.exists(parent)) await app.vault.adapter.mkdir(parent);
-      let expected: Record<string, unknown> | undefined;
-      await app.fileManager.processFrontMatter(project.file, (fields: unknown) => {
-        assertFrontmatter(fields);
-        const id = fieldText(fields['项目ID'] ?? fields.id ?? '').trim();
-        if (project.hasPersistentId ? id !== project.stableId : Boolean(id)) throw new Error('Project identity changed');
-        for (const [key, value] of Object.entries(buildProjectUpdateFrontmatter(draft))) {
-          if (value === undefined || value === null || value === '') delete fields[key]; else fields[key] = value;
-        }
-        if (rawOwner) { fields['项目描述'] = draft.description.trim(); fields['项目封面'] = cover; if (event) upsertBodyEvent(fields, event); }
-        expected = JSON.parse(JSON.stringify(fields)) as Record<string, unknown>;
-      });
-      const written = await app.vault.read(project.file), verified = metadata(written);
-      if (!expected || JSON.stringify(verified) !== JSON.stringify(expected) || body(written) !== body(original)) throw new Error('Project source verification failed');
-      bodyWritten = written;
+      if (!guard && parent && !await app.vault.adapter.exists(parent)) await app.vault.adapter.mkdir(parent);
+      const current = () => !guard || (guard.allowed() && project.file.path === source &&
+        app.vault.getAbstractFileByPath(source) === project.file);
+      if (!current()) throw Error(t('projects.editConflict'));
+      if (!guard || Object.keys(patch).length || plan || (updateCover && rawOwner)) {
+        let expected: Record<string, unknown> | undefined;
+        await app.fileManager.processFrontMatter(project.file, (fields: unknown) => {
+          assertFrontmatter(fields);
+          const id = fieldText(fields['项目ID'] ?? fields.id ?? '').trim();
+          if (!current() || (project.hasPersistentId ? id !== project.stableId : Boolean(id))) throw Error(t('projects.editConflict'));
+          if (guard) checkEditFields(fields, project, rawOwner);
+          for (const [key, value] of Object.entries(patch)) {
+            if (value === undefined || value === null || value === '') delete fields[key]; else fields[key] = value;
+          }
+          if (plan) {
+            if (fields['项目评价一期'] !== undefined && !storage.readProgressPlan(fields['项目评价一期']))
+              throw Error(t('projects.editConflict'));
+            fields['项目评价一期'] = plan;
+          }
+          if (rawOwner) {
+            if (!guard) fields['项目描述'] = draft.description.trim();
+            if (updateCover) fields['项目封面'] = cover;
+            if (event) upsertBodyEvent(fields, event);
+          }
+          expected = JSON.parse(JSON.stringify(fields)) as Record<string, unknown>;
+        });
+        const written = await app.vault.read(project.file), verified = metadata(written);
+        if (!expected || canonical(verified) !== canonical(expected) || body(written) !== body(original))
+          throw Error(t('projects.saveUnverified'));
+        bodyWritten = written;
+      } else bodyWritten = original;
+      if (target !== source && guard) await checkTarget(app, target);
+      if (!current() || await app.vault.read(project.file) !== bodyWritten) throw Error(t('projects.editConflict'));
       if (target !== source) await app.fileManager.renameFile(project.file, target);
       if (project.file.path !== target || await app.vault.read(project.file) !== bodyWritten) throw new Error('Project rename verification failed');
-      if (!rawOwner) await storage.updateProjectSidecar(app, project.stableId, sidecar => {
+      if (guard && app.vault.getAbstractFileByPath(target) !== project.file) throw Error(t('projects.saveUnverified'));
+      if (!rawOwner && (!guard || target !== source || event || updateCover)) await storage.updateProjectSidecar(app, project.stableId, sidecar => {
         if (sidecar.bodyPath !== source) throw new Error('Project owner path changed during edit');
         before = JSON.parse(JSON.stringify(sidecar)) as storage.ProjectSidecar;
-        sidecar.bodyPath = target; sidecar.description = draft.description.trim(); sidecar.cover = cover;
+        if (guard && (sidecar.migration.status !== 'complete' || sidecar.taskPath === source || sidecar.taskPath === target ||
+            canonical(sidecar.cover) !== canonical(project.cover)))
+          throw Error(t('projects.editConflict'));
+        sidecar.bodyPath = target;
+        if (!guard) sidecar.description = draft.description.trim();
+        if (updateCover) sidecar.cover = cover;
         if (event) sidecar.events = [event, ...sidecar.events.filter(item => item.id !== event.id)].sort((a, b) => b.date.localeCompare(a.date));
         applied = JSON.parse(JSON.stringify(sidecar)) as storage.ProjectSidecar;
       }, options(project));
@@ -322,7 +394,13 @@ export async function editProjectDetails(app: App, project: ProjectItem, draft: 
             }, options(project));
           }
         }
-        if (project.file.path !== source) await app.fileManager.renameFile(project.file, source);
+        if (project.file.path !== source) {
+          if (guard) {
+            if (project.file.path !== target || app.vault.getAbstractFileByPath(target) !== project.file) throw Error(t('projects.editConflict'));
+            await checkTarget(app, source);
+          }
+          await app.fileManager.renameFile(project.file, source);
+        }
         if (current !== original) await app.vault.process(project.file, raw => {
           if (raw !== bodyWritten) throw new Error('Project source changed during recovery');
           return original;
@@ -335,7 +413,10 @@ export async function editProjectDetails(app: App, project: ProjectItem, draft: 
     } finally {
       markdownCacheFor(app).invalidate(source); markdownCacheFor(app).invalidate(target);
     }
-  });
+  };
+  // Join the same queue as inline Markdown edits as well as project-level operations.
+  await serializeOwnerWrite(app.vault.adapter, 'project-edit:' + project.stableId,
+    () => serializeOwnerWrite(app, source, write, app.vault.adapter));
 }
 
 export async function setProjectRetention(app: App, project: ProjectItem, next: ProjectRetention): Promise<void> {

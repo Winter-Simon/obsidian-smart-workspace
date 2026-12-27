@@ -11,16 +11,18 @@ import { contextBlankHit } from './project-context-blank';
 import { editableBlocks, characterMap, pointRange, type SourceBlock } from './project-context-source';
 
 interface Options {
-  app:App; id:string; host:HTMLElement; content:HTMLElement; raw:string; start:number; file:TFile; path:string; projectPath:string;
+  app:App; id:string; host:HTMLElement; content:HTMLElement; raw:string; start:number; end?:number; file:TFile; path:string; projectPath:string;
   hold:()=>()=>void; allowed:()=>boolean; save:(s:ContextSnapshot,changes:readonly ContextChange[])=>Promise<string>; settled:(changed:boolean)=>void;
 }
 export function bindContextEditor(o:Options){
   const {host,content,app,id}=o,doc=host.ownerDocument;
-  const blocks=editableBlocks(host,o.raw,o.start,app.metadataCache.getFileCache(o.file));
-  if(!o.raw.slice(o.start).trim()){
+  const tail = o.raw.length - (o.end ?? o.raw.length);
+  const source = (value:string) => value.slice(0,value.length-tail);
+  const blocks=editableBlocks(host,source(o.raw),o.start,app.metadataCache.getFileCache(o.file));
+  if(!source(o.raw).slice(o.start).trim()){
     host.empty();
-    const el=host.createEl('button',{text:'点击开始写。',attr:{type:'button','data-sw065':'context-empty'}});
-    blocks.set(el,{el,from:o.raw.length,to:o.raw.length,source:''});
+    const el=host.createEl('button',{text:t('projectNotes.startWriting'),attr:{type:'button','data-sw065':'context-empty'}});
+    blocks.set(el,{el,from:source(o.raw).length,to:source(o.raw).length,source:''});
   }
   const peers=Array.from(host.children,root=>{
     const el=root as HTMLElement;
@@ -169,7 +171,7 @@ export function bindContextEditor(o:Options){
       (host.contains(el) && peers.some(p=>p.root===el && p.block && el!==p.block.el));
   }
   function enterBlank(ev:MouseEvent){
-    const hit=contextBlankHit(peers,b=>sessions.get(b)?.mount ?? b.el,raw,o.start,ev.clientY);
+    const hit=contextBlankHit(peers,b=>sessions.get(b)?.mount ?? b.el,source(raw),o.start,ev.clientY);
     if(!hit)return;
     if('block' in hit){
       const b=hit.block,view=sessions.get(b)?.view;
@@ -237,12 +239,12 @@ export function bindContextEditor(o:Options){
   // Preserve native postprocessor output for notes with embedded or unsupported blocks.
   if(peers.every(p=>p.block)){
     host.empty();blocks.clear();peers.length=0;
-    const el=host.createDiv(),body=o.raw.slice(o.start);
-    const block={el,from:o.start,to:o.raw.length,source:body};
+    const el=host.createDiv(),body=source(o.raw).slice(o.start);
+    const block={el,from:o.start,to:source(o.raw).length,source:body};
     blocks.set(el,block);peers.push({root:el,block});start(block,0,0,false);
   }
   const release=o.hold();
-  return {matches(file:TFile,path:string,text:string){return !failed && file===o.file && path===o.path && text===raw && o.allowed();},get occupied(){return !!active || !!pending || withinGesture;},finish,dispose(){
+  return {matches(file:TFile,path:string,text:string){return !failed && file===o.file && path===o.path && text===raw && o.allowed();},get occupied(){return !!active || !!pending || withinGesture;},finish,async flush(){finish();await Promise.resolve();await queue;return !failed;},dispose(){
     if(closed)return;
     closed=true;host.win.clearTimeout(blurTimer);content.removeEventListener('mouseup',releaseGesture);
     content.removeEventListener('mouseleave',releaseGesture);content.removeEventListener('mousedown',down,true);content.removeEventListener('click',click,true);content.removeEventListener('mouseup',mouseup);finish();

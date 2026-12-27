@@ -1,5 +1,4 @@
 import type { ProjectItem } from '../data/projects';
-import type { ProjectWorkspaceNode } from '../data/workspace';
 import type { ProjectPriority } from '../settings/model';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { normalizeProjectStatus } from '../data/status';
@@ -64,7 +63,6 @@ export function matchesFilter(project: ProjectItem, filter: string, days: number
 export interface OverviewRow {
   project: ProjectItem;
   priorityId?: string;
-  lineage: string[];
   days: number | null;
   soon: boolean;
   searchable: string;
@@ -80,23 +78,17 @@ export function priorityProjects(projects: readonly ProjectItem[]) {
   return eligible;
 }
 
-export function overviewRows(tree: ProjectWorkspaceNode[], today = new Date()): OverviewRow[] {
+export function overviewRows(projects: readonly ProjectItem[], today = new Date()): OverviewRow[] {
   const seen = new Set<string>();
   const rows: OverviewRow[] = [];
-  function visit(nodes: ProjectWorkspaceNode[], lineage: string[]) {
-    for (const { project, children } of nodes) {
-      // Historical IDs may collide. A source path, including its folder, identifies a row.
-      const path = project.file.path;
-      if (!seen.has(path)) {
-        seen.add(path);
-        const days = project.dueDate ? daysBetween(today, project.dueDate) : null;
-        rows.push({ project, lineage, days, soon: days !== null && days <= 3 && running(project),
-          searchable: normalizeProjectQuery([project.name, project.description, project.type].join(' ')) });
-      }
-      if (children.length) visit(children, [...lineage, project.name]);
-    }
+  // Each note contributes one row, even if it shares a name or folder with another project.
+  for (const project of projects) {
+    if (seen.has(project.file.path)) continue;
+    seen.add(project.file.path);
+    const days = project.dueDate ? daysBetween(today, project.dueDate) : null;
+    rows.push({ project, days, soon: days !== null && days <= 3 && running(project),
+      searchable: normalizeProjectQuery([project.name, project.description, project.type].join(' ')) });
   }
-  visit(tree, []);
   const eligible = priorityProjects(rows.map(row => row.project));
   for (const row of rows) {
     if (eligible.get(row.project.stableId) === row.project) row.priorityId = row.project.stableId;

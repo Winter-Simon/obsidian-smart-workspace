@@ -7,7 +7,7 @@ export interface SourceBlock { el:HTMLElement; from:number; to:number; source:st
 // plugin postprocessors). Pair only top-level sections, never embedded children.
 export function editableBlocks(host:HTMLElement, raw:string, start:number, cache:CachedMetadata|null) {
   const roots=Array.from(host.children,child=>child as HTMLElement);
-  const sections=cache?.sections?.filter(s=>s.type!=='yaml' && s.position.start.offset>=start);
+  const sections=cache?.sections?.filter(s=>s.type!=='yaml' && s.position.start.offset>=start && s.position.end.offset<=raw.length);
   const ranges=sections?.length ? sections.map(s=>({from:s.position.start.offset,to:s.position.end.offset})) :
     thoughtBlocks(raw.slice(start)).map(s=>({from:start+s.from,to:start+s.to}));
   const result=new Map<HTMLElement,SourceBlock>();

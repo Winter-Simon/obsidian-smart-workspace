@@ -136,7 +136,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   if (dispatchNeedsLoad && dispatch) plugin.cacheDispatchData(dispatch);
   if (plan.dossier && plugin.dossierTarget) {
     plugin.renderInstrumentation.increment("dossier-load");
-    dossier = await loadDossierData(plugin.app, plugin.settings, plugin.dossierTarget.kind, plugin.dossierTarget.file, projectWorkspace ?? { projects: [], projectTree: [] }, allDecisions, reviews ?? []);
+    dossier = await loadDossierData(plugin.app, plugin.settings, plugin.dossierTarget.kind, plugin.dossierTarget.file, projectWorkspace ?? { projects: [] }, allDecisions, reviews ?? []);
   }
   if (plan.achievement) {
     const status = plugin.achievementCacheStatus();

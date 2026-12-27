@@ -665,11 +665,13 @@ export function runtimeRecordFromSidecar(record: ProjectSidecarRecord, index: nu
 }
 
 export function cleanProjectBody(source: string, projectId: string): string {
-  const frontmatter = parseFrontmatter(source);
   const withoutSections = removeMachineSections(source, ["项目任务", "结项清单", "指标记录", "度量记录", "周期执行记录"]);
   const withoutMachineLog = removeMachineOnlyProjectLog(withoutSections);
   const body = withoutMachineLog.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
-  const minimal = minimalProjectFrontmatter(frontmatter, projectId);
+  // Keep opaque user properties and links verbatim, including historical metadata.
+  const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source)?.[1] ?? '';
+  const remaining = header.replace(/^(?:项目ID|"项目ID"|'项目ID')[ \t]*:.*(?:\r?\n|$)/m, '');
+  const minimal = '项目ID: ' + yamlScalar(projectId) + '\n' + (remaining ? remaining + '\n' : '');
   return `---\n${minimal}---\n\n${body || "# 项目正文"}\n`;
 }
 
@@ -819,17 +821,6 @@ function removeMachineOnlyProjectLog(source: string): string {
   return lines.join("\n");
 }
 
-function minimalProjectFrontmatter(frontmatter: Record<string, unknown>, projectId: string): string {
-  const fields: Array<[string, unknown]> = [
-    ["项目ID", projectId], ["项目类型", frontmatter["项目类型"]], ["项目性质", frontmatter["项目性质"]],
-    ["项目从属", frontmatter["项目从属"] ?? frontmatter["项目联系"]], ["起始日期", frontmatter["起始日期"]],
-    ["计划日期", frontmatter["计划日期"]], ["状态", frontmatter["状态"]], ["完成情况", frontmatter["完成情况"]],
-    ["结项日期", frontmatter["结项日期"]], ["废止日期", frontmatter["废止日期"]]
-  ];
-  return fields.filter(([, value]) => value !== undefined && value !== null && value !== "")
-    .map(([key, value]) => `${key}: ${yamlValue(value)}`).join("\n") + "\n";
-}
-
 function inferDescription(source: string): string {
   const withoutFrontmatter = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
   const section = findHeadingSection(withoutFrontmatter, "# 项目正文");
@@ -970,9 +961,4 @@ function text(value: unknown): string { return propertyText(value ?? "").trim();
 function truth(value: unknown): boolean { return value === true || ["true", "1", "yes", "是"].includes(text(value).toLocaleLowerCase()); }
 function numberOrNull(value: unknown): number | null { const number = Number(value); return value === "" || value === null || value === undefined || !Number.isFinite(number) ? null : number; }
 function yamlScalar(value: string): string { return /^[A-Za-z0-9._-]+$/.test(value) ? value : JSON.stringify(value); }
-function yamlValue(value: unknown): string {
-  if (typeof value === "boolean" || typeof value === "number") return String(value);
-  if (Array.isArray(value)) return `[${value.map((item) => yamlScalar(text(item))).join(", ")}]`;
-  return yamlScalar(text(value));
-}
 function dedupeBy<T>(items: T[], key: (item: T) => string): T[] { const seen = new Set<string>(); return items.filter((item) => { const id = key(item); if (seen.has(id)) return false; seen.add(id); return true; }); }

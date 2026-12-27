@@ -16,18 +16,16 @@ import type { MetricDefinition, MetricObservation } from '../todo/metric-evaluat
 import type { MetricAggregateState } from '../todo/transactions';
 import type { FocusSession } from '../focus/types';
 import { FocusStore } from '../focus/store';
-import { localDateAt, localDateNoon, metricProgressDirection, projectMetricSampleDue, type MetricAggregate, type MetricComparator } from '../todo/metric-evaluator';
-import { evaluateProjectMetric, effectiveProjectMetricDefinition, phaseOneProjectMetrics, projectCompletionBlockers, projectPlanUsesLegacyTodoCompletionRule, projectMetricTerm, projectMetricDisplayValue, projectMetricUnit, PROJECT_METRIC_ZONE } from '../todo/project-metric-phase1';
+import { localDateAt, localDateNoon, projectMetricSampleDue, type MetricAggregate, type MetricComparator } from '../todo/metric-evaluator';
+import { evaluateProjectMetric, effectiveProjectMetricDefinition, phaseOneProjectMetrics, projectMetricTerm, projectMetricDisplayValue, projectMetricUnit, PROJECT_METRIC_ZONE } from '../todo/project-metric-phase1';
 import { newProjectMetric, type ProjectMetricPreset } from '../todo/quantity-metric';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { mountCanonicalProjectPanel, type ProjectExecutionFocusOptions } from './project-canonical-panel';
 import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
 import type { ProjectWorkspaceData } from '../data/workspace';
 import type { ProjectProgressPlan } from '../data/project-storage';
-import { evaluateProjectProgressPlan } from '../todo/project-progress-plan';
 import { projectMetricDailySeries, type ProjectMetricRangeDays } from '../data/project-metric-chart';
 import { createProjectDataChoice, createProjectDataDialog, createProjectDataPopover, createProjectJudgment, createProjectProperty } from './project-data-controls';
-import type { TodoChild } from '../todo/model';
 const legacyAggregateLabel = (d: MetricDefinition) => ({
   sum: '累计', average: d.projectPolicy?.bucket === 'week' ? '周均' : '日均', latest: '最近值',
   min: '最小值', max: '最大值', all: '全部满足', any: '任一满足',
@@ -88,7 +86,7 @@ export async function renderCanonicalProjectDossier(
   const prefs = readProjectDataPrefs(plugin.app, doc, prefsKey);
   let selectedMetricId = options.initialMetricId ?? prefs.metricId;
   const savePrefs = () => saveViewPreference(plugin.app, prefsKey, { ...prefs, metricId: selectedMetricId });
-  let projectProgressPlan: ProjectProgressPlan = structuredClone(project.phaseOnePlan?.version === 1 || project.phaseOnePlan?.version === 2
+  const projectProgressPlan: ProjectProgressPlan = structuredClone(project.phaseOnePlan?.version === 1 || project.phaseOnePlan?.version === 2
     ? project.phaseOnePlan : { version: 1, members: [] });
   const root = parent.createDiv(options.metricsOnly ? `sws-project-v4-data${v3 ? " is-v3" : ""}` : 'sws-project-v4-execution');
   let disposeMetricLayout = () => {};
@@ -103,8 +101,6 @@ export async function renderCanonicalProjectDossier(
   if (metricAdd) setIcon(metricAdd, 'plus');
   const focusTotal = (metricHeader ?? metricSection).createDiv({ cls: v3 ? 'sws-metric-focus-total is-hidden' : 'sws-metric-focus-total' });
   if (metricAdd && !v3) metricHeader!.append(metricAdd);
-  const settingsAction = v3 && canWriteMetrics ? actionsHost!.createEl('button', { cls: 'sws-project-progress-action', attr: { type: 'button', 'aria-label': '项目进度构成', title: '项目进度构成', 'aria-haspopup': 'dialog' } }) : null;
-  if(settingsAction){setIcon(settingsAction.createSpan(),'sliders-horizontal');settingsAction.createSpan({text:'项目进度构成'});actionsHost?.prepend(settingsAction);}
   let refreshAfterDialog = false;
   const metricEditor = v3 && canWriteMetrics ? createProjectDataDialog(root) : null;
   metricEditor?.dialog.classList.add('sws-project-quick-editor', 'sws-metric-quick-editor');
@@ -341,23 +337,6 @@ export async function renderCanonicalProjectDossier(
   metricDrafts.set(presenter, drafts);
   pendingMetricRecords.set(presenter, pending);
   const writing = new Set<string>();
-  const progressDialog = settingsAction ? createProjectDataDialog(root, 'wide') : null;
-  const progressSection = progressDialog?.body.createDiv('sws-p3-project-progress-plan')
-    ?? metricSection.createEl('details', { cls: 'sws-p3-project-progress-plan' });
-  if (!v3) progressSection.createEl('summary', { text: '项目进度构成' });
-  settingsAction?.addEventListener('click', event => {
-    event.stopPropagation();const menu=settingsAction.closest('details');if(menu)menu.open=false;
-    renderProgressControls();
-    progressDialog?.open('项目进度构成', menu?.querySelector('summary')??settingsAction);
-    updateProgressSummary();
-  });
-  const progressSummary = progressSection.createDiv({ cls: 'sws-p3-project-progress-summary', attr: { 'aria-live': 'polite' } });
-  const progressRows = progressSection.createDiv({ cls: 'sws-p3-project-progress-rows' });
-  const progressError = progressSection.createDiv({ cls: 'sws-project-data-error', attr: { role: 'alert' } });
-  const progressActions = progressSection.createDiv('sws-project-data-dialog-actions');
-  const progressSave = progressActions.createEl('button', { text: '保存', cls: 'mod-cta', attr: { type: 'button' } });
-  type MemberControl = { kind: 'metric' | 'todo'; id: string; include: HTMLButtonElement; required: HTMLButtonElement; weight: HTMLInputElement };
-  let memberControls: MemberControl[] = [];
   const metricId = (): string => doc.defaultView?.crypto?.randomUUID?.() ?? `metric-${Date.now()}-${Math.random()}`;
   const workspaceTimeZone = PROJECT_METRIC_ZONE;
   const nowIso = (): string => new Date().toISOString();
@@ -368,9 +347,9 @@ export async function renderCanonicalProjectDossier(
   const refreshFocus = (): Promise<void> => {
     if (focusLoad) return focusLoad;
     const history = focus.confirmedFocusHistory?.();
-    if (history?.status === 'ready') { focusSessions = [...history.sessions]; renderMetrics(); updateProgressSummary(); return Promise.resolve(); }
-    if (history) { focusSessions = null; renderMetrics(); updateProgressSummary(); return Promise.resolve(); }
-    focusLoad = new FocusStore(plugin.app.vault.adapter).history().then(sessions => { focusSessions = sessions; renderMetrics(); updateProgressSummary(); })
+    if (history?.status === 'ready') { focusSessions = [...history.sessions]; renderMetrics(); return Promise.resolve(); }
+    if (history) { focusSessions = null; renderMetrics(); return Promise.resolve(); }
+    focusLoad = new FocusStore(plugin.app.vault.adapter).history().then(sessions => { focusSessions = sessions; renderMetrics(); })
       .catch(error => { new Notice(`读取 Focus 指标来源失败：${error instanceof Error ? error.message : String(error)}`); })
       .finally(() => { focusLoad = null; });
     return focusLoad;
@@ -480,13 +459,11 @@ export async function renderCanonicalProjectDossier(
     if (!metricEditor) createForm.hidden = true;
     resetMetricEditor();
     renderMetrics();
-    updateProgressSummary();
   };
 
   function flushMetricRefresh(previous: Element | null) {
     if (!refreshAfterDialog || !root.isConnected) return false;
     renderMetrics();
-    updateProgressSummary();
     return previous !== null && !previous.isConnected;
   }
   const canRecordMetric = (source: MetricDefinition) => canWriteMetrics && Boolean(presenter.runtime.recordMetric)
@@ -597,7 +574,7 @@ export async function renderCanonicalProjectDossier(
             selectRecord(state);
             return true;
           },
-          refresh: () => { feedback.empty(); renderMetrics(); updateProgressSummary(); },
+          refresh: () => { feedback.empty(); renderMetrics(); },
           flushDeferredRefresh: () => { feedback.empty(); return flushMetricRefresh(row); },
         });
       }
@@ -654,7 +631,7 @@ export async function renderCanonicalProjectDossier(
             ...source, recordWriteScope: presenter.runtime,
             currentRow: () => metricDetail.querySelector('.sws-desk-record-bubble:not([hidden])'),
             canStartEditing: entry => canLeaveRecord(entry) && !metricDetail.querySelector('.sws-desk-title-input'),
-            refresh: () => { renderMetrics(); updateProgressSummary(); },
+            refresh: () => { renderMetrics(); },
             flushDeferredRefresh: () => flushMetricRefresh(host),
           }),
         };
@@ -785,7 +762,7 @@ export async function renderCanonicalProjectDossier(
             : legacy ? { manageMetric: (trigger: HTMLElement) => openMetricEditor(state, definition, trigger) } : {}),
         } : {}),
         historyUnavailable, days, editable: canManage && source.projectPolicy?.state === 'active',
-        refresh: () => { renderMetrics(); updateProgressSummary(); },
+        refresh: () => { renderMetrics(); },
         flushDeferredRefresh: () => flushMetricRefresh(metricDetail.firstElementChild),
         renameLegacy: name => rename({ projectPolicy: { ...source.projectPolicy!, originalStatisticName: name } }),
         saveRules: statistics => saveProjectStatistics(state, statistics),
@@ -938,7 +915,6 @@ export async function renderCanonicalProjectDossier(
 
           if (metricDetail.isConnected) {
             renderMetrics();
-            updateProgressSummary();
           }
         }).catch((error: unknown) => {
           errorMessage.setText('指标未保存 · ' + (error instanceof Error ? error.message : String(error)));
@@ -1094,7 +1070,7 @@ export async function renderCanonicalProjectDossier(
           editorError.empty();
           createForm.inert = true;
           metricEditor.setBusy(true);
-          void (splitDataDesk ? deleteLegacyStatistic(state) : reviseLifecycle(state, next)).then(() => { metricEditor.close(); renderMetrics(); updateProgressSummary(); })
+          void (splitDataDesk ? deleteLegacyStatistic(state) : reviseLifecycle(state, next)).then(() => { metricEditor.close(); renderMetrics(); })
             .catch(error => { editorError.setText(String(error)); })
             .finally(() => { creatingMetric = false; createForm.inert = false; metricEditor.setBusy(false); });
         };
@@ -1205,172 +1181,7 @@ export async function renderCanonicalProjectDossier(
     });
   }
 
-  const projectTodos = () => binding?.projectId ? presenter.runtime.query.read({ projectId: binding.projectId }) : [];
   const metricStates = () => binding?.projectId ? phaseOneProjectMetrics(presenter.runtime.query, binding.projectId) : [];
-  const metricEvaluations = () => (binding?.projectId
-    ? phaseOneProjectMetrics(presenter.runtime.query, binding.projectId, { includeDeleted: true }) : [])
-    .map(state => evaluateProjectMetric(state, project, focusSessions, workspaceToday()));
-  const currentPlanEvaluation = (plan: ProjectProgressPlan) => evaluateProjectProgressPlan({
-    projectId: binding?.projectId ?? '', plan, todos: projectTodos(), metrics: metricEvaluations()
-  });
-  const buildProgressPlanFromControls = (): ProjectProgressPlan => {
-    const next: ProjectProgressPlan = {
-      version: 2,
-      members: memberControls.map(item => {
-        const weight = Number(item.weight.value);
-        if (!item.weight.value.trim() || !Number.isFinite(weight) || weight < 0 || weight > 100)
-          throw new Error('权重须在 0 至 100 之间。');
-        const includeInProgress = item.include.getAttribute('aria-pressed') === 'true';
-        const requiredForCompletion = item.required.getAttribute('aria-pressed') === 'true';
-        return item.kind === 'metric'
-          ? { kind: 'metric', metricId: item.id, includeInProgress, weight, requiredForCompletion }
-          : { kind: 'todo', todoId: item.id, includeInProgress, weight, requiredForCompletion };
-      }),
-    };
-    currentPlanEvaluation(next);
-    return next;
-  };
-  const updateProgressSummary = (plan: ProjectProgressPlan = projectProgressPlan, preview = false): void => {
-    // This projection can evaluate all metrics; don't build an invisible
-    // preview synchronously in the runtime's durable-save notification.
-    if (progressDialog && !progressDialog.dialog.open) return;
-    try {
-      const evaluation = currentPlanEvaluation(plan);
-      progressSummary.replaceChildren();
-      const score = evaluation.progress === null ? '—' : Math.round(evaluation.progress * 100) + '%';
-      const coverage = evaluation.totalWeight ? Math.round(evaluation.knownWeight / evaluation.totalWeight * 100) + '%'
-        + ' · ' + evaluation.knownWeight + '/' + evaluation.totalWeight : '—';
-      const track = progressSummary.createDiv('sws-project-progress-preview-track');
-      const fill = track.createDiv('sws-project-progress-preview-fill');
-      fill.style.width = evaluation.progress === null ? '0%' : Math.min(100, Math.max(0, evaluation.progress * 100)) + '%';
-      const stats = progressSummary.createDiv('sws-project-progress-stats');
-      for (const [name, value] of [[preview ? '预览进度' : '已评价进度', score], ['权重覆盖', coverage]]) {
-        const item = stats.createDiv();
-        item.createSpan({ text: name });
-        item.createEl('strong', { text: value });
-      }
-      const blockers = projectCompletionBlockers(plan, projectTodos(), evaluation.blockers);
-      if (blockers.length) {
-        const blocked = progressSummary.createEl('details', { cls: 'sws-project-progress-blockers' });
-        blocked.createEl('summary', { text: '结项待完成 · ' + blockers.length });
-        const items = blocked.createEl('ul');
-        for (const blocker of blockers) items.createEl('li', { text: blocker });
-      } else progressSummary.createDiv({ text: '结项条件已满足', cls: 'sws-project-progress-ready' });
-    } catch (error) {
-      progressSummary.setText(error instanceof Error ? error.message : '进度计划暂不可计算。');
-    }
-  };
-  const previewProgressSummary = (): void => {
-    try { updateProgressSummary(buildProgressPlanFromControls(), true); }
-    catch (error) {
-      progressSummary.replaceChildren();
-      progressSummary.createDiv({ cls: 'sws-project-progress-invalid', text: error instanceof Error ? error.message : '请检查权重设置。' });
-    }
-  };
-  const renderProgressControls = (): void => {
-    progressRows.replaceChildren();
-    progressError.empty();
-    memberControls = [];
-    const selected = new Map(projectProgressPlan.members.map(member =>
-      [`${member.kind}:${member.kind === 'metric' ? member.metricId : member.todoId}`, member]));
-    const legacyRequiresAllTodos = projectPlanUsesLegacyTodoCompletionRule(projectProgressPlan);
-    const metricGroup = progressRows.createDiv('sws-project-progress-group');
-    const todoGroup = progressRows.createDiv('sws-project-progress-group');
-    metricGroup.createEl('h3', { text: '指标' });
-    todoGroup.createEl('h3', { text: '待办' });
-    const addControl = (kind: MemberControl['kind'], id: string, title: string, canInclude = true, description = '', defaultIncluded = false): void => {
-      const current = selected.get(kind + ':' + id);
-      const currentIncluded = current ? projectProgressPlan.version !== 2 || current.includeInProgress === true
-        : projectProgressPlan.version === 1 ? false : defaultIncluded;
-      const row = (kind === 'metric' ? metricGroup : todoGroup).createDiv('sws-p3-project-progress-row sws-project-progress-item');
-      const include = row.createEl('button', { cls: 'sws-project-progress-toggle', attr: {
-        type: 'button', 'aria-label': (currentIncluded ? '移出项目进度 ' : '纳入项目进度 ') + title,
-        title: currentIncluded ? '移出项目进度' : canInclude ? '纳入项目进度' : '已归档',
-        'aria-pressed': String(currentIncluded),
-      } });
-      setIcon(include, currentIncluded ? 'check-circle-2' : 'circle');
-      include.disabled = !canInclude && !currentIncluded;
-      const identity = row.createDiv('sws-project-progress-identity');
-      identity.createEl('strong', { text: title });
-      if (description) identity.createSpan({ text: description, cls: 'sws-project-progress-description' });
-      const controls = row.createDiv('sws-project-progress-controls');
-      const weight = controls.createEl('input', { attr: {
-        type: 'number', min: '0', max: '100', step: 'any', value: String(current?.weight ?? 1), 'aria-label': title + '权重',
-      } });
-      const requiredByDefault = kind === 'todo' && legacyRequiresAllTodos || current?.requiredForCompletion === true;
-      const required = controls.createEl('button', { cls: 'sws-project-progress-required', attr: {
-        type: 'button', 'aria-label': (requiredByDefault ? '取消结项必需 ' : '设为结项必需 ') + title,
-        title: requiredByDefault ? '取消结项必需' : '设为结项必需', 'aria-pressed': String(requiredByDefault),
-      } });
-      setIcon(required, 'flag');
-      const sync = (): void => {
-        const enabled = include.getAttribute('aria-pressed') === 'true';
-        include.disabled = !canInclude && !enabled;
-        row.classList.toggle('is-selected', enabled);
-        const requiredActive = required.getAttribute('aria-pressed') === 'true';
-        required.disabled = !canInclude && !requiredActive;
-        required.classList.toggle('is-active', requiredActive);
-        required.setAttribute('aria-label', (required.getAttribute('aria-pressed') === 'true' ? '取消结项必需 ' : '设为结项必需 ') + title);
-        required.title = required.getAttribute('aria-pressed') === 'true' ? '取消结项必需' : '设为结项必需';
-        include.setAttribute('aria-label', (enabled ? '移出项目进度 ' : '纳入项目进度 ') + title);
-        include.title = !canInclude && !enabled ? '已归档，无法调整' : enabled ? '移出项目进度' : '纳入项目进度';
-      };
-      include.addEventListener('click', () => {
-        if (include.disabled) return;
-        const enabled = include.getAttribute('aria-pressed') !== 'true';
-        include.setAttribute('aria-pressed', String(enabled));
-        setIcon(include, enabled ? 'check-circle-2' : 'circle');
-        sync();
-        previewProgressSummary();
-      });
-      required.addEventListener('click', () => {
-        if (required.disabled) return;
-        required.setAttribute('aria-pressed', String(required.getAttribute('aria-pressed') !== 'true'));
-        sync();
-        previewProgressSummary();
-      });
-      weight.addEventListener('input', previewProgressSummary);
-      sync();
-      memberControls.push({ kind, id, include, required, weight });
-    };
-    metricStates().forEach(({ definition }) => {
-      if (!projectHasOriginalStatistic(definition)) return;
-      const active = definition.projectPolicy?.state === 'active';
-      const eligible = metricProgressDirection(definition) !== null;
-      const description = !active ? '已归档'
-        : eligible ? '已设置归一化进度'
-          : '设置初始值与目标后即可计算进度';
-      addControl('metric', definition.metricId, definition.projectPolicy?.originalStatisticName ?? definition.name, active, description, active && eligible);
-    });
-    const visitTodos = (nodes: readonly TodoChild[], prefix = ''): void => {
-      nodes.forEach(todo => {
-        addControl('todo', todo.todoId, `${prefix}${todo.title}`, true, '任务完成度自动归一化');
-        visitTodos(todo.children, `${prefix}↳ `);
-      });
-    };
-    visitTodos(projectTodos());
-    if (metricGroup.childElementCount === 1) metricGroup.createDiv({ text: '暂无指标', cls: 'smart-homepage-muted' });
-    if (todoGroup.childElementCount === 1) todoGroup.createDiv({ text: '暂无待办', cls: 'smart-homepage-muted' });
-    updateProgressSummary(projectProgressPlan);
-  };
-  progressSave.addEventListener('click', () => {
-    let next: ProjectProgressPlan;
-    try {
-      next = buildProgressPlanFromControls();
-    } catch (error) { progressError.setText(error instanceof Error ? error.message : '进度计划无效。'); return; }
-    progressError.empty();
-    progressSave.disabled = true;
-    progressDialog?.setBusy(true);
-    progressRows.inert = true;
-    void plugin.saveProjectProgressPlan(project, next).then(() => {
-      projectProgressPlan = next;
-      progressDialog?.close();
-      renderMetrics();
-      updateProgressSummary();
-      new Notice('项目进度构成已保存。');
-    }).catch(error => progressError.setText('进度构成未保存 · ' + (error instanceof Error ? error.message : String(error))))
-      .finally(() => { progressSave.disabled = false; progressRows.inert = false; progressDialog?.setBusy(false); });
-  });
   metricAdd?.addEventListener('click', () => {
     if (!canChangeDesk()) return;
     if (splitDataDesk) { openSplitSetup(metricAdd); return; }
@@ -1387,8 +1198,6 @@ export async function renderCanonicalProjectDossier(
   resetMetricEditor();
   renderMetrics();
   if (splitDataDesk) options.onDataViewReady?.(toggleDataView);
-  progressSection.hidden = !canWriteMetrics || (v3 && !settingsAction);
-  if (!v3) renderProgressControls();
   createForm.addEventListener('submit', event => {
     event.preventDefault();
     if (creatingMetric) return;
@@ -1412,7 +1221,7 @@ export async function renderCanonicalProjectDossier(
     let unsubscribe = () => {};
     const unsubscribeFocus = focus.subscribeFocusHistory?.(() => { void refreshFocus(); }) ?? (() => {});
     const dispose = (): void => { if (disposed) return; disposed = true; unsubscribe(); unsubscribeFocus(); disposeMetricLayout(); root.remove(); };
-    unsubscribe = presenter.subscribe(() => { if (disposed) return; if (root.isConnected) { renderMetrics(); updateProgressSummary(); } else dispose(); });
+    unsubscribe = presenter.subscribe(() => { if (disposed) return; if (root.isConnected) { renderMetrics(); } else dispose(); });
     return dispose;
   }
   }

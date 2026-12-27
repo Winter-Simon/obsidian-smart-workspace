@@ -78,8 +78,7 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
       .filter(path => path.startsWith(root)).map(path => path.slice(root.length));
     const modal = new ProjectCreateModal(this.app, {
       allowRoot: true, rootLabel: projectFolder, types: [...new Set(projects.map(p => p.type))],
-      natures: [...new Set(['普通项目', '主项目', ...projects.map(p => p.nature)])],
-      folders: [...new Set(folders)], projects: projects.map(p => p.name),
+      folders: [...new Set(folders)], coverFolder: this.workspaceSettings().projectCoverImageFolder,
     }, async value => {
       const task = save(value);
       this.pendingCreate = task;

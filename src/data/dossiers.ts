@@ -5,7 +5,7 @@ import { parseDate } from "../utils/date";
 import { DecisionItem, ReviewItem } from "./decisions";
 import { loadDiaryOverviewDate, WeekDiaryDay } from "./diary";
 import { ProjectItem } from "./projects";
-import { ProjectWorkspaceData, ProjectWorkspaceNode } from "./workspace";
+import { ProjectWorkspaceData } from "./workspace";
 
 export interface RelatedFile {
   file: TFile;
@@ -15,8 +15,6 @@ export interface RelatedFile {
 export interface ProjectDossierData {
   type: "project";
   project: ProjectItem;
-  parent: ProjectItem | null;
-  children: ProjectItem[];
   related: RelatedFile[];
   source: string;
 }
@@ -52,14 +50,9 @@ export async function loadDossierData(
   if (kind === "项目") {
     const project = projects.projects.find((item) => item.file.path === file.path);
     if (project) {
-      const node = findProjectNode(projects.projectTree, file.path);
-      const parent = findParent(projects.projectTree, file.path);
-      const children = node?.children.map((item) => item.project) ?? [];
       return {
         type: "project",
         project,
-        parent,
-        children,
         related: [],
         source: ""
       };
@@ -87,24 +80,6 @@ export async function loadDossierData(
     source,
     frontmatter: frontmatterOf(app, file)
   };
-}
-
-function findProjectNode(nodes: ProjectWorkspaceNode[], path: string): ProjectWorkspaceNode | null {
-  for (const node of nodes) {
-    if (node.project.file.path === path) return node;
-    const child = findProjectNode(node.children, path);
-    if (child) return child;
-  }
-  return null;
-}
-
-function findParent(nodes: ProjectWorkspaceNode[], path: string, parent: ProjectItem | null = null): ProjectItem | null {
-  for (const node of nodes) {
-    if (node.project.file.path === path) return parent;
-    const found = findParent(node.children, path, node.project);
-    if (found) return found;
-  }
-  return null;
 }
 
 function frontmatterOf(app: App, file: TFile): Record<string, unknown> {

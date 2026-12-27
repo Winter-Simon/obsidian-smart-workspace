@@ -1,19 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runtime } from './support/runtime.mjs';
 
 class TFile {}
+class TFolder {}
 const sw=await runtime(['data/project-create','data/project-storage','dev/standalone-project-create','data/project-context-files',
+  'data/project-lifecycle','data/project-title','data/project-non-todo',
   'data/daily-todo-fence','data/status','data/project-context-store','i18n/language'],
   {stringifyYaml: JSON.stringify, parseYaml: text => text.trim().startsWith('{') ? JSON.parse(text) :
     Object.fromEntries(text.trim().split(/\r?\n/).filter(Boolean).map(line => {
       const [key,value] = line.split(': ');
       return [key, value?.replace(/^"|"$/g, '')];
-    })), normalizePath: path => path, TFile, Plugin: class {}, Modal: class {}, Component: class {}});
-const draft={name:'厨房改造',folder:'',type:'未分类',nature:'普通项目',startDate:'',dueDate:'',description:'',
+    })), normalizePath: path => path, TFile, TFolder, Plugin: class {}, Modal: class {}, Component: class {}});
+const draft={name:'厨房改造',folder:'',type:'未分类',nature:'主项目',startDate:'',dueDate:'',description:'',
   coverKind:'preset',coverIcon:'folder-kanban',coverTone:'slate',coverPath:''};
 const keys=raw=>JSON.parse(raw.split('\n')[1]);
 test('A name-only project keeps a stable id, a readable type and one initial status',()=>{
@@ -21,7 +23,7 @@ test('A name-only project keeps a stable id, a readable type and one initial sta
   assert.deepEqual(keys(raw),{项目ID:'project-test',项目类型:'未分类',状态:'进行中'});
   assert.equal(raw.split('---')[2].trim(),'');
   const custom=sw.projectCreateMarkdown({...draft,type:' 实验 ',dueDate:'2027-01-15',description:'采购清单。\n\n[[材料]]',coverIcon:'beaker',parent:'选题'},'project-p');
-  assert.deepEqual(keys(custom),{项目ID:'project-p',项目类型:'实验',状态:'进行中',计划日期:'2027-01-15',项目封面:{kind:'preset',icon:'beaker',tone:'slate'},项目联系:'[[选题]]'});
+  assert.deepEqual(keys(custom),{项目ID:'project-p',项目类型:'实验',状态:'进行中',计划日期:'2027-01-15',项目封面:{kind:'preset',icon:'beaker',tone:'slate'}});
   assert.match(custom,/^# 项目正文\n\n采购清单。\n\n\[\[材料\]\]$/m);
   assert.deepEqual(keys(sw.projectCreateMarkdown({...draft,coverChosen:true},'project-p')).项目封面,{kind:'preset',icon:'folder-kanban',tone:'slate'});
   assert.deepEqual(keys(sw.projectCreateMarkdown({...draft,coverKind:'image',coverPath:'A/图.png'},'project-p')).项目封面,{kind:'image',path:'A/图.png'});
@@ -59,16 +61,115 @@ async function fixture(t) {
   const adapter={getBasePath:()=>base,list:async path=>({files:await readdir(join(base,path)),folders:[]})};
   const files=new Map(),folders=new Map();
   const vault={adapter,getAbstractFileByPath:path=>files.get(path)??folders.get(path),getMarkdownFiles:()=>[...files.values()],
-    async createFolder(path){await mkdir(join(base,path));const folder={path,children:[]};folders.set(path,folder);return folder;},
+    async createFolder(path){
+      await mkdir(join(base,path));
+      const folder=Object.assign(new TFolder(),{path,children:[]});
+      folders.set(path,folder);
+      folders.get(path.slice(0,path.lastIndexOf('/')))?.children.push(folder);
+      return folder;
+    },
     async create(path,raw){
       await writeFile(join(base,path),raw,{flag:'wx'});
-      const file=Object.assign(new TFile(),{path,basename:path.split('/').pop().replace(/\.md$/,'')});files.set(path,file);return file;
+      const file=Object.assign(new TFile(),{path,extension:'md',basename:path.split('/').pop().replace(/\.md$/,'')});
+      files.set(path,file);
+      folders.get(path.slice(0,path.lastIndexOf('/')))?.children.push(file);
+      return file;
     },
     read:f=>readFile(join(base,f.path),'utf8'),
     async process(f,fn){const result=fn(await this.read(f));await writeFile(join(base,f.path),result);return result;}};
   sw.enableLegacyDailyTodoFence(adapter);
-  return {app:{vault,metadataCache:{getFileCache:()=>({})}},base};
+  adapter.exists=async path=>files.has(path)||folders.has(path);
+  const fileManager={
+    async processFrontMatter(file,change){
+      await vault.process(file,raw=>{
+        const fields=keys(raw);
+        change(fields);
+        return raw.replace(raw.split('\n')[1],()=>JSON.stringify(fields));
+      });
+    },
+    async renameFile(file,target){
+      await rename(join(base,file.path),join(base,target));
+      files.delete(file.path);
+      file.path=target;
+      file.basename=target.split('/').pop().slice(0,-3);
+      files.set(target,file);
+    },
+  };
+  return {app:{vault,fileManager,metadataCache:{getFileCache:()=>({})}},base};
 }
+test('Editing a project updates its own stable identity in place and rolls back interrupted renames',async t=>{
+  const {app}=await fixture(t), v=app.vault;
+  const file=await sw.createStandaloneProject(app,'Projects',draft);
+  const id=keys(await v.read(file)).项目ID, source=file.path;
+  const opaque={项目性质:'子项目',项目从属:'[[旧项目]]',项目联系:['[[旧项目]]'],自定义:{保留:[1,2]}};
+  await app.fileManager.processFrontMatter(file,fields=>Object.assign(fields,opaque));
+  const original=await v.process(file,raw=>raw+'\n# 1 项目正文\n\n[[说明]]\n# 项目日志\n历史记录。\n');
+  const project={file,id:source,stableId:id,name:file.basename,hasPersistentId:true,type:draft.type,status:'进行中',
+    legacyReadOnly:{reason:'missing-sidecar',sourcePath:source},cover:sw.defaultProjectCover(draft.type)};
+  const guard={root:'Projects',source,allowed:()=>true,plan:{version:2,members:[
+    {kind:'todo',todoId:'one',includeInProgress:true,requiredForCompletion:false,weight:3}]}};
+  const value={...draft,name:'厨房二期',type:'改造',coverChosen:true,coverIcon:'book-open',startDate:'2026-12-01'};
+  const target=sw.projectEditPath(source,value.name);
+  const save=()=>sw.editProjectDetails(app,project,value,target,'2026-12-27',guard);
+  const other=await v.create('Projects/同名.md','保留');
+  app.metadataCache.getFileCache=()=>({frontmatter:{项目类型:'研究',项目ID:'other'}});
+  await assert.rejects(sw.editProjectDetails(app,project,{...value,name:'同名'},sw.projectEditPath(source,'同名'),'2026-12-27',guard));
+  const move=app.fileManager.renameFile;
+  app.fileManager.renameFile=()=>{throw Error('locked');};
+  await assert.rejects(save,/locked/);
+  assert.equal(await v.read(file),original);
+  app.fileManager.renameFile=move;
+  await save();
+  assert.equal(file.path,'Projects/厨房改造/厨房二期.md');
+  assert.equal(v.getAbstractFileByPath(source),undefined);
+  const saved=await v.read(file);
+  assert.deepEqual(keys(saved),{...keys(original),项目类型:'改造',起始日期:value.startDate,
+    项目封面:{kind:'preset',icon:'book-open',tone:'slate'},项目评价一期:guard.plan});
+  assert.equal(saved.split('---')[2],original.split('---')[2]);
+  assert.equal(await v.read(other),'保留');
+  await assert.rejects(save);
+});
+test('Primary note writes protect numbered headings, history, unrelated metadata and concurrent changes',async t=>{
+  const {app}=await fixture(t), v=app.vault;
+  const file=await sw.createStandaloneProject(app,'Projects',draft);
+  const id=keys(await v.read(file)).项目ID;
+  const raw=await v.process(file,text=>text+'\r\n# 1 项目正文\r\n\r\n正文\r\n\r\n# 2 项目日志\r\n历史记录\r\n');
+  const {start,end}=sw.primaryNoteRange(raw);
+  assert.equal(raw.slice(start,end),'正文');
+  const store=new sw.ProjectContextStore(app);
+  t.after(()=>store.dispose());
+  const snapshot={file,path:file.path,projectPath:file.path,raw,from:start,to:end};
+  const edit=patch=>store.savePrimaryBody(file,id,{...snapshot,...patch},[{from:0,to:2,insert:'新正文'}],()=>true);
+  await assert.rejects(edit({from:0}));
+  await assert.rejects(edit({to:raw.length}));
+  assert.equal(await edit({}),raw.replace('正文\r\n\r\n#','新正文\r\n\r\n#'));
+  await assert.rejects(edit({}));
+  assert.equal(await v.read(file),raw.replace('正文\r\n\r\n#','新正文\r\n\r\n#'));
+  const first=await v.read(file);
+  const append=async(text,to,insert)=>store.savePrimaryBody(file,id,{...snapshot,raw:text,to},
+    [{from:3,to:3,insert}],()=>true);
+  const lines=await append(first,end+1,'\n\n');
+  const updated=await append(lines,end+5,'！');
+  assert.equal(updated,first.replace('新正文','新正文！\r\n\r\n'));
+  await assert.rejects(store.savePrimaryBody(file,id,{...snapshot,raw:updated},[],()=>false));
+});
+test('Project lifecycle ignores historical links, nested paths and completion changes on peers',()=>{
+  const project=(path,nature,target,score)=>({
+    file:{path},id:path,stableId:path,name:path,nature,linkTargets:[target],overallProgress:score,
+    dueDate:null,metricEvaluations:[],projectTodos:[],frontmatterCompleted:false,
+  });
+  const a=project('Main.md','主项目','Child',80);
+  const b=project('Main/Child.md','子项目','Main',20);
+  sw.applyProjectLifecycle([a,b],[],'2026-12-27');
+  assert.equal(a.effectiveProgress,80);
+  assert.equal(b.effectiveProgress,20);
+  b.frontmatterCompleted=true;
+  b.overallProgress=100;
+  sw.applyProjectLifecycle([b,a],[],'2026-12-27');
+  assert.equal(a.effectiveProgress,80);
+  assert.equal(a.lifecycleState,'running');
+  assert.equal(b.lifecycleState,'completed');
+});
 test('Standalone creation publishes a single verified primary note and refuses duplicate publication',async t=>{
   const {app,base}=await fixture(t);
   const results=await Promise.allSettled([1,2].map(()=>sw.createStandaloneProject(app,'Projects',draft)));

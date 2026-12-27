@@ -8,24 +8,24 @@ const sw = await runtime(['render/project-overview', 'render/project-card-title'
   TFile: class {}, TFolder: class {}, parseYaml: JSON.parse, normalizePath: path => path,
 });
 const local = (day, hour = 0) => new Date(2026, 11, day, hour);
-const node = (name, day, extra = {}, children = []) => ({
-  project: { name, file: { path: name + '.md' }, lifecycleState: 'running', status: '进行中', stableId: 'duplicate',
-    dueDate: day ? local(day) : null, remainingDays: 200, overallProgress: null, ...extra }, children,
+const node = (name, day, extra = {}) => ({
+  name, file: { path: name + '.md' }, lifecycleState: 'running', status: '进行中', stableId: 'duplicate',
+    dueDate: day ? local(day) : null, remainingDays: 200, overallProgress: null, ...extra,
 });
 const today = local(29, 23);
 const collator = new Intl.Collator('en', { numeric: true });
 const query = (rows, patch) => sw.selectOverview(rows, { filter: 'active', sort: 'due', search: '', ...patch }, collator);
 const names = result => result.visible.map(r => r.project.name);
 
-test('Local days, overdue visibility, cross-year cutoff, hierarchy and duplicate identities', () => {
+test('Local days, overdue visibility, cross-year cutoff, independent projects and duplicate identities', () => {
   const nested = node('day3', 32);
-  const rows = sw.overviewRows([node('later', null), node('day4', 33), node('today', 29, {}, [nested]),
+  const rows = sw.overviewRows([node('later', null), node('day4', 33), node('today', 29), nested,
     node('overdue', 28), nested], today);
   assert.deepEqual(names(query(rows)), ['overdue', 'today', 'day3', 'day4', 'later']);
   assert.deepEqual(query(rows).visible.map(r => r.days), [-1, 0, 3, 4, null]);
   assert.deepEqual(names(query(rows, { dueOnly: true })), ['overdue', 'today', 'day3']);
   assert.deepEqual(names(query(rows, { filter: 'overdue' })), ['overdue']);
-  assert.deepEqual(rows.find(r => r.project.name === 'day3').lineage, ['today']);
+  assert.equal(rows.filter(r => r.project.name === 'day3').length, 1);
   assert.equal(query(rows, { search: 'absent' }).soon, 3);
   assert.equal(query([]).count, 0);
 });
@@ -76,18 +76,18 @@ test('Only stable unique active projects can be featured, even after renaming or
   const priorities = {mode:'custom',ids:['a','b','c','d']};
   const results = (search='') => sw.overviewGroups(query(sw.overviewRows(items,today), {filter:'all',search}).visible, priorities)
     .featured.map(row => row.project.name);
-  Object.assign(items[0].project, {name:'renamed', file:{path:'new/path.md'}});
-  items[1].project.completed = true;
-  items[2].project.retention = 'archived';
-  items[3].project.retention = 'deleted';
+  Object.assign(items[0], {name:'renamed', file:{path:'new/path.md'}});
+  items[1].completed = true;
+  items[2].retention = 'archived';
+  items[3].retention = 'deleted';
   assert.deepEqual(results(), ['renamed']);
   items.push(pin('another', {stableId:'a'}));
   assert.deepEqual(results('renamed'), []);
   items.pop();
-  items[0].project.abolished = true;
+  items[0].abolished = true;
   assert.deepEqual(results(), []);
-  items[0].project.abolished = false;
-  items[0].project.hasPersistentId = false;
+  items[0].abolished = false;
+  items[0].hasPersistentId = false;
   assert.deepEqual(results(), []);
 });
 
@@ -119,13 +119,13 @@ test('Rescheduling and completion release a lead slot without promoting overdue 
   const first = node('first', 29), second = node('second', 30), third = node('third', 32);
   const items = [first, second, third, node('hold', 28, { sourceStatus: '暂停' }), node('done', 30, { completed: true })];
   const groups = () => sw.overviewGroups(query(sw.overviewRows(items, today)).visible);
-  first.project.dueDate = local(27);
+  first.dueDate = local(27);
   assert.deepEqual(names({ visible: groups().featured }), ['second', 'third']);
   assert.deepEqual(names({ visible: groups().past }), ['first']);
   assert.deepEqual(names({ visible: groups().next }), ['hold']);
-  second.project.completed = true;
+  second.completed = true;
   assert.deepEqual(names({ visible: groups().featured }), ['third']);
-  third.project.dueDate = null;
+  third.dueDate = null;
   assert.equal(groups().featured.length, 0);
   assert.deepEqual(names({ visible: groups().later }), ['third']);
 });
@@ -148,19 +148,19 @@ test('Reprojection at midnight, on date change or completion, without modifying 
   const item = node('A', 33);
   assert.equal(query(sw.overviewRows([item], today)).soon, 0);
   assert.equal(query(sw.overviewRows([item], local(30))).soon, 1);
-  item.project.dueDate = local(32);
+  item.dueDate = local(32);
   assert.equal(query(sw.overviewRows([item], today)).soon, 1);
-  item.project.completed = true;
+  item.completed = true;
   assert.equal(query(sw.overviewRows([item], today)).count, 0);
-  assert.equal(item.project.remainingDays, 200);
+  assert.equal(item.remainingDays, 200);
 });
 
 test('Editing note properties updates only the bound overview and respects historic completion', () => {
   const entry = node('A', 33, { hasPersistentId: true, sourceStatus: '进行中' });
-  const fields = { 项目ID: entry.project.stableId, 项目类型: '研究', 状态: '进行中', 计划日期: '2027-01-01' };
+  const fields = { 项目ID: entry.stableId, 项目类型: '研究', 状态: '进行中', 计划日期: '2027-01-01' };
   const pick = (patch = {}) => {
-    const live = { ...entry.project, ...sw.noteOverviewChanges(entry.project, { ...fields, ...patch }) };
-    return query(sw.overviewRows([{ ...entry, project: live }], today));
+    const live = { ...entry, ...sw.noteOverviewChanges(entry, { ...fields, ...patch }) };
+    return query(sw.overviewRows([live], today));
   };
   assert.equal(pick().soon, 1);
   assert.equal(pick({ 项目ID: 'another' }).soon, 0);
@@ -168,8 +168,8 @@ test('Editing note properties updates only the bound overview and respects histo
   assert.equal(pick({ 状态: '暂停' }).soon, 0);
   assert.equal(pick({ 项目保留状态: 'archived' }).count, 0);
   assert.equal(pick({ 计划日期: null }).visible[0].days, null);
-  assert.equal(entry.project.dueDate.getTime(), local(33).getTime());
-  Object.assign(entry.project, { sourceStatus: '已完成', completed: true, historicalCompletionDate: '2026-12-29' });
+  assert.equal(entry.dueDate.getTime(), local(33).getTime());
+  Object.assign(entry, { sourceStatus: '已完成', completed: true, historicalCompletionDate: '2026-12-29' });
   assert.equal(pick().count, 0);
   assert.equal(pick({ 项目重新打开时间: '2026-12-30' }).soon, 1);
 });
@@ -254,7 +254,7 @@ test('Overview preferences survive a cold read, support bilingual lookup and res
 test('Date-only changes verify owner, prior value, start and retention before updating the existing history', async () => {
   const adapter = { exists: async () => false };
   sw.enableLegacyDailyTodoFence(adapter);
-  const p = node('owner', null, { hasPersistentId: true, legacyReadOnly: { reason: 'missing-sidecar', sourcePath: 'owner.md' } }).project;
+  const p = node('owner', null, { hasPersistentId: true, legacyReadOnly: { reason: 'missing-sidecar', sourcePath: 'owner.md' } });
   let fields = { 项目ID: p.stableId, 状态: '进行中', 起始日期: '2026-12-20', 其他: '保留' };
   const app = { vault: { adapter, read: async () => '---\n' + JSON.stringify(fields) + '\n---\nbody' },
     fileManager: { processFrontMatter: async (_, patch) => { const copy = structuredClone(fields); patch(copy); fields = copy; } } };

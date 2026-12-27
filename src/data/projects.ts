@@ -74,8 +74,6 @@ export interface ProjectItem {
   id: string;
   name: string;
   type: string;
-  nature: string;
-  linkTargets: string[];
   startDate: Date | null;
   dueDate: Date | null;
   remainingDays: number | null;
@@ -126,18 +124,6 @@ export interface ProjectItem {
 function text(value: unknown): string {
   if (Array.isArray(value)) return value.map(propertyText).join("、");
   return propertyText(value ?? "").trim();
-}
-
-function textArray(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map(propertyText).filter(Boolean);
-  const raw = propertyText(value ?? "").trim();
-  return raw ? [raw] : [];
-}
-
-function cleanWikiTarget(value: string): string {
-  const match = /\[\[([^|\]]+)/.exec(value);
-  const target = match ? match[1] : value;
-  return target.replace(/\.md$/, "").trim();
 }
 
 function firstValue(frontmatter: Record<string, unknown>, keys: string[]): unknown {
@@ -197,10 +183,6 @@ export async function loadProjects(app: App, settings: SmartHomepageSettings, cr
       id: normalizePath(file.path),
       name: file.basename,
       type: text(frontmatter["项目类型"]) || "未分类",
-      nature: text(frontmatter["项目性质"]) || "未定",
-      linkTargets: textArray(frontmatter["项目联系"])
-        .map(cleanWikiTarget)
-        .filter(Boolean),
       retention: frontmatter["项目保留状态"] === "archived" || frontmatter["项目保留状态"] === "deleted"
         ? frontmatter["项目保留状态"] : undefined,
       phaseOnePlan: readProgressPlan(frontmatter["项目评价一期"]),
@@ -349,11 +331,10 @@ export type ProjectCreateValue = ProjectCreateDraft;
 /** 项目创建 Modal 的预选选项。 */
 export interface ProjectCreateOptions {
   types: string[];
-  natures: string[];
-  projects: string[];
   folders: string[];
   allowRoot?: boolean;
   rootLabel?: string;
+  coverFolder?: string;
 }
 
 /**

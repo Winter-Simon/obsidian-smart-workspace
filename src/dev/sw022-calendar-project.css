@@ -454,24 +454,11 @@
 .smart-homepage-root .sws-project-card.is-canonical-summary .sws-project-card-title {
   border-radius:var(--radius-s,4px);cursor:pointer;
 }
-.smart-homepage-root .sws-project-card.is-canonical-summary .sws-project-card-title:is(:hover,[contenteditable]) {
-  color:var(--text-normal);text-decoration:none;
-  outline:1px solid color-mix(in srgb,var(--text-muted) 55%,transparent);outline-offset:1px;
-}
-.smart-homepage-root .sws-project-card.is-canonical-summary .sws-project-card-title[contenteditable] {cursor:text;}
-.smart-homepage-root .sws-project-card.is-canonical-summary .sws-project-card-title[contenteditable="plaintext-only"] {
-  outline-color:var(--smart-accent,var(--interactive-accent));
-}
-.sws-project-card-heading.has-detail-key {position:relative;}
-.sws-project-card-detail-key:not(:focus-visible) {
-  position:absolute;width:1px;height:1px;padding:0;overflow:hidden;opacity:0;
-}
-.sws-project-card-detail-key:focus-visible {position:absolute;inset-inline-end:0;top:0;z-index:1;}
 .smart-homepage-root .sws-project-card.is-canonical-summary button.sws-project-cover:hover {
   background-color:color-mix(in srgb,var(--sws-project-cover-tone,var(--text-muted)) 32%,var(--background-secondary));
   box-shadow:none;
 }
-.smart-homepage-root .sws-project-card.is-canonical-summary :is(button.sws-project-cover,.sws-project-card-title:not([contenteditable])):focus-visible {
+.smart-homepage-root .sws-project-card.is-canonical-summary :is(button.sws-project-cover,.sws-project-card-title):focus-visible {
   outline:2px solid var(--interactive-accent);
   outline-offset:1px;
   box-shadow:none;

@@ -1,6 +1,6 @@
 import { uiDate, uiLanguage } from '../i18n/language';
 import { PROJECT_OVERVIEW_LAYOUTS, type OverviewPreferences } from '../settings/model';
-import { openProjectPriorityPicker, projectPriorityLabel } from './project-priority-picker';
+import { bindPriorityDrag, openProjectPriorityPicker, projectPriorityLabel } from './project-priority-picker';
 import { createDetachedEl } from '../ui/create-detached-el';
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { overviewOption, overviewPopup } from './project-overview-popup';
@@ -8,7 +8,7 @@ import { matchesFilter, overviewGroups, overviewRows, progressRing, projectAutoC
   type OverviewRow, type OverviewState } from './project-overview';
 export { projectAutoColumns } from './project-overview';
 import { t } from "../i18n/messages";
-import { displayCardTitle, mountEditableCardTitle } from "./project-card-title";
+import { displayCardTitle } from "./project-card-title";
 import { Notice, setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import type { NumericMetricEvaluation, NumericMetricRecord } from "../data/project-metrics";
@@ -31,11 +31,9 @@ export interface ProjectWorkspaceRenderOptions {
   deadlineWriter?: (project: ProjectItem) => DeadlineWriter | undefined;
   trackProjectWrite?: (write: Promise<void>) => void;
   continuation?: (parent:HTMLElement,project:ProjectItem)=>void;
-  onOpenProject?: (project: ProjectItem, lineage: string[]) => void;
-  onTitleSettled?: () => void;
-  titleWriter?: (project: ProjectItem) => ((name: string) => Promise<void>) | undefined;
+  onOpenProject?: (project: ProjectItem) => void;
   onEditCover?: (project: ProjectItem) => void;
-  onOpenMetric?: (project: ProjectItem, metricId: string, lineage: string[]) => void;
+  onOpenMetric?: (project: ProjectItem, metricId: string) => void;
   statisticLinks?: (project: ProjectItem) => readonly { id: string; name: string; text: string }[];
   progressLabel?: (project: ProjectItem) => string | null;
   progressNote?: (project: ProjectItem) => string | null;
@@ -49,7 +47,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     description: t("projects.description"),
     className: "sws-project-workspace-head"
   });
-  if (data.projectTree.length === 0 && options.createProject) {
+  if (data.projects.length === 0 && options.createProject) {
     const empty = workspace.createDiv('sws-project-first');
     const path = plugin.settings.projectFolder.trim();
     const action = path ? options.createProject : options.chooseFolder;
@@ -124,7 +122,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   const announce = workspace.createSpan({ cls: 'sws-ov-announce', attr: { role: 'status', 'aria-live': 'polite' } });
   const scope = new AbortController();
   const collator = new Intl.Collator(uiLanguage(), { numeric: true });
-  let rows = overviewRows(data.projectTree);
+  let rows = overviewRows(data.projects);
   const cache = new Map<OverviewRow, HTMLElement>();
   let picker: SharedDatePickerHandle | undefined;
   const openDate = (anchor: HTMLButtonElement, row: OverviewRow, save: DeadlineWriter) => {
@@ -312,7 +310,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   }
   function append(parent: HTMLElement, row: OverviewRow, kind: Variant) {
     let card = cache.get(row);
-    if (!card?.hasClass('is-' + kind)) {
+    if (kind === 'featured' || !card?.hasClass('is-' + kind)) {
       card = renderProjectCard(plugin, workspace, row, kind, options, openDate, !!state.absoluteDates);
       cache.set(row, card);
     }
@@ -403,6 +401,11 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
         const top = deck.createEl('section', { cls: 'sws-ov-priority', attr: { 'aria-label': t(custom ? 'projects.priority' : 'projects.soon') } });
         top.dataset.count = String(featured.length);
         featured.forEach(row => append(top, row, 'featured'));
+        if (custom && (options.saveOverview || !options.readOnly)) {
+          bindPriorityDrag(top, settings.projectPriority.ids, featured.map(row => row.project.stableId), ids => {
+            void savePreferences({ projectPriority: { mode: 'custom', ids } });
+          });
+        }
       } else if (custom && !state.search && !state.dueOnly && state.filter === 'active' && (options.saveOverview || !options.readOnly)) {
         createButton(deck, { text: t('projects.priorityChoose'), className: 'sws-ov-reselect', onClick: choosePriority });
       }
@@ -424,7 +427,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
       showSearch(false);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      deck.querySelector<HTMLButtonElement>('article:not([hidden], [hidden] *) .sws-project-card-detail-key, article:not([hidden], [hidden] *) button.sws-project-card-title')?.click();
+      deck.querySelector<HTMLButtonElement>('article:not([hidden], [hidden] *) button.sws-project-card-title')?.click();
     }
   });
   doc.addEventListener('keydown', event => {
@@ -441,9 +444,9 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   function checkDay() {
     win.clearTimeout(timer);
     const now = new Date();
-    if (todayDateOnly(now) !== day && !workspace.querySelector('[contenteditable]')) {
+    if (todayDateOnly(now) !== day) {
       day = todayDateOnly(now);
-      rows = overviewRows(data.projectTree, now);
+      rows = overviewRows(data.projects, now);
       cache.clear();
       paint();
     }
@@ -491,7 +494,7 @@ function stateLabel(project: ProjectItem) {
 
 function renderProjectCard(plugin: SmartHomepagePlugin, workspace: HTMLElement, row: OverviewRow, kind: Variant,
   options: ProjectWorkspaceRenderOptions, openDate: (anchor: HTMLButtonElement, row: OverviewRow, save: DeadlineWriter) => void, absoluteDates: boolean) {
-  const { project, lineage, days, soon } = row;
+  const { project, days, soon } = row;
   const card = createDetachedEl(workspace.ownerDocument, 'article');
   card.className = 'sws-project-card sws-ov-item is-' + kind + ' is-' + project.lifecycleState;
   card.dataset.projectPath = project.file.path;
@@ -507,20 +510,15 @@ function renderProjectCard(plugin: SmartHomepagePlugin, workspace: HTMLElement, 
   const heading = top.createDiv('sws-ov-heading');
   const displayName = getWorkspaceDisplayName(project.name);
   const openProject = () => {
-    if (options.onOpenProject) options.onOpenProject(project, lineage);
-    else void plugin.openDossier('项目', project.file, [...lineage, project.name], '总览');
+    if (options.onOpenProject) options.onOpenProject(project);
+    else void plugin.openDossier('项目', project.file, [project.name], '总览');
   };
-  const save = options.titleWriter?.(project);
-  const rename = save ? mountEditableCardTitle(heading, displayName, save, options.onTitleSettled) : undefined;
-  const detail = createButton(heading, { text: save ? t('projects.details') : displayName, label: t('projects.open', { name: displayName }),
-    className: save ? 'sws-project-card-detail-key' : 'sws-project-card-title', onClick: openProject });
-  if (!save) displayCardTitle(detail, displayName);
+  const detail = createButton(heading, { text: '', label: t('projects.open', { name: displayName }),
+    className: 'sws-project-card-title', onClick: openProject });
+  displayCardTitle(detail, displayName);
   detail.title = displayName;
   const status = stateLabel(project);
-  if (status || lineage.length) {
-    const info = [status, lineage.length ? '↳ ' + lineage.join(' / ') : ''].filter(Boolean).join(' · ');
-    heading.createSpan({ cls: 'sws-ov-lineage', text: info, attr: { title: info } });
-  }
+  if (status) heading.createSpan({ cls: 'sws-ov-state', text: status, attr: { title: status } });
   card.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
     if ((event.target as Element)?.closest('button,a,input,select,textarea,summary,[contenteditable],[role=link],[role=button],[tabindex],.sws-project-cover')) return;
@@ -585,21 +583,20 @@ function renderProjectCard(plugin: SmartHomepagePlugin, workspace: HTMLElement, 
     options.continuation?.(panel.createDiv('sws-project-continuation'), project);
     panel.createDiv('sws-ov-rule');
     overviewOption(panel, t('projects.details'), openProject, 'folder-open');
-    if (rename) overviewOption(panel, t('projects.renameTitle', { name: '' }).trim(), rename, 'pencil');
     if (editCover) overviewOption(panel, t('projects.editCover'), () => editCover(project), 'image');
     if (write) overviewOption(panel, t('projects.dueDate'), () => when.click(), 'calendar');
     if (!options.readOnly && project.lifecycleState === 'pending')
       overviewOption(panel, t('projects.confirmClose'), () => plugin.confirmProjectCompletion(project), 'check');
     for (const item of options.statisticLinks?.(project) ?? []) {
-      overviewOption(panel, item.name + ' · ' + item.text, () => options.onOpenMetric?.(project, item.id, lineage), 'chart-column')
+      overviewOption(panel, item.name + ' · ' + item.text, () => options.onOpenMetric?.(project, item.id), 'chart-column')
         .setAttribute('aria-label', t('projects.openMetricData', { name: item.name }));
     }
     if (!options.continuation) {
       const featured = project.featuredMetricIds.map(id => project.metricEvaluations.find(e => e.metric.id === id))
         .filter((e): e is NumericMetricEvaluation => !!e);
-      featured.forEach(e => renderFeaturedMetric(plugin, panel, project, e, lineage, options));
+      featured.forEach(e => renderFeaturedMetric(plugin, panel, project, e, options));
       if (!options.readOnly && !featured.length)
-        overviewOption(panel, t('projects.addMetric'), () => { void plugin.openDossier('项目', project.file, [...lineage, project.name], '数据'); }, 'plus');
+        overviewOption(panel, t('projects.addMetric'), () => { void plugin.openDossier('项目', project.file, [project.name], '数据'); }, 'plus');
       const recent = projectRecentActivityLabel(project);
       if (project.description) panel.createDiv({ text: project.description });
       if (recent) panel.createDiv({ text: t('projects.recent', { recent }) });
@@ -608,14 +605,14 @@ function renderProjectCard(plugin: SmartHomepagePlugin, workspace: HTMLElement, 
   return card;
 }
 
-function renderFeaturedMetric(plugin: SmartHomepagePlugin, parent: HTMLElement, project: ProjectItem, evaluation: NumericMetricEvaluation, lineage: string[], options: ProjectWorkspaceRenderOptions): void {
+function renderFeaturedMetric(plugin: SmartHomepagePlugin, parent: HTMLElement, project: ProjectItem, evaluation: NumericMetricEvaluation, options: ProjectWorkspaceRenderOptions): void {
   const metric = parent.createDiv("sws-project-featured-metric");
   metric.setAttr("role", "link");
   metric.setAttr("tabindex", "0");
   metric.setAttr("aria-label", t("projects.openMetric", { name: evaluation.metric.name }));
   const openMetric = () => {
-    if (options.onOpenMetric) options.onOpenMetric(project, evaluation.metric.id, lineage);
-    else void plugin.openDossierMetricData(project.file, evaluation.metric.id, [...lineage, project.name]);
+    if (options.onOpenMetric) options.onOpenMetric(project, evaluation.metric.id);
+    else void plugin.openDossierMetricData(project.file, evaluation.metric.id, [project.name]);
   };
   metric.addEventListener("click", openMetric);
   metric.addEventListener("keydown", (event) => {

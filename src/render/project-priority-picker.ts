@@ -7,6 +7,46 @@ import { createButton, createIconButton } from '../ui/primitives';
 import { getWorkspaceDisplayName } from '../utils/display';
 import { normalizeProjectQuery, priorityProjects } from './project-overview';
 
+/** Reorder visible choices without dropping hidden or filtered project IDs. */
+export function bindPriorityDrag(parent: HTMLElement, ids: readonly string[], visible: readonly string[], commit: (ids: string[]) => void) {
+  if (visible.length < 2) return;
+  const rows = Array.from(parent.children) as HTMLElement[];
+  let from = -1;
+  const clear = () => {
+    for (const row of rows) row.classList.remove('is-dragging-project', 'is-drop-project');
+    from = -1;
+  };
+  rows.forEach((row, i) => {
+    row.draggable = true;
+    row.addEventListener('dragstart', event => {
+      if (event.target !== row || !event.dataTransfer) { event.preventDefault(); return; }
+      from = i;
+      event.dataTransfer.effectAllowed = 'move';
+      row.classList.add('is-dragging-project');
+    });
+    row.addEventListener('dragover', event => {
+      if (from < 0 || from === i) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      for (const target of rows) target.classList.toggle('is-drop-project', target === row);
+    });
+    row.addEventListener('dragleave', event => {
+      if (!row.contains(event.relatedTarget as Node | null)) row.classList.remove('is-drop-project');
+    });
+    row.addEventListener('dragend', clear);
+    row.addEventListener('drop', event => {
+      if (from < 0 || from === i) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const order = [...visible];
+      order.splice(i, 0, order.splice(from, 1)[0]);
+      clear();
+      let cursor = 0;
+      commit(ids.map(id => visible.includes(id) ? order[cursor++] : id));
+    });
+  });
+}
+
 export function projectPriorityLabel(priority: ProjectPriority) {
   return priority.mode === 'custom' ? t('projects.priorityCount', { count: priority.ids.length }) : t('projects.priorityDue');
 }
@@ -134,6 +174,10 @@ export function openProjectPriorityPicker(host: HTMLElement, anchor: HTMLElement
         move(-1, 'chevron-up', t('settings.moveUp') + ' · ' + nameOf(item));
         move(1, 'chevron-down', t('settings.moveDown') + ' · ' + nameOf(item));
         move(0, 'x', t('projects.priorityRemove', { name: nameOf(item) }));
+      });
+      bindPriorityDrag(selected, ids, ids, order => {
+        ids.splice(0, ids.length, ...order);
+        refresh();
       });
       filter();
     }

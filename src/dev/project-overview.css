@@ -27,7 +27,7 @@
 }
 .smart-homepage-root .sws-project-workspace {
   & .sws-ov-search-row[hidden], & .sws-ov-search-row [hidden], & .sws-ov-deck :is(.sws-ov-group,.sws-ov-priority,.sws-ov-stack,.sws-ov-item)[hidden] { display:none; }
-  & :is(.sws-ov-search-row, .sws-ov-deck, .sws-ov-popup) button:where(:not(.mod-cta, .sws-project-card-detail-key)) {
+  & :is(.sws-ov-search-row, .sws-ov-deck, .sws-ov-popup) button:where(:not(.mod-cta)) {
     display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:0;
     height:auto; min-height:32px; padding:0; margin:0; color:inherit; line-height:1.35;
     border:0; border-radius:8px; box-shadow:none; background:transparent; white-space:nowrap;
@@ -113,11 +113,9 @@
   & .sws-ov-item .sws-ov-heading .sws-project-card-title {
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; max-height:none; min-height:0;
     padding:0; margin:0; text-align:start; font-weight:500; font-size:inherit; line-height:1.45; border-radius:4px;
-    white-space:normal; word-break:normal; overflow-wrap:anywhere; overflow:hidden; text-wrap:pretty;
+    cursor:pointer; width:100%; height:auto; white-space:normal; word-break:normal; overflow-wrap:anywhere; overflow:hidden; text-wrap:pretty;
   }
-  & .sws-ov-item .sws-ov-heading .sws-project-card-title[contenteditable] { display:block; overflow:visible; cursor:text; outline:1px solid var(--ov-accent); outline-offset:1px; text-wrap:wrap; }
-  & .sws-ov-name .sws-project-card-title[role=button]:hover { cursor:text; outline:1px solid var(--background-modifier-border); outline-offset:1px; }
-  & :is(.sws-ov-serial,.sws-ov-lineage) { display:block; font-size:.8em; font-weight:400; line-height:1.4; color:var(--ov-muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  & :is(.sws-ov-serial,.sws-ov-state) { display:block; font-size:.8em; font-weight:400; line-height:1.4; color:var(--ov-muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   & .sws-ov-item .sws-ov-when {
     display:flex; align-items:center; justify-content:start; flex:none; gap:8px; padding:4px 6px; margin-left:-6px; min-height:30px;
     border-radius:5px; font-size:var(--ov-small); line-height:1.4; white-space:nowrap; color:var(--ov-text);
@@ -353,4 +351,10 @@ dialog.sws-priority-modal {
 }
 @media (prefers-reduced-motion:reduce) {
   .smart-homepage-root .sws-project-workspace :is(.sws-ov-item,button,svg) { transition:none; animation:none; }
+}
+.sws-ov-priority > [draggable="true"], .sws-pr-row[draggable="true"] { cursor:grab; }
+.sws-ov-priority > .is-dragging-project, .sws-pr-row.is-dragging-project { opacity:.55; }
+.sws-ov-priority > .is-drop-project, .sws-pr-row.is-drop-project {
+  outline:2px solid color-mix(in srgb,var(--sws-action-accent,var(--interactive-accent)) 45%,transparent);
+  outline-offset:-2px;
 }

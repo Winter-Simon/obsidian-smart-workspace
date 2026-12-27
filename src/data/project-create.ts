@@ -1,3 +1,5 @@
+import { t } from '../i18n/messages';
+import { parseDateOnly } from '../utils/date';
 import { stringifyYaml } from 'obsidian';
 import type { ProjectCover } from './project-storage';
 
@@ -5,8 +7,6 @@ export interface ProjectCreateDraft {
   name: string;
   folder: string;
   type: string;
-  nature: string;
-  parent?: string;
   startDate: string;
   dueDate: string;
   description: string;
@@ -24,16 +24,8 @@ export function projectIconCover(icon?: string, tone?: ProjectCover['tone']): Pr
 }
 
 export function validateProjectDateRange(startDate: string, dueDate: string): string | null {
-  if (!startDate || !dueDate) return null;
-  if (dueDate < startDate) return "计划日期不得早于起始日期。";
-  return null;
-}
-
-export function projectEditInitialDates(startDate: string | null, dueDate: string | null, today: string): Pick<ProjectCreateDraft, "startDate" | "dueDate"> {
-  return {
-    startDate: startDate || today,
-    dueDate: dueDate || ""
-  };
+  if ((startDate && !parseDateOnly(startDate)) || (dueDate && !parseDateOnly(dueDate))) return t('projects.dateInvalid');
+  return startDate && dueDate && dueDate < startDate ? t('projects.dateOrder') : null;
 }
 
 export function buildProjectCreateFrontmatter(value: ProjectCreateDraft): Record<string, unknown> {
@@ -41,10 +33,8 @@ export function buildProjectCreateFrontmatter(value: ProjectCreateDraft): Record
     "项目类型": value.type.trim() || "未分类",
     "状态": "进行中",
   };
-  if (value.nature && value.nature !== '普通项目') frontmatter["项目性质"] = value.nature;
   if (value.startDate) frontmatter["起始日期"] = value.startDate;
   if (value.dueDate) frontmatter["计划日期"] = value.dueDate;
-  if (value.parent) frontmatter["项目联系"] = `[[${value.parent}]]`;
   return frontmatter;
 }
 
@@ -66,9 +56,7 @@ export function projectCreateMarkdown(value: ProjectCreateDraft, id: string): st
 export function buildProjectUpdateFrontmatter(value: ProjectCreateDraft): Record<string, unknown> {
   return {
     "项目类型": value.type || "未分类",
-    "项目性质": value.nature || "未定",
     "起始日期": value.startDate,
     "计划日期": value.dueDate,
-    "项目联系": value.parent ? `[[${value.parent}]]` : undefined
   };
 }

@@ -11,12 +11,6 @@ import { projectTodoItemSatisfied, projectTodoProgress } from "./project-progres
 
 export type ProjectLifecycleState = "running" | "pending" | "completed" | "abolished";
 
-export interface ProjectRelationGraph {
-  roots: ProjectItem[];
-  children: Map<string, ProjectItem[]>;
-  parent: Map<string, string>;
-}
-
 export interface ProjectCompletionResult {
   changed: boolean;
   date: string;
@@ -27,46 +21,6 @@ export function projectOwnMetricProgress(project: Pick<ProjectItem, "overallProg
   if (typeof project.overallProgress === "number") return project.overallProgress;
   const values = project.metrics.map(currentMetricPercent).filter((value): value is number => value !== null);
   return values.length === 1 ? values[0] : null;
-}
-
-export function buildProjectRelationGraph(projects: ProjectItem[]): ProjectRelationGraph {
-  const byPath = new Map(projects.map((project) => [normalizeProjectSourcePath(project.file.path).replace(/\.md$/i, ""), project]));
-  const byName = new Map<string, ProjectItem[]>();
-  projects.forEach((project) => byName.set(project.name, [...(byName.get(project.name) ?? []), project]));
-  const resolve = (target: string): ProjectItem | undefined => {
-    const path = normalizeProjectSourcePath(target).replace(/\.md$/i, "");
-    return byPath.get(path) ?? (byName.get(target)?.length === 1 ? byName.get(target)?.[0] : undefined);
-  };
-  const parent = new Map<string, string>();
-  for (const project of projects) {
-    if (!project.nature.includes("子")) continue;
-    const linkedParent = project.linkTargets.map(resolve).find((item) => item?.nature.includes("主"));
-    if (linkedParent) parent.set(project.id, linkedParent.id);
-  }
-  for (const project of projects.filter((item) => item.nature.includes("主"))) {
-    for (const target of project.linkTargets) {
-      const child = resolve(target);
-      if (child && child.id !== project.id) parent.set(child.id, project.id);
-    }
-  }
-  const children = new Map<string, ProjectItem[]>();
-  for (const project of projects) {
-    const parentId = parent.get(project.id);
-    if (!parentId) continue;
-    children.set(parentId, [...(children.get(parentId) ?? []), project]);
-  }
-  return { roots: projects.filter((project) => !parent.has(project.id)), children, parent };
-}
-
-export function activeProjectChildren(project: ProjectItem, graph: ProjectRelationGraph): ProjectItem[] {
-  return (graph.children.get(project.id) ?? []).filter((child) => !child.abolished);
-}
-
-export function projectDescendantLeaves(project: ProjectItem, graph: ProjectRelationGraph, visited = new Set<string>()): ProjectItem[] {
-  if (visited.has(project.id)) return [];
-  visited.add(project.id);
-  const children = activeProjectChildren(project, graph);
-  return children.length ? children.flatMap((child) => projectDescendantLeaves(child, graph, visited)) : [project];
 }
 
 /** Exact current path wins; a unique persistent ID may recover an event even when its path is stale. */
@@ -94,19 +48,11 @@ export function projectCompletionEventFor(
 }
 
 /** Mutates the loaded project records once so every renderer consumes the same effective truth. */
-export function applyProjectLifecycle(projects: ProjectItem[], events: JourneyEvent[], asOf = formatDate(new Date())): ProjectRelationGraph {
-  const graph = buildProjectRelationGraph(projects);
+export function applyProjectLifecycle(projects: ProjectItem[], events: JourneyEvent[], asOf = formatDate(new Date())): void {
   for (const project of projects) {
     const historical = projectCompletionEventFor(events, projects, project);
     project.historicalCompletionDate = historical?.date ?? "";
     project.completed = project.frontmatterCompleted || (!project.phaseOneReopenedAt && Boolean(historical));
-  }
-  const visiting = new Set<string>();
-  const resolve = (project: ProjectItem): void => {
-    if (visiting.has(project.id)) return;
-    visiting.add(project.id);
-    const children = activeProjectChildren(project, graph);
-    children.forEach(resolve);
     project.effectiveProgress = project.overallProgress;
     const metricsSatisfied = project.metricEvaluations
       ? requiredProjectMetricsSatisfied(project.metricEvaluations)
@@ -134,10 +80,7 @@ export function applyProjectLifecycle(projects: ProjectItem[], events: JourneyEv
           : maintenanceWaiting ? "维持中" : "进行中";
     if (project.completed && !project.completedAt && project.historicalCompletionDate) project.completedAt = project.historicalCompletionDate;
     project.semanticSummary = projectSemanticSummary(project, asOf);
-    visiting.delete(project.id);
-  };
-  projects.forEach(resolve);
-  return graph;
+  }
 }
 
 export function projectSemanticSummary(project: ProjectItem, asOf = formatDate(new Date())): string {

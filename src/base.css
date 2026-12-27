@@ -10712,7 +10712,6 @@ details[open] > summary .smart-homepage-toggle-mark::before {
 .smart-homepage-root .sws-project-card-title { background: transparent; box-shadow: none; }
 .sws-project-card-title:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; border-radius: var(--radius-s, 6px); }
 .sws-project-card-secondary { grid-column: 2; grid-row: 2; display: flex; align-items: baseline; gap: .42rem; min-width: 0; min-height: 1.15rem; overflow: hidden; }
-.sws-project-card-lineage { min-width: 0; overflow: hidden; color: var(--text-faint); font-size: var(--sws-type-micro, 11.5px); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .sws-project-card-description { color: var(--text-muted); font-size: var(--sws-type-body, 13px); line-height: 1.45; overflow-wrap: anywhere; }
 .sws-project-card-countdown { flex: 0 0 auto; font-size: var(--sws-type-micro, 11.5px); color: var(--text-faint); font-weight: 500; white-space: nowrap; }
 .sws-project-card-countdown.is-near { color: var(--text-muted); }
@@ -24143,9 +24142,7 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
   cursor: pointer;
 }
 .sws-project-record-intent { color: var(--text-muted); font-size: var(--font-ui-small, 13px); }
-.sws-project-data-dialog .sws-p3-project-progress-rows { max-height: none; overflow: visible; }
-.sws-project-data-dialog .sws-p3-project-progress-row { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 6px; border: 0; }
-.sws-project-data-dialog .sws-project-progress-member-settings[hidden] { display: none; }
+.sws-project-plan-editor .sws-p3-project-progress-rows { max-height: none; overflow: visible; grid-template-columns: minmax(0, 1fr); }
 .sws-project-progress-group + .sws-project-progress-group { padding-top: 10px; border-top: 1px solid var(--background-modifier-border); }
 .sws-project-progress-member { min-height: 32px; }
 .sws-project-progress-member-settings { color: var(--text-muted); }
@@ -24296,7 +24293,6 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
   border-radius: 7px;
   transition: background-color 120ms ease;
 }
-.sws-project-data-dialog .sws-project-progress-item { grid-template-columns: 28px minmax(0, 1fr) auto; }
 .sws-project-progress-item:hover { background: var(--background-modifier-hover); }
 .sws-project-progress-identity { display: grid; gap: 1px; min-width: 0; }
 .sws-project-progress-identity > strong {
@@ -25499,7 +25495,38 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
   color:var(--text-muted); font-size:var(--font-ui-small,13px);
 }
 .sws-project-create-modal .sws-create-caption svg {display:block;width:15px;height:15px;color:var(--text-faint);}
-.sws-project-create-modal [data-sw063="choose-due"] {justify-self:start;}
+.sws-project-create-modal [data-sw063^="choose-"] {justify-self:start;}
+.sws-project-create-modal .sws-project-create-icon img { width:36px; height:36px; object-fit:cover; border-radius:inherit; }
+.modal.sws-project-create-modal.is-editing-project { width:min(32rem,calc(100vw - 28px)); }
+.modal.sws-project-create-modal.is-editing-project > .modal-content { grid-template-columns:minmax(0,1fr); gap:14px; }
+.sws-project-plan-editor { min-width:0; border-top:1px solid var(--background-modifier-border); padding-top:10px; }
+.sws-project-plan-editor > summary {
+  display:flex; align-items:center; gap:7px; min-height:30px; cursor:pointer;
+  list-style:none; font-size:var(--font-ui-small,13px); font-weight:550;
+}
+.sws-project-plan-editor > summary span:last-child { margin-inline-start:auto; }
+.sws-project-plan-editor[open] > summary span:last-child { transform:rotate(180deg); }
+.sws-project-plan-editor > summary svg { display:block; width:15px; height:15px; color:var(--text-muted); }
+.sws-project-plan-editor .sws-p3-project-progress-summary {
+  padding:10px; margin:6px 0 10px; border-radius:8px;
+  background:color-mix(in srgb,var(--sws-action-accent,var(--interactive-accent)) 5%,var(--background-primary));
+}
+.sws-project-plan-editor .sws-project-progress-group h3 {
+  color:var(--text-muted); font-size:var(--font-ui-small,13px); font-weight:550; margin:5px 7px;
+}
+.sws-project-create-modal .sws-project-plan-editor button[aria-pressed="true"],
+.smart-homepage-root .sws-project-v4-tabs .sws-project-edit-action:hover {
+  color:var(--sws-action-accent,var(--interactive-accent));
+  background:color-mix(in srgb,currentColor 8%,transparent);
+}
+.sws-project-create-modal .sws-project-plan-editor .sws-project-progress-controls input { width:58px; }
+.sws-project-plan-editor .sws-project-progress-identity strong { white-space:normal; overflow-wrap:anywhere; }
+.sws-project-plan-editor .smart-homepage-muted { padding:6px 8px; font-size:var(--font-ui-small,13px); }
+.smart-homepage-root .sws-project-v4-tabs button.sws-project-edit-action {
+  display:grid; place-items:center; width:30px; height:30px; padding:0; flex:none;
+  color:var(--text-muted); box-shadow:none; border:0; border-radius:7px; background:transparent; cursor:pointer;
+}
+.smart-homepage-root .sws-project-edit-action svg { width:16px; height:16px; }
 .sws-project-create-modal [data-sw063="parent-path"] {
   padding-inline-start:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-ui-small,13px);
 }

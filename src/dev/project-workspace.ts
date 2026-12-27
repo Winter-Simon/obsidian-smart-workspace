@@ -2,19 +2,22 @@ import { t } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { noteOverviewChanges, type OverviewState } from '../render/project-overview';
-import { formatDate } from '../utils/date';
-import { renameProjectTitle, titleOwnerAvailable } from '../data/project-title';
+import { formatDate, todayDateOnly } from '../utils/date';
+import { projectEditPath, titleOwnerAvailable } from '../data/project-title';
+import { markdownCacheFor } from '../data/markdown-cache';
+import { applyProjectLifecycle } from '../data/project-lifecycle';
+import { mountProjectPlanEditor } from '../render/project-plan-editor';
 import { acquireContexts } from '../data/project-context-store';
 import { mountContextPanel } from '../render/project-context-panel';
 import { projectContextCards } from '../render/project-context-cards';
 import { applyWorkspaceTypography } from "../settings/workspace-typography";
 import { closeVerifiedProject } from "../data/project-close";
-import { reopenPhaseOneProject, saveProjectProgressPlan, setProjectRetention, updateProjectCover, updateProjectDeadline } from "../data/project-non-todo";
+import { editProjectDetails, reopenPhaseOneProject, setProjectRetention, updateProjectCover, updateProjectDeadline } from "../data/project-non-todo";
 import { App, Notice, setIcon, setTooltip } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import { DEFAULT_SETTINGS, type SmartHomepageSettings } from "../settings/model";
-import type { ProjectItem } from "../data/projects";
-import { type ProjectWorkspaceData, type ProjectWorkspaceNode } from "../data/workspace";
+import { loadProjects, type ProjectItem } from "../data/projects";
+import { type ProjectWorkspaceData } from "../data/workspace";
 import { projectRemainingTimeLabel } from "../data/project-detail";
 import { patchHeaderContext } from "../render/header";
 import { bindProjectMetadata, projectOverviewProjection } from "../todo/project-metadata-adapter";
@@ -25,7 +28,7 @@ import { renderCanonicalProjectDossier } from "../render/project-canonical-dossi
 import type { ProjectExecutionFocusOptions } from '../render/project-canonical-panel';
 import { createButton, createIconButton, createWorkspaceTabs } from "../ui/primitives";
 import { getWorkspaceDisplayName } from "../utils/display";
-import { ProjectCoverEditorModal } from "../actions/modals";
+import { ProjectCoverEditorModal, ProjectCreateModal } from "../actions/modals";
 import { ProjectCloseModal } from "../actions/project-close-modal";
 
 export interface ProjectWorkspaceController {
@@ -98,8 +101,6 @@ export function mountProjectWorkspace(
     projectUi,
     projectCanonicalPresenter: presenter,
     ensureProjectWorkspaceData: async () => data,
-    saveProjectProgressPlan: (project: ProjectItem, plan: NonNullable<ProjectItem['phaseOnePlan']>) =>
-      legacyHost ? legacyHost.saveProjectProgressPlan(project, plan) : saveProjectProgressPlan(app, project, plan),
   };
   const facade = new Proxy((legacyHost ?? {}) as SmartHomepagePlugin, {
     get(target, property) {
@@ -178,13 +179,7 @@ export function mountProjectWorkspace(
         projectTodos: [],
       }];
     });
-    const byPath = new Map(projects.map(project => [project.file.path, project]));
-    const cloneTree = (nodes: ProjectWorkspaceNode[]): ProjectWorkspaceNode[] => nodes.flatMap(node => {
-      const project = byPath.get(node.project.file.path);
-      const children = cloneTree(node.children);
-      return project ? [{ project, children }] : children;
-    });
-    return { data: { projects, projectTree: cloneTree(data!.projectTree) }, labels, notes, coverage, statistics, remaining };
+    return { data: { projects }, labels, notes, coverage, statistics, remaining };
   }
 
   const shell = (): HTMLElement => parent.closest<HTMLElement>(".smart-homepage-root") ?? parent;
@@ -201,7 +196,6 @@ export function mountProjectWorkspace(
 
   function flushListRefresh(): void {
     if (!listRefreshPending || disposed || activeProject || root.hidden || !root.isConnected) return;
-    if (root.querySelector('.sws-project-card-title[contenteditable]')) return;
     renderList();
   }
 
@@ -312,27 +306,6 @@ export function mountProjectWorkspace(
         };
       },
       continuation: (parent, project) => cards.mount(parent, project),
-      onTitleSettled: flushListRefresh,
-      titleWriter: projection => {
-        const binding = bindingByFile.get(projection.file);
-        const project = binding?.metadata;
-        const allowed = () => project && binding?.status === 'bound' &&
-          (legacyHost?.focusBridgeOnly || focus.phaseOneWrites) && !presenter.runtime.metricWritesDisabled &&
-          titleOwnerAvailable(app,project);
-        if (!project || !allowed()) return;
-        const source = project.id;
-        return async next => {
-          if (!allowed() || disposed || root.hidden || bindingByFile.get(project.file)?.metadata !== project)
-            throw Error(t("projects.notWritable"));
-          await renameProjectTitle(app, projectSettings.projectFolder, project, source, next);
-          try {
-            if (focus.onProjectChanged) focus.onProjectChanged();
-            else listRefreshPending = true;
-          } catch {
-            new Notice(t("projects.renameRefreshFailed"));
-          }
-        };
-      },
       onEditCover: projection => {
         const project = bindingByFile.get(projection.file)?.metadata;
         if (project) editCover(project);
@@ -398,6 +371,69 @@ export function mountProjectWorkspace(
       items: (["执行", "数据"] as const).map(id => ({ id, label: t(id === "执行" ? "projects.execution" : "projects.data") })),
       onChange: next => { visit(project, next); },
     });
+
+    let flushNote: (() => Promise<boolean>) | undefined;
+    const writable = () => binding?.status === 'bound' && bindingByFile.get(project.file)?.metadata === project &&
+      canChangeProject && !presenter.runtime.metricWritesDisabled && retained && !project.completed && !project.abolished &&
+      titleOwnerAvailable(app, project);
+    if (writable()) {
+      const allowed = () => request === detailRequest && !disposed && !root.hidden && writable();
+      const reload = async () => {
+        markdownCacheFor(app).invalidate(project.file.path);
+        const [item] = await loadProjects(app, projectSettings, project.file);
+        if (!item || item.stableId !== project.stableId || !titleOwnerAvailable(app, item)) throw Error(t('projects.editConflict'));
+        applyProjectLifecycle([item], []);
+        if (item.completed || item.abolished) throw Error(t('projects.editConflict'));
+        return item;
+      };
+      const openForm = async () => {
+          if (edit.disabled) return;
+          edit.disabled = true;
+          try {
+            if (flushNote && !await flushNote()) return;
+            if (!allowed()) throw Error(t('projects.editConflict'));
+            const source = project.file.path;
+            const fresh = await reload();
+            if (!allowed() || source !== fresh.file.path) throw Error(t('projects.editConflict'));
+            new ProjectCreateModal(app, {
+              types: data!.projects.map(item => item.type), folders: [], allowRoot: true, coverFolder: settings.projectCoverImageFolder,
+              progress: (host, draft) => mountProjectPlanEditor(host, fresh, draft, presenter.runtime.query, () => {
+                const history = focus.confirmedFocusHistory?.();
+                return history?.status === 'ready' ? history.sessions : null;
+              }),
+            }, async (value, plan) => {
+              const target = projectEditPath(source, value.name);
+              const operation = editProjectDetails(app, fresh, value, target, todayDateOnly(), {
+                root: projectSettings.projectFolder, source, allowed, plan,
+              });
+              focus.trackProjectWrite?.(operation);
+              await operation;
+              try {
+                markdownCacheFor(app).invalidate(source);
+                const updated = await reload();
+                const { runtimeKey, historicalCompletionDate, progressDeltaFromYesterday } = project;
+                Object.assign(project, updated, { runtimeKey, historicalCompletionDate, progressDeltaFromYesterday });
+                liveNotes.delete(project);
+                focus.onProjectChanged?.();
+                if (!disposed && activeProject === project && request === detailRequest) await renderDetail(project, tab, metricId);
+              } catch {
+                new Notice(t('projects.refreshFailed'));
+              }
+            }, {
+              name: getWorkspaceDisplayName(fresh.name), type: fresh.type,
+              startDate: fresh.startDate ? formatDate(fresh.startDate) : '', dueDate: fresh.dueDate ? formatDate(fresh.dueDate) : '',
+              coverKind: fresh.cover.kind, coverIcon: fresh.cover.icon || 'folder-kanban', coverTone: fresh.cover.tone,
+              coverPath: fresh.cover.path || '', description: fresh.description,
+            }).open();
+          } catch (error) {
+            new Notice(error instanceof Error ? error.message : String(error));
+          } finally { edit.disabled = false; }
+      };
+      const edit = createIconButton(tabRow, {
+        icon: 'pencil', label: t('projects.edit'), className: 'sws-project-edit-action',
+        onClick: () => { void openForm(); },
+      });
+    }
 
     function createDataTools(doc: Document) {
       const actions = createDetachedEl(doc, 'div');
@@ -536,13 +572,6 @@ export function mountProjectWorkspace(
           }, next === 'deleted' ? 'is-danger' : undefined);
         }
       }
-      createIconButton(menu, {
-        icon: "palette",
-        label: t("projects.chooseCover"),
-        onClick: () => editCover(project),
-      });
-      createIconButton(menu, { icon: "file-text", label: t("projects.openSource"), onClick: () => { void app.workspace.getLeaf(true).openFile(project.file); } });
-      createIconButton(menu, { icon: "pencil", label: t("projects.editSource"), onClick: () => { void app.workspace.getLeaf(false).openFile(project.file); } });
       if (retentionActions.childElementCount) menu.append(retentionActions);
       else retentionActions.remove();
       menu.querySelectorAll("button[aria-label]").forEach(button => {
@@ -594,6 +623,7 @@ export function mountProjectWorkspace(
           (!project.retention || project.retention==='active');
         const panel = binding?.projectId ? mountContextPanel(main,app,contexts.store,project,binding.projectId,
           contextWriteAllowed,contextPrefs,persistContext) : null;
+        flushNote = panel?.flush;
         activeDossierCleanup = () => panel?.dispose();
         const cleanup = await renderCanonicalProjectDossier(facade, panel?.workbench ?? main, project, presenter, data!, focus, { showMetrics: false });
         if (request !== detailRequest || disposed || !root.isConnected) { panel?.dispose();cleanup(); }

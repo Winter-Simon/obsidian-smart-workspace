@@ -20,7 +20,7 @@ import { readRetainedDailyHistory, type RetainedDailyDay } from './retained-dail
 import { extractFrontmatterValues, missingRequiredDiaryProperties, normalizeDiaryTime } from "./diary-editor";
 import { loadTemporaryDrafts } from "./temporary-drafts";
 import { countWrittenThoughts } from "./thought-count";
-import { activeProjectChildren, applyProjectLifecycle, buildProjectRelationGraph, projectOwnMetricProgress, type ProjectRelationGraph } from "./project-lifecycle";
+import { applyProjectLifecycle, projectOwnMetricProgress } from "./project-lifecycle";
 import { isDeprecatedProjectPercentageEvent } from "../feedback/achievements/legacy-project-stage";
 import { shouldOfferPreviousClose, shouldOfferPreviousGraceCorrection } from "./close-day";
 import { loadTodayProjectActions, pendingTodayProjectDispatchIds, type TodayProjectAction } from "./project-review";
@@ -56,15 +56,9 @@ export interface TodayReport {
   perfectClose: boolean;
 }
 
-export interface ProjectWorkspaceNode {
-  project: ProjectItem;
-  children: ProjectWorkspaceNode[];
-}
-
 export interface ProjectDispatchData {
   projects: ProjectItem[];
   todos: TodayTodo[];
-  projectTree: ProjectWorkspaceNode[];
   report: TodayReport;
   week: Awaited<ReturnType<typeof loadWeekDiaryOverview>>;
   recordSupervisions: RecordSupervisionItem[];
@@ -80,7 +74,6 @@ export interface ProjectDispatchData {
 
 export interface ProjectWorkspaceData {
   projects: ProjectItem[];
-  projectTree: ProjectWorkspaceNode[];
   /** Preserved immutable events, loaded through the read-only Journey seam. */
   journeyEvents?: JourneyEvent[];
 }
@@ -96,8 +89,8 @@ export async function loadProjectWorkspaceData(
     loadProjects(app, settings),
     options.readOnlyHistory ? readJourneyEventsReadOnly(app, settings) : readJourneyEvents(app, settings)
   ]);
-  const graph = applyProjectLifecycle(projects, journeyEvents);
-  return { projects, projectTree: buildProjectWorkspaceTree(graph), journeyEvents };
+  applyProjectLifecycle(projects, journeyEvents);
+  return { projects, journeyEvents };
 }
 
 /** Publish a verified standalone create without rerunning the Vault/history loaders. */
@@ -106,10 +99,7 @@ export async function includeCreatedProject(app: App, settings: SmartHomepageSet
   if (!project?.hasPersistentId) throw Error('无法读取新项目身份。');
   if (data.projects.some(p => p.file.path === file.path)) return;
   applyProjectLifecycle([project], []);
-  const projects = [...data.projects, project];
-  const tree = buildProjectWorkspaceTree(buildProjectRelationGraph(projects));
-  data.projects = projects;
-  data.projectTree = tree;
+  data.projects = [...data.projects, project];
 }
 
 export interface TodayDiaryStatus {
@@ -148,8 +138,7 @@ export async function loadProjectDispatchData(app: App, settings: SmartHomepageS
     readRetainedDailyHistory(app)
   ]);
   const week = history.slice(-7);
-  const graph = applyProjectLifecycle(projects, journeyEvents);
-  const projectTree = buildProjectWorkspaceTree(graph);
+  applyProjectLifecycle(projects, journeyEvents);
   const visibleTodos = todayExecutionTodos(todos);
   const visibleJourneyEvents = journeyEvents.filter((event) => !isDeprecatedProjectPercentageEvent(event));
   const projectActions = await loadTodayProjectActions(app, projects, date);
@@ -169,7 +158,7 @@ export async function loadProjectDispatchData(app: App, settings: SmartHomepageS
     recordWritten: diaryStatus.recordWritten,
     focusSessionCount: focusDigest?.sessionCount ?? 0
   });
-  return { projects, todos: visibleTodos, projectTree, report, week, recordSupervisions, diaryStatus, projectActions, projectDispatchPendingIds, mainline, focusContext, focusDigest, gap, gapHistory };
+  return { projects, todos: visibleTodos, report, week, recordSupervisions, diaryStatus, projectActions, projectDispatchPendingIds, mainline, focusContext, focusDigest, gap, gapHistory };
 }
 
 async function loadTodayDiaryStatus(app: App, settings: SmartHomepageSettings, date: string): Promise<TodayDiaryStatus> {
@@ -215,14 +204,6 @@ function frontmatterListCount(value: unknown): number {
 
 export function projectMetricProgress(project: ProjectItem): number | null {
   return projectOwnMetricProgress(project);
-}
-
-function buildProjectWorkspaceTree(graph: ProjectRelationGraph): ProjectWorkspaceNode[] {
-  const build = (project: ProjectItem): ProjectWorkspaceNode => ({
-    project,
-    children: activeProjectChildren(project, graph).map(build)
-  });
-  return graph.roots.map(build);
 }
 
 function buildTodayReport(

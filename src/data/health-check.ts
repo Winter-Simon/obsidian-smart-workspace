@@ -39,9 +39,7 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
   let journeyEvents: JourneyEvent[] = [];
   const candidates = app.vault.getMarkdownFiles().filter((file) => isProjectBodyPath(settings.projectFolder, file.path));
   const projectPathsById = new Map<string, string[]>();
-  const projectByName = new Map<string, TFile[]>();
-  const projectLinks = new Map<string, string[]>();
-  const projectHealthData: Array<{ file: TFile; id: string; completed: boolean; nature: string; hasOwnMetrics: boolean }> = [];
+  const projectHealthData: Array<{ file: TFile; id: string; completed: boolean }> = [];
   const projectFiles: TFile[] = [];
   for (const file of candidates) {
     if (await knownContextNote(app,file)) continue;
@@ -76,19 +74,14 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
         if (threshold !== null && threshold !== undefined && threshold !== "" && (!Number.isFinite(Number(threshold)) || Number(threshold) < 0 || Number(threshold) > 100)) findings.push({ severity: "错误", message: `非法里程碑阈值：${propertyText(threshold) || "格式无效"}`, path: file.path });
       });
     }
-    projectByName.set(file.basename, [...(projectByName.get(file.basename) ?? []), file]);
     ["起始日期", "计划日期"].forEach((key) => {
       const value = String(frontmatter[key] ?? "").replace(/^['"]|['"]$/g, "");
       if (value && !parseDateOnly(value)) findings.push({ severity: "错误", message: `非法${key}：${value}`, path: file.path });
     });
-    projectLinks.set(file.path, wikiTargets(String(frontmatter["项目联系"] ?? "")));
     projectHealthData.push({
       file,
       id,
       completed: normalizeProjectStatus(status, frontmatter["完成情况"]) === "已完成",
-      nature: String(frontmatter["项目性质"] ?? ""),
-      hasOwnMetrics: ["当前输入", "目标输入", "当前输出", "目标输出", "当前特征量", "目标特征量"]
-        .some((key) => String(frontmatter[key] ?? "").trim() !== "")
     });
   }
   const dailyTemplate = typeof app.vault.getAbstractFileByPath === "function"
@@ -127,15 +120,6 @@ export async function runWorkspaceHealthCheck(app: App, settings: SmartHomepageS
       if (!ids.has(settings.guardCoreHabitId)) findings.push({ severity: "警告", message: `选定守成核心习惯不存在：${settings.guardCoreHabitId}`, path: habitFile.path });
     }
   }
-  for (const [path, targets] of projectLinks) {
-    for (const target of targets) {
-      const basename = target.split("/").pop() ?? target;
-      if (!target.includes("/") && (projectByName.get(basename)?.length ?? 0) > 1) findings.push({ severity: "错误", message: `项目引用有歧义：${target}`, path });
-      if (!resolveUniquePath(target, projectFiles)) findings.push({ severity: "警告", message: `找不到项目引用：${target}`, path });
-    }
-  }
-  findProjectCycles(projectLinks, projectFiles).forEach((path) => findings.push({ severity: "错误", message: "项目关系存在循环。", path }));
-
   const todoIds = new Set<string>();
   const diaryPrefix = `${settings.diaryFolder.replace(/\/$/, "")}/`;
   for (const file of app.vault.getMarkdownFiles().filter((item) => item.path.startsWith(diaryPrefix))) {
@@ -277,24 +261,6 @@ function resolveUniquePath(target: string, files: TFile[]): TFile | null {
   const basename = normalized.split("/").pop();
   const matches = files.filter((file) => file.basename === basename);
   return matches.length === 1 ? matches[0] : null;
-}
-
-function findProjectCycles(links: Map<string, string[]>, files: TFile[]): Set<string> {
-  const graph = new Map<string, string[]>();
-  for (const [path, targets] of links) graph.set(path, targets.map((target) => resolveUniquePath(target, files)?.path).filter((item): item is string => Boolean(item)));
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const cycles = new Set<string>();
-  const walk = (path: string) => {
-    if (visiting.has(path)) { cycles.add(path); return; }
-    if (visited.has(path)) return;
-    visiting.add(path);
-    (graph.get(path) ?? []).forEach(walk);
-    visiting.delete(path);
-    visited.add(path);
-  };
-  graph.forEach((_targets, path) => walk(path));
-  return cycles;
 }
 
 function parseSimpleFrontmatter(content: string): Record<string, string> {

@@ -1391,7 +1391,7 @@ export default class SmartHomepagePlugin extends Plugin {
       const requestedDate = todayDateOnly();
       this.journeyDispatchPromise = loadProjectDispatchData(this.app, this.settings).then((dispatch) => {
         this.lastDispatchData = dispatch;
-        this.lastProjectWorkspaceData = { projects: dispatch.projects, projectTree: dispatch.projectTree };
+        this.lastProjectWorkspaceData = { projects: dispatch.projects };
         this.projectWorkspaceDirty = false;
         this.dispatchCacheDate = requestedDate;
         this.dispatchWorkspaceDirty = requestedDate !== todayDateOnly();
@@ -1403,7 +1403,7 @@ export default class SmartHomepagePlugin extends Plugin {
 
   cacheDispatchData(dispatch: ProjectDispatchData): void {
     this.lastDispatchData = dispatch;
-    this.lastProjectWorkspaceData = { projects: dispatch.projects, projectTree: dispatch.projectTree };
+    this.lastProjectWorkspaceData = { projects: dispatch.projects };
     this.projectWorkspaceDirty = false;
     this.dispatchCacheDate = todayDateOnly();
     this.dispatchWorkspaceDirty = false;
@@ -2233,7 +2233,7 @@ export default class SmartHomepagePlugin extends Plugin {
   confirmProjectCompletion(project: ProjectItem): void {
     if (project.completed || project.abolished) return;
     if (!project.completionEligible) {
-      new Notice("项目尚有未满足的必需指标、结项清单或有效子项目。", 6000);
+      new Notice("项目尚有未满足的必需指标或结项清单。", 6000);
       return;
     }
     new ProjectCloseModal(
@@ -4149,9 +4149,7 @@ export default class SmartHomepagePlugin extends Plugin {
       name: project.name,
       folder,
       type: project.type,
-      nature: project.nature,
-      parent: project.linkTargets[0] ?? "",
-      startDate: project.startDate ? formatDate(project.startDate) : formatDate(new Date()),
+      startDate: project.startDate ? formatDate(project.startDate) : "",
       dueDate: project.dueDate ? formatDate(project.dueDate) : "",
       description: project.description,
       coverKind: project.cover.kind,
@@ -4159,9 +4157,6 @@ export default class SmartHomepagePlugin extends Plugin {
       coverTone: project.cover.tone,
       coverPath: project.cover.path ?? ""
     }, () => {
-      const projects = this.lastProjectWorkspaceData?.projects ?? this.lastDispatchData?.projects ?? [];
-      const hasChildren = projects.some((candidate) => candidate.stableId !== project.stableId && candidate.linkTargets.some((target) => target === project.name || target.endsWith(`/${project.name}`)));
-      if (hasChildren) { new Notice(`无法删除「${project.name}」：请先处理子项目。`); return; }
       new ConfirmActionModal(this.app, "删除项目", `确认删除项目「${project.name}」？项目正文、待办和 sidecar 将移入系统回收站；外部封面图片会保留。`, "删除项目", async () => {
         await trashProjectStorage(this.app, { bodyPath: project.file.path, taskPath: project.taskPath, projectId: project.stableId });
         await clearTodayProjectActionReferences(this.app, project.stableId);
@@ -4172,7 +4167,7 @@ export default class SmartHomepagePlugin extends Plugin {
         new Notice(`项目「${project.name}」已移入回收站。`);
         await this.setWorkspaceLevel("projects");
       }).open();
-    }, () => this.openProjectCoverEditor(project));
+    });
     modal.open();
   }
 
@@ -4180,12 +4175,8 @@ export default class SmartHomepagePlugin extends Plugin {
     const projects = this.lastProjectWorkspaceData?.projects ?? this.lastDispatchData?.projects ?? [];
     const types = Array.from(new Set(projects.map((p) => p.type).filter(Boolean)));
     if (types.length === 0) types.push("阅读");
-    const natures = Array.from(new Set(["普通项目", "主项目", ...projects.map((p) => p.nature).filter(Boolean)]));
-    const names = projects.map((p) => p.name).filter(Boolean);
     return {
-      types,
-      natures,
-      projects: names,
+      types, coverFolder: this.settings.projectCoverImageFolder,
       folders: Array.from(new Set(projects.map((project) => {
         const root = normalizePath(this.settings.projectFolder).replace(/\/$/, "");
         const parent = normalizePath(project.file.parent?.path ?? "");

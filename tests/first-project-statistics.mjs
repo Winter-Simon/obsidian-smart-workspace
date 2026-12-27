@@ -34,8 +34,4 @@ test('Project notes ignore empty templates, retain meaningful headings and honor
   for(const body of ['', '  \n', '# 上下文\n', '# 项目正文\n', '# Note\n'])assert.equal(sw.contextExcerpt(legacy+body),'');
   assert.equal(sw.contextExcerpt(legacy+'# 上下文\n\n今天去量尺寸。'),'今天去量尺寸。');
   assert.equal(sw.contextExcerpt(legacy+'# 厨房尺寸'),'厨房尺寸');
-  assert.equal(sw.projectNotesCollapsed(undefined,false),true);
-  assert.equal(sw.projectNotesCollapsed(undefined,true),false);
-  assert.equal(sw.projectNotesCollapsed(true,true),true);
-  assert.equal(sw.projectNotesCollapsed(false,false),false);
 });

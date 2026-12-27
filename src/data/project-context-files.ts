@@ -1,3 +1,4 @@
+import { parseSemanticHeading } from '../utils/markdown';
 import { t } from '../i18n/messages';
 import { isC0 } from "../utils/ascii-controls";
 import type { App, FileSystemAdapter, TFile } from 'obsidian';
@@ -104,9 +105,44 @@ export function contextExcerpt(prefix: string): string {
     .filter(line => !/^#{1,6}\s+(上下文|项目正文|项目笔记|笔记|Project notes?|Context|Note)$/i.test(line))
     .map(line => line.replace(/^#{1,6}\s+/, '')).filter(Boolean).slice(0,2).join('\n').slice(0,160);
 }
-export function projectNotesCollapsed(explicit: boolean | undefined, hasMaterial: boolean): boolean {
-  return explicit ?? !hasMaterial;
+// Edit only the user's prose. Keep the (possibly numbered) title, YAML and
+// historical machine sections outside the editable source range.
+export function primaryNoteRange(raw: string) {
+  const header = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
+  if (!header) throw Error(t('projectNotes.invalidProperties'));
+  let start = header[0].length;
+  let end = raw.length;
+  let inFence = '';
+  for (const line of raw.slice(start).matchAll(/^.*(?:\r?\n|$)/gm)) {
+    const value = line[0].trim();
+    const fence = /^(\x60{3,}|~{3,})/.exec(value)?.[1];
+    if (fence) {
+      if (!inFence) inFence = fence;
+      else if (value.startsWith(inFence)) inFence = '';
+      continue;
+    }
+    if (inFence || !value.startsWith('#')) continue;
+    const heading = parseSemanticHeading(value);
+    if (!heading) continue;
+    const offset = header[0].length + line.index;
+    if (heading.level === 1 && heading.subject === '项目正文' && !raw.slice(start,offset).trim()) {
+      start = offset + line[0].length;
+      continue;
+    }
+    if (['项目日志','项目任务','结项清单','指标记录','度量记录','周期执行记录'].includes(heading.subject)) {
+      end = offset;
+      break;
+    }
+  }
+  const writableStart = start, writableEnd = end;
+  const body = raw.slice(start, end);
+  start += /^(?:[ \t]*\r?\n)*/.exec(body)![0].length;
+  const last = raw.slice(start,end).trimEnd().length + start;
+  const trailing = raw.slice(last,end).search(/[\r\n]/);
+  if (trailing >= 0) end = last + trailing;
+  return { start, end, writableStart, writableEnd };
 }
+
 export function contextHeader(raw: string): boolean {
   if (!/^---\r?\n/.test(raw)) return false;
   const end = raw.indexOf('\n---',4);

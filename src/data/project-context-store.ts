@@ -3,8 +3,10 @@ import { isRendererRecord } from "../utils/desktop-runtime";
 import { serializeOwnerWrite } from '../utils/serialized-write';
 import { parseYaml, type App, TFile } from 'obsidian';
 import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
+import { preserveLegacyProjectTaskContent } from './project-todo-fence';
+import { markdownCacheFor } from './markdown-cache';
 import { ProjectContextIndex } from './project-context-index';
-import { CONTEXT_KEY, checkTarget, contextExcerpt, additionalNotePath, contextMarkdown, createVerifiedNote, notePrefix, validateNotePath } from './project-context-files';
+import { CONTEXT_KEY, primaryNoteRange, checkTarget, contextExcerpt, additionalNotePath, contextMarkdown, createVerifiedNote, notePrefix, validateNotePath } from './project-context-files';
 
 function parseFields(source: string): Record<string, unknown> {
   const value: unknown = parseYaml(source) ?? {};
@@ -174,6 +176,40 @@ export class ProjectContextStore {
         if(file.path!==target || vault.getAbstractFileByPath(target)!==file)throw Error(t('projectNotes.renameNotVerified'));
       });
     } finally { release(); }
+  }
+
+  savePrimaryBody(project: TFile, id: string, s: ContextSnapshot, changes: readonly ContextChange[], allowed: () => boolean) {
+    const { vault } = this.app;
+    const guard = () => {
+      if (!allowed() || !this.bodyWritable() || project !== s.file || project.path !== s.path ||
+          s.path !== s.projectPath || vault.getAbstractFileByPath(s.path) !== project)
+        throw Error(t('projectNotes.writeAccessChanged'));
+    };
+    const release = this.hold();
+    return serializeOwnerWrite(this.app, s.path, async () => {
+      guard();
+      await checkTarget(this.app, s.path, true);
+      const saved = await vault.process(project, raw => {
+        guard();
+        if (raw !== s.raw) throw Error(t('projectNotes.sourceChanged'));
+        const { writableStart, writableEnd } = primaryNoteRange(raw);
+        const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)!;
+        const fields = parseFields(header[1]);
+        if (!fields['项目类型'] || CONTEXT_KEY in fields || (fields['项目ID'] ?? fields.id) !== id ||
+            (fields['项目保留状态'] ?? 'active') !== 'active') throw Error(t('projectNotes.projectStateChanged'));
+        if (!Number.isInteger(s.from) || !Number.isInteger(s.to) || s.from < writableStart || s.to < s.from || s.to > writableEnd)
+          throw Error(t('projectNotes.invalidSelection'));
+        const eol = raw.slice(writableStart).match(/\r?\n/)?.[0] ?? (raw.startsWith('---\r\n') ? '\r\n' : '\n');
+        let body = patchBlock(raw.slice(s.from, s.to), changes, eol);
+        if (body && s.from === writableStart && raw[s.from - 1] !== '\n') body = eol + body;
+        if (s.to === writableEnd && s.to < raw.length && !(body || raw.slice(0,s.from)).endsWith('\n')) body += eol;
+        const next = raw.slice(0,s.from) + body + raw.slice(s.to);
+        return preserveLegacyProjectTaskContent(vault.adapter, raw, next);
+      });
+      markdownCacheFor(this.app).invalidate(s.path);
+      if (await vault.read(project) !== saved) throw Error(t('projectNotes.saveNotVerified'));
+      return saved;
+    }, vault.adapter).finally(release);
   }
 
   saveBody(project:TFile,id:string,s:ContextSnapshot,changes:readonly ContextChange[],allowed:()=>boolean) {
