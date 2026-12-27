@@ -1,4 +1,5 @@
 import { createDetachedEl } from "../ui/create-detached-el";
+import { Autolink } from "@lezer/markdown";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
 import { isProvisionalSetextList } from "./ambiguous-list";
@@ -150,7 +151,14 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
         LinkMark: "cm-thought-marker",
         ProcessingInstruction: "cm-thought-marker"
       } as Record<string, string>)[name];
-      if (mark) spans.push(Decoration.mark({ class: mark }).range(from, to));
+      if (mark) {
+        // Keep the parsed destination with its displayed alias. Reading the
+        // text under the pointer loses balanced parentheses and link titles.
+        const url = reveal !== 'line' ? null : name === 'Link' ? node.node.getChild('URL')
+          : name === 'URL' && !['Link', 'Image', 'LinkReference'].includes(node.node.parent?.name ?? '') ? node.node : null;
+        const target = url && state.sliceDoc(url.from, url.to).replace(/^<(.+)>$/, '$1').replace(/\\([()])/g, '$1');
+        spans.push(Decoration.mark({ class: mark, ...(target ? { attributes: { 'data-project-link': target } } : {}) }).range(from, to));
+      }
     }
   });
   // Obsidian extensions outside CommonMark: wikilinks and ==highlight==.
@@ -164,7 +172,8 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
       const [target,alias]=match[1].split("|",2);
       if(!target.trim())continue;
       if(!active(from,to))spans.push(Decoration.replace({widget:new WikiLinkWidget(alias?.trim()||target.trim(),target.trim())}).range(from,to));
-      else spans.push(Decoration.mark({class:"cm-thought-wikilink"}).range(from,to));
+      else spans.push(Decoration.mark({class:"cm-thought-wikilink",
+        ...(reveal==='line' ? { attributes: { 'data-project-link': target.trim() } } : {})}).range(from,to));
     }
     const task=/^\s*[-+*]\s+(\[[ xX]\])(?=\s|$)/.exec(source);
     if(task){
@@ -187,26 +196,6 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
     spans.push(Decoration.line({ class: [...classes].join(" ") }).range(from));
   }
   return Decoration.set(spans, true);
-}
-
-/** Preserve Ctrl/Cmd+click link activation from the previous HTML preview. */
-export function thoughtLinkAt(state: EditorState, position: number): string | null {
-  if (position < 0 || position > state.doc.length) return null;
-  const line=state.doc.lineAt(position), source=line.text, local=position-line.from;
-  const links=[
-    {pattern:/\[\[([^\]\n]+)\]\]/g, group:1},
-    {pattern:/\[[^\]\n]+\]\((?:<([^>\n]+)>|([^)\n]+))\)/g, group:2}
-  ];
-  for(const {pattern,group} of links){
-    for(const match of source.matchAll(pattern)){
-      const start=match.index,end=start+match[0].length;
-      if(local>=start && local<=end){
-        const target=(match[group]??match[1]??"").split("|")[0].trim();
-        if(target && !/^(?:javascript|data|file|vbscript|obsidian):/i.test(target))return target;
-      }
-    }
-  }
-  return null;
 }
 
 const visualStyle = (reveal: 'span'|'line', initiallyFocused=true) => ViewPlugin.fromClass(class {
@@ -232,5 +221,5 @@ const visualStyle = (reveal: 'span'|'line', initiallyFocused=true) => ViewPlugin
 
 const spanStyle=visualStyle('span'), lineStyle=visualStyle('line'), idleLineStyle=visualStyle('line',false);
 export function thoughtMarkdownExtensions(reveal:'span'|'line'='span', initiallyFocused=true) {
-  return [markdown(), reveal==='line'?(initiallyFocused?lineStyle:idleLineStyle):spanStyle];
+  return [markdown(reveal==='line' ? { extensions: [Autolink] } : {}), reveal==='line'?(initiallyFocused?lineStyle:idleLineStyle):spanStyle];
 }

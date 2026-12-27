@@ -37,7 +37,9 @@ export function createCalendarWeekScroll(
   let origin = addDateOnlyDays(startOfDateOnlyWeek(initialDate)!, -WEEK_SCROLL_CENTER * 7)!;
   let rowHeight = 170;
   let visibleRows = 3;
-  let ready = false;
+  // Until the viewport has height, scrollTop is clamped to zero. Preserve
+  // the requested origin and alignment instead of rebasing from that zero.
+  let pendingBottom: boolean | null = review;
   let disposed = false;
   let frame = 0;
   let resizeFrame = 0;
@@ -64,7 +66,7 @@ export function createCalendarWeekScroll(
   };
   const firstDate = () => calendarWeekAt(origin, Math.floor((viewport.scrollTop + 0.5) / rowHeight));
   const paint = () => {
-    if (disposed || !viewport.isConnected) return;
+    if (disposed || pendingBottom !== null || !viewport.isConnected || !viewport.clientHeight) return;
     let top = viewport.scrollTop / rowHeight;
     if (top < 100 || top > WEEK_SCROLL_ROWS - 100) {
       const whole = Math.floor(top);
@@ -120,7 +122,7 @@ export function createCalendarWeekScroll(
     const bottom = host?.getBoundingClientRect().bottom ?? ownerWindow.innerHeight;
     const available = Math.max(120, Math.min(1000, bottom - viewportLayoutTop() - 16));
     if (Math.abs(viewport.clientHeight - available) > 1) viewport.style.height = `${available}px`;
-    const position = ready ? viewport.scrollTop / rowHeight : WEEK_SCROLL_CENTER;
+    const position = viewport.scrollTop / rowHeight;
     const geometry = calendarWeekGeometry(viewport.clientHeight, preferredRowHeight);
     if (rowHeight !== geometry.rowHeight) {
       clearWeeks();
@@ -128,8 +130,8 @@ export function createCalendarWeekScroll(
     rowHeight = geometry.rowHeight;
     visibleRows = geometry.rows;
     grid.style.height = `${WEEK_SCROLL_ROWS * rowHeight}px`;
-    viewport.scrollTop = (ready ? position : position - (review ? visibleRows - 1 : 0)) * rowHeight;
-    ready = true;
+    viewport.scrollTop = (pendingBottom === null ? position : WEEK_SCROLL_CENTER - (pendingBottom ? visibleRows - 1 : 0)) * rowHeight;
+    pendingBottom = null;
     paint();
     lastClientHeight = viewport.clientHeight;
     instrument("calendar-resize-reconcile", {
@@ -188,18 +190,21 @@ export function createCalendarWeekScroll(
   observer?.observe(viewport);
   if (host) observer?.observe(host);
   const initialFrame = ownerWindow.requestAnimationFrame(reconcile);
+  const scrollToDate = (date: string, atBottom = false) => {
+    origin = addDateOnlyDays(startOfDateOnlyWeek(date)!, -WEEK_SCROLL_CENTER * 7)!;
+    if (pendingBottom !== null || !viewport.clientHeight) {
+      pendingBottom = atBottom;
+      reconcile();
+      return;
+    }
+    viewport.scrollTop = (WEEK_SCROLL_CENTER - (atBottom ? visibleRows - 1 : 0)) * rowHeight;
+    paint();
+  };
   return {
-    reconcile, firstDate,
-    scrollToDate: (date, atBottom = false) => {
-      origin = addDateOnlyDays(startOfDateOnlyWeek(date)!, -WEEK_SCROLL_CENTER * 7)!;
-      viewport.scrollTop = (WEEK_SCROLL_CENTER - (atBottom ? visibleRows - 1 : 0)) * rowHeight;
-      paint();
-    },
+    reconcile, firstDate, scrollToDate,
     rerenderAtDate: (date, atBottom = false) => {
-      origin = addDateOnlyDays(startOfDateOnlyWeek(date)!, -WEEK_SCROLL_CENTER * 7)!;
-      viewport.scrollTop = (WEEK_SCROLL_CENTER - (atBottom ? visibleRows - 1 : 0)) * rowHeight;
       clearWeeks();
-      paint();
+      scrollToDate(date, atBottom);
     },
     disconnect: () => {
       disposed = true;

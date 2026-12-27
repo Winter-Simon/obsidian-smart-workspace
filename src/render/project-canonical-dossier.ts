@@ -20,7 +20,7 @@ import { localDateAt, localDateNoon, projectMetricSampleDue, type MetricAggregat
 import { evaluateProjectMetric, effectiveProjectMetricDefinition, phaseOneProjectMetrics, projectMetricTerm, projectMetricDisplayValue, projectMetricUnit, PROJECT_METRIC_ZONE } from '../todo/project-metric-phase1';
 import { newProjectMetric, type ProjectMetricPreset } from '../todo/quantity-metric';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
-import { mountCanonicalProjectPanel, type ProjectExecutionFocusOptions } from './project-canonical-panel';
+import { mountCanonicalProjectPanel, type ProjectCanonicalPanel, type ProjectExecutionFocusOptions } from './project-canonical-panel';
 import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
 import type { ProjectWorkspaceData } from '../data/workspace';
 import type { ProjectProgressPlan } from '../data/project-storage';
@@ -74,7 +74,8 @@ export async function renderCanonicalProjectDossier(
   plugin: SmartHomepagePlugin, parent: HTMLElement, project: ProjectItem,
   presenter: TodoWorkspacePresenter, workspaceData?: ProjectWorkspaceData,
   focus: ProjectExecutionFocusOptions = {},
-  options: { metricsOnly?: boolean; showMetrics?: boolean; readOnly?: boolean; initialMetricId?: string; v3?: boolean; actionsHost?: HTMLElement; projectTools?: HTMLElement; onDataViewReady?: (toggle: () => void) => void;
+  options: { onExecutionReady?: (panel: ProjectCanonicalPanel) => void;
+    metricsOnly?: boolean; showMetrics?: boolean; readOnly?: boolean; initialMetricId?: string; v3?: boolean; actionsHost?: HTMLElement; projectTools?: HTMLElement; onDataViewReady?: (toggle: () => void) => void;
     onDataViewChange?: (view: 'record' | 'progress') => void } = {},
 ): Promise<() => void> {
   const data = workspaceData ?? await plugin.ensureProjectWorkspaceData();
@@ -1248,6 +1249,7 @@ export async function renderCanonicalProjectDossier(
       tone: item.metadata.cover.tone,
     }));
   panel.update(presenter.tasks(), info);
+  options.onExecutionReady?.(panel);
   let disposed = false;
   let unsubscribe = () => {};
   const dispose = () => {

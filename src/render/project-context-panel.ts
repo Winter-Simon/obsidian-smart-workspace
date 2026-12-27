@@ -5,6 +5,7 @@ import type { ProjectContextStore } from '../data/project-context-store';
 import type { ProjectItem } from '../data/projects';
 import { ProjectNoteModal } from '../actions/project-note-modal';
 import { bindContextTitle } from './project-context-title';
+import { bindProjectLinks, openProjectLink } from './project-context-links';
 import { bindContextEditor } from './project-context-editor';
 import { recoverableContextDrafts, watchContextDrafts, forgetContextDraft } from '../data/project-context-drafts';
 import { bindContextWidth } from './project-context-width';
@@ -89,6 +90,17 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
   }
   const unwatch=watchContextDrafts(app,changed=>{if(changed===id)paintDrafts();});paintDrafts();
   let editor:ReturnType<typeof bindContextEditor>|undefined;
+  const followLink = async (target:string, source:string) => {
+    const file = renderedFile;
+    if (!file || file.path !== source || disposed || collapsed || !active || busy) return;
+    if (editor && !await editor.flush()) return;
+    if (disposed || collapsed || !active || busy || renderedFile !== file || file.path !== source ||
+        (file !== project.file && file !== bound()) || app.vault.getAbstractFileByPath(source) !== file) return;
+    await openProjectLink(app, file, target);
+  };
+  const unbindLinks = bindProjectLinks(content, (target, source) => {
+    void followLink(target, source).catch(error => new Notice(error instanceof Error ? error.message : String(error)));
+  });
   // The receiving control still gets its native pointer/focus/click sequence.
   workbench.addEventListener('pointerdown',()=>editor?.finish(),true);
   let component: Component | undefined, pending: Component | undefined;
@@ -259,7 +271,7 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
   return {workbench,flush:async () => editor ? editor.flush() : true,dispose(){
     if(disposed)return;
     popup?.hide(); dialog?.close();
-    cancelResize();disposed=true;title.dispose();editor?.dispose();unwatch();generation++;off();if(activation)app.workspace.offref(activation);
+    unbindLinks();cancelResize();disposed=true;title.dispose();editor?.dispose();unwatch();generation++;off();if(activation)app.workspace.offref(activation);
     pending?.unload();component?.unload();
   }};
 }

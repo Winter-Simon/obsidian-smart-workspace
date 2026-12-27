@@ -25,7 +25,7 @@ import type { TodoWorkspacePresenter } from "../render/todo-workspace-presenter"
 import { renderProjectWorkspace, type ProjectWorkspaceRenderOptions } from "../render/projects";
 import { evaluatePhaseOneProject, phaseOneProjectMetrics, projectMetricDisplayValue, projectMetricUnit, type ProjectEvaluationSnapshot } from "../todo/project-metric-phase1";
 import { renderCanonicalProjectDossier } from "../render/project-canonical-dossier";
-import type { ProjectExecutionFocusOptions } from '../render/project-canonical-panel';
+import type { ProjectCanonicalPanel, ProjectExecutionFocusOptions } from '../render/project-canonical-panel';
 import { createButton, createIconButton, createWorkspaceTabs } from "../ui/primitives";
 import { getWorkspaceDisplayName } from "../utils/display";
 import { ProjectCoverEditorModal, ProjectCreateModal } from "../actions/modals";
@@ -36,6 +36,7 @@ export interface ProjectWorkspaceController {
   show(): void;
   hide(): void;
   openProjectById(projectId: string): void;
+  openProjectTask(projectId: string, todoId: string): Promise<boolean>;
   refreshOverview(): void;
   refreshProjects(): void;
   patchHeader(): boolean;
@@ -59,6 +60,7 @@ export function mountProjectWorkspace(
   if (!data) {
     root.createDiv({ cls: "sws-project-quiet-empty", text: t("projects.metadataUnavailable") });
     return { root, show: () => { root.hidden = false; }, hide: () => { root.hidden = true; }, openProjectById: () => {},
+      openProjectTask: () => Promise.resolve(false),
       refreshOverview: () => {}, refreshProjects: () => {}, patchHeader: () => false, dispose: () => root.remove() };
   }
 
@@ -78,6 +80,7 @@ export function mountProjectWorkspace(
   let activeTab: "执行" | "数据" = "执行";
   let updateOverview: (() => void) | undefined;
   let listCleanup: (() => void) | null = null;
+  let execution: ProjectCanonicalPanel | undefined;
   let activeDossierCleanup: (() => void) | null = null;
   let menuEvents: AbortController | null = null;
   let detailRequest = 0;
@@ -218,7 +221,7 @@ export function mountProjectWorkspace(
     if(prev.project!==project || prev.tab!==tab || prev.metric!==metric){
       visits.splice(cursor+1);visits.push({project,tab,metric});cursor++;
     }
-    displayVisit();
+    return displayVisit();
   }
   function displayVisit(){
     const v=visits[cursor];
@@ -229,7 +232,7 @@ export function mountProjectWorkspace(
           if(el.scrollTop)scrollMarks.push({el,top:el.scrollTop});
         }
       }
-      void renderDetail(v.project,v.tab,v.metric);
+      return renderDetail(v.project,v.tab,v.metric);
     }else{
       renderList();
       for(const m of scrollMarks){
@@ -246,7 +249,7 @@ export function mountProjectWorkspace(
     const next=cursor+(e.button===3?-1:1);
     if(next<0 || next>=visits.length)return;
     e.preventDefault();e.stopImmediatePropagation();
-    if(e.type==='auxclick'){cursor=next;displayVisit();}
+    if(e.type==='auxclick'){cursor=next;void displayVisit();}
   };
   for(const type of ['mousedown','mouseup','auxclick'] as const)
     root.ownerDocument.defaultView!.addEventListener(type,navigation,{capture:true,signal:navEvents.signal});
@@ -312,7 +315,7 @@ export function mountProjectWorkspace(
       },
       onOpenProject: project => {
         const original = data!.projects.find(item => item.file.path === project.file.path);
-        if (original) visit(original, "执行");
+        if (original) void visit(original, "执行");
       },
       statisticLinks: project => (view.statistics.get(project.file.path) ?? []).map(({ definition, evaluation }) => ({
         id: definition.metricId, name: definition.name,
@@ -320,7 +323,7 @@ export function mountProjectWorkspace(
       })),
       onOpenMetric: (project, id) => {
         const original = data!.projects.find(item => item.file.path === project.file.path);
-        if (original) visit(original, "数据", id);
+        if (original) void visit(original, "数据", id);
       },
       progressLabel: project => view.labels.get(project.file.path) ?? null,
       progressNote: project => view.notes.get(project.file.path) ?? null,
@@ -348,7 +351,7 @@ export function mountProjectWorkspace(
 
     const header = root.createDiv("smart-dossier-header sws-workspace-header sws-project-v4-header sws-sw022-project-context sws-project-v3-unified-header");
     projectContext = header;
-    createIconButton(header, { icon: "arrow-left", label: t("focus.backToProjects"), className: "sws-project-v8-back", onClick: () => visit(null) });
+    createIconButton(header, { icon: "arrow-left", label: t("focus.backToProjects"), className: "sws-project-v8-back", onClick: () => { void visit(null); } });
     projectIdentity = header.createDiv("sws-project-v3-identity sws-project-masthead-identity");
     const cover = projectIdentity.createDiv(`sws-project-dossier-cover is-${project.cover.tone ?? "theme"}`);
     if (project.cover.kind === "image" && project.cover.path)
@@ -369,7 +372,7 @@ export function mountProjectWorkspace(
       className: "smart-dossier-tabs sws-project-segmented-tabs",
       active: tab,
       items: (["执行", "数据"] as const).map(id => ({ id, label: t(id === "执行" ? "projects.execution" : "projects.data") })),
-      onChange: next => { visit(project, next); },
+      onChange: next => { void visit(project, next); },
     });
 
     let flushNote: (() => Promise<boolean>) | undefined;
@@ -624,10 +627,13 @@ export function mountProjectWorkspace(
         const panel = binding?.projectId ? mountContextPanel(main,app,contexts.store,project,binding.projectId,
           contextWriteAllowed,contextPrefs,persistContext) : null;
         flushNote = panel?.flush;
-        activeDossierCleanup = () => panel?.dispose();
-        const cleanup = await renderCanonicalProjectDossier(facade, panel?.workbench ?? main, project, presenter, data!, focus, { showMetrics: false });
+        activeDossierCleanup = () => { execution = undefined; panel?.dispose(); };
+        const cleanup = await renderCanonicalProjectDossier(facade, panel?.workbench ?? main, project, presenter, data!, focus, {
+          showMetrics: false,
+          onExecutionReady: next => { if (request === detailRequest && !disposed) execution = next; },
+        });
         if (request !== detailRequest || disposed || !root.isConnected) { panel?.dispose();cleanup(); }
-        else activeDossierCleanup = () => { panel?.dispose();cleanup(); };
+        else activeDossierCleanup = () => { execution = undefined; panel?.dispose(); cleanup(); };
       } else if (tab === "数据") {
         const cleanup = await renderCanonicalProjectDossier(facade, main, project, presenter, data!, focus, {
           metricsOnly: true, readOnly: !retained, initialMetricId: metricId, v3: true, ...createDataTools(root.ownerDocument),
@@ -643,13 +649,21 @@ export function mountProjectWorkspace(
     }
   }
 
+  const projectBinding = (id: string) => [...bindingByFile.values()].find(item => item.status === 'bound' && item.projectId === id);
+  async function openProjectTask(projectId: string, todoId: string): Promise<boolean> {
+    const binding = projectBinding(projectId);
+    if (!binding || disposed || root.hidden) return false;
+    // Reuse the live note editor and inspector when the right project is already open.
+    if (activeProject !== binding.metadata || activeTab !== '执行' || !execution) await visit(binding.metadata);
+    return activeProject === binding.metadata && !!execution?.revealTask?.(todoId);
+  }
   function openProjectById(projectId: string): void {
-    const binding = [...bindingByFile.values()].find(item => item.status === "bound" && item.projectId === projectId);
+    const binding = projectBinding(projectId);
     if (!binding) {
       new Notice(t("projects.ambiguousProject"));
       return;
     }
-    visit(binding.metadata, "执行");
+    void visit(binding.metadata, "执行");
   }
 
   function projectDeletedMetricIds(projectId: string): Set<string> {
@@ -714,7 +728,7 @@ export function mountProjectWorkspace(
       else renderList();
     },
     hide() { root.hidden = true; detailRequest++; menuEvents?.abort(); menuEvents = null; activeDossierCleanup?.(); activeDossierCleanup = null; },
-    openProjectById,
+    openProjectById, openProjectTask,
     dispose() {
       if (disposed) return;
       disposed = true;

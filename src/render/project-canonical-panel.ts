@@ -30,6 +30,7 @@ export interface CanonicalProjectCard {
   tone?: string;
 }
 export interface ProjectCanonicalPanel {
+  revealTask?(id: string): boolean;
   update(todos: readonly Todo[], projects: readonly CanonicalProjectCard[]): void;
   dispose(): void;
 }
@@ -177,6 +178,7 @@ export function mountProjectExecutionSurface(
     });
   };
   return {
+    revealTask: id => mounted?.revealTodo(id) ?? false,
     update(_todos, nextProjects) {
       if (disposed) return;
       projects = nextProjects;

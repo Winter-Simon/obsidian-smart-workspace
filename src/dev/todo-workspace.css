@@ -1794,9 +1794,11 @@ body.sws-hide-scrollbars :is(.workspace-leaf-content .view-content.smart-homepag
   grid-area:2 / 3; justify-self:start; max-width:100%; margin-inline-start:-5px; translate:0 2px;
 }
 /* Keep containment stable as the inspector moves. At this workspace width
-   even a 530px inspector, 24px rail and 48px gutters leave 520px for cards. */
+   even a 530px inspector, 24px rail and 48px gutters leave 520px for cards.
+   The calendar list is inside the inspector. Its wrapped titles must have
+   their real heights before scrolling back to a linked task. */
 @container smart-workspace-page (width > 1122px) {
-  .sws-p3-active > .sws-p3-task:not(.is-queue-dragging) > .sws-r1-today-card:not(.has-card-progress,.has-project-link,:focus-within) {
+  .sws-p3-active:not(:where(.sws-p3-calendar-sidebar *)) > .sws-p3-task:not(.is-queue-dragging) > .sws-r1-today-card:not(.has-card-progress,.has-project-link,:focus-within) {
     content-visibility:auto;
     contain-intrinsic-block-size:auto none;
     overflow-clip-margin:4px;

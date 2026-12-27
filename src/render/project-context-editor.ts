@@ -6,7 +6,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Notice, type App, type TFile } from 'obsidian';
 import type { ContextChange, ContextSnapshot } from '../data/project-context-store';
 import { recordContextDraft, exposeContextDraft, forgetContextDraft } from '../data/project-context-drafts';
-import { thoughtLinkAt, thoughtMarkdownExtensions } from '../thoughts/live-markdown';
+import { thoughtMarkdownExtensions } from '../thoughts/live-markdown';
 import { contextBlankHit } from './project-context-blank';
 import { editableBlocks, characterMap, pointRange, type SourceBlock } from './project-context-source';
 
@@ -75,10 +75,6 @@ export function bindContextEditor(o:Options){
     // CM observes the final composition mutation before its state is captured.
     queueMicrotask(()=>leave(s));
   }
-  function openLink(target:string){
-    if(/^https?:\/\//i.test(target))doc.defaultView?.open(target,'_blank','noopener');
-    else if(!/^[a-z][\w+.-]*:/i.test(target))void app.workspace.openLinkText(target,o.path,true);
-  }
   function start(block:SourceBlock,anchor:number,head:number,focus=true){
     if(closed || retiring || (focus && !o.allowed()))return;
     const existing=sessions.get(block);
@@ -114,11 +110,7 @@ export function bindContextEditor(o:Options){
           },
           mousedown:(ev,v)=>{
             const widget=(ev.target as Element).closest<HTMLElement>('.cm-thought-wikilink[data-target]');
-            const pos=v.posAtCoords({x:ev.clientX,y:ev.clientY});
-            if(ev.ctrlKey || ev.metaKey){
-              const target=widget?.dataset.target ?? (pos===null?null:thoughtLinkAt(v.state,pos));
-              if(target){ev.preventDefault();openLink(target);return true;}
-            }else if(widget){
+            if(widget){
               // A replacement widget has two CM boundaries. Recover the character
               // within its displayed alias before revealing the source brackets.
               const point=pointRange(doc,ev.clientX,ev.clientY), at=v.posAtDOM(widget);
@@ -205,10 +197,6 @@ export function bindContextEditor(o:Options){
       blankDown=undefined;return;
     }
     const link=(ev.target as HTMLElement).closest('a');
-    if(link && (ev.ctrlKey||ev.metaKey)){
-      const target=link.getAttribute('data-href')??link.getAttribute('href');
-      if(target){ev.preventDefault();ev.stopPropagation();openLink(target);}return;
-    }
     const pos=coords(b,ev);
     if(pos){ev.preventDefault();ev.stopPropagation();start(b,pos.anchor,pos.head);}
     else if(link){ev.preventDefault();ev.stopPropagation();}

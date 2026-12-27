@@ -393,6 +393,23 @@ export class TodoWorkspacePresenter {
       input: { todoId: this.options.id(), title: title.trim(), scheduledDate: null, projectId: null },
       insertAtFront: true }) as Promise<TodoReceipt>;
   }
+  /** Hand off to the same retained command queue used by quick capture.
+   * A failed write is retried by command ID, never by resubmitting the form. */
+  captureCalendar(title: string, date: string, reminderAt = ''): void {
+    if (this.disposed) throw Error('Task surface is disposed');
+    const save = this.send({ kind: 'create', insertAtFront: true, input: {
+      todoId: this.options.id(), title: title.trim(), scheduledDate: date, projectId: null, reminderAt,
+    } });
+    void save.catch(() => { /* The shared failure panel owns retry and discard. */ });
+  }
+  get savingDatedTask(): { date: string; title: string } | undefined {
+    let latest: { date: string; title: string } | undefined;
+    for (const { state, command: { request } } of this.pending.values()) {
+      if (state === 'pending' && request.kind === 'create' && request.input.scheduledDate)
+        latest = { date: request.input.scheduledDate, title: request.input.title };
+    }
+    return latest;
+  }
   createForDate(title: string, date: string, reminderAt = ''): Promise<TodoReceipt> {
     return this.send({ kind: 'create', input: {
       todoId: this.options.id(), title: title.trim(), scheduledDate: date, projectId: null, reminderAt,

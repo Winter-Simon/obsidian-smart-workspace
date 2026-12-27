@@ -210,6 +210,13 @@
 .sws-p3-product-layout.sws-p3-calendar-mode .sws-r1-today-side.shows-calendar-day { overflow: hidden; }
 
 /* Compact calendar markers consume the saved palette. */
+.sws-calendar-saving-task:empty { display:none; }
+.sws-calendar-saving-task:not(:empty) {
+  position:absolute; z-index:5; inset-inline-start:14px; bottom:12px; max-width:calc(100% - 28px);
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis; pointer-events:none;
+  padding:5px 10px; border:1px solid var(--background-modifier-border); border-radius:8px;
+  color:var(--text-muted); background:var(--background-primary); font-size:var(--font-ui-small);
+}
 .sws-calendar-workspace[data-isolated-todo-calendar] .sws-calendar-virtual-week .sws-calendar-overview-event:is(.is-ordinary,.is-completed) {
   --sws-calendar-event-tone: var(--sws-calendar-color-normal, #718096);
 }
@@ -545,6 +552,12 @@
 .sws-context-markdown .cm-thought-highlight {background:var(--text-highlight-bg);}
 .sws-context-markdown .cm-thought-emphasis {font-style:italic;}
 .sws-context-markdown :is(.cm-thought-wikilink,.cm-thought-link) {color:var(--link-color); cursor:text;}
+.sws-context-markdown .cm-line:not(.sws-context-source-line) :is(.cm-thought-wikilink[data-target],[data-project-link]) {
+  cursor:pointer; text-decoration:var(--link-decoration,underline);
+}
+.sws-context-markdown .cm-line:not(.sws-context-source-line) :is(.cm-thought-wikilink[data-target],[data-project-link]):hover {
+  color:var(--link-color-hover); text-decoration:underline;
+}
 .sws-context-markdown .cm-thought-marker {color:var(--text-muted);}
 .sws-context-markdown [data-sw065=context-empty] {color:var(--text-muted); background:transparent; box-shadow:none; padding:0; white-space:normal; text-align:start;}
 .sws-context-recovery:empty {display:none;}

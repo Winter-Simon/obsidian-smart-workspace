@@ -26,6 +26,7 @@ import { WritingStore, type WritingPort } from '../notes/writing-history';
 import { WritingFile } from '../notes/writing-file';
 import { installWriting } from '../notes/writing-editor';
 import { NoteActions } from '../notes/actions';
+import { revealNoteTask } from '../notes/task-navigation';
 import { refreshReviews, registerReview } from '../notes/review-view';
 import { KeyEventDialog, NoteWarning } from '../notes/dialogs';
 
@@ -80,11 +81,19 @@ class IsolatedTodoView extends ItemView {
   getViewType(): string { return viewType; }
   getDisplayText(): string { return this.host.manifest.name; }
   getIcon(): string { return 'sun'; }
-  async onOpen(): Promise<void> {
+  // A restored background tab can finish revealLeaf before its project data
+  // arrives. Keep the actual mount promise so the first note click can wait.
+  private mounting: Promise<void> | null = null;
+  onOpen(): Promise<void> {
+    this.mounting = this.mountWorkspace();
+    return this.mounting;
+  }
+  private async mountWorkspace(): Promise<void> {
     this.contentEl.empty();
     void this.host.wakeTodoRecurrence();
     try { await this.host.ensureProjectWorkspaceData(); }
     catch (error) { new Notice(`项目元数据暂不可读取：${error instanceof Error ? error.message : String(error)}。项目页将保持安全降级。`); }
+    if (!this.mounting) return; // Closed during the asynchronous metadata read.
     const calendarSettings = () => this.host.workspaceSettings();
     const display = calendarSettings();
     const diaryFile = (date: string) => {
@@ -260,6 +269,26 @@ class IsolatedTodoView extends ItemView {
     else if (level !== 'journey') await this.mounted?.headerHost.setWorkspaceLevel(level);
   }
   openProjectById(projectId: string): void { this.projectSurface?.openProjectById(projectId); }
+  async openNoteTask(id: string): Promise<void> {
+    await this.mounting;
+    const workspace = this.mounted;
+    if (!this.mounting || !workspace) return;
+    await revealNoteTask(this.host.runtime.query.get(id), {
+      project: async (projectId, todoId) => {
+        if (!this.projectChoices.some(project => project.id === projectId)) return false;
+        if (this.activeDestination() !== 'projects') await this.navigate('projects');
+        return this.projectSurface?.openProjectTask(projectId, todoId) ?? false;
+      },
+      calendar: async (date, todoId) => {
+        await workspace.openScheduledDate(date);
+        workspace.revealTodo(todoId);
+      },
+      inbox: todoId => {
+        workspace.openInbox();
+        workspace.revealTodo(todoId);
+      },
+    });
+  }
   openFocusTodoDetail(todoId: string): void { this.mounted?.openTodoDetail(todoId, { outsideToday: true }); }
   updateTypography(appearance: Partial<SmartHomepageSettings>): void {
     this.mounted?.updateTypography(appearance);
@@ -269,9 +298,10 @@ class IsolatedTodoView extends ItemView {
   updateKeyEvents(date: string, titles: string[]): void { this.mounted?.updateKeyEvents(date, titles); }
   async refreshDiarySources(): Promise<void> {
     await this.mounted?.flush();
-    await this.mounted?.refreshDiarySources();
+    this.mounted?.refreshDiarySources();
   }
   async onClose(): Promise<void> {
+    this.mounting = null;
     const mounted = this.mounted; if (!mounted) return;
     try { await mounted.flush(); } catch (error) { new Notice('未存修改仍保留在当前隔离会话；请重开后重试。没有确认保存成功。'); console.error('[Todo isolation] close unconfirmed', error); }
     this.host.drafts = mounted.snapshotDrafts();
@@ -445,10 +475,10 @@ export default class IsolatedTodoPlugin extends Plugin {
     return this.diaryPaths().path(date, path => !!this.app.vault.getAbstractFileByPath(path));
   }
   async openNoteTask(id: string): Promise<void> {
+    const target = this.runtime.query.get(id);
+    if (!target || target.deleted) return;
     const view = await this.open('keep');
-    if (!view || !this.runtime.query.get(id)) return;
-    await view.navigate('dispatch');
-    view.openFocusTodoDetail(id);
+    await view?.openNoteTask(id);
   }
   private openingTaskEvent = false;
   private taskEventDialog?: KeyEventDialog;

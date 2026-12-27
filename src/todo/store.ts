@@ -649,15 +649,25 @@ export class TodoStore {
         ...effect.orders.map(orderScopeId),
         ...effectScopes(effect).filter(scope => scope.startsWith('schedule-day:'))
       ])].sort();
+      // A dated create already names its only order lock. Acquire it before
+      // the admission read, keeping the same lock order as other mutations.
+      // Still verify the actual scopes, guards and receipt under that lock.
+      const datedCreate = draft.kind === 'create' && typeof draft.input.scheduledDate === 'string' &&
+        !draft.input.occurrence && !draft.initialQuantityMetric && !draft.input.projectId
+        ? orderScopeId({ date: draft.input.scheduledDate }) : undefined;
       for (let attempt = 0; attempt < 4; attempt++) {
-        if (!preparedSeries || attempt > 0) await this.refresh();
-        const known = await existingReceipt(); if (known) return known;
-        const initialEffect = buildEffect(this.state, draft, commandVersion);
-        assertNewQuantityTopology(this.state, draft, initialEffect);
-        const scopes = draft.kind === 'reorder' || draft.kind === 'reorder-unscheduled' || draft.kind === 'project-reorder' ? [primaryScope(draft)] : mutationScopes(initialEffect);
+        let initialEffect: TodoEffect | undefined, scopes: string[];
+        if (datedCreate && attempt === 0) scopes = [datedCreate];
+        else {
+          if (!preparedSeries || attempt > 0) await this.refresh();
+          const known = await existingReceipt(); if (known) return known;
+          initialEffect = buildEffect(this.state, draft, commandVersion);
+          assertNewQuantityTopology(this.state, draft, initialEffect);
+          scopes = draft.kind === 'reorder' || draft.kind === 'reorder-unscheduled' || draft.kind === 'project-reorder' ? [primaryScope(draft)] : mutationScopes(initialEffect);
+        }
         const write = async (): Promise<Receipt | null> => {
           let effect = initialEffect;
-          if (scopes.length) {
+          if (!effect || scopes.length) {
             await this.refresh();
             const known = await existingReceipt(); if (known) return known;
             effect = buildEffect(this.state, draft, commandVersion);

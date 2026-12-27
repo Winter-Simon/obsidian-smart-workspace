@@ -595,6 +595,12 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       ui.captureProject(projectScopeId, todoId, title, () => createProject(title, todoId, commandId));
       return;
     }
+    if (calendarMode && scopeDate && !projectScoped) {
+      ui.captureCalendar(title, scopeDate);
+      const pane = main.closest<HTMLElement>('.sws-calendar-inspector-body');
+      if (pane) pane.scrollTop = 0;
+      return;
+    }
     submit(projectScoped
       ? ui.send({ kind: 'create', input: { todoId: newTodoId(win), title, scheduledDate: null, projectId: projectScopeId } })
       : root.dataset.route === 'inbox' && !calendarMode
@@ -1481,7 +1487,16 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const body = element('div', inspector, 'sws-p3-task-details');
     bindTaskMenu(body, todo.todoId);
     const navigation = element('div', body, 'sws-p3-calendar-task-navigation');
-    const back = button(navigation, t('tasks.backToDate'), () => { ui.select(null); calendarSidebar.querySelector<HTMLElement>('button')?.focus(); }, 'arrow-left');
+    const back = button(navigation, t('tasks.backToDate'), () => {
+      ui.select(null);
+      const card = cards.get(todo.todoId)?.host;
+      if (card && calendarSidebar.contains(card)) {
+        if (completeList.contains(card)) complete.open = true;
+        const focus = card.querySelector<HTMLElement>('.sws-r1-card-body');
+        focus?.focus({ preventScroll: true });
+        card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else calendarSidebar.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    }, 'arrow-left');
     back.classList.add('sws-p3-calendar-task-back');
     const titleSummary = element('span', navigation, 'sws-p3-calendar-task-name');
     const titleRow = element('div', body, 'sws-p3-inspector-title-row');
@@ -1783,7 +1798,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     if (failureGroup.parentElement !== errors) errors.replaceChildren(failureGroup);
     if (failureCount === 0 || failureCount === 1 && failures.length > 1) failureGroup.open = failures.length === 1;
     failureCount = failures.length;
-    failureSummary.textContent = `有 ${failureCount} 项操作未保存`;
+    failureSummary.textContent = t('tasks.unsavedChanges', { count: failureCount });
     failureList.replaceChildren();
     for (const failure of failures) {
       const request = failure.command.request;
@@ -1803,7 +1818,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       const ordering = request.kind === 'reorder' || request.kind === 'reorder-unscheduled' || request.kind === 'reorder-children';
       const draftEdit = request.kind === 'edit-child' || request.kind === 'patch' && ('title' in request.patch || 'description' in request.patch);
       const label = request.kind === 'reorder' ? `${request.date} 待办排序` : request.kind === 'reorder-children' ? t('tasks.childOrder')
-        : ordering ? t('tasks.unscheduledOrder') : request.kind === 'create' ? `新建任务「${request.input.title}」`
+        : ordering ? t('tasks.unscheduledOrder') : request.kind === 'create' ? t('tasks.unsavedCreate', { title: request.input.title, date: request.input.scheduledDate ?? '' })
         : request.kind === 'add-child' ? `新建子任务「${request.child.title}」` : draftEdit ? t('tasks.editDraft') : t('tasks.update');
       const warning = element('li', failureList);
       element('strong', warning, '', label);
@@ -2141,6 +2156,22 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   return { presenter: ui, root, layout, calendarSidebar, taskListSurface: main,
     toggleTodo,
     openTodoDetail,
+    // A note link must land on a real row. In particular, a project may
+    // show only one occurrence of a repeating task, not the linked occurrence.
+    revealTodo(id: string): boolean {
+      const card = cards.get(id);
+      if (disposed || closing || !card?.host.isConnected || !renderedTasks.some(todo => todo.todoId === id)) return false;
+      if (completeList.contains(card.host)) complete.open = true;
+      collapsed = false;
+      outsideTodayDetail = null;
+      options.noteActions?.rememberTask(id);
+      ui.select(id, null, 'card-selection');
+      if (!calendarMode) win.requestAnimationFrame(() => {
+        if (!disposed && ui.selectedId === id && card.host.isConnected)
+          card.host.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+      return true;
+    },
     restoreInspectorHistoryFromCurrentState,
     hasInspectorHistoryMarkerForCurrentInstance() {
       return readInspectorHistoryMarker(win.history.state) !== null;

@@ -269,9 +269,9 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
     parent.querySelector('[data-sws-header-action=habits]')?.setAttribute('aria-current', 'page');
     context();
   };
-  const openCalendarDate = async (date: string) => {
+  const openCalendarDate = async (date: string, schedule = false) => {
     await host.setWorkspaceLevel('calendar');
-    calendar?.openDate(date);
+    calendar?.openDate(date, schedule);
   };
   const openCanonicalTodoDetail = async (id: string) => {
     const todo = runtime.query.get(id);
@@ -503,17 +503,15 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   context();
   const current = mounted;
   return { ...current, headerHost: host, openInbox, openHabits() { if (!habitPage) toggleHabitPage(); },
+    openScheduledDate: (date: string) => openCalendarDate(date, true),
     activeDestination() { return habitPage ? 'habits' as const : isInbox() ? 'inbox' as const : host.workspaceLevel; },
     applyCalendarDisplay(patch: CalendarDisplayPatch) {
       Object.assign(settings, patch);
       calendar?.applyDisplay(patch);
     },
     updateKeyEvents(date: string, titles: string[]) { calendar?.updateKeyEvents(date, titles); },
-    async refreshDiarySources() {
-    calendar?.dispose();
-    calendar = undefined;
-    if (host.workspaceLevel === 'calendar' && !habitPage) await host.setWorkspaceLevel('calendar');
-  }, updateTypography(appearance: Partial<SmartHomepageSettings>) {
+    refreshDiarySources() { calendar?.refreshDiarySources(normalizeCalendarColors(settings.calendarColors), settings); },
+    updateTypography(appearance: Partial<SmartHomepageSettings>) {
     const previousBackfill = settings.habitAllowBackfill;
     Object.assign(settings, appearance);
     current.refreshStatisticsAppearance();

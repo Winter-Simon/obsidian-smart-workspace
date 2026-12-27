@@ -62,6 +62,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   root.dataset.isolatedTodoCalendar = 'true'; root.hidden = true;
   const deadlineStatus = content.createDiv('sws-calendar-deadline-status'); deadlineStatus.hidden = true;
   deadlineStatus.setAttribute('role', 'status'); deadlineStatus.setAttribute('aria-live', 'polite');
+  const saving = content.createDiv({ cls: 'sws-calendar-saving-task', attr: { role: 'status' } });
   const stage = createCalendarStage(content); stage.dataset.calendarView = 'month';
   const surface = createCalendarMonthSurface(stage), overview = createCalendarOverviewElements(surface);
   let anchor = options.today(), selectedDate = anchor, perspective: CalendarPerspective = 'schedule';
@@ -72,6 +73,9 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
    * the whole canonical list. */
   let tasksByDate = calendarTaskIndex(latest, perspective);
   function reindexTasks(): void {
+    const pending = ui.savingDatedTask;
+    const status = pending ? t('calendar.savingTodo', pending) : '';
+    if (saving.textContent !== status) saving.textContent = status;
     tasksByDate = calendarTaskIndex(latest, perspective);
   }
   /** Width is measured once per projection batch; measuring it per cell would
@@ -723,7 +727,11 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
         createDialog?.close();
         createDialog = openTodoCreateDialog({
           date, now: options.now, anchor: head, sharedReminderEditor: true,
-          onSubmit: value => ui.createForDate(value.title, date, value.reminderAt).then(() => { createDialog = null; }),
+          onSubmit: value => {
+            ui.captureCalendar(value.title, date, value.reminderAt);
+            createDialog = null;
+            if (paneBody && activeSection === 'items' && date === selectedDate) paneBody.scrollTop = 0;
+          },
         });
       };
       day.addEventListener('contextmenu', event => {
@@ -1073,6 +1081,26 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   }
   return {
     root, patchHeader, applyDisplay, openCurrentDay: () => openDay(selectedDate, 'items'), closeCurrentDay: closeDay,
+    refreshDiarySources(colors: Record<string, string>, display: CalendarDisplayPatch) {
+      // Calendar preferences and diary locations share the settings refresh.
+      for (const [key, color] of Object.entries(colors)) {
+        root.style.setProperty('--sws-calendar-color-' + key, color);
+        options.sidebar.style.setProperty('--sws-calendar-color-' + key, color);
+      }
+      applyDisplay(display);
+      // Source changes invalidate diary reads, not the live task list, its
+      // draft, the selected day, or the calendar's scroll position.
+      for (const row of dayRows.values()) {
+        row.readVersion++;
+        row.keyEvents = [];
+        row.keyEventsLoaded = row.keyEventsLoading = false;
+      }
+      if (!root.hidden) {
+        closeAllRowHover();
+        patchRows();
+        if (pane && activeSection === 'diary') showSection('diary');
+      }
+    },
     updateKeyEvents(date: string, titles: string[]) {
       if (disposed) return;
       const row = dayRows.get(date);
@@ -1084,7 +1112,9 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       }
       refreshEvents?.(date, titles);
     },
-    openDate(date: string) {
+    openDate(date: string, schedule = false) {
+      // Review uses completion dates and can filter out unfinished tasks.
+      if (schedule) setPerspective('schedule');
       controller.scrollToDate(calendarRevealWeek(date, Number(overview.viewport.dataset.visibleWeeks) || 3));
       openDay(date, 'items');
     },
@@ -1103,7 +1133,12 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       disposed = true; deadlineReadGeneration++; historyGeneration++;
       releaseDiaryRender(); controller.disconnect();
       if (cleanupFrame) ownerWindow.cancelAnimationFrame(cleanupFrame);
-      dayRows.clear(); parkSurface(); root.remove();
+      dayRows.clear();
+      // An inactive calendar no longer owns the list. A diary settings refresh
+      // must not take it back from Today or Inbox and hide all their rows.
+      if (pane?.inspector.contains(options.taskSurface)) parkSurface();
+      pane?.inspector.remove();
+      root.remove();
     },
   };
 }
