@@ -9,7 +9,8 @@
   --sws-pref-line:color-mix(in srgb,var(--text-normal) 9%,var(--sws-pref-paper));
   --sws-pref-fill:color-mix(in srgb,var(--text-normal) 3.8%,var(--sws-pref-paper));
   --sws-pref-hover:color-mix(in srgb,var(--text-normal) 5.5%,var(--sws-pref-paper));
-  --sws-pref-accent:color-mix(in srgb,var(--sws-settings-accent) 88%,var(--text-normal));
+  --sws-pref-tint:color-mix(in srgb,var(--sws-settings-accent) 88%,var(--text-normal));
+  --sws-pref-accent:var(--sws-pref-tint);
   --sws-pref-soft:color-mix(in srgb,var(--sws-pref-accent) 8%,var(--sws-pref-paper));
   --sws-pref-track:#c8cbd2;
   --sws-pref-gap:19px;
@@ -19,6 +20,7 @@
   --checkbox-color:var(--sws-pref-accent);
   --checkbox-color-hover:var(--sws-pref-accent);
   --slider-track-background:var(--sws-pref-line);
+  --slider-fill-background:var(--sws-pref-accent);
   --slider-thumb-background:var(--sws-pref-accent);
   --background-modifier-border-focus:var(--sws-pref-accent);
   --input-shadow:none;
@@ -30,9 +32,14 @@
   font-variant-numeric:tabular-nums;
 }
 .theme-dark .sws-active-settings {
-  --sws-pref-accent:color-mix(in srgb,var(--sws-settings-accent) 48%,#fafaff);
+  --sws-pref-tint:color-mix(in srgb,var(--sws-settings-accent) 48%,#fafaff);
   --sws-pref-track:#575a64; --sws-pref-thumb:#202126;
   --sws-pref-fill:color-mix(in srgb,var(--text-normal) 6%,var(--sws-pref-paper));
+}
+/* Keep custom colors readable on accent-tinted controls, including very light or dark picks. */
+@supports (color:oklch(from red l c h)) {
+  .sws-active-settings { --sws-pref-accent:oklch(from var(--sws-pref-tint) min(l,.47) c h); }
+  .theme-dark .sws-active-settings { --sws-pref-accent:oklch(from var(--sws-pref-tint) max(l,.72) c h); }
 }
 .sws-active-settings * { box-sizing:border-box; }
 .sws-pref-surface { position:relative; padding:8px clamp(8px,1.4cqw,14px) 18px; min-width:0; }
