@@ -6,6 +6,7 @@ import { isBrandingImagePath } from '../data/branding';
 export class VaultImagePicker extends SuggestModal<TFile> {
   constructor(app: App, private readonly choose: (file: TFile) => void, private readonly accept: (file: TFile) => boolean = () => true) {
     super(app); this.setPlaceholder(t('settings.searchVaultImages'));
+    this.modalEl.addClass('sws-note-dialog');
   }
   getSuggestions(query: string): TFile[] {
     const text = query.trim().toLocaleLowerCase();

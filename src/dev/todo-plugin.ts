@@ -39,7 +39,7 @@ import { DEFAULT_SETTINGS } from '../settings/model';
 import { ActiveWorkspaceSettingsTab, mergeActiveWorkspaceSettings, normalizeActiveWorkspaceSettings, type ActiveWorkspaceSettingsPatch } from '../settings/active-workspace-tab';
 import { readObsidianDiaryConfig } from '../settings/obsidian-diary-folder';
 import { cleanWorkspaceCalendarSettings, readFocusSettingsFallback } from '../settings/focus-settings-fallback';
-import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS } from '../settings/workspace-typography';
+import { applyWorkspaceTypography, syncDialogFonts, WORKSPACE_FONT_DEFAULTS, WORKSPACE_FONT_FIELDS } from '../settings/workspace-typography';
 import { isBrandingImagePath } from '../data/branding';
 import { createTodoWorkspaceFocusBindings, resolveFocusWorkspacePortFromOwner, resolveLegacyFocusPlugin, type TodoWorkspaceFocusBindings } from '../focus/todo-workspace-adapter';
 import type { FocusWorkspacePort } from '../focus/workspace-bridge';
@@ -368,7 +368,8 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.reminderPluginData = next;
       this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance, ...appearance, diaryConfirmation: appearance.diaryConfirmation } };
       Object.assign(this.projectSettings, appearance, { projectFolder: this.projectSettings.projectFolder });
-      if (patch.accentColor !== undefined) this.syncModalAccent();
+      if ('accentColor' in patch || 'homepageFontFamily' in patch || WORKSPACE_FONT_FIELDS.some(([key]) => key in patch))
+        this.syncModalAppearance();
       if (patch.noteIncludePaste !== undefined) this.writingStore?.notify();
       if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
       if (!refresh) return;
@@ -402,14 +403,20 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
   visualProfile = { appearance: {} as Partial<SmartHomepageSettings>, hasBranding: false, referenceShellOnly: false };
   // Obsidian mounts dialogs beside the workspace, outside its theme scope.
-  // Only SW controls consume this variable. Leave the host's accent untouched.
   private readonly modalDocuments = new Set<Document>();
-  private syncModalAccent(): void {
-    const accent = this.workspaceSettings().accentColor;
+  private syncModalAppearance(): void {
+    const settings = this.workspaceSettings();
+    const accent = settings.accentColor;
     for (const doc of this.modalDocuments) {
+      if (!doc.body) continue;
+      syncDialogFonts(doc, settings);
       if (accent === DEFAULT_SETTINGS.accentColor) doc.body.style.removeProperty('--sws-modal-accent');
       else doc.body.style.setProperty('--sws-modal-accent', accent || 'var(--interactive-accent)');
     }
+  }
+  private clearModalAppearance(doc: Document): void {
+    syncDialogFonts(doc);
+    doc.body?.style.removeProperty('--sws-modal-accent');
   }
   private obsidianDiaryFolder: string | undefined;
   private diaryFormat?: string;
@@ -843,17 +850,17 @@ export default class IsolatedTodoPlugin extends Plugin {
     registerNativeTooltipGuards(this);
     this.modalDocuments.add(workspace.containerEl.ownerDocument);
     workspace.iterateAllLeaves(leaf => { this.modalDocuments.add(leaf.view.containerEl.ownerDocument); });
-    this.syncModalAccent();
+    this.syncModalAppearance();
     this.registerEvent(workspace.on('window-open', (_owner, win) => {
       this.modalDocuments.add(win.document);
-      this.syncModalAccent();
+      this.syncModalAppearance();
     }));
     this.registerEvent(workspace.on('window-close', (_owner, win) => {
-      win.document.body?.style.removeProperty('--sws-modal-accent');
+      this.clearModalAppearance(win.document);
       this.modalDocuments.delete(win.document);
     }));
     this.register(() => {
-      for (const doc of this.modalDocuments) doc.body?.style.removeProperty('--sws-modal-accent');
+      for (const doc of this.modalDocuments) this.clearModalAppearance(doc);
       this.modalDocuments.clear();
     });
     workspace.onLayoutReady(() => {

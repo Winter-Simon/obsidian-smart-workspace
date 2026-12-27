@@ -32,19 +32,27 @@ test('Completed todo identity and local completion date are shared with review, 
     task('c','2027-01-01T11:10:00',{deleted:true}),task('d','invalid')],yearEnd);
   const metric=lib.taskSeries(index);
   assert.deepEqual(metric.summary(yearEnd),{days:3,total:2,average:2/3});
+  assert.equal(metric.dailyPeak(yearEnd),2);
+  assert.equal(metric.dailyPeak(period('2027-01-02','2027-01-02')),0);
   assert.equal(metric.valueAt('2026-12-31'),0);
 });
 test('Writing totals deduplicate paths while the average sums daily distinct notes, including covered empty days',()=>{
   const doc=(path,days)=>({path,removed:false,days});
-  const index=lib.indexWriting({from:'2026-12-31',files:[
+  const history={from:'2026-12-31',files:[
     doc('one.md',{'2026-12-31':[4,7],'2027-01-02':[3,0]}),
-    doc('two.md',{'2026-12-31':[6,0]})]},false);
+    doc('two.md',{'2026-12-31':[6,0]})]};
+  const index=lib.indexWriting(history,false);
   const books=lib.writingSeries(index,true);
   assert.deepEqual(books.summary(yearEnd),{days:3,total:2,average:1});
   assert.deepEqual(books.summary(period('2026-11-30','2027-01-02')),books.summary(yearEnd));
   assert.deepEqual(books.summary(period('2026-11-01','2026-11-30')),{days:0,total:null,average:null});
   assert.equal(books.valueAt('2026-12-30'),null);
   assert.equal(books.valueAt('2027-01-01'),0);
+  assert.equal(books.dailyPeak(yearEnd),2);
+  assert.equal(books.dailyPeak(period('2026-12-01','2026-12-30')),null);
+  assert.equal(books.dailyPeak(period('2027-01-01','2027-01-01')),0);
+  assert.equal(lib.writingSeries(index,false).dailyPeak(period('2026-01-01','2027-01-31')),10);
+  assert.equal(lib.writingSeries(lib.indexWriting(history,true),false).dailyPeak(yearEnd),17);
   assert.deepEqual(lib.writingSeries(index,false).summary(yearEnd),{days:3,total:13,average:13/3});
 });
 test('Daily, weekly and calendar month bins use the same previous-period offsets, including partial bins',()=>{
@@ -75,6 +83,18 @@ test('Effective focus uses confirmed sessions only and splits at local midnight'
   assert.equal(metric.valueAt('2026-12-31'),40);
   assert.equal(metric.valueAt('2027-01-01'),80);
   assert.deepEqual(metric.summary(yearEnd),{days:3,total:120,average:40});
+  assert.equal(metric.dailyPeak(yearEnd),80);
+});
+
+test('Daily high is independent of month averaging and counts each note only once per day',()=>{
+  const files=['A','B','C'].map((path,i)=>({path:path+'.md',removed:false,days:{
+    [i===2?'2027-01-02':'2027-01-01']:[i+1,0],
+  }}));
+  const notes=lib.writingSeries(lib.indexWriting({from:'2027-01-01',files},false),true);
+  const range=period('2026-12-31','2027-12-31');
+  assert.equal(notes.summary(range).total,3);
+  assert.equal(lib.statisticsTrendBins(notes,range,360,false).bins[1].value,3/31);
+  assert.equal(notes.dailyPeak(range),2);
 });
 
 test('Sparse averages remain distinguishable from observed zero and from missing coverage',async()=>{
@@ -84,8 +104,13 @@ test('Sparse averages remain distinguishable from observed zero and from missing
   assert.equal(amountText('documents',1/30),'0.03 篇');
   assert.equal(amountText('characters',1/5),'0.2 字');
   assert.equal(amountText('focus',0.1),'<1 秒');
+  assert.equal(amountText('focus',3661,true),'01:01:01');
+  assert.equal(amountText('focus',3600,true),'1 小时');
+  assert.equal(amountText('focus',1381,true),'23 分 1 秒');
   assert.notEqual(amountText('tasks',null),amountText('tasks',0));
   setUiLanguage('en');
+  assert.equal(amountText('characters',1234567,true),'1,234,567');
+  assert.equal(amountText('characters',1234567),'1,234,567 characters');
   assert.equal(amountText('documents',1),'1 note');
   assert.equal(amountText('tasks',1),'1 item');
   assert.equal(amountText('characters',1),'1 character');

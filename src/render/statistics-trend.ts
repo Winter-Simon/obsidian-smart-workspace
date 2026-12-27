@@ -24,26 +24,56 @@ function chartScale(values: number[], focus: boolean, aggregate: boolean) {
   };
 }
 
-function drawLine(svg: SVGElement, points: { x: number; y: number | null }[], comparison: boolean) {
-  // Limit tangents at turning points. Untracked intervals are gaps, never zeros.
-  const slope = (a: number, b: number, c: number) => Math.sign(c-b) !== Math.sign(b-a) ? 0 :
-    Math.sign(c-b) * Math.min(Math.abs(c-b), Math.abs(b-a), Math.abs(c-a) / 2);
-  let line = '';
+type Sample = { x: number; y: number | null };
+let gradientSequence = 0;
+
+// Bins are equally spaced. The harmonic mean flattens at extrema and
+// bounds each handle to the interval even next to an isolated spike.
+function slope(a: number, b: number, c: number) {
+  const left = b - a, right = c - b;
+  return left * right <= 0 ? 0 : 2 * left * right / (left + right);
+}
+
+export function trendPaths(points: Sample[], base: number) {
+  let line = '', area = '', segment = '', start = 0;
+  const ends: { x: number; y: number; isolated: boolean }[] = [];
   for (const [i, point] of points.entries()) {
     const { x,y } = point;
     if (y === null) continue;
     const prev = points[i-1], next = points[i+1];
-    if (prev?.y == null) line += 'M' + x + ',' + y;
-    else {
-      const t = .24, dx = (x - prev.x) * t;
+    if (prev?.y == null) {
+      start = x;
+      segment = 'M' + x + ',' + y;
+    } else {
+      const t = .39, dx = (x - prev.x) * t;
       const a = prev.y + t * slope(points[i-2]?.y ?? prev.y, prev.y, y);
       const b = y - t * slope(prev.y, y, next?.y ?? y);
-      line += 'C' + (prev.x + dx) + ',' + a + ' ' + (x - dx) + ',' + b + ' ' + x + ',' + y;
+      segment += 'C' + (prev.x + dx) + ',' + a + ' ' + (x - dx) + ',' + b + ' ' + x + ',' + y;
     }
-    if (next?.y == null && (!comparison || prev?.y == null))
-      svg.createSvg('circle', { cls: comparison ? 'sws-sr-prior-dot' : 'sws-sr-dot', attr: { cx: x, cy: y, r: 3.4 } });
+    if (next?.y == null) {
+      line += segment;
+      if (prev?.y != null) area += segment + 'L' + x + ',' + base + 'H' + start + 'Z';
+      ends.push({ x, y, isolated: prev?.y == null });
+    }
   }
-  if (line) svg.createSvg('path', { cls: comparison ? 'sws-sr-prior' : 'sws-sr-line', attr: comparison ? { d: line } : { d: line, pathLength: 1 } });
+  return { line, area, ends };
+}
+
+function drawLine(svg: SVGElement, points: Sample[], base: number, comparison: boolean) {
+  const { line, area, ends } = trendPaths(points, base);
+  if (!line) return;
+  if (!comparison && area) {
+    const id = 'sws-sr-fill-' + ++gradientSequence;
+    const gradient = svg.createSvg('defs').createSvg('linearGradient', { attr: { id, x1:0, x2:0, y1:0, y2:1 } });
+    gradient.createSvg('stop', { attr: { offset:0, 'stop-color':'var(--sr-tone)', 'stop-opacity':.10 } });
+    gradient.createSvg('stop', { attr: { offset:1, 'stop-color':'var(--sr-tone)', 'stop-opacity':.012 } });
+    svg.createSvg('path', { cls:'sws-sr-area', attr:{ d:area, fill:'url(#' + id + ')' } });
+  }
+  svg.createSvg('path', { cls: comparison ? 'sws-sr-prior' : 'sws-sr-line', attr: comparison ? { d: line } : { d: line, pathLength: 1 } });
+  for (const { x, y, isolated } of ends) {
+    if (!comparison || isolated)
+      svg.createSvg('circle', { cls: comparison ? 'sws-sr-prior-dot' : 'sws-sr-dot', attr: { cx:x, cy:y, r:comparison ? 3 : 3.8 } });
+  }
 }
 
 export function trendPlot(host: HTMLElement, actions: Gestures) {
@@ -166,8 +196,8 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
       }
       points.push(point);
     }
-    if (!useBars) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.value === null ? null : y(b.value) })), false);
-    if (compare) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.prior === null ? null : y(b.prior) })), true);
+    if (!useBars) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.value === null ? null : y(b.value) })), base, false);
+    if (compare) drawLine(svg, bins.map((b,i) => ({ x:x(i), y:b.prior === null ? null : y(b.prior) })), base, true);
     gesture.set(points, focus >= 0 ? focus : points.length - 1);
     drawn = { data, range, today, options, height: h };
     if (focus >= 0) points[Math.min(focus, points.length-1)]?.node.focus({preventScroll:true});

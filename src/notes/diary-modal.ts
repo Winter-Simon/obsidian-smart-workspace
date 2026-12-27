@@ -15,6 +15,7 @@ class DiaryModal extends Modal {
   constructor(app: App, private prompt: DiaryPrompt, private offer: DiaryOffer,
     private finish: (request?: DiaryWriteRequest) => void) { super(app); }
   onOpen(): void {
+    this.modalEl.addClass('sws-note-dialog');
     this.setTitle(t('diary.preview'));
     const root = this.contentEl.createDiv();
     const problem = this.contentEl.createDiv({ cls: 'sws-diary-error', attr: { role: 'alert' } });

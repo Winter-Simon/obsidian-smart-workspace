@@ -38,9 +38,25 @@ function mount(panel: HTMLElement, ports: Ports) {
   const unit = statButton(metric, 'sws-sr-unit', t('stats.review.selectUnit'), 'chevron-down');
   const figures = summary.createDiv('sws-sr-figures');
   const total = figures.createDiv('sws-sr-value');
-  const avg = figures.createDiv('sws-sr-average');
+  const breakdown = figures.createDiv('sws-sr-breakdown');
+  const avg = breakdown.createDiv('sws-sr-average');
   avg.createSpan({text:t('stats.review.avg')});
   const average = avg.createSpan();
+  const peak = breakdown.createDiv('sws-sr-peak');
+  peak.createSpan({text:t('stats.review.peak')});
+  const peakValue = peak.createSpan();
+  function setReading(node: HTMLElement, metric: ReviewSeries['metric'], value: number | null) {
+    const full = amountText(metric, value);
+    const short = amountText(metric, value, true);
+    node.setText(short);
+    if (full !== short) {
+      node.setAttribute('aria-label', full);
+      node.title = full;
+    } else {
+      node.removeAttribute('aria-label');
+      node.removeAttribute('title');
+    }
+  }
   const coverage = summary.createDiv('sws-sr-coverage');
   const calendar = top.createEl('section',{ cls:'sws-sr-calendar' });
   const chart = content.createDiv('sws-sr-chart');
@@ -254,7 +270,8 @@ function mount(panel: HTMLElement, ports: Ports) {
     unit.hidden = !note;
     if (note) unit.setAttribute('aria-label', name + ' · ' + t('stats.review.selectUnit'));
     totalText(total,data.metric,result.total);
-    average.setText(amountText(data.metric,result.average));
+    setReading(average,data.metric,result.average);
+    setReading(peakValue,data.metric,data.dailyPeak(range));
     avg.title = t('stats.review.avgHint',{count:result.days}) + (note && books ? ' · ' + t('stats.review.filesHint') : '');
     coverage.hidden = !data.from || data.from < range.start;
     if (data.from) coverage.setText(t('stats.review.start',{date:data.from}));

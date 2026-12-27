@@ -60,7 +60,17 @@ function series(metric: Metric, dates: Iterable<string>, valueAt: (date: string)
     const result = measure(period);
     return distinct && result.days ? { ...result, total: distinct(period) } : result;
   };
-  return { metric, from, valueAt, measure, summary, ordered };
+  // Daily values stay independent of screen width, binning and period-wide file deduplication.
+  function dailyPeak({ start, end }: Period) {
+    if (from && from > start) start = from;
+    if (start > end) return null;
+    let peak = 0;
+    const limit = lowerBound(end, true);
+    for (let i = lowerBound(start, false); i < limit; i++)
+      peak = Math.max(peak, cumulative[i + 1] - cumulative[i]);
+    return peak;
+  }
+  return { metric, from, valueAt, measure, summary, dailyPeak, ordered };
 }
 
 export function taskSeries(index: ReturnType<typeof indexStatisticsTasks>) {
@@ -75,6 +85,7 @@ export function writingSeries(index: ReturnType<typeof indexWriting>, books: boo
     documents: (range: Period) => index.documents(range) };
 }
 export type ReviewSeries = ReturnType<typeof taskSeries | typeof focusSeries | typeof writingSeries>;
+
 export type TrendBin = Period & { value: number | null; prior: number | null; covered: number };
 export type Trend = ReturnType<typeof statisticsTrendBins>;
 

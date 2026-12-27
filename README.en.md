@@ -23,6 +23,8 @@ Press `/` inside the settings page to search in English or Chinese. Press Enter 
 - **Habits** controls backfilling. **Pomodoro** covers journal entries, shortcuts and timer appearance. Enable Smart Focus for app and website rules and **Browser connection**.
 - **Quick Capture** has its own shortcut, heading and time style. Use **Data & backups** for the shared daily note location, templates and note statistics. Changing the folder requires confirmation before writing and leaves existing notes in place.
 
+In **Appearance and layout**, choose fonts for the workspace, titles, wordmark and numbers. Leave the workspace font blank to follow the Obsidian interface. A custom font also applies to tooltips and dialogs, with system fonts filling in missing characters. Blank title, wordmark and number fields use the workspace font.
+
 ## Calendar and habits
 
 **Schedule** keeps tasks on their planned dates. The month covering the most visible space determines the heading and date colors. **Review** shows completed tasks on their actual local completion dates, including tasks with no scheduled date. Check the selected categories to see which tasks are included. The optional unfinished layer uses planned dates. Double-click a task title or an unused area on the card to rename it. Enter saves and Esc cancels.
@@ -33,7 +35,7 @@ In **Habits**, the header counts today's completed and scheduled habits even whi
 
 Choose **Tasks**, **Focus** or **Notes** without losing your date range. Drag to select a range. The arrow beside the dates in the header restores the previous multi-day range. **View details** opens the full list below the trend. Select a day to see its total and records. Select the date range on the left of the details header to return to your place in the list. **Hide details** on the right closes the list.
 
-The menu controls chart type, previous-period comparison, average line and year heatmap. Averages include covered days with no activity. Longer periods show daily averages at the indicated interval.
+The menu controls chart type, previous-period comparison, average line and year heatmap. Averages include covered days with no activity. **Daily high** shows the largest value on any one day in the selected period, even when the chart groups daily averages by week, month or year.
 
 **Notes** counts confirmed input in the vault's Markdown editor from the first day tracking starts. Earlier days are marked as untracked. Composing text counts once on commit. Replacements count new input. Deleting text does not reduce the count. Whitespace, undo, redo and unverified or external edits are excluded. Editors or input methods that omit input signals can undercount. **Notes edited** counts unique files across the range and averages daily unique files.
 

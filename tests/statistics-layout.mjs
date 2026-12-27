@@ -2,7 +2,39 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime } from './support/runtime.mjs';
 
-const { createStatisticsReview } = await runtime(['render/statistics-review'], { setIcon() {} });
+const { createStatisticsReview, trendPaths } = await runtime(['render/statistics-review','render/statistics-trend'], { setIcon() {} });
+
+test('Trend stroke and tinted area stop at missing observations and keep isolated points', () => {
+  const data = [null, 8, 4, null, 6, null, 10, 10, null].map((y,x)=>({x,y}));
+  const {line, area, ends} = trendPaths(data, 10);
+  assert.equal(line.match(/M/g).length, 3);
+  assert.equal(area.match(/Z/g).length, 2);
+  assert.match(area, /L2,10H1ZM6,10/);
+  assert.match(area, /L7,10H6Z$/);
+  assert.deepEqual(ends.map(p=>[p.x,p.isolated]), [[2,false],[4,true],[7,false]]);
+  assert.deepEqual(trendPaths([{x:0,y:null}], 10), {line:'',area:'',ends:[]});
+});
+
+test('Curve follows all observations, including flat zeros, without overshooting uneven peaks', () => {
+  const values = [0,0,1,38,1,0,0,6,5,4,3,2,0,23,0,0];
+  const {line} = trendPaths(values.map((y,x)=>({x,y})), 40);
+  const segments = line.split('C').slice(1);
+  assert.equal(segments.length,values.length-1);
+  for (const [i,segment] of segments.entries()) {
+    const [x1,y1,x2,y2,x,y] = segment.split(/[, ]/).map(Number);
+    assert.deepEqual([x,y],[i+1,values[i+1]]);
+    assert.ok(i<x1 && x1<x2 && x2<x);
+    const a=values[i], direction=Math.sign(y-a);
+    let last=a;
+    for(let n=1;n<=100;n++) {
+      const t=n/100,s=1-t;
+      const v=s**3*a+3*s*s*t*y1+3*s*t*t*y2+t**3*y;
+      assert.ok(v>=Math.min(a,y)-1e-8 && v<=Math.max(a,y)+1e-8);
+      assert.ok((v-last)*direction>=-1e-8);
+      last=v;
+    }
+  }
+});
 
 // Habit and project views hide the shared task host. Statistics can be
 // reattached before that host is measurable, even at desktop widths.
@@ -26,7 +58,7 @@ function fixture() {
       createDiv: element, createSpan: element,
       createEl: (_, opts) => element(opts), createSvg: (_, opts) => element(opts),
       replaceChildren(child) { child.parentElement = this; },
-      setText() {}, setAttribute() {}, setCssProps(props) { Object.assign(this.style, props); }, empty() {}, appendText() {},
+      setText() {}, setAttribute() {}, removeAttribute() {}, setCssProps(props) { Object.assign(this.style, props); }, empty() {}, appendText() {},
       matches: () => false, addEventListener() {}, removeEventListener() {},
     };
     if (cls === 'sws-sr-tab') tabs.push(node);

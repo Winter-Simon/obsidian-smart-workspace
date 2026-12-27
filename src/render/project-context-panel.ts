@@ -14,6 +14,7 @@ class NotePicker extends SuggestModal<TFile> {
   private candidates:TFile[];
   constructor(app:App,project:TFile,private choose:(file:TFile)=>void) {
     super(app);
+    this.modalEl.addClass('sws-note-dialog');
     this.setPlaceholder(t('projectNotes.picker'));
     this.candidates=app.vault.getMarkdownFiles().filter(f=>{
       const fm=app.metadataCache.getFileCache(f)?.frontmatter;

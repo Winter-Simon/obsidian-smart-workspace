@@ -1186,6 +1186,33 @@
   --sws-action-accent: var(--sws-modal-accent, var(--sws-default-blue, #140bc0));
 }
 
+/* Native modals and popovers can live beside the workspace in any window. */
+:is(.smart-workspace-modal, .sws-modal-surface, .sws-task-picker, .sws-note-modal, .sws-note-picker,
+    .sws-note-dialog, .sws-focus-source-popover, .sws-p3-planner-drag-ghost, .sws-statistics-tooltip,
+    dialog.sws-v1-create-dialog, dialog.sws-p3-reminder-dialog, dialog.sws-actual-time-dialog, dialog.sws-today-delete-dialog) {
+  --sws-font-body: var(--sws-modal-font-body, var(--font-interface, system-ui));
+  --sws-font-display: var(--sws-modal-font-title, var(--sws-font-body));
+  --sws-font-numeric: var(--sws-modal-font-numeric, var(--sws-font-body));
+  --sws-v1-ui-font: var(--sws-font-body);
+  --font-family-strong: var(--sws-font-body);
+  font-family: var(--sws-font-body);
+}
+:is(.smart-workspace-modal, .sws-modal-surface, .sws-task-picker, .sws-note-modal, .sws-note-picker,
+    .sws-note-dialog, .sws-focus-source-popover, dialog.sws-v1-create-dialog, dialog.sws-p3-reminder-dialog,
+    dialog.sws-actual-time-dialog, dialog.sws-today-delete-dialog) :is(input, textarea, button, select) {
+  font-family: var(--sws-font-body);
+}
+:is(.smart-workspace-modal, .sws-modal-surface, .sws-task-picker, .sws-note-modal, .sws-note-dialog,
+    dialog.sws-v1-create-dialog, dialog.sws-actual-time-dialog, dialog.sws-today-delete-dialog) :is(h2, h3, .modal-title) {
+  font-family: var(--sws-font-display);
+  --font-family-strong: var(--sws-font-display);
+}
+
+/* Some themes assign a separate font to strong even inside plugin content. */
+:is(.smart-homepage-root, .sws-active-settings, .sws-project-v1-surface) {
+  --font-family-strong: var(--sws-font-body);
+}
+
 :is(.sws-project-create-modal, .sws-project-edit-modal, .sws-project-cover-editor-modal) {
   --interactive-accent: var(--sws-action-accent);
   --text-accent: var(--interactive-accent);

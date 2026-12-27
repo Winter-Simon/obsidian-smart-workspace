@@ -15,6 +15,7 @@ export const messages = {
   "stats.review.min": ["分","min"],
   "stats.review.sec": ["秒","s"],
   "stats.review.avg": ["日均","Daily avg."],
+  "stats.review.peak": ["单日最高","Daily high"],
   "stats.review.avgHint": ["按区间内已覆盖的 {count} 个自然日计算，含无记录日","Based on {count} covered days, including days with no activity"],
   "stats.review.filesHint": ["区间总篇数按文件去重，日均按每天写过的篇数计算","Unique files across the period. The average counts each file once per day."],
   "stats.review.start": ["自 {date} 起记录","Recorded from {date}"],

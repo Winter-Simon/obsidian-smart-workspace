@@ -19,19 +19,45 @@ export function workspaceUiFont(settings: Partial<SmartHomepageSettings>): strin
   return settings.homepageFontFamily === 'wenkai' ? '"SmartLXGWWenKai", "LXGW WenKai"' : '';
 }
 
+function fontStack(value: string | undefined, fallback: string): string {
+  return value?.trim() ? `${value.trim()}, ${fallback}` : fallback;
+}
+
+function bodyStack(settings: Partial<SmartHomepageSettings>): string {
+  // With a custom Latin face, missing glyphs should use the system fallback,
+  // not an unrelated decorative face from the host's interface stack.
+  const value = workspaceUiFont(settings).trim();
+  if (!value) return 'var(--font-interface, system-ui)';
+  return value === SYSTEM_UI_FONT_STACK ? value : fontStack(value, 'system-ui, sans-serif');
+}
+
+// Detached dialogs cannot inherit from a workspace leaf. Publish only private
+// SW variables on their document, never a font or a theme override on body.
+export function syncDialogFonts(doc: Document, settings?: Partial<SmartHomepageSettings>): void {
+  const style = doc.body?.style;
+  if (!style) return;
+  const body = 'var(--sws-modal-font-body)';
+  const fonts = {
+    '--sws-modal-font-body': settings && bodyStack(settings),
+    '--sws-modal-font-title': settings && fontStack(settings.smartTitleFontFamily, body),
+    '--sws-modal-font-numeric': settings && fontStack(settings.progressRingFontFamily, body),
+  };
+  for (const [name, value] of Object.entries(fonts)) {
+    if (value) style.setProperty(name, value);
+    else style.removeProperty(name);
+  }
+}
+
 export function applyWorkspaceTypography(el: HTMLElement, settings: Partial<SmartHomepageSettings>): void {
-  const theme = 'var(--font-interface, system-ui)';
   const body = 'var(--sws-font-body)';
-  const family = (value: string | undefined, fallback: string) => value?.trim() ? `${value.trim()}, ${fallback}` : fallback;
-  const uiFont = workspaceUiFont(settings);
-  el.classList.toggle('sws-system-typography', uiFont === SYSTEM_UI_FONT_STACK);
+  el.classList.toggle('sws-system-typography', workspaceUiFont(settings) === SYSTEM_UI_FONT_STACK);
   el.setCssProps({
-    '--sws-font-body': family(uiFont, theme),
+    '--sws-font-body': bodyStack(settings),
     '--sws-v1-ui-font': body,
-    '--smart-title-font': family(settings.smartTitleFontFamily, body),
+    '--smart-title-font': fontStack(settings.smartTitleFontFamily, body),
     '--sws-font-display': 'var(--smart-title-font)',
-    '--sws-wordmark-font': family(settings.smartWordmarkFontFamily, body),
-    '--sws-font-numeric': family(settings.progressRingFontFamily, body),
+    '--sws-wordmark-font': fontStack(settings.smartWordmarkFontFamily, body),
+    '--sws-font-numeric': fontStack(settings.progressRingFontFamily, body),
     '--smart-ring-font': 'var(--sws-font-numeric)'
   });
   if (settings.projectContextFontSize !== undefined) el.style.setProperty('--sws-context-font-size', `${settings.projectContextFontSize}px`);

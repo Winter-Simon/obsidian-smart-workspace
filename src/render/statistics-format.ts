@@ -37,11 +37,18 @@ function unit(metric: Metric, n: number) {
   if (n === 1) return t(metric === 'tasks' ? 'stats.review.oneItem' : metric === 'characters' ? 'stats.review.oneCharacter' : 'stats.review.oneFile');
   return t(metric === 'tasks' ? 'stats.review.itemUnit' : metric === 'characters' ? 'stats.review.chars' : 'stats.review.files');
 }
-export function amountText(metric: Metric, n: number | null): string {
+export function amountText(metric: Metric, n: number | null, compact = false): string {
   if (n === null) return t('stats.review.unknown');
-  if (metric === 'focus') return n > 0 && n < 1 ? '<1 ' + t('stats.review.sec') : formatFocusDuration(Math.round(n));
+  if (metric === 'focus') {
+    if (n > 0 && n < 1) return '<1 ' + t('stats.review.sec');
+    const seconds = Math.round(n);
+    if (compact && seconds >= 3600 && seconds % 3600)
+      return [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60].map(v=>String(v).padStart(2,'0')).join(':');
+    return formatFocusDuration(seconds);
+  }
   // A sparse but covered period should never look like a recorded zero.
   const value = n > 0 && n < .01 ? '<0.01' : numberText(n, n < 1 ? 2 : 1);
+  if (compact && uiLanguage() === 'en' && metric === 'characters') return value;
   return value + ' ' + unit(metric, n);
 }
 export function totalText(host: HTMLElement, metric: Metric, amount: number | null) {

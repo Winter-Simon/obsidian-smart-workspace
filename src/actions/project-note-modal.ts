@@ -9,6 +9,7 @@ export class ProjectNoteModal extends Modal {
   }
 
   onOpen(): void {
+    this.modalEl.addClass('sws-note-dialog');
     const primary = this.project.path;
     const taken = (path: string) => !!this.app.vault.getAbstractFileByPath(path) ||
       !!this.project.parent?.children.some(file => file.path.normalize().toLowerCase() === path.normalize().toLowerCase());
