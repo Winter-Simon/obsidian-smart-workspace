@@ -1,100 +1,145 @@
 # Smart WorkSpace
 
-Smart WorkSpace brings daily notes, tasks, and projects together in Obsidian. Capture a thought while you work, schedule a task on your calendar, and start a Pomodoro from the task when the day comes. When you return to a project, your reference material, next steps, and recent progress are all in view.
+Plan your day in Obsidian with your project notes, tasks and calendar side by side. Start a timer from a task, capture an idea in your daily note and see what you finished this week.
 
-And I'm new to software development, so this project may have some rough edges or things I've overlooked. If you encounter any issues, feedback and contributions are always welcome. Feel free to open an issue!
-Requires Obsidian 1.15.1 or later on Windows.
+**Windows desktop · Obsidian 1.15.1+**  |  [Install](https://community.obsidian.md/plugins/smart-workspace-desktop) · [2.1.0 release](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.1.0) · [User guide](README.en.md) · [简体中文](docs/overview.zh-CN.md)
 
-[Install the plugin](https://community.obsidian.md/plugins/smart-workspace-desktop) · [User guide (Chinese)](https://github.com/Winter-Simon/smart-workspace/blob/main/README.zh-CN.md) · [简体中文](docs/overview.zh-CN.md)
+## A walk through 2.1.0
 
-## Installation
+How much time does the step-free route around White Elm Bridge add to the walk? Open **City Walk Map**. The route notes are on the left and tasks are grouped by date in the middle. Select the bridge survey to see what to measure on the right.
 
-1. Open **Settings → Community plugins → Browse** in Obsidian on Windows.
-2. Search for **Smart WorkSpace**, select **Install**, then **Enable**.
-3. For manual installation, copy `main.js`, `styles.css`, and `manifest.json` from the release into `.obsidian/plugins/smart-workspace-desktop/` in your vault. Reload Obsidian and enable the plugin.
+![City Walk Map in Obsidian. Switch from the route note and tasks to 30 days of checkpoints, then return through the project overview.](docs/images/showcase/en/projects.gif)
 
-## Usage
+[Project workspace](docs/images/showcase/en/projects.png) · [Overview](docs/images/showcase/en/project-overview.png) · [Daily checkpoints](docs/images/showcase/en/project-data.png) · [Cumulative trend](docs/images/showcase/en/project-trend.png) · [Full-resolution MP4](docs/images/showcase/en/projects.mp4)
 
-A new installation opens on demand and keeps your existing tabs. See the [first-use guide](README.en.md) for startup, daily notes and project files.
+The six new recordings show Smart WorkSpace 2.1.0 running in Obsidian on Windows with a sample vault.
 
-Open the command palette and choose Smart WorkSpace's **Today** command. Create a task and set its planned date. Open **Calendar** and select that date to find your task in the sidebar. Use the play button in **Today** to start a focus session.
+[Get started](#get-started) · [Planner](#plan-the-next-walk) · [Calendar](#compare-plans-with-results) · [Quick Capture](#save-an-idea-to-your-daily-note) · [Statistics](#find-the-notes-behind-the-chart) · [Settings](#make-it-yours) · [Backups](#back-up-your-tasks)
 
-![Open the Today sidebar and start a Pomodoro from the selected task](docs/images/showcase/en/overview.gif)
+## Get started
 
-[View the Today still](docs/images/showcase/en/overview.png) · [Download the original-resolution video](docs/images/showcase/en/overview.mp4)
+1. Open **Settings → Community plugins → Browse**, search for **Smart WorkSpace**, then install and enable it.
+2. Run **Open Smart WorkSpace** from the command palette or click Home on the left ribbon. Your open notes stay in place.
+3. Add a task in **Today** and press the play button beside it to start a Pomodoro. For a task without a date, start in **Tasks** and schedule it later in **Planner**.
 
-## Quick capture
+[See Today](docs/images/showcase/en/today.png) · [First-use guide](README.en.md#first-use)
 
-Choose Quick Capture in the command palette or enable a global shortcut in settings. Start typing in the floating window and confirm the daily note location before the first write. When you save, the window closes and focus returns to the app you were using. Your entry appears under the quick capture heading in today’s daily note. You can customize the heading and timestamp format.
+<details>
+<summary>Install or update manually</summary>
 
-This Windows recording uses Ctrl + Alt + Shift + F10. The daily note also shows an English Pomodoro entry from a development build.
+Download `main.js`, `styles.css` and `manifest.json` from the [latest release](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/latest). With Obsidian closed, put all three files in `.obsidian/plugins/smart-workspace-desktop/` in your vault. When updating, replace only these three files and keep your settings and data. Reopen Obsidian and enable the plugin.
 
-![Use the global shortcut from GitHub, save a thought, and find it in the Obsidian daily note](docs/images/showcase/en/capture.gif)
+</details>
 
-[View the quick capture still](docs/images/showcase/en/capture.png) · [Download the original-resolution video](docs/images/showcase/en/capture.mp4)
+## Plan the next walk
 
-## Calendar
+Drag **Map the riverside benches** from **To schedule** into tomorrow's column. The estimate counts toward that day's workload. Collapse the queue and open Calendar to check tomorrow's list. If plans change, drag the task to another day or drop it on the divider arrow to unschedule it.
 
-Select a day in **Schedule** to see its tasks, projects and key events. Scroll across months, filter important items or open the sidebar to set a reminder. **Review** uses the local day you completed each task, including tasks that never had a planned date.
+![Move the bench survey to tomorrow, collapse the queue and check the task in Calendar.](docs/images/showcase/en/planner.gif)
 
-![Click a day in the full month, then switch dates with the agenda sidebar open](docs/images/showcase/en/calendar.gif)
+[Planner screenshot](docs/images/showcase/en/planner.png) · [Full-resolution MP4](docs/images/showcase/en/planner.mp4)
 
-[View the calendar still](docs/images/showcase/en/calendar.png) · [Download the original-resolution video](docs/images/showcase/en/calendar.mp4)
+<details>
+<summary>Keep the route notes and the task list together</summary>
 
-## Pomodoro and Smart Focus
+Open a project to edit its main Markdown note in the left pane. Use **More** to link an existing note or create one additional note. Switching the link preserves both files. Collapse the note pane for more room to work through tasks.
 
-Press the play button beside a task to start a focus session. Set the number of rounds, the length of each round, and the breaks between them. Choose a horizontal bar, a vertical bar, or a circular bubble for the always-on-top timer. When you open a website blocked by your global Smart Focus rules, the timer shows an observation period, then interrupts the session if you stay on the site. The floating bubble shows what triggered the interruption. Configure app rules in the plugin and pair the Smart Focus browser extension to use website rules.
+On the overview, highlight projects due soon or handpick one to four. You can also use **Cards** or **Project list**. Click the pencil in the header to choose which tasks and metrics count toward progress. In **Data**, compare daily checkpoints with the running total over 30 days. [Project guide](README.en.md#projects)
 
-Kept sessions with at least 60 seconds of active focus go to history first. On a new installation, select **Also add to daily note** to preview an entry. Interruption details are omitted by default.
+</details>
 
-The demo uses the Smart Focus extension on a mock Zhihu page with a global block rule and a five-second observation period.
+## Compare plans with results
 
-![Smart Focus observes a blocked site for five seconds and interrupts the Pomodoro](docs/images/showcase/en/focus.gif)
+Choose a date in **Schedule** to see the tasks and key events planned for that day. Switch to **Review** to see what you actually finished. A task planned for Monday and completed on Tuesday appears in Tuesday's review. Unscheduled tasks count too.
 
-[View the Smart Focus still](docs/images/showcase/en/focus.png) · [Download the original-resolution video](docs/images/showcase/en/focus.mp4)
+![Select a day in the month, switch from Schedule to Review, then return to the agenda.](docs/images/showcase/en/calendar.gif)
 
-## Projects and progress
+[Calendar screenshot](docs/images/showcase/en/calendar.png) · [Full-resolution MP4](docs/images/showcase/en/calendar.mp4) · [Calendar and habits](README.en.md#calendar-and-habits)
 
-Select a project title to enter it. Use **Edit project** in the header for names, covers, types, dates and progress rules. Each project tracks its own tasks, metrics and completion independently of folders or links. Use **Data** for records and analysis.
+## Save an idea to your daily note
 
-Edit the main project note directly in the left pane or open the displayed note in a new tab. Use **More** to switch notes, link an existing note, or create a new one. Each project supports one additional note. Replacing the link preserves both files and their contents.
+> Add a photo of the ramp to the bridge directions.
 
-Your tasks and their details sit on the right. Collapse the left pane when you want to work through the list. The project overview calculates progress from the tasks and numeric metrics you choose.
+Open **Quick Capture** from the command palette. Check the file, heading and text in the first preview. Choose **Confirm and write**, then open today's note to find the new line below your earlier entries. **Skip this time** keeps your draft. You can change the shortcut, heading and timestamp format.
 
-![The project workspace with reference notes, tasks, and task details side by side](docs/images/showcase/en/projects.png)
+![Type a reminder about the ramp, preview its destination and find the saved line in today's Markdown note.](docs/images/showcase/en/journal.gif)
 
-[View the project overview](docs/images/showcase/en/project-overview.png)
+[Preview screenshot](docs/images/showcase/en/preview.png) · [Full-resolution MP4](docs/images/showcase/en/journal.mp4) · [Daily note settings](README.en.md#daily-notes)
 
-Review the past 30 days in the project data view. The heatmap highlights days with entries, the bars compare how much you recorded each day, and the trend chart shows how the total changed over time.
+## Find the notes behind the chart
 
-![The project data view with the route checkpoint heatmap and daily bars](docs/images/showcase/en/project-data.png)
+Switch between **Tasks**, **Focus** and **Notes** for the same dates. In this recording, drag across ten days of a 30-day writing chart, expand **View details** to see the six notes behind the numbers, then restore the full range.
 
-[View the cumulative trend in the same project](docs/images/showcase/en/project-trend.png)
+![Select ten days on the writing trend, inspect the individual notes and restore the 30-day view.](docs/images/showcase/en/statistics.gif)
 
-## Email reminders
+[Statistics screenshot](docs/images/showcase/en/statistics.png) · [Full-resolution MP4](docs/images/showcase/en/statistics.mp4) · [What counts as writing](README.en.md#statistics)
 
-Choose a reminder time and a recipient, then preview the subject and message before sending. Reminders use your configured SMTP account. Keep Obsidian and the vault open for reminders to go out on time. Expired reminders are not resent automatically.
+In **Habits**, check off a walk or a field note, follow your streak and expand up to 52 weeks of history. [See the habit tracker](docs/images/showcase/en/habits.png)
 
-<img src="docs/images/showcase/en/reminders.png" alt="Task reminder settings and the email preview" width="520">
+## Make it yours
 
-## Planner, habits, and statistics
+Open **Settings → Smart WorkSpace**. Press `/` and search in English or Chinese, even for options inside a collapsed section. Try a different line width in the chart preview, then open **Modified** to review your changes. You can also adjust startup, the left ribbon, fonts and the accent color.
 
-In **Planner**, drag tasks to reorder them or move them between equal-width day columns. Click the arrow in the middle of the divider to collapse or expand the queue. Drop a task on the arrow to unschedule it, even when the queue is collapsed. Use the calendar at the top to jump to a date, scroll horizontally, or focus the board and press the left or right arrow key to move one day at a time.
+<details>
+<summary>Watch the chart preview change as you adjust the line width</summary>
 
-In **Habits**, check in, follow streaks and review up to 52 weeks of history.
+![Search for chart settings, change the line width, restore it and inspect modified settings.](docs/images/showcase/en/settings.gif)
 
-In **Statistics**, choose dates to compare completed tasks, effective focus time and writing. Hover over a day or use the arrow keys on the heatmap to highlight the corresponding period in the trend. Drag over either chart to narrow the range. **View details** expands the list below the chart.
+</details>
 
-Note statistics start when tracking first runs and count confirmed input in the Markdown editor. Pasted text is optional. The vault stores dates, file paths, deletion flags and counts in `.smart-workspace/writing.json`, without the text itself. [See what counts and how daily averages work](README.en.md#statistics).
+[Settings screenshot](docs/images/showcase/en/settings.png) · [Full-resolution MP4](docs/images/showcase/en/settings.mp4) · [Workspace settings](README.en.md#workspace-settings)
 
-## Workspace settings
+## Focus and reminders
 
-Open **Settings → Smart WorkSpace** to change language, startup, left ribbon and accent color. Press `/` to search all settings, including collapsed options. Choose **Modified** to review changes and reset selected preferences. [Explore settings](README.en.md#workspace-settings).
+Choose the length of each round and break, then keep a horizontal bar, vertical bar or timer bubble on top of your other windows. A session you keep with at least 60 seconds of active focus goes into history. By default, you decide each time whether to **Also add to daily note**. Preview the entry before saving. Interruption details are omitted by default.
 
-## Browser pairing and backups
+<details>
+<summary>Earlier Windows demos · Task timer, global shortcut and Smart Focus</summary>
 
-To use website rules, enable Smart Focus in **Pomodoro**. Export the extension from **Browser connection**, load it in your browser and confirm the pairing code.
+These clips show an earlier interface. Start a Pomodoro from a task and bring the floating timer back by clicking the running timer.
 
-To back up your tasks, close Obsidian and copy both your entire vault (including its configuration folder) and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore both copies on the same computer, under the same Windows account, with the vault at its original path.
+![Open Today and start a Pomodoro from a task.](docs/images/showcase/en/overview.gif)
 
-[Usage and recovery guide (Chinese)](https://github.com/Winter-Simon/smart-workspace/blob/main/README.zh-CN.md) · [Release notes](https://github.com/Winter-Simon/smart-workspace/releases) · [Roadmap](https://github.com/Winter-Simon/smart-workspace/issues/1) · [Report an issue](https://github.com/Winter-Simon/smart-workspace/issues) · [MIT license](https://github.com/Winter-Simon/smart-workspace/blob/main/LICENSE)
+[Timer screenshot](docs/images/showcase/en/overview.png) · [Full-resolution MP4](docs/images/showcase/en/overview.mp4)
+
+Enable a global shortcut to capture an idea from another app. This recording uses `Ctrl + Alt + Shift + F10`. Saving returns focus to the previous window.
+
+![Open Quick Capture over GitHub, save a thought and find it in Obsidian.](docs/images/showcase/en/capture.gif)
+
+[Quick Capture screenshot](docs/images/showcase/en/capture.png) · [Full-resolution MP4](docs/images/showcase/en/capture.mp4)
+
+**Smart Focus** can interrupt a session if you stay on a blocked app or website past the observation period. This demo uses a mock Zhihu page and a five-second rule.
+
+![Smart Focus watches a blocked website for five seconds and interrupts the timer.](docs/images/showcase/en/focus.gif)
+
+[Smart Focus screenshot](docs/images/showcase/en/focus.png) · [Full-resolution MP4](docs/images/showcase/en/focus.mp4)
+
+</details>
+
+<details>
+<summary>Connect your browser or set an email reminder</summary>
+
+For website rules, enable **Smart Focus** under **Pomodoro**. Export the extension from **Browser connection**, load the folder in Chrome or Edge, then compare and confirm the pairing code. The timer and app rules work without the extension.
+
+For an email reminder, configure your SMTP account. Choose the time and recipient, then preview the subject and message. Keep Obsidian and the vault open for delivery. Expired reminders are not resent automatically.
+
+<img src="docs/images/showcase/en/reminders.png" alt="Email reminder settings with a message preview" width="520">
+
+</details>
+
+## Back up your tasks
+
+Close Obsidian and back up **both locations** together. Copy your entire vault, including hidden folders and plugin settings, and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore both copies on the same computer under the same Windows account, keeping the original vault path. [Backup guide](README.en.md#backups)
+
+<details>
+<summary>What stays on your computer and what is shared</summary>
+
+- Project notes and daily notes are Markdown files in your vault. Task records live in `.smart-workspace/todos/` and rely on a separate confirmation record on this computer.
+- Writing statistics start when tracking begins. They count confirmed input in the Markdown editor. You can opt in to counting pasted text. `.smart-workspace/writing.json` stores dates, relative file paths, deletion flags and counts. The text you type is excluded.
+- Desktop features use Windows PowerShell for shortcuts, notifications, app discovery and foreground app detection. During focus, the paired extension reports the active site's domain to the plugin over a local loopback connection. Email reminders go through your configured SMTP provider.
+
+</details>
+
+I'm new to software development and would love to hear how this works in your vault. If something goes wrong, please include your Obsidian version, plugin version and the steps that led to it.
+
+[Report an issue](https://github.com/Winter-Simon/obsidian-smart-workspace/issues) · [Roadmap](https://github.com/Winter-Simon/obsidian-smart-workspace/issues/1) · [Releases](https://github.com/Winter-Simon/obsidian-smart-workspace/releases) · [MIT license](LICENSE)
