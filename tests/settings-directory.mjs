@@ -4,6 +4,25 @@ import { runtime } from './support/runtime.mjs';
 
 const lib = await runtime(['settings/preference-directory','settings/desktop-startup','i18n/language']);
 const find = id => lib.directory.find(item => item.id === id);
+test('Ribbon and quantity pickers retain their order and use the same labels in search and modified settings', async () => {
+  const ui=await runtime(['settings/preference-surface','i18n/language']);
+  for(const lang of ['zh-CN','en']) {
+    ui.setUiLanguage(lang);
+    for(const [id,expected] of Object.entries({
+      workspaceRibbonMode:['single','all','custom','hidden'],
+      quantityTodoIcon:['growth','ruler','gauge'],
+    })) {
+      const choices=ui.choiceLabels(id);
+      assert.deepEqual(Object.keys(choices),expected);
+      assert.equal(new Set(Object.values(choices)).size,expected.length);
+      for(const [value,label] of Object.entries(choices)) {
+        assert.ok(label.trim());
+        assert.equal(ui.displayValue(id,{[id]:value}),label);
+      }
+    }
+  }
+});
+
 test('Language and mail settings display localized choices without changing saved identifiers', async () => {
   const ui=await runtime(['settings/preference-surface','i18n/language']);
   for(const lang of ['zh-CN','en']) {

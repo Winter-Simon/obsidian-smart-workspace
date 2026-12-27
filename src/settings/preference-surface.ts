@@ -377,7 +377,7 @@ export class PreferenceSurface {
     // Desktop settings can intercept Escape on the window and focus the
     // surrounding row. Dismiss the picker in that case without changing its value.
     const picker=inside && target.matches('option') && target.closest('select');
-    if (picker && picker.closest('.sws-p3-reminder-choice')) {
+    if (picker) {
       if (ev.key==='Escape') {
         ev.stopPropagation();
         if (ev.defaultPrevented) {
