@@ -6,6 +6,7 @@ import { directory, preferences, pages, searchPreferences, modifiedPreferences, 
   type Preference, type PreferenceValues, type PreferencePage } from './preference-directory';
 
 const choiceNames: Record<string, Record<string, MessageKey>> = {
+  projectOverviewLayout:{focus:'projects.focusLayout',cards:'projects.cardLayout',list:'projects.listLayout'},
   workspaceRibbonMode:{single:'prefs.homeIcon', all:'settings.ribbonAll', custom:'settings.ribbonCustom', hidden:'settings.ribbonHidden'},
   startupOpenMode:{keep:'settings.keepTabs','replace-current':'settings.replaceCurrent','replace-all':'settings.replaceAll'},
   interfaceDensity:{compact:'settings.compactDensity',comfortable:'settings.comfortableDensity'},

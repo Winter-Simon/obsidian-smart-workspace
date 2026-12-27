@@ -1,5 +1,5 @@
 import { PluginSettingTab, type SettingDefinitionItem, Notice, getLanguage, type App, type Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, plannerCapacityDays, normalizePlannerColumnWidth, type SmartHomepageSettings } from './model';
+import { DEFAULT_SETTINGS, isProjectOverviewLayout, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, plannerCapacityDays, normalizePlannerColumnWidth, type SmartHomepageSettings } from './model';
 import { workspaceReviewLayers } from '../data/calendar-review';
 import type { InteractionTraceEvent } from '../data/interaction-trace';
 import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS, WORKSPACE_FONT_FIELDS } from './workspace-typography';
@@ -133,6 +133,7 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
     result.progressAnimationDuration = Math.min(1500, Math.max(0, data.progressAnimationDuration));
   if (Array.isArray(data.calendarReviewDisplayLayers))
     result.calendarReviewDisplayLayers = workspaceReviewLayers(data.calendarReviewDisplayLayers);
+  if (isProjectOverviewLayout(data.projectOverviewLayout)) result.projectOverviewLayout = data.projectOverviewLayout;
   if (data.projectGridDensity === 2 || data.projectGridDensity === 3 || data.projectGridDensity === 4 ||
       data.projectGridDensity === 5 || data.projectGridDensity === 6)
     result.projectGridDensity = data.projectGridDensity;
@@ -196,6 +197,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     this.save = save;
     this.flashnoteShortcutHost = flashnoteShortcutHost;
   }
+  refreshProjectPreferences(): void { this.surface?.refresh(true); }
   selectCategory(page: PreferencePage, id?: string): void {
     if (this.surface && this.containerEl.isConnected) this.surface.open(page,id);
     else this.destination = {page,id};

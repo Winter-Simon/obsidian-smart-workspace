@@ -6,7 +6,8 @@ import { parseProjectMetricRecords, serializeProjectMetricDefinitions, upsertPro
 import { legacyDailyTodoFenceEnabled } from './daily-todo-fence';
 import { preserveLegacyProjectTaskContent } from './project-todo-fence';
 import { markdownCacheFor } from './markdown-cache';
-import { dateOnlyOrdinal, formatDate } from '../utils/date';
+import { normalizeProjectStatus } from './status';
+import { dateOnlyOrdinal, daysBetween, formatDate, parseDate, parseDateOnly, todayDateOnly } from '../utils/date';
 import { projectDeadlineChangedEvent } from './project-structural-history';
 import { sharedMachineJournalEnabled } from './machine-sync-store';
 import { buildProjectUpdateFrontmatter, projectIconCover, type ProjectCreateDraft } from './project-create';
@@ -47,13 +48,18 @@ async function patchBodyMetadata(app: App, project: ProjectItem, change: (value:
   await serializeOwnerWrite(app, project.file.path, async () => {
     await bodyOwner(app, project);
     let expected: Record<string, unknown> | undefined;
+    let removed: string[] = [];
     await app.fileManager.processFrontMatter(project.file, (value: unknown) => {
       assertFrontmatter(value);
-      verifyIdentity(project, value); change(value); expected = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+      verifyIdentity(project, value);
+      const keys = Object.keys(value);
+      change(value);
+      removed = keys.filter(key => !Object.hasOwn(value, key));
+      expected = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
     });
     if (!expected) throw new Error('Project metadata callback did not run');
     const saved = metadata(await app.vault.read(project.file));
-    for (const key of Object.keys(expected)) if (JSON.stringify(saved[key]) !== JSON.stringify(expected[key]))
+    for (const key of [...Object.keys(expected), ...removed]) if (JSON.stringify(saved[key]) !== JSON.stringify(expected[key]))
       throw new Error(`Project metadata verification failed: ${key}`);
   }, app.vault.adapter);
   markdownCacheFor(app).invalidate(project.file.path);
@@ -93,6 +99,29 @@ export async function updateProjectCover(app: App, project: ProjectItem, cover: 
     sidecar.cover = structuredClone(cover);
   }, options(project));
 }
+// The standalone note owns both the date and event history. Never run the
+// full project editor (rename, cover, description) for a single date change.
+export async function updateProjectDeadline(app: App, project: ProjectItem, expected: string | null, next: string | null) {
+  if (next === expected) return;
+  if (!project.hasPersistentId || project.completed || project.abolished || project.lifecycleState !== 'running' ||
+      (project.retention && project.retention !== 'active') || (next !== null && !parseDateOnly(next)) ||
+      !await bodyOwner(app, project)) throw new Error('Project deadline is not editable');
+  const event = projectDeadlineChangedEvent(project.stableId, todayDateOnly(), expected, next);
+  if (!event) return;
+  await patchBodyMetadata(app, project, fields => {
+    const status = normalizeProjectStatus(fieldText(fields['状态']), fields['完成情况']);
+    const start = parseDate(fields['起始日期']);
+    if ((fieldText(fields['计划日期']).trim() || null) !== expected || (start && next && formatDate(start) > next) ||
+        (fields['项目保留状态'] ?? 'active') !== 'active' || status !== (project.sourceStatus ?? project.status))
+      throw new Error('Project date or state changed');
+    if (next) fields['计划日期'] = next;
+    else delete fields['计划日期'];
+    upsertBodyEvent(fields, event);
+  });
+  project.dueDate = parseDate(next);
+  project.remainingDays = project.dueDate ? daysBetween(new Date(), project.dueDate) : null;
+}
+
 export async function updateProjectReview(app: App, project: ProjectItem, patch: Partial<storage.ProjectSidecar['reviewPolicy']>): Promise<void> {
   if (await bodyOwner(app, project)) await patchBodyMetadata(app, project, value => {
     if (patch.intervalDays !== undefined) {
@@ -350,5 +379,5 @@ export async function reopenPhaseOneProject(app: App, project: ProjectItem): Pro
     if (saved['完成情况'] !== false || saved['状态'] !== '进行中' || saved['项目重新打开时间'] !== reopenedAt) throw new Error('重新打开项目失败');
   }, app.vault.adapter);
   markdownCacheFor(app).invalidate(project.file.path);
-  Object.assign(project, { phaseOneReopenedAt: reopenedAt, completed: false, frontmatterCompleted: false, completedAt: '', lifecycleState: 'running', status: '进行中' });
+  Object.assign(project, { phaseOneReopenedAt: reopenedAt, completed: false, frontmatterCompleted: false, completedAt: '', lifecycleState: 'running', sourceStatus: '进行中', status: '进行中' });
 }

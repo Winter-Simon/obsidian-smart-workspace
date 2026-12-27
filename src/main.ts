@@ -14,6 +14,7 @@ import { patchTodayFocus, patchTodayMainlineProjection, refreshTodayFocusHistory
 import { FileSystemAdapter, ItemView, MarkdownRenderChild, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, View, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
 import {
   cloneDefaultSettings,
+  isProjectOverviewLayout,
   DEFAULT_SETTINGS,
   LegacySmartModuleLayout,
   migrateSettingsData,
@@ -202,6 +203,9 @@ export type JourneyTab = "achievements" | "timeline";
 export type CollectionTab = "exchange" | "warehouse" | "collection";
 
 interface ProjectUiState {
+  dueOnly?: boolean;
+  reverse?: boolean;
+  folded?: Set<string>;
   search: string;
   filter: string;
   sort: string;
@@ -6483,6 +6487,7 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.dossierSplit = this.clampSetting(settings.dossierSplit, 0.55, 0.88, DEFAULT_SETTINGS.dossierSplit);
     settings.dossierSidebarExpanded = settings.dossierSidebarExpanded === true;
     settings.projectDataSidebarExpanded = settings.projectDataSidebarExpanded !== false;
+    if (!isProjectOverviewLayout(settings.projectOverviewLayout)) settings.projectOverviewLayout = DEFAULT_SETTINGS.projectOverviewLayout;
     settings.projectGridAutoColumns = settings.projectGridAutoColumns !== false;
     settings.projectGridDensity = ([2, 3, 4, 5, 6].includes(Number(settings.projectGridDensity)) ? Number(settings.projectGridDensity) : 2) as SmartHomepageSettings["projectGridDensity"];
     settings.statisticsMonthHoverTone = (["orange", "purple", "blue", "green", "gray"] as const).includes(settings.statisticsMonthHoverTone) ? settings.statisticsMonthHoverTone : "purple";
