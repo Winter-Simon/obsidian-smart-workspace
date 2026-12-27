@@ -239,7 +239,7 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
   return {
     update, brush,
     forDay: (date: string) => points.find(hit => hit.start <= date && hit.end >= date),
-    needsSize: () => plot.clientWidth !== lastWidth,
+    needsSize: () => plot.clientWidth !== lastWidth || plot.clientHeight !== drawn?.height,
     cancel: gesture.cancel,
   };
 }

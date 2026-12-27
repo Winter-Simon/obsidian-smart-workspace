@@ -524,17 +524,13 @@
 @property --sws-p3-sidebar-progress {
   syntax:"<number>"; inherits:false; initial-value:0;
 }
+/* One moving grid edge keeps every row's actions visible and hit-testable,
+   including when a user reverses the transition or changes the selection. */
 .sws-p3-product-layout.sws-p3-isolated > .sws-r1-today-layout,
 .sws-p3-product-layout.sws-p3-isolated[data-v1-shell="true"].is-inspector-open > .sws-r1-today-layout {
   display:grid; grid-template-columns:minmax(0,1fr) calc(var(--sws-p3-sidebar-progress,0) * 24px) calc(var(--sws-p3-sidebar-progress,0) * var(--sws-p3-inspector-width,400px));
   align-items:stretch; min-width:calc(var(--sws-p3-sidebar-progress,0) * 400px);
   transition:--sws-p3-sidebar-progress 190ms cubic-bezier(.2,.8,.2,1);
-}
-.sws-p3-product-layout.sws-p3-isolated:not(.is-narrow) > .sws-r1-today-layout.is-sliding-tasks {
-  grid-template-columns:minmax(0,1fr) 24px var(--sws-p3-inspector-width); transition:none;
-}
-.sws-p3-product-layout.sws-p3-isolated > .sws-r1-today-layout.is-sliding-tasks > .sws-r1-today-main {
-  grid-column:1 / -1;
 }
 .sws-p3-product-layout.is-inspector-open > .sws-r1-today-layout {
   --sws-p3-sidebar-progress:1;
@@ -1797,9 +1793,9 @@ body.sws-hide-scrollbars :is(.workspace-leaf-content .view-content.smart-homepag
 .sws-p3-product-layout.sws-p3-isolated .sws-r1-today-card > .sws-p3-card-project-link {
   grid-area:2 / 3; justify-self:start; max-width:100%; margin-inline-start:-5px; translate:0 2px;
 }
-/* Only skip simple offscreen cards where the fixed minimum already
-   reserves the full title row. Keep variable heights and drag slots exact. */
-@container sws-p3-task-list (width > 520px) {
+/* Keep containment stable as the inspector moves. At this workspace width
+   even a 530px inspector, 24px rail and 48px gutters leave 520px for cards. */
+@container smart-workspace-page (width > 1122px) {
   .sws-p3-active > .sws-p3-task:not(.is-queue-dragging) > .sws-r1-today-card:not(.has-card-progress,.has-project-link,:focus-within) {
     content-visibility:auto;
     contain-intrinsic-block-size:auto none;

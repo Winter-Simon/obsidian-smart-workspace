@@ -41,7 +41,7 @@ Choose **Tasks**, **Focus** or **Notes** without losing your date range. Drag to
 
 Open the date menu to select this week, the last 30 days, this month, last month, the last 90 days or this year. Under **Custom dates**, select a start and end date, then choose **Apply**. You can cross month and year boundaries or select the same day twice. Cancel keeps the current range.
 
-All three metrics share the chart type. The line chart omits dots for consecutive zeros and shows fewer dots in tight spaces. Hover to read any data point. In **Appearance & layout → Advanced settings → Statistics chart appearance**, adjust line width, outer diameter and ring thickness. The preview magnifies the dot 4× and labels its actual inner diameter. Reset here only affects these three settings.
+All three metrics share the chart type. The chart adapts to the panel height. Opening details extends the page below the chart without shrinking it. The line chart omits dots for consecutive zeros and shows fewer dots in tight spaces. Hover to read any data point. In **Appearance & layout → Advanced settings → Statistics chart appearance**, adjust line width, outer diameter and ring thickness. The preview magnifies the dot 4× and labels its actual inner diameter. Reset here only affects these three settings.
 
 The menu controls chart type, previous-period comparison, average line and year heatmap. Averages include covered days with no activity. **Daily high** shows the largest value on any one day in the selected period, even when the chart groups daily averages by week, month or year.
 

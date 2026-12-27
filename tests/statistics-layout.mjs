@@ -50,7 +50,7 @@ test('Curve follows all observations, including flat zeros, without overshooting
 // Habit and project views hide the shared task host. Statistics can be
 // reattached before that host is measurable, even at desktop widths.
 function fixture() {
-  let width = 0, resize;
+  let width = 0, height = 230, resize;
   const counts = { calendars: 0, figures: 0 };
   const tabs = [], axes = [], probes = [];
   const doc = { defaultView: {
@@ -63,7 +63,7 @@ function fixture() {
     if (cls === 'sws-sr-graph') { counts.figures++; axes.length = probes.length = 0; }
     if (cls === 'sws-sr-axis') axes.push(opts.attr);
     const node = {
-      get clientWidth() { return width; }, clientHeight: 230, scrollTop: 0,
+      get clientWidth() { return width; }, get clientHeight() { return height; }, scrollTop: 0,
       ownerDocument: doc, dataset: {}, style: {removeProperty() {}}, textContent: '',
       classList: { add() {}, toggle() {}, remove() {} },
       createDiv: element, createSpan: element,
@@ -92,8 +92,26 @@ function fixture() {
     tabs.find(b => b.dataset.statsMetric === metric).onclick({ detail: 0 });
     return { left: axes[0].x1, bottom: axes[0].y1, days: probes.map(p => [p.style.left, p.style.width, p.style['--sr-x']]) };
   }
-  return { counts, controller, select, size(w) { width = w; resize(); } };
+  return { counts, controller, select, size(w, h = 230) { width = w; height = h; resize(); } };
 }
+
+test('The trend follows height-only resizes without rebuilding the heatmap or changing dates', t => {
+  const original = globalThis.ResizeObserver;
+  t.after(() => { if (original) globalThis.ResizeObserver = original; else delete globalThis.ResizeObserver; });
+  const { controller, counts, size, select } = fixture();
+  controller.update([]);
+  size(1100);
+  const first = select('tasks'), before = counts.figures;
+  size(1100, 405);
+  assert.equal(counts.figures, before + 1);
+  size(1100, 405);
+  assert.equal(counts.figures, before + 1);
+  const tall = select('tasks');
+  assert.deepEqual(tall.days, first.days);
+  assert.equal(tall.bottom - first.bottom, 175);
+  assert.equal(counts.calendars, 1);
+  controller.hide();
+});
 
 test('Switching between tasks, focus and notes keeps the same calendar and date positions', t => {
   const original = globalThis.ResizeObserver;

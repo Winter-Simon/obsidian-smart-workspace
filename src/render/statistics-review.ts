@@ -33,7 +33,8 @@ function mount(panel: HTMLElement, ports: Ports) {
   const toolbar = ports.toolbar ?? page.createDiv();
   const status = page.createDiv({cls:'sws-sr-status', attr:{role:'status'}});
   const content = page.createDiv('sws-sr-content');
-  const top = content.createDiv('sws-sr-overview');
+  const visuals = content.createDiv('sws-sr-visuals');
+  const top = visuals.createDiv('sws-sr-overview');
   const summary = top.createDiv('sws-sr-summary');
   const metric = summary.createDiv('sws-sr-metric');
   const label = metric.createSpan();
@@ -61,7 +62,7 @@ function mount(panel: HTMLElement, ports: Ports) {
   }
   const coverage = summary.createDiv('sws-sr-coverage');
   const calendar = top.createEl('section',{ cls:'sws-sr-calendar' });
-  const chart = content.createDiv('sws-sr-chart');
+  const chart = visuals.createDiv('sws-sr-chart');
   const detail = content.createEl('section',{ cls:'sws-sr-detail' });
   const tip = page.createDiv({ cls:'sws-sr-tip', attr:{ 'aria-hidden':'true' } });
   tip.hidden = true;
@@ -259,10 +260,7 @@ function mount(panel: HTMLElement, ports: Ports) {
       return;
     }
     current = data;
-    // The scrollbar gutter is stable. Read the plot geometry before
-    // changing the summary and heatmap to avoid intermediate layouts.
     compact = width < 486;
-    refreshChart(animate);
     const result = data.summary(range);
     const note = category === 'notes';
     const name = metricTitle(data.metric);
@@ -277,6 +275,8 @@ function mount(panel: HTMLElement, ports: Ports) {
     coverage.hidden = !data.from || data.from < range.start;
     if (data.from) coverage.setText(t('stats.review.start',{date:data.from}));
     refreshCalendar();
+    // Measure once the summary and calendar have claimed their share of the panel.
+    refreshChart(animate);
     details.update(data,range,today,expanded,day);
   }
   function invalidateWriting() {
@@ -304,6 +304,7 @@ function mount(panel: HTMLElement, ports: Ports) {
         active = true;
         unsubscribe = ports.writing?.subscribe(invalidateWriting);
         observer.observe(page);
+        observer.observe(chart);
         panel.addEventListener('scroll',clear,{passive:true});
       }
       if (page.parentElement !== panel) panel.replaceChildren(page);

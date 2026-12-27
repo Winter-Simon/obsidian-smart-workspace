@@ -10,7 +10,7 @@
 .sws-p3-isolated[data-route="statistics"] .sws-p3-secondary.sws-statistics-review {
   display: block; flex: 1 1 0;
   min-height: 0; padding: 0 2px 12px; overflow: auto; scrollbar-gutter:stable; overflow-anchor: none;
-  container: sws-statistics-review / inline-size;
+  container: sws-statistics-review / size;
   font-family: var(--sws-font-body,var(--font-interface)); font-size: clamp(12px,calc(var(--smart-base-font-size,14px) * .93),16px);
 }
 
@@ -100,6 +100,14 @@
 
 /* Summary and calendar share the workspace surface. */
 .sws-sr-page { position:relative; min-width:0; width:100%; }
+/* Reserve only the detail toggle and its spacing. Records always extend
+   below this first screen, so expanding them cannot shrink the plot. */
+.sws-sr-visuals {
+  display:grid;
+  grid-template-rows:auto minmax(clamp(197px,22cqi,246px),1fr);
+  grid-template-columns:minmax(0,1fr);
+  min-height:calc(100cqh - 70px);
+}
 .sws-sr-overview {
   display:grid; grid-template-columns:clamp(226px,21%,310px) minmax(0,1fr); align-items:center; gap:3cqi;
   padding:14px 0 27px;
@@ -174,10 +182,15 @@
   .sws-sr-calendar button.sws-sr-month {font-size:11px;}
   .sws-sr-heat-grid {gap:1.5px;}
 }
+/* Below the split-year breakpoint the heatmap needs fourteen rows. */
+@container sws-statistics-review (width < 486px) {
+  .sws-sr-calendar button.sws-sr-square {max-height:clamp(12px,calc(7cqh - 34px),19px);}
+}
 @container sws-statistics-review (max-width:465px) {
   .sws-sr-overview .sws-sr-summary .sws-sr-figures {display:flex;align-items:flex-start;}
 }
-.sws-sr-plot {position:relative; height:clamp(197px,22cqi,246px); isolation:isolate; user-select:none;}
+.sws-sr-chart {position:relative;}
+.sws-sr-plot {position:absolute;inset:0;isolation:isolate;user-select:none;}
 .sws-sr-plot .sws-sr-graph {display:block;width:100%;height:100%;overflow:visible;pointer-events:none;}
 .sws-sr-graph text {font:440 11.5px var(--sr-numeric);fill:var(--text-muted);}
 .sws-sr-graph .sws-sr-axis {stroke:var(--sr-hair);stroke-width:1;}

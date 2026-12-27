@@ -22,7 +22,7 @@ import { mountTodoRecurrenceInspector } from './todo-recurrence-inspector';
 import { createTodayInspectorChildRow, bindTodayInspectorChildRowBehavior, createTodayInspectorSection as section, fillInspectorHeading } from './today-inspector-elements';
 import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from './today-workbench-elements';
 import { bindDeferredWidth } from './deferred-width';
-import { taskInspectorMotion, calendarResizePreview, maxInspectorWidth, minInspectorWidth, todoInspectorLayout } from './todo-inspector-layout';
+import { calendarResizePreview, maxInspectorWidth, minInspectorWidth, todoInspectorLayout } from './todo-inspector-layout';
 import { parseDateOnly } from '../utils/date';
 import type { ConfirmedTodoFocusState, FocusWorkspacePort } from '../focus/workspace-bridge';
 import type { FocusSession } from '../focus/types';
@@ -476,8 +476,6 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     layout.style.setProperty('--sws-p3-inspector-width', width + 'px');
   };
   const calendarPreview = calendarResizePreview(layout);
-  const taskMotion = taskInspectorMotion(layout, main, rail, aside);
-  let layoutWidth = 0;
   let paintedInspectorWidth = 0;
   const applyInspectorWidth = () => {
     calendarPreview.clear();
@@ -493,7 +491,6 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     enabled: () => sidebarOpen && !disposed,
     bounds: () => ({ width: currentInspectorWidth(), min: minInspectorWidth, max: inspectorLimit }),
     preview: width => {
-      taskMotion.stop();
       if (calendarMode && !root.classList.contains('is-narrow')) calendarPreview.resize(paintedInspectorWidth, width);
       paintedInspectorWidth = width;
       paintInspectorWidth(width);
@@ -520,8 +517,6 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   }
   const updateResponsiveLayout = (width = root.getBoundingClientRect().width) => {
     if (!width) return;
-    if (width !== layoutWidth) taskMotion.stop();
-    layoutWidth = width;
     const { narrow, maxWidth } = todoInspectorLayout(width, calendarMode);
     const wasNarrow = root.classList.contains('is-narrow');
     if (inspectorLimit === maxWidth && narrow === wasNarrow) return;
@@ -1952,8 +1947,6 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         }
       }, 210);
     }
-    if (calendarMode || changedSurface || routeHidesInspector) taskMotion.stop();
-    else if (sidebarOpen !== open) taskMotion.toggle(open, currentInspectorWidth(), layoutWidth);
     sidebarOpen = open;
     root.classList.toggle('is-inspector-open', open); root.classList.toggle('is-inspector-collapsed', !open);
     const keepUntilExit = !open && root.classList.contains('is-inspector-exiting');
@@ -2265,7 +2258,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   }, dispose() {
     disposed = true; routePanels?.dispose(); unsubscribeTimer?.(); unsubscribeFocusHistory(); unsubscribe(); untrackNotes?.(); draftSession.dispose(); disposeInspectorLayout(); if (!options.presenter) ui.dispose();
     deletionConfirmation.dispose(); actualTimeDialog.dispose(); dismissUndo(); observer.disconnect(); drags.forEach(binding => binding.dispose()); drags.clear(); cards.forEach(card => card.dispose()); cards.clear();
-    cancelInspectorResize(); taskMotion.stop(); stopSidebarExit(); calendarPaneMotion?.cancel();
+    cancelInspectorResize(); stopSidebarExit(); calendarPaneMotion?.cancel();
     win.removeEventListener('popstate', onInspectorPopState, true);
     win.removeEventListener('auxclick', onInspectorAuxClick, true);
     const marker = readInspectorHistoryMarker(win.history.state), baseMarker = readInspectorHistoryBaseMarker(win.history.state);
