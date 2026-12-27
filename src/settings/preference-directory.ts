@@ -100,6 +100,7 @@ add('projects','prefs.notes',undefined,[
   ['projectCoverImageFolder','settings.projectCoverFolder','图片 cover images','protected'],
 ]);
 add('projects','prefs.cards',undefined,[
+  ['projectOverviewLayout','settings.projectOverviewLayout','临期优先 卡片式 项目清单 截止日期 deadlines due soon cards project list'],
   ['projectContextFontSize','settings.projectFontSize'],['projectGridAutoColumns','settings.autoProjectColumns'],
   ['projectGridDensity','settings.projectColumns','列数 每行卡片数 columns'],
 ]);
@@ -268,6 +269,8 @@ export function preferenceValues(s: Settings, mail: Partial<ReminderSettings> = 
 export function prerequisite(row: Preference, values: PreferenceValues): string | undefined {
   const id = row.id;
   if (id === 'workspaceRibbonPages' && values.workspaceRibbonMode !== 'custom') return 'workspaceRibbonMode';
+  if ((id === 'projectGridDensity' || id === 'projectGridAutoColumns') && values.projectOverviewLayout !== 'cards')
+    return 'projectOverviewLayout';
   if (id === 'projectGridDensity' && values.projectGridAutoColumns) return 'projectGridAutoColumns';
   if (id === 'progressAnimationDuration' && !values.progressAnimationEnabled) return 'progressAnimationEnabled';
   if (id === 'startupOpenMode' && !values.openOnStartup && !values.openWhenEmpty) return 'openOnStartup';

@@ -1,21 +1,32 @@
+import { uiDate, uiLanguage } from '../i18n/language';
+import { PROJECT_OVERVIEW_LAYOUTS, type SmartHomepageSettings } from '../settings/model';
+import { createDetachedEl } from '../ui/create-detached-el';
+import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
+import { overviewOption, overviewPopup } from './project-overview-popup';
+import { matchesFilter, overviewRows, progressRing, projectAutoColumns, running, selectOverview,
+  type OverviewRow, type OverviewState } from './project-overview';
+export { projectAutoColumns } from './project-overview';
 import { t } from "../i18n/messages";
 import { mountEditableCardTitle } from "./project-card-title";
-import { Menu, Notice, setIcon } from "obsidian";
+import { Notice, setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import type { NumericMetricEvaluation, NumericMetricRecord } from "../data/project-metrics";
 import type { ProjectItem } from "../data/projects";
-import type { ProjectWorkspaceData, ProjectWorkspaceNode } from "../data/workspace";
-import { addDateOnlyDays, todayDateOnly } from "../utils/date";
+import type { ProjectWorkspaceData } from "../data/workspace";
+import { addDateOnlyDays, formatDate, todayDateOnly } from "../utils/date";
 import { formatMetricNumber, formatMetricTarget, formatMetricValue } from "../data/project-metric-presentation";
 import { getWorkspaceDisplayName } from "../utils/display";
-import { projectRecentActivityLabel, projectRemainingTimeLabel } from "../data/project-detail";
+import { projectRecentActivityLabel } from "../data/project-detail";
 import { createButton, createIconButton, createToolbar, createWorkspaceHeader } from "../ui/primitives";
 
 export interface ProjectWorkspaceRenderOptions {
   readOnly?: boolean;
   createProject?: () => void;
   chooseFolder?: () => void;
-  saveColumns?: (auto: boolean, count: 2 | 3 | 4 | 5 | 6) => Promise<void>;
+  saveOverview?: (patch: Partial<OverviewPreferences>) => Promise<void>;
+  bindOverview?: (update: (next: OverviewPreferences) => void) => void;
+  deadlineWriter?: (project: ProjectItem) => DeadlineWriter | undefined;
+  trackProjectWrite?: (write: Promise<void>) => void;
   continuation?: (parent:HTMLElement,project:ProjectItem)=>void;
   onOpenProject?: (project: ProjectItem, lineage: string[]) => void;
   onTitleSettled?: () => void;
@@ -54,278 +65,471 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     }
     return () => {};
   }
-  const controls = createToolbar(workspace, { label: t("projects.toolbar"), className: "sws-project-workspace-actions" });
-  const search = controls.createEl("input", { attr: { type: "search", placeholder: t("projects.searchPlaceholder"), "aria-label": t("projects.search") } });
-  search.value = plugin.projectUi.search;
-  const filter = controls.createEl("select", { attr: { "aria-label": t("projects.status") } });
-  ([ ["active", t("projects.active")], ["overdue", t("projects.overdue")], ["completed", t("projects.completed")], ["abolished", t("projects.cancelled")], ["all", t("projects.all")] ] as const)
-    .forEach(([value, label]) => filter.createEl("option", { value, text: label }));
-  if (options.readOnly) {
-    filter.createEl("option", { value: "archived", text: t("projects.archived") });
-    filter.createEl("option", { value: "deleted", text: t("projects.deleted") });
+  const state: OverviewState = plugin.projectUi;
+  state.folded ??= new Set();
+  const folded = state.folded;
+  const filters = { active: t('projects.active'), overdue: t('projects.overdue'), completed: t('projects.completed'),
+    abolished: t('projects.cancelled'), ...(options.readOnly ? { archived: t('projects.archived'), deleted: t('projects.deleted') } : {}),
+    all: t('projects.all') };
+  const sortNames = { name: t('projects.name'), due: t('projects.dueDate'), progress: t('projects.progressHeading') };
+  const sortKeys = ['name', 'due', 'progress'] as const;
+  type SortKey = typeof sortKeys[number];
+  if (!Object.hasOwn(filters, state.filter)) state.filter = 'active';
+  if (!Object.hasOwn(sortNames, state.sort)) state.sort = 'due';
+  const settings = { ...plugin.settings };
+  const doc = workspace.ownerDocument;
+  const win = doc.defaultView!;
+  const controls = createToolbar(workspace, { label: t('projects.toolbar'), className: 'sws-ov-toolbar' });
+  const status = controls.createDiv('sws-ov-status');
+  const filter = createButton(status, { text: '', className: 'sws-ov-filter' });
+  const filterLabel = filter.createSpan();
+  const total = filter.createSpan('sws-ov-count');
+  setIcon(filter.createSpan(), 'chevron-down');
+  const due = createButton(status, { text: '', className: 'sws-ov-due', label: t('projects.onlySoon'), onClick: () => {
+    state.dueOnly = !state.dueOnly;
+    folded.clear();
+    paint();
+  } });
+  due.title = t('projects.onlySoon');
+  setIcon(due.createSpan(), 'clock');
+  const dueText = due.createSpan();
+  const tools = controls.createDiv('sws-ov-tools');
+  const find = tools.createDiv('sws-ov-find');
+  setIcon(find.createSpan(), 'search');
+  const search = find.createEl('input', { attr: { type: 'search', placeholder: t('projects.search'), 'aria-label': t('projects.search') } });
+  search.value = state.search;
+  const hint = find.createEl('kbd', { text: '/' });
+  function searchChanged() {
+    state.search = search.value;
+    folded.clear();
+    paint(true);
   }
-  filter.value = plugin.projectUi.filter || "active";
-  const sort = controls.createEl("select", { attr: { "aria-label": t("projects.sort") } });
-  ([ ["due", t("projects.sortDue")], ["name", t("projects.sortName")], ["progress", t("projects.sortProgress")] ] as const)
-    .forEach(([value, label]) => sort.createEl("option", { value, text: label }));
-  sort.value = ["due", "name", "progress"].includes(plugin.projectUi.sort) ? plugin.projectUi.sort : "due";
-  const view = createIconButton(controls, { icon:'sliders-horizontal', label:t('projects.viewSettings'), className:'sws-project-view-settings' });
-  view.setAttribute('aria-haspopup', 'menu');
-  if (!options.readOnly) createButton(controls, { text: t("projects.create"), className: "mod-cta", onClick: () => plugin.openProjectCreateModal() });
-  const grid = workspace.createDiv("sws-project-card-grid");
-  grid.classList.toggle('has-continuations', !!options.continuation);
-  const cardCache = new Map<string, { element: HTMLElement; columns: number }>();
-  let effectiveColumns = 0;
-  let autoColumns = plugin.settings.projectGridAutoColumns;
-  let densityColumns = plugin.settings.projectGridDensity;
-  const clearFilters = () => {
-    search.value = '';
-    filter.value = 'all';
-    rerender();
-    search.focus();
+  function clearQuery() { search.value = ''; searchChanged(); search.focus(); }
+  const clear = createIconButton(find, { label: t('projects.clearSearch'), icon: 'x', onClick: clearQuery });
+  const mobile = createIconButton(tools, { label: t('projects.search'), icon: 'search', className: 'sws-ov-mobile',
+    onClick: () => showSearch(!controls.hasClass('is-searching') || !!search.value) });
+  function showSearch(open: boolean) {
+    controls.classList.toggle('is-searching', open);
+    mobile.setAttribute('aria-expanded', String(open));
+    if (open) search.focus();
+  }
+  if (search.value) showSearch(true);
+  const sort = createButton(tools, { text: '', className: 'sws-ov-sort' });
+  const sortIcon = sort.createSpan();
+  const sortLabel = sort.createSpan();
+  setIcon(sort.createSpan(), 'chevron-down');
+  const view = createIconButton(tools, { icon: 'sliders-horizontal', label: t('settings.projectOverviewLayout'), className: 'sws-project-view-settings' });
+  if (!options.readOnly) createButton(tools, { text: t('projects.create'), className: 'mod-cta', onClick: () => plugin.openProjectCreateModal() });
+  const deck = workspace.createDiv('sws-project-card-grid sws-ov-deck');
+  const announce = workspace.createSpan({ cls: 'sws-ov-announce', attr: { role: 'status', 'aria-live': 'polite' } });
+  const scope = new AbortController();
+  const collator = new Intl.Collator(uiLanguage(), { numeric: true });
+  let rows = overviewRows(data.projectTree);
+  const cache = new Map<OverviewRow, HTMLElement>();
+  let picker: SharedDatePickerHandle | undefined;
+  const openDate = (anchor: HTMLButtonElement, row: OverviewRow, save: DeadlineWriter) => {
+    picker?.dispose();
+    const { dueDate, startDate } = row.project;
+    const currentDate = dueDate ? formatDate(dueDate) : null;
+    picker = openSharedDatePicker({ anchor, currentDate, minDate: startDate ? formatDate(startDate) : undefined,
+      surface: 'flat', dateInputLabel: t('projects.dueDate'), clearLabel: dueDate ? undefined : false,
+      onClose: () => { picker = undefined; },
+      onConfirm: next => {
+        if (currentDate === next) return;
+        anchor.disabled = true;
+        const operation = save(next);
+        options.trackProjectWrite?.(operation);
+        void operation.catch(() => new Notice(t('projects.deadlineError'))).finally(() => { anchor.disabled = false; });
+      } });
   };
-  const rerender = () => {
-    plugin.projectUi.search = search.value;
-    plugin.projectUi.filter = filter.value;
-    plugin.projectUi.sort = sort.value;
-    renderGrid(plugin, grid, data.projectTree, effectiveColumns || 1, cardCache, options, clearFilters);
-  };
-  search.addEventListener("input", rerender);
-  filter.addEventListener("change", rerender);
-  sort.addEventListener("change", rerender);
-  const applyColumns = (width = grid.clientWidth || workspace.clientWidth): void => {
+
+  overviewPopup(filter, workspace, menu => {
+    for (const [key, label] of Object.entries(filters)) {
+      const option = overviewOption(menu, label, () => {
+        state.filter = key;
+        state.dueOnly = false;
+        folded.clear();
+        paint();
+      }, undefined, key === state.filter);
+      option.createSpan({ cls: 'sws-ov-count', text: String(rows.filter(r => matchesFilter(r.project, key, r.days)).length) });
+    }
+  }, { start: true });
+  const directions = { name: [t('projects.ascending'), t('projects.descending')],
+    due: [t('projects.nearest'), t('projects.farthest')], progress: [t('projects.highFirst'), t('projects.lowFirst')] };
+  overviewPopup(sort, workspace, menu => {
+    menu.createDiv({ cls: 'sws-ov-caption', text: t(settings.projectOverviewLayout === 'focus' ? 'projects.groupOrder' : 'projects.sort') });
+    for (const key of ['due', 'progress', 'name'] as const) {
+      overviewOption(menu, sortNames[key], () => { state.sort = key; state.reverse = false; paint(); },
+        { due: 'calendar', progress: 'chart-column', name: 'a-large-small' }[key], key === state.sort);
+    }
+    menu.createDiv('sws-ov-rule');
+    directions[state.sort as SortKey].forEach((label, i) =>
+      overviewOption(menu, label, () => { state.reverse = !!i; paint(); }, undefined, !!state.reverse === !!i));
+  });
+  function resize(width: number) {
+    if (settings.projectOverviewLayout !== 'cards') return;
     const available = projectAutoColumns(width);
-    const next = autoColumns ? available : Math.min(densityColumns, available);
-    view.title = t('projects.columnCount') + ' · ' + (autoColumns ? t('projects.auto') : t('projects.columns', { next: densityColumns }));
-    grid.style.setProperty("--sws-project-columns", String(next));
-    grid.dataset.effectiveColumns = String(next);
-    if (next !== effectiveColumns) {
-      effectiveColumns = next;
-      // Canonical continuation cards have no column-dependent content; the
-      // grid can resize without detaching an active editor or completion.
-      if (!options.continuation || cardCache.size === 0) renderGrid(plugin, grid, data.projectTree, next, cardCache, options, clearFilters);
-    }
-  };
-  const setColumns = async (auto: boolean, count = densityColumns) => {
+    const count = settings.projectGridAutoColumns ? available : Math.min(available, settings.projectGridDensity);
+    if (deck.dataset.effectiveColumns === String(count)) return;
+    deck.dataset.effectiveColumns = String(count);
+    deck.style.setProperty('--sws-project-columns', String(count));
+  }
+  const observer = new win.ResizeObserver(entries => {
+    if (!workspace.isConnected) { observer.disconnect(); return; }
+    resize(entries[0].contentRect.width);
+  });
+  observer.observe(deck);
+  function update(next: OverviewPreferences) {
+    const changed = settings.projectOverviewLayout !== next.projectOverviewLayout;
+    settings.projectOverviewLayout = next.projectOverviewLayout;
+    settings.projectGridAutoColumns = next.projectGridAutoColumns;
+    settings.projectGridDensity = next.projectGridDensity;
+    if (changed) { cache.clear(); paint(); }
+    resize(deck.clientWidth);
+  }
+  options.bindOverview?.(update);
+  async function savePreferences(patch: Partial<OverviewPreferences>) {
     try {
-      if (options.saveColumns) await options.saveColumns(auto, count);
-      else if (!options.readOnly) plugin.setProjectGridColumns(auto, count);
-      autoColumns = auto;
-      densityColumns = count;
-      applyColumns();
-    } catch {
-      new Notice(t('projects.viewSavedError'));
-    }
-  };
-  view.addEventListener('click', () => {
-    const menu = new Menu();
-    menu.addItem(item => item.setTitle(t('projects.columnCount')).setIsLabel(true));
-    menu.addItem(item => item.setTitle(t('projects.auto')).setChecked(autoColumns).onClick(() => setColumns(true)));
-    for (const next of [2,3,4,5,6] as const) {
-      menu.addItem(item => item.setTitle(t('projects.columns', { next })).setChecked(!autoColumns && next === densityColumns)
-        .onClick(() => setColumns(false, next)));
-    }
-    const { left, bottom } = view.getBoundingClientRect();
-    view.setAttribute('aria-expanded', 'true');
-    menu.onHide(() => view.setAttribute('aria-expanded', 'false'));
-    menu.showAtPosition({ x:left, y:bottom }, view.ownerDocument);
-  });
-  applyColumns();
-  let observer: ResizeObserver | null = null;
-  let resizeFrame = 0;
-  const ownerWindow = grid.ownerDocument.defaultView;
-  if (typeof ResizeObserver !== "undefined") {
-    let pendingWidth = grid.clientWidth;
-    let lastAppliedWidth = pendingWidth;
-    observer = new ResizeObserver((entries) => {
-      if (!grid.isConnected) {
-        if (observer) observer.disconnect();
-        if (resizeFrame && ownerWindow) ownerWindow.cancelAnimationFrame(resizeFrame);
-        resizeFrame = 0;
-        return;
+      if (options.saveOverview) await options.saveOverview(patch);
+      else if (!options.readOnly) {
+        const previous = Object.fromEntries(Object.keys(patch).map(key => [key, settings[key as keyof OverviewPreferences]]));
+        Object.assign(plugin.settings, patch);
+        try { await plugin.saveSettings(); }
+        catch (error) { Object.assign(plugin.settings, previous); throw error; }
+        update(plugin.settings);
       }
-      const width = entries[entries.length - 1]?.contentRect.width ?? grid.clientWidth;
-      if (!width || Math.abs(width - lastAppliedWidth) < 1) return;
-      pendingWidth = width;
-      if (resizeFrame || !ownerWindow) return;
-      resizeFrame = ownerWindow.requestAnimationFrame(() => {
-        resizeFrame = 0;
-        if (Math.abs(pendingWidth - lastAppliedWidth) < 1) return;
-        lastAppliedWidth = pendingWidth;
-        applyColumns(pendingWidth);
-      });
-    });
-    observer.observe(grid);
+    } catch { new Notice(t('projects.viewSavedError')); }
   }
+  const layouts = {
+    focus: [t('projects.focusLayout'), 'panel-top'], cards: [t('projects.cardLayout'), 'layout-grid'], list: [t('projects.listLayout'), 'list'],
+  };
+  overviewPopup(view, workspace, menu => {
+    menu.createDiv({ cls: 'sws-ov-caption', text: t('settings.projectOverviewLayout') });
+    for (const key of PROJECT_OVERVIEW_LAYOUTS) {
+      const [label, icon] = layouts[key];
+      overviewOption(menu, label, () => {
+        if (key !== settings.projectOverviewLayout) void savePreferences({ projectOverviewLayout: key });
+      }, icon, key === settings.projectOverviewLayout).dataset.layout = key;
+    }
+    if (settings.projectOverviewLayout !== 'cards') return;
+    menu.createDiv('sws-ov-rule');
+    menu.createDiv({ cls: 'sws-ov-caption', text: t('projects.perRow') });
+    const choices = menu.createDiv('sws-ov-choices');
+    const capacity = projectAutoColumns(deck.clientWidth);
+    for (const count of [0, 2, 3, 4, 5, 6] as const) {
+      const selected = (settings.projectGridAutoColumns ? 0 : settings.projectGridDensity) === count;
+      const option = overviewOption(choices, count ? String(count) : t('projects.auto'), () => {
+        if (!selected) void savePreferences(count ? { projectGridAutoColumns: false, projectGridDensity: count } : { projectGridAutoColumns: true });
+      }, undefined, selected);
+      option.dataset.columns = String(count);
+      if (count > capacity) option.title = t('projects.wider');
+    }
+  });
+
+  function listHeader() {
+    const head = deck.createDiv('sws-ov-columns');
+    for (const key of sortKeys) {
+      const selected = state.sort === key;
+      const desc = (key === 'progress') !== !!state.reverse;
+      const button = createButton(head, { text: sortNames[key], pressed: selected, onClick: () => {
+        state.reverse = selected && !state.reverse;
+        state.sort = key;
+        paint();
+        deck.querySelector<HTMLButtonElement>('[data-column="' + key + '"]')?.focus({ preventScroll: true });
+      } });
+      button.dataset.column = key;
+      if (selected) button.setAttribute('aria-label', sortNames[key] + ' · ' + t(desc ? 'projects.descending' : 'projects.ascending'));
+      setIcon(button.createSpan(), selected && desc ? 'arrow-down' : 'arrow-up');
+    }
+  }
+  function append(parent: HTMLElement, row: OverviewRow, kind: Variant) {
+    let card = cache.get(row);
+    if (!card) {
+      card = renderProjectCard(plugin, workspace, row, kind, options, openDate);
+      cache.set(row, card);
+    }
+    card.hidden = false;
+    parent.append(card);
+  }
+  function group(key: 'next' | 'later', title: string, items: OverviewRow[]) {
+    if (!items.length) return;
+    const block = deck.createEl('section', { cls: 'sws-ov-group' });
+    const heading = block.createEl('h2');
+    const toggle = createButton(heading, { text: '', onClick: () => {
+      if (folded.has(key)) folded.delete(key); else folded.add(key);
+      apply();
+    } });
+    toggle.dataset.group = key;
+    setIcon(toggle.createSpan(), 'chevron-down');
+    toggle.createSpan({ text: title });
+    toggle.createSpan({ cls: 'sws-ov-count', text: String(items.length) });
+    const stack = block.createDiv('sws-ov-stack');
+    function apply() {
+      stack.hidden = folded.has(key);
+      toggle.setAttribute('aria-expanded', String(!stack.hidden));
+      if (!stack.hidden && !stack.childElementCount) items.forEach(row => append(stack, row, key === 'next' ? 'follow' : 'shelf'));
+    }
+    apply();
+  }
+  // Text searches keep the same ordering. Reuse the connected headings and
+  // matching cards instead of invalidating every project and its SVG on each key.
+  let searchable = false;
+  function refine(visible: OverviewRow[]) {
+    const selected = new Set(visible);
+    for (const [row, el] of cache) {
+      const hidden = !selected.has(row);
+      if (el.hidden !== hidden) el.hidden = hidden;
+    }
+    for (const group of Array.from(deck.querySelectorAll<HTMLElement>('.sws-ov-group, .sws-ov-priority'))) {
+      const matches = group.querySelectorAll('article:not([hidden])').length;
+      if (group.hidden !== !matches) group.hidden = !matches;
+      group.classList.toggle('is-single', matches === 1);
+      const count = group.querySelector('.sws-ov-count');
+      if (count && count.textContent !== String(matches)) count.setText(String(matches));
+      const toggle = group.querySelector('button[data-group]');
+      if (toggle?.getAttribute('aria-expanded') === 'false') {
+        toggle.setAttribute('aria-expanded', 'true');
+        group.querySelector<HTMLElement>('.sws-ov-stack')!.hidden = false;
+      }
+    }
+  }
+  function paint(searchOnly = false) {
+    picker?.dispose();
+    workspace.querySelector<HTMLElement>(':popover-open')?.hidePopover();
+    const layout = settings.projectOverviewLayout;
+    const { visible, count, soon } = selectOverview(rows, state, collator);
+    hint.hidden = !!state.search;
+    clear.hidden = !state.search;
+    announce.setText(t('projects.shown', { count: visible.length }));
+    if (searchOnly && searchable && visible.length) {
+      refine(visible);
+      return;
+    }
+    searchable = !state.search && !!visible.length && !folded.size;
+    filterLabel.setText(filters[state.filter as keyof typeof filters] ?? t('projects.active'));
+    total.setText(String(count));
+    dueText.replaceChildren();
+    dueText.createEl('b', { text: String(soon) });
+    dueText.append(' ' + t('projects.soonCount'));
+    due.setAttribute('aria-pressed', String(!!state.dueOnly));
+    due.hidden = !['active', 'overdue', 'all'].includes(state.filter);
+    sort.hidden = layout === 'list';
+    sortLabel.setText(sortNames[state.sort as SortKey]);
+    sort.setAttribute('aria-label', t('projects.sort') + ' · ' + sortLabel.textContent);
+    setIcon(sortIcon, state.reverse ? 'arrow-up-wide-narrow' : 'arrow-down-wide-narrow');
+    view.title = t('settings.projectOverviewLayout') + ' · ' + layouts[layout][0];
+    deck.dataset.layout = layout;
+    deck.replaceChildren();
+    if (!visible.length) {
+      const empty = deck.createDiv({ text: t(state.dueOnly && !state.search ? 'projects.noneSoon' : 'projects.empty'), cls: 'sws-project-first' });
+      createButton(empty, { text: t('projects.clearFilters'), onClick: () => {
+        state.filter = 'all'; state.dueOnly = false; clearQuery();
+      } });
+    } else if (layout === 'focus') {
+      const urgent = visible.filter(row => row.soon);
+      if (urgent.length) {
+        const top = deck.createEl('section', { cls: 'sws-ov-priority', attr: { 'aria-label': t('projects.soon') } });
+        top.classList.toggle('is-single', urgent.length === 1);
+        urgent.forEach(row => append(top, row, 'featured'));
+      }
+      group('next', t(state.filter === 'active' ? 'projects.next' : 'projects.dated'), visible.filter(r => !r.soon && r.days !== null));
+      group('later', t('projects.undated'), visible.filter(r => r.days === null));
+    } else {
+      if (layout === 'list') listHeader();
+      visible.forEach(row => append(deck, row, layout === 'cards' ? 'tile' : 'record'));
+    }
+  }
+
+  search.addEventListener('input', searchChanged);
+  search.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (search.value) clearQuery(); else { search.blur(); showSearch(false); }
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      deck.querySelector<HTMLButtonElement>('article:not([hidden], [hidden] *) .sws-project-card-detail-key, article:not([hidden], [hidden] *) button.sws-project-card-title')?.click();
+    }
+  });
+  doc.addEventListener('keydown', event => {
+    if (event.key !== '/' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented ||
+        !workspace.offsetWidth || doc.querySelector('.modal, :popover-open, .menu') ||
+        (event.target as Element)?.closest('input,textarea,select,[contenteditable],.workspace-leaf:not(.mod-active)')) return;
+    if (!workspace.closest('.workspace-leaf.mod-active') && !workspace.contains(doc.activeElement)) return;
+    event.preventDefault();
+    showSearch(true);
+    search.select();
+  }, { signal: scope.signal });
+  let day = todayDateOnly();
+  let timer: number;
+  function checkDay() {
+    win.clearTimeout(timer);
+    const now = new Date();
+    if (todayDateOnly(now) !== day && !workspace.querySelector('[contenteditable]')) {
+      day = todayDateOnly(now);
+      rows = overviewRows(data.projectTree, now);
+      cache.clear();
+      paint();
+    }
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    timer = win.setTimeout(checkDay, day === todayDateOnly(now) ? next.getTime() - now.getTime() + 50 : 1000);
+  }
+  win.addEventListener('focus', checkDay, { signal: scope.signal });
+  doc.addEventListener('visibilitychange', checkDay, { signal: scope.signal });
+  paint();
+  resize(deck.clientWidth);
+  checkDay();
   return () => {
-    observer?.disconnect();
-    if (resizeFrame && ownerWindow) ownerWindow.cancelAnimationFrame(resizeFrame);
-    cardCache.clear();
+    scope.abort();
+    observer.disconnect();
+    win.clearTimeout(timer);
+    picker?.dispose();
+    workspace.querySelector<HTMLElement>(':popover-open')?.hidePopover();
+    cache.clear();
   };
 }
 
-export function projectAutoColumns(width: number, minimumCardWidth = 260, gap = 16): number {
-  if (!Number.isFinite(width) || width <= 0) return 1;
-  // Wide workspaces should not trade readability for a sixth narrow column.
-  // Manual density still supports six columns; auto mode keeps a comfortable
-  // card width once the Project workbench reaches large desktop sizes.
-  const comfortableMinimum = width >= 1440 ? Math.max(minimumCardWidth, 292) : minimumCardWidth;
-  return Math.max(1, Math.min(6, Math.floor((width + gap) / (comfortableMinimum + gap))));
+type Variant = 'featured' | 'follow' | 'shelf' | 'tile' | 'record';
+type DeadlineWriter = (next: string | null) => Promise<void>;
+type OverviewPreferences = Pick<SmartHomepageSettings, 'projectOverviewLayout' | 'projectGridAutoColumns' | 'projectGridDensity'>;
+
+function countdown(days: number): string {
+  if (days === 0) return t('projects.todayDeadline');
+  if (days === 1) return t('projects.tomorrowDeadline');
+  if (days === -1) return t('projects.lateOne');
+  return t(days < 0 ? 'projects.late' : 'projects.left', { days: Math.abs(days) });
 }
 
-function renderGrid(plugin: SmartHomepagePlugin, grid: HTMLElement, tree: ProjectWorkspaceNode[], effectiveColumns: number, cardCache: Map<string, { element: HTMLElement; columns: number }>, options: ProjectWorkspaceRenderOptions, clearFilters: () => void): void {
-  const query = plugin.projectUi.search.trim().toLocaleLowerCase();
-  const filter = plugin.projectUi.filter || "active";
-  const projects = flattenProjects(tree)
-    .filter(({ project }) => !query || `${project.name} ${project.description} ${project.type}`.toLocaleLowerCase().includes(query))
-    .filter(({ project }) => matchesFilter(project, filter));
-  projects.sort((a, b) => compareProjects(a.project, b.project, plugin.projectUi.sort));
-  const keys = new Set(projects.map(({ project }) => projectKey(project)));
-  for (const [key, cached] of cardCache) {
-    if (!keys.has(key)) {
-      cached.element.remove();
-      cardCache.delete(key);
-    }
-  }
-  grid.querySelectorAll<HTMLElement>(":scope > .smart-homepage-empty").forEach((empty) => empty.remove());
-  if (!projects.length) {
-    const empty = grid.createDiv({ text: t("projects.empty"), cls: "smart-homepage-empty sws-project-first" });
-    if (tree.length) createButton(empty, { text:t('projects.clearFilters'), onClick:clearFilters });
-    return;
-  }
-  projects.forEach(({ project, lineage }) => {
-    const key = projectKey(project);
-    const cached = cardCache.get(key);
-    if (!cached || (!options.continuation && cached.columns !== effectiveColumns)) {
-      cached?.element.remove();
-      const element = renderProjectCard(plugin, grid, project, lineage, effectiveColumns, options);
-      cardCache.set(key, { element, columns: effectiveColumns });
-    }
-    grid.appendChild(cardCache.get(key)!.element);
-  });
+function stateLabel(project: ProjectItem) {
+  if (project.retention === 'archived') return t('projects.archived');
+  if (project.retention === 'deleted') return t('projects.deleted');
+  if (project.completed) return project.completedAt ? t('projects.closedDate', { date: project.completedAt }) : t('projects.closed');
+  if (project.abolished) return t('projects.abolished');
+  if (project.lifecycleState === 'pending') return t('projects.pendingCompletion');
+  if (project.status === '维持中') return t('projects.maintaining');
+  const source = project.sourceStatus ?? project.status;
+  if (source === '暂停') return t('projects.pausedState');
+  if (source === '未开始') return t('projects.newState');
+  return running(project) ? '' : t('projects.unknownState');
 }
 
-function renderProjectCard(plugin: SmartHomepagePlugin, parent: HTMLElement, project: ProjectItem, lineage: string[], effectiveColumns: number, options: ProjectWorkspaceRenderOptions): HTMLElement {
-  const card = parent.createEl("article", { cls: `sws-project-card is-${project.lifecycleState}${options.readOnly ? " is-canonical-summary" : ""}` });
-  card.style.setProperty("--sws-project-depth", String(lineage.length));
+function renderProjectCard(plugin: SmartHomepagePlugin, workspace: HTMLElement, row: OverviewRow, kind: Variant,
+  options: ProjectWorkspaceRenderOptions, openDate: (anchor: HTMLButtonElement, row: OverviewRow, save: DeadlineWriter) => void) {
+  const { project, lineage, days, soon } = row;
+  const card = createDetachedEl(workspace.ownerDocument, 'article');
+  card.className = 'sws-project-card sws-ov-item is-' + kind + ' is-' + project.lifecycleState;
   card.dataset.projectPath = project.file.path;
-  const top = card.createDiv("sws-project-card-top");
-  const cover = options.readOnly && !options.onEditCover
-    ? top.createDiv(`sws-project-cover is-${project.cover.tone ?? "theme"}`)
-    : top.createEl("button", { cls: `sws-project-cover is-${project.cover.tone ?? "theme"}`, attr: { type: "button", "aria-label": t("projects.changeCover", { name: project.name }) } });
-  if (project.cover.kind === "image" && project.cover.path) {
-    cover.createEl("img", { attr: { src: plugin.app.vault.adapter.getResourcePath(project.cover.path), alt: "" } });
-  } else setIcon(cover, project.cover.icon || "folder-kanban");
-  const editCover = options.onEditCover;
-  if (editCover) cover.addEventListener("click", () => editCover(project));
-  else if (!options.readOnly) cover.addEventListener("click", () => void plugin.openProjectCoverEditor(project));
-  const heading = top.createDiv("sws-project-card-heading");
+  const top = card.createDiv('sws-ov-name');
+  const editCover = options.onEditCover ?? (!options.readOnly ? (p: ProjectItem) => { void plugin.openProjectCoverEditor(p); } : undefined);
+  const coverClass = 'sws-project-cover is-' + (project.cover.tone ?? 'theme');
+  const cover = editCover ? createButton(top, { className: coverClass, text: '', label: t('projects.changeCover', { name: project.name }),
+    onClick: () => editCover(project) }) : top.createDiv(coverClass);
+  if (project.cover.kind === 'image' && project.cover.path) {
+    cover.createEl('img', { attr: { src: plugin.app.vault.adapter.getResourcePath(project.cover.path), alt: '' } });
+  } else setIcon(cover, project.cover.icon || 'folder-kanban');
+
+  const heading = top.createDiv('sws-ov-heading');
   const displayName = getWorkspaceDisplayName(project.name);
   const openProject = () => {
     if (options.onOpenProject) options.onOpenProject(project, lineage);
-    else void plugin.openDossier("项目", project.file, [...lineage, project.name], "总览");
+    else void plugin.openDossier('项目', project.file, [...lineage, project.name], '总览');
   };
   const save = options.titleWriter?.(project);
-  heading.classList.toggle('has-detail-key', !!save);
-  if (save) mountEditableCardTitle(heading, displayName, save, options.onTitleSettled);
-  // Without a writer the visible title is the ordinary keyboard detail button.
-  const detail = heading.createEl("button", { text: save ? t("projects.details") : displayName,
-    cls: save ? "sws-project-card-detail-key" : "sws-project-card-title",
-    attr: { type: "button", title: displayName, "aria-label": t("projects.open", { name: displayName }) } });
-  detail.addEventListener("click", openProject);
-  card.addEventListener("click", event => {
+  const rename = save ? mountEditableCardTitle(heading, displayName, save, options.onTitleSettled) : undefined;
+  const detail = createButton(heading, { text: save ? t('projects.details') : displayName, label: t('projects.open', { name: displayName }),
+    className: save ? 'sws-project-card-detail-key' : 'sws-project-card-title', onClick: openProject });
+  detail.title = displayName;
+  const status = stateLabel(project);
+  if (status || lineage.length) {
+    const info = [status, lineage.length ? '↳ ' + lineage.join(' / ') : ''].filter(Boolean).join(' · ');
+    heading.createSpan({ cls: 'sws-ov-lineage', text: info, attr: { title: info } });
+  }
+  card.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target as Element | null;
-    if (target?.closest('button,a,input,select,textarea,summary,[contenteditable],[role=link],[role=button],[tabindex],.sws-project-cover')) return;
+    if ((event.target as Element)?.closest('button,a,input,select,textarea,summary,[contenteditable],[role=link],[role=button],[tabindex],.sws-project-cover')) return;
     const selection = card.ownerDocument.getSelection();
     if (selection && !selection.isCollapsed && selection.containsNode(card, true)) return;
     openProject();
   });
-  const countdownTone = projectCountdownTone(project);
-  const showCountdown = project.remainingDays != null || project.completed || project.abolished || project.lifecycleState === 'pending';
-  if (showCountdown || lineage.length) {
-    const secondary = top.createDiv("sws-project-card-secondary");
-    if (showCountdown) secondary.createSpan({ text: remainingLabel(project), cls: `sws-project-card-countdown${countdownTone ? ` ${countdownTone}` : ""}` });
-    if (lineage.length) secondary.createSpan({ text: `↳ ${lineage.join(" / ")}`, cls: "sws-project-card-lineage smart-homepage-muted" });
-  }
-  if (!options.readOnly && project.lifecycleState === "pending") {
-    const controls = createToolbar(top, { label: t("projects.closeToolbar", { name: project.name }), className: "sws-project-pending-controls" });
-    createButton(controls, {
-      text: t("projects.confirmClose"),
-      label: t("projects.confirmNamedClose", { name: project.name }),
-      className: "sws-project-pending-action",
-      onClick: () => plugin.confirmProjectCompletion(project)
-    });
+  const write = options.deadlineWriter?.(project);
+  const when = write ? card.createEl('button', { cls: 'sws-ov-when', attr: { type: 'button' } }) : card.createSpan('sws-ov-when');
+  if (write && when.instanceOf(HTMLButtonElement)) when.addEventListener('click', () => openDate(when, row, write));
+  const dated = project.dueDate;
+  const relative = days !== null && running(project) ? countdown(days) : '';
+  const tooltip = dated ? [t('projects.dueOn', { date: formatDate(dated) }), relative].filter(Boolean).join(' · ')
+    : t(write ? 'projects.addDate' : 'projects.undated');
+  when.title = tooltip;
+  when.setAttribute('aria-label', displayName + ' · ' + tooltip);
+  when.classList.toggle('is-soon', soon);
+  if (dated) {
+    const date = uiDate(dated, { month: 'short', day: 'numeric' });
+    const full = () => when.createSpan({ cls: 'sws-ov-day', text: date });
+    const left = () => when.createSpan({ cls: 'sws-ov-left', text: relative });
+    if (kind === 'tile' || kind === 'featured') {
+      setIcon(when.createSpan(), soon ? 'clock' : 'calendar');
+      if (relative) left();
+      if (!relative || kind === 'featured') full();
+    } else {
+      full();
+      if (relative) left();
+    }
+  } else {
+    when.addClass('no-date');
+    if (write) setIcon(when.createSpan(), 'calendar-plus');
+    if (kind !== 'shelf') when.createSpan({ cls: 'sws-ov-add', text: write ? t('projects.addDate') : '—' });
   }
 
-  const mountContinuation = (owner: NonNullable<ProjectWorkspaceRenderOptions['continuation']>) => {
-    card.classList.add('has-continuation');
-    owner(card.createDiv("sws-project-continuation"), project);
-    return card;
-  };
-  if (options.continuation && project.overallProgress === null) return mountContinuation(options.continuation);
-  card.addClass("has-card-progress");
-  const progress = card.createDiv("sws-project-card-progress");
-  const progressHead = progress.createDiv("sws-project-card-progress-head");
+  const progress = project.overallProgress;
   const coverage = options.progressCoverage?.(project) ?? null;
-  if(!options.continuation || project.overallProgress!==null) progressHead.createSpan({ text: coverage !== null && coverage < 100 ? t("projects.evaluatedProgress") : t("projects.overallProgress") });
-  const progressValue = progressHead.createDiv("sws-project-card-progress-value");
-  const label = options.progressLabel?.(project) ?? (project.overallProgress === null ? "—" : `${Math.round(project.overallProgress)}%`);
-  if (project.overallProgress === null) progressValue.createSpan({ cls: "sws-project-progress-hint", text: label });
-  else progressValue.createSpan({ cls: "sws-project-progress-number", text: label });
+  const label = options.progressLabel?.(project) ?? (progress === null ? t('projects.noProgress') : Math.round(progress) + '%');
+  const note = options.progressNote?.(project);
   const delta = projectProgressDeltaPresentation(project.progressDeltaFromYesterday);
-  if (delta) {
-    progressValue.createSpan({
-      text: delta.text,
-      cls: `sws-project-card-progress-delta ${delta.className}`,
-      attr: { title: delta.title, "aria-label": delta.title }
-    });
+  const summary = [t(coverage !== null && coverage < 100 ? 'projects.evaluatedProgress' : 'projects.overallProgress'), label,
+    coverage !== null ? t('projects.coverage', { coverage }) : '', note, delta?.title].filter(Boolean).join(' · ');
+  card.classList.toggle('is-unset', progress === null);
+  if (kind === 'record' || progress !== null) {
+    const meter = card.createDiv({ cls: 'sws-ov-meter', attr: { title: summary, 'aria-label': summary } });
+    if (progress !== null) {
+      const value = Math.max(0, Math.min(100, Math.round(progress)));
+      meter.setAttribute('role', 'progressbar');
+      meter.setAttribute('aria-valuenow', String(value));
+      if (kind === 'record' || kind === 'featured') meter.append(progressRing(card.ownerDocument, value, kind === 'featured'));
+      else if (kind !== 'shelf') {
+        const track = (kind === 'tile' ? card : meter).createSpan('sws-ov-track');
+        track.createSpan().style.setProperty('--ov-progress', value + '%');
+      }
+    }
+    meter.createSpan({ cls: 'sws-ov-percent', text: progress === null ? '—' : label });
   }
-  if (project.overallProgress !== null) {
-    const track = progress.createDiv("sws-project-card-progress-track");
-    track.createDiv("sws-project-card-progress-fill").style.width = `${Math.max(0, Math.min(100, project.overallProgress))}%`;
-  }
-  if (options.continuation) return mountContinuation(options.continuation);
-  if (coverage !== null) progress.createDiv({ text: t("projects.coverage", { coverage }), cls: "sws-project-card-coverage" });
-  const progressNote = options.progressNote?.(project);
-  if (progressNote || project.overallProgress === null) progress.createDiv({ text: progressNote ?? t("projects.noBaseline"), cls: "smart-homepage-muted sws-project-card-progress-note" });
-
-  const recent = project.lifecycleState !== "completed" && project.lifecycleState !== "abolished"
-    ? projectRecentActivityLabel(project)
-    : null;
-
-  const featured = project.featuredMetricIds
-    .map((id) => project.metricEvaluations.find((evaluation) => evaluation.metric.id === id))
-    .filter((evaluation): evaluation is NumericMetricEvaluation => Boolean(evaluation))
-    .slice(0, effectiveColumns >= 4 ? 1 : 2);
-  const metrics = card.createDiv("sws-project-card-featured");
-  const statisticLinks = options.statisticLinks?.(project).slice(0, effectiveColumns >= 4 ? 1 : 2) ?? [];
-  statisticLinks.forEach(item => {
-    const link = metrics.createEl("button", { cls: "sws-project-statistic-link", attr: { type: "button", "aria-label": t("projects.openMetricData", { name: item.name }), title: t("projects.metricTitle", { name: item.name }) + " · " + item.text } });
-    link.createSpan({ text: item.name, cls: "sws-project-statistic-name" });
-    link.createSpan({ text: item.text, cls: "sws-project-statistic-value" });
-    const arrow = link.createSpan({ cls: "sws-project-statistic-arrow" }); setIcon(arrow, "chevron-right");
-    link.addEventListener("click", () => options.onOpenMetric?.(project, item.id, lineage));
-  });
-  if (!featured.length && !statisticLinks.length) {
-    const empty = metrics.createDiv("sws-project-card-empty-metric");
-    empty.createDiv({ text: t("projects.noMetrics"), cls: "smart-homepage-muted" });
-    if (!options.readOnly) createButton(empty, { text: t("projects.addMetric"), onClick: () => void plugin.openDossier("项目", project.file, [...lineage, project.name], "数据") });
-  }
-  featured.forEach((evaluation) => renderFeaturedMetric(plugin, metrics, project, evaluation, lineage, options));
-
-  if (project.description.trim() || recent) {
-    const support = card.createDiv("sws-project-card-support");
-    if (project.description.trim()) support.createDiv({ text: project.description, cls: "sws-project-card-description" });
-    if (recent) support.createDiv({ text: t("projects.recent", { recent }), cls: "sws-project-card-recent-activity" });
-  }
+  const more = createIconButton(card, { className: 'sws-ov-more', icon: 'ellipsis', label: displayName + ' · ' + t('projects.moreActions') });
+  overviewPopup(more, workspace, panel => {
+    panel.createDiv({ text: displayName, cls: 'sws-ov-fullname' });
+    panel.createDiv({ text: summary, cls: 'sws-ov-summary' });
+    options.continuation?.(panel.createDiv('sws-project-continuation'), project);
+    panel.createDiv('sws-ov-rule');
+    overviewOption(panel, t('projects.details'), openProject, 'folder-open');
+    if (rename) overviewOption(panel, t('projects.renameTitle', { name: '' }).trim(), rename, 'pencil');
+    if (editCover) overviewOption(panel, t('projects.editCover'), () => editCover(project), 'image');
+    if (write) overviewOption(panel, t('projects.dueDate'), () => when.click(), 'calendar');
+    if (!options.readOnly && project.lifecycleState === 'pending')
+      overviewOption(panel, t('projects.confirmClose'), () => plugin.confirmProjectCompletion(project), 'check');
+    for (const item of options.statisticLinks?.(project) ?? []) {
+      overviewOption(panel, item.name + ' · ' + item.text, () => options.onOpenMetric?.(project, item.id, lineage), 'chart-column')
+        .setAttribute('aria-label', t('projects.openMetricData', { name: item.name }));
+    }
+    if (!options.continuation) {
+      const featured = project.featuredMetricIds.map(id => project.metricEvaluations.find(e => e.metric.id === id))
+        .filter((e): e is NumericMetricEvaluation => !!e);
+      featured.forEach(e => renderFeaturedMetric(plugin, panel, project, e, lineage, options));
+      if (!options.readOnly && !featured.length)
+        overviewOption(panel, t('projects.addMetric'), () => { void plugin.openDossier('项目', project.file, [...lineage, project.name], '数据'); }, 'plus');
+      const recent = projectRecentActivityLabel(project);
+      if (project.description) panel.createDiv({ text: project.description });
+      if (recent) panel.createDiv({ text: t('projects.recent', { recent }) });
+    }
+  }, { detail: true });
   return card;
-}
-
-function projectKey(project: ProjectItem): string {
-  // Persistent IDs are not guaranteed unique in historical metadata. Keep the
-  // card cache keyed by the unique source file path so duplicate IDs remain visible.
-  return project.file.path;
 }
 
 function renderFeaturedMetric(plugin: SmartHomepagePlugin, parent: HTMLElement, project: ProjectItem, evaluation: NumericMetricEvaluation, lineage: string[], options: ProjectWorkspaceRenderOptions): void {
@@ -449,29 +653,6 @@ function renderFiveDayTrend(parent: HTMLElement, evaluation: NumericMetricEvalua
   });
 }
 
-function flattenProjects(nodes: ProjectWorkspaceNode[], lineage: string[] = []): Array<{ project: ProjectItem; lineage: string[] }> {
-  return nodes.flatMap((node) => [
-    { project: node.project, lineage },
-    ...flattenProjects(node.children, [...lineage, node.project.name])
-  ]);
-}
-
-function matchesFilter(project: ProjectItem, filter: string): boolean {
-  if (filter === "all") return true;
-  if (filter === "archived" || filter === "deleted") return project.retention === filter;
-  if (project.retention && project.retention !== "active") return false;
-  if (filter === "completed") return project.completed;
-  if (filter === "abolished") return project.abolished;
-  if (filter === "overdue") return !project.completed && !project.abolished && (project.remainingDays ?? 0) < 0;
-  return !project.completed && !project.abolished && (project.remainingDays === null || project.remainingDays >= 0);
-}
-
-function compareProjects(a: ProjectItem, b: ProjectItem, sort: string): number {
-  if (sort === "name") return a.name.localeCompare(b.name, "zh-Hans-CN");
-  if (sort === "progress") return (b.overallProgress ?? -1) - (a.overallProgress ?? -1) || a.name.localeCompare(b.name, "zh-Hans-CN");
-  return (a.dueDate?.getTime() ?? Number.MAX_SAFE_INTEGER) - (b.dueDate?.getTime() ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name, "zh-Hans-CN");
-}
-
 export function projectProgressDeltaPresentation(delta: number | null | undefined): { text: string; className: "is-up" | "is-down"; title: string } | null {
   if (delta === null || delta === undefined || !Number.isFinite(delta) || Math.abs(delta) < 0.05) return null;
   const rounded = Math.round(Math.abs(delta) * 10) / 10;
@@ -483,19 +664,4 @@ export function projectProgressDeltaPresentation(delta: number | null | undefine
     className: up ? "is-up" : "is-down",
     title: `较昨日${up ? t("projects.growth") : t("projects.decline")} ${magnitude} 个百分点`
   };
-}
-
-function remainingLabel(project: ProjectItem): string {
-  if (project.completed) return project.completedAt ? t("projects.closedDate", { date: project.completedAt }) : t("projects.closed");
-  if (project.abolished) return t("projects.abolished");
-  if (project.lifecycleState === "pending") return t("projects.pendingCompletion");
-  return projectRemainingTimeLabel(project.remainingDays);
-}
-
-function projectCountdownTone(project: ProjectItem): "" | "is-near" | "is-urgent" | "is-overdue" {
-  if (project.completed || project.abolished || project.lifecycleState === "pending" || project.remainingDays === null) return "";
-  if (project.remainingDays < 0) return "is-overdue";
-  if (project.remainingDays <= 3) return "is-urgent";
-  if (project.remainingDays <= 7) return "is-near";
-  return "";
 }

@@ -6,7 +6,7 @@ import { orderedWorkspacePages } from '../render/primary-ribbon-navigation';
 import { mountTodoReminderSettings, getTodoReminderPanelContext } from '../render/todo-reminder-panel';
 import { workspaceReviewLayers, type WorkspaceReviewLayer } from '../data/calendar-review';
 import { headingSubjectEquals } from '../utils/markdown';
-import { DEFAULT_SETTINGS, PLANNER_COLUMN_WIDTHS, normalizePlannerColumnWidth, plannerCapacityDays,
+import { DEFAULT_SETTINGS, isProjectOverviewLayout, PLANNER_COLUMN_WIDTHS, normalizePlannerColumnWidth, plannerCapacityDays,
   type PlannerWeekdayKey, type SmartHomepageSettings as Settings } from './model';
 import { mountPageOrder } from './navigation-controls';
 import { VaultImagePicker } from './vault-image-picker';
@@ -171,18 +171,28 @@ function projects(panel: PreferencePanel,host: PreferenceHost) {
       const path=normalize({projectCoverImageFolder:input}).projectCoverImageFolder;
       return path ? {projectCoverImageFolder:path} : undefined;
     },t('settings.invalidVaultFolder'),suggest);
+  panel.row('projectOverviewLayout').addDropdown(field => {
+    field.addOptions(choiceLabels('projectOverviewLayout')).setValue(current().projectOverviewLayout).onChange(value => {
+      if (isProjectOverviewLayout(value)) void save({ projectOverviewLayout: value });
+    });
+    panel.onRefresh(() => { field.setValue(current().projectOverviewLayout); });
+  });
   panel.row('projectContextFontSize').addSlider(field => {
     field.setLimits(11, 24, 1).setValue(current().projectContextFontSize);
     field.sliderEl.setAttribute('aria-label',t('settings.projectFontSize'));
     showSliderValue(field, ' px');
     field.sliderEl.addEventListener('change',()=>{void save({projectContextFontSize:Number(field.sliderEl.value)});});
   });
-  panel.row('projectGridAutoColumns').addToggle(field => field
-    .setValue(current().projectGridAutoColumns).onChange(value => save({ projectGridAutoColumns: value })));
-  panel.row('projectGridDensity').addDropdown(field => field
-    .addOptions({ 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' })
-    .setValue(String(current().projectGridDensity))
-    .onChange(value => save({ projectGridDensity: Number(value) as Settings['projectGridDensity'] })));
+  panel.row('projectGridAutoColumns').addToggle(field => {
+    field.setValue(current().projectGridAutoColumns).onChange(value => save({ projectGridAutoColumns: value }));
+    panel.onRefresh(() => { field.setValue(current().projectGridAutoColumns); });
+  });
+  panel.row('projectGridDensity').addDropdown(field => {
+    field.addOptions({ 2: '2', 3: '3', 4: '4', 5: '5', 6: '6' })
+      .setValue(String(current().projectGridDensity))
+      .onChange(value => save({ projectGridDensity: Number(value) as Settings['projectGridDensity'] }));
+    panel.onRefresh(() => { field.setValue(String(current().projectGridDensity)); });
+  });
 }
 
 function calendar(panel:PreferencePanel,{current,save}:PreferenceHost) {

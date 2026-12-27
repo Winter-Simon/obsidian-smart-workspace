@@ -217,10 +217,15 @@ class IsolatedTodoView extends ItemView {
       if (parent && !this.projectSurface) this.projectSurface = mountProjectWorkspace(
         parent, this.host.app, this.host.projectWorkspaceData, this.host.presenter,
         this.host.projectSettings, this.host.legacyProjectHost, {
-          onProjectRenamed: () => this.host.notifyProjectViews(),
+          onProjectChanged: () => this.host.notifyProjectViews(),
           createProject: this.host.openProjectCreation,
           chooseFolder: () => this.host.openProjectFolderSettings(),
-          saveColumns: (auto, count) => this.host.saveProjectColumns(auto, count),
+          saveOverview: patch => this.host.saveProjectOverview(patch),
+          trackProjectWrite: operation => {
+            const flush = () => operation;
+            this.host.flushers.add(flush);
+            void operation.then(() => this.host.flushers.delete(flush), () => this.host.flushers.delete(flush));
+          },
           noteActions: this.host.noteActions,
           projects: this.projectChoices,
           onFocus: id => this.host.runTodoFocusStart(id),
@@ -242,6 +247,7 @@ class IsolatedTodoView extends ItemView {
       mounted.root.hidden = false;
     }
   }
+  refreshProjectOverview(): void { this.projectSurface?.refreshOverview(); }
   refreshProjects(choices: IsolatedTodoPlugin['projects']): void {
     // Mounted Planner, Today and Project inspectors retain this array; do not remount drafts.
     this.projectChoices.splice(0, this.projectChoices.length, ...choices);
@@ -372,6 +378,12 @@ export default class IsolatedTodoPlugin extends Plugin {
         this.syncModalAppearance();
       if (patch.noteIncludePaste !== undefined) this.writingStore?.notify();
       if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
+      if (patch.projectOverviewLayout !== undefined || patch.projectGridAutoColumns !== undefined || patch.projectGridDensity !== undefined) {
+        for (const { view } of this.app.workspace.getLeavesOfType(viewType)) {
+          if (view instanceof IsolatedTodoView) view.refreshProjectOverview();
+        }
+        if (Object.keys(patch).every(key => ['projectOverviewLayout', 'projectGridAutoColumns', 'projectGridDensity'].includes(key))) return;
+      }
       if (!refresh) return;
       if (patch.workspaceRibbonMode !== undefined || patch.workspaceRibbonPages !== undefined)
         this.syncNavigationVisibility();
@@ -395,8 +407,8 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (leaf.view instanceof IsolatedTodoView) leaf.view.applyCalendarDisplay(patch);
     }
   }
-  saveProjectColumns(projectGridAutoColumns: boolean, projectGridDensity: SmartHomepageSettings['projectGridDensity']) {
-    return this.saveWorkspaceAppearance({projectGridAutoColumns, projectGridDensity}, false);
+  saveProjectOverview(patch: Pick<ActiveWorkspaceSettingsPatch, 'projectOverviewLayout' | 'projectGridAutoColumns' | 'projectGridDensity'>) {
+    return this.saveWorkspaceAppearance(patch, false).then(() => this.activeSettingsTab?.refreshProjectPreferences());
   }
   savePlannerQueueCollapsed(collapsed: boolean): Promise<void> {
     return this.saveWorkspaceAppearance({ plannerQueueCollapsed: collapsed }, false);

@@ -19,7 +19,7 @@ Press `/` inside the settings page to search in English or Chinese. Press Enter 
 
 - **Tasks & reminders** covers notifications and email. Verify the sending account before editing recipients and templates.
 - **Calendar & planning** controls event colors, review filters, column width and daily capacity.
-- **Projects** includes note folders and card layout. Turn off automatic columns to choose between two and six columns.
+- **Projects** includes note folders and the project overview layout. In Cards, turn off automatic columns to choose two to six columns. Narrow panes use fewer columns until space is available again.
 - **Habits** controls backfilling. **Pomodoro** covers journal entries, shortcuts and timer appearance. Enable Smart Focus for app and website rules and **Browser connection**.
 - **Quick Capture** has its own shortcut, heading and time style. Use **Data & backups** for the shared daily note location, templates and note statistics. Changing the folder requires confirmation before writing and leaves existing notes in place.
 
@@ -50,6 +50,10 @@ Quick Capture and Focus share a confirmed folder and filename, with separate hea
 Under **Pomodoro**, **Write to daily notes** defaults to **Choose each time**. You can also select **Never** or enable automatic entries after confirming the destination. Select **Skip this time** for an exception. Expand **Journal details** to preview the entry. Interruption details are omitted by default. Include the total or individual interruptions, or exclude interrupted sessions from automatic entries.
 
 ## Projects
+
+**Due soon first** highlights overdue projects and projects due today or in the next three days while they are in progress. Click the due count to show just these projects. Press / to search. Use the upper-right menu or **Projects → Project overview layout** in workspace settings to switch to **Cards** or **Project list**. Click a list heading again to reverse the sort order.
+
+Click an empty part of a row or card to open the project. Click an editable title to rename it or the icon to change its cover. The **More** menu shows progress details, project context and links to metrics. For editable projects stored directly in the main note, click the date or calendar icon to change or clear the deadline.
 
 A new project starts with a single Markdown note. Its description goes in the body. Create an additional note when you need one and confirm its filename first. Existing notes and links keep their original names when you change languages.
 

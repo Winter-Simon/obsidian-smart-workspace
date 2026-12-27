@@ -1,13 +1,15 @@
 import { t } from "../i18n/messages";
 import { createDetachedEl } from "../ui/create-detached-el";
 import { isRendererRecord } from "../utils/desktop-runtime";
+import { noteOverviewChanges, type OverviewState } from '../render/project-overview';
+import { formatDate } from '../utils/date';
 import { renameProjectTitle, titleOwnerAvailable } from '../data/project-title';
 import { acquireContexts } from '../data/project-context-store';
 import { mountContextPanel } from '../render/project-context-panel';
 import { projectContextCards } from '../render/project-context-cards';
 import { applyWorkspaceTypography } from "../settings/workspace-typography";
 import { closeVerifiedProject } from "../data/project-close";
-import { reopenPhaseOneProject, saveProjectProgressPlan, setProjectRetention, updateProjectCover } from "../data/project-non-todo";
+import { reopenPhaseOneProject, saveProjectProgressPlan, setProjectRetention, updateProjectCover, updateProjectDeadline } from "../data/project-non-todo";
 import { App, Notice, setIcon, setTooltip } from "obsidian";
 import type SmartHomepagePlugin from "../main";
 import { DEFAULT_SETTINGS, type SmartHomepageSettings } from "../settings/model";
@@ -31,12 +33,11 @@ export interface ProjectWorkspaceController {
   show(): void;
   hide(): void;
   openProjectById(projectId: string): void;
+  refreshOverview(): void;
   refreshProjects(): void;
   patchHeader(): boolean;
   dispose(): void;
 }
-
-type ProjectUiState = { search: string; filter: string; sort: string };
 
 /** Mounts the original 1.2.17 Project presentation over read-only metadata and
  * the isolated canonical Todo Presenter and the project metadata owner. */
@@ -47,7 +48,7 @@ export function mountProjectWorkspace(
   presenter: TodoWorkspacePresenter,
   settings: SmartHomepageSettings,
   legacyHost?: SmartHomepagePlugin | null,
-  focus: ProjectExecutionFocusOptions & Pick<ProjectWorkspaceRenderOptions, 'createProject'|'chooseFolder'|'saveColumns'> & { onFocusProject?: (projectId: string, metricId?: string) => void; onOpenFocusLauncher?: (projectId?: string) => void; phaseOneWrites?: boolean; onProjectRenamed?: () => void } = {},
+  focus: ProjectExecutionFocusOptions & Pick<ProjectWorkspaceRenderOptions, 'createProject'|'chooseFolder'|'saveOverview'|'trackProjectWrite'> & { onFocusProject?: (projectId: string, metricId?: string) => void; onOpenFocusLauncher?: (projectId?: string) => void; phaseOneWrites?: boolean; onProjectChanged?: () => void } = {},
 ): ProjectWorkspaceController {
   const root = parent.createDiv("sws-project-v1-surface");
   applyWorkspaceTypography(root, settings);
@@ -55,15 +56,16 @@ export function mountProjectWorkspace(
   if (!data) {
     root.createDiv({ cls: "sws-project-quiet-empty", text: t("projects.metadataUnavailable") });
     return { root, show: () => { root.hidden = false; }, hide: () => { root.hidden = true; }, openProjectById: () => {},
-      refreshProjects: () => {}, patchHeader: () => false, dispose: () => root.remove() };
+      refreshOverview: () => {}, refreshProjects: () => {}, patchHeader: () => false, dispose: () => root.remove() };
   }
 
-  const projectUi: ProjectUiState = { search: "", filter: "active", sort: "due" };
+  const projectUi: OverviewState = { search: "", filter: "active", sort: "due" };
   const projectSettings = { ...structuredClone(DEFAULT_SETTINGS), ...settings };
   let activeProject: ProjectItem | null = null;
   let projectIdentity: HTMLElement | null = null;
   let projectContext: HTMLElement | null = null;
   let activeTab: "执行" | "数据" = "执行";
+  let updateOverview: (() => void) | undefined;
   let listCleanup: (() => void) | null = null;
   let activeDossierCleanup: (() => void) | null = null;
   let menuEvents: AbortController | null = null;
@@ -103,6 +105,19 @@ export function mountProjectWorkspace(
 
   const bindings = () => new Map(bindProjectMetadata(data.projects).map(binding => [binding.metadata.file, binding]));
   let bindingByFile = bindings();
+  const liveNotes = new Map<ProjectItem, Partial<ProjectItem>>();
+  const noteChanges = app.metadataCache.on('changed', (file, _body, cache) => {
+    const binding = bindingByFile.get(file);
+    if (disposed || binding?.status !== 'bound' || !cache.frontmatter) return;
+    const project = binding.metadata;
+    const next = noteOverviewChanges(project, cache.frontmatter);
+    const previous = liveNotes.get(project);
+    if (JSON.stringify(previous) === JSON.stringify(next)) return;
+    if (next) liveNotes.set(project, next);
+    else liveNotes.delete(project);
+    listRefreshPending = true;
+    flushListRefresh();
+  });
   function readEvaluation(project: ProjectItem, asOf?: string, closingAt?: string) {
     const at = closingAt ?? new Date().toISOString();
     const history = focus.confirmedFocusHistory?.();
@@ -145,7 +160,7 @@ export function mountProjectWorkspace(
         notes.set(project.file.path, t("projects.noMeasurableProgress"));
       }
       return [{
-        ...project,
+        ...project, ...liveNotes.get(project),
         overallProgress,
         effectiveProgress: overallProgress,
         metrics: [], metricRecords: [], metricEvaluations: [], featuredMetricIds: [], primaryMetricId: undefined,
@@ -248,13 +263,35 @@ export function mountProjectWorkspace(
     root.replaceChildren();
     const view = displayData();
     const cards = projectContextCards(root,contexts.store,p=>view.remaining.get(p.file.path) ?? 0);
+    projectSettings.projectOverviewLayout = settings.projectOverviewLayout;
     projectSettings.projectGridAutoColumns = settings.projectGridAutoColumns;
     projectSettings.projectGridDensity = settings.projectGridDensity;
     const unmount = renderProjectWorkspace(facade, root, view.data, {
       readOnly: true,
       createProject: focus.createProject,
       chooseFolder: focus.chooseFolder,
-      saveColumns: focus.saveColumns,
+      saveOverview: focus.saveOverview,
+      trackProjectWrite: focus.trackProjectWrite,
+      bindOverview: update => { updateOverview = () => update(settings); },
+      deadlineWriter: projection => {
+        const binding = bindingByFile.get(projection.file);
+        const project = binding?.metadata;
+        const allowed = () => project && binding?.status === 'bound' && project.legacyReadOnly?.reason === 'missing-sidecar' &&
+          (legacyHost?.focusBridgeOnly || focus.phaseOneWrites) && !presenter.runtime.metricWritesDisabled &&
+          projection.lifecycleState === 'running' && !projection.completed && !projection.abolished &&
+          titleOwnerAvailable(app, project) && titleOwnerAvailable(app, projection);
+        if (!project || !allowed()) return;
+        const expected = projection.dueDate ? formatDate(projection.dueDate) : null;
+        return async next => {
+          if (disposed || root.hidden || !allowed() || bindingByFile.get(project.file)?.metadata !== project)
+            throw Error(t('projects.notWritable'));
+          await updateProjectDeadline(app, project, expected, next);
+          liveNotes.delete(project);
+          projectUi.folded?.delete(next ? 'next' : 'later');
+          if (focus.onProjectChanged) focus.onProjectChanged();
+          else renderList();
+        };
+      },
       continuation: (parent, project) => cards.mount(parent, project),
       onTitleSettled: flushListRefresh,
       titleWriter: projection => {
@@ -270,7 +307,7 @@ export function mountProjectWorkspace(
             throw Error(t("projects.notWritable"));
           await renameProjectTitle(app, projectSettings.projectFolder, project, source, next);
           try {
-            if (focus.onProjectRenamed) focus.onProjectRenamed();
+            if (focus.onProjectChanged) focus.onProjectChanged();
             else listRefreshPending = true;
           } catch {
             new Notice(t("projects.renameRefreshFailed"));
@@ -298,6 +335,7 @@ export function mountProjectWorkspace(
       progressCoverage: project => view.coverage.get(project.file.path) ?? null,
     });
     listCleanup = () => {
+      updateOverview = undefined;
       cards.dispose();
       unmount();
     };
@@ -590,11 +628,10 @@ export function mountProjectWorkspace(
     listRefreshPending = true;
     flushListRefresh();
   });
-  renderList();
-
   return {
     root,
     patchHeader,
+    refreshOverview() { updateOverview?.(); },
     refreshProjects() {
       bindingByFile = bindings();
       if (activeProject && projectIdentity) {
@@ -630,6 +667,8 @@ export function mountProjectWorkspace(
       disposed = true;
       navEvents.abort();contexts.release();
       unsubscribe();
+      app.metadataCache.offref(noteChanges);
+      liveNotes.clear();
       listCleanup?.();
       menuEvents?.abort(); menuEvents = null;
       activeDossierCleanup?.();

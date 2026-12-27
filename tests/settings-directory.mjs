@@ -59,6 +59,9 @@ test('Bilingual search covers the eight destinations, concealed controls and old
   assert.equal(blocked('focusJournalRule.interruptions'),'focusJournalRule.when');
   assert.equal(blocked('smartFocusCatalog'),'smartFocusEnabled');
   assert.equal(blocked('workspaceRibbonPages'),'workspaceRibbonMode');
+  assert.equal(blocked('projectGridDensity'),'projectOverviewLayout');
+  assert.equal(blocked('projectGridAutoColumns'),'projectOverviewLayout');
+  actual.projectOverviewLayout='cards';
   assert.equal(blocked('projectGridDensity'),'projectGridAutoColumns');
   assert.equal(blocked('mail.smtp.host'),'mail.enabled');
   assert.equal(actual.smartFocusEnabled,false);

@@ -1,3 +1,4 @@
+import { t } from '../i18n/messages';
 import { Notice } from 'obsidian';
 
 /** One text box in both modes: no native input padding or alternate wrap width. */
@@ -9,18 +10,21 @@ export function mountEditableCardTitle(heading: HTMLElement, label: string, save
     editing = false; composing = false;
     el.removeAttribute('contenteditable');
     el.setAttribute('role','button');
-    el.setAttribute('aria-label','重命名项目 ' + saved);
+    el.setAttribute('aria-label',t('projects.renameTitle', { name: saved }));
     el.title = saved;
-    el.textContent = saved;
+    const split = /^(.+)-(\d{10,})$/.exec(saved);
+    el.textContent = split?.[1] ?? saved;
+    if (split) el.createSpan({ cls: 'sws-ov-serial', text: split[2] });
   };
   const end = () => { idle(); settled?.(); };
   idle();
   const start = (selectAll: boolean) => {
     if (editing || busy) return;
     editing = true;
+    if (el.querySelector('.sws-ov-serial')) el.textContent = saved;
     el.contentEditable = 'plaintext-only';
     el.setAttribute('role','textbox');
-    el.setAttribute('aria-label','项目名称');
+    el.setAttribute('aria-label',t('projects.name'));
     el.focus({preventScroll:true});
     if (selectAll) el.ownerDocument.getSelection()?.selectAllChildren(el);
   };
@@ -56,4 +60,5 @@ export function mountEditableCardTitle(heading: HTMLElement, label: string, save
     }
   });
   el.addEventListener('blur', () => { if (composing) end(); else void finish(); });
+  return () => start(true);
 }

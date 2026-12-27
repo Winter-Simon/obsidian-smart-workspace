@@ -26,6 +26,11 @@ export type SmartModuleId = "project-progress" | "due-decisions" | "today-todos"
 export type SmartModuleSpan = 4 | 6 | 8 | 12;
 export type SmartFinanceQuickType = "expense" | "income" | "transfer" | "refund";
 export type SmartProjectChartMode = "compact" | "standard" | "emphasis";
+export const PROJECT_OVERVIEW_LAYOUTS = ['focus', 'cards', 'list'] as const;
+export type ProjectOverviewLayout = typeof PROJECT_OVERVIEW_LAYOUTS[number];
+export function isProjectOverviewLayout(value: unknown): value is ProjectOverviewLayout {
+  return PROJECT_OVERVIEW_LAYOUTS.some(layout => layout === value);
+}
 export type SmartProjectGridDensity = 2 | 3 | 4 | 5 | 6;
 export type SmartStatisticsMonthHoverTone = "orange" | "purple" | "blue" | "green" | "gray";
 export type SmartFocusDefaultMode = "classic" | "pomodoro" | "stopwatch" | "last";
@@ -292,6 +297,7 @@ export interface SmartHomepageSettings {
   dossierSplit: number;
   dossierSidebarExpanded: boolean;
   projectDataSidebarExpanded: boolean;
+  projectOverviewLayout: ProjectOverviewLayout;
   projectGridAutoColumns: boolean;
   projectContextFontSize: number;
   projectGridDensity: SmartProjectGridDensity;
@@ -570,6 +576,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   dossierSplit: 0.74,
   dossierSidebarExpanded: false,
   projectDataSidebarExpanded: true,
+  projectOverviewLayout: 'focus',
   projectGridAutoColumns: true,
   projectContextFontSize: 16,
   projectGridDensity: 2,

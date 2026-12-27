@@ -96,6 +96,8 @@ export interface ProjectItem {
   completionConditionCompleted: number;
   completionConditionTotal: number;
   abolished: boolean;
+  /** The lifecycle projection can label paused and unstarted notes as running. */
+  sourceStatus?: string;
   status: string;
   stableId: string;
   runtimeKey: string;
@@ -222,6 +224,7 @@ export async function loadProjects(app: App, settings: SmartHomepageSettings, cr
       completionConditionCompleted: 0,
       completionConditionTotal: 0,
       abolished,
+      sourceStatus: normalizedStatus,
       status: normalizedStatus
       ,stableId: persistentId || normalizePath(file.path),
       runtimeKey: persistentId || normalizePath(file.path),
