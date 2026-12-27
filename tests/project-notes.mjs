@@ -24,12 +24,41 @@ test('A name-only project keeps a stable id, a readable type and one initial sta
   assert.equal(raw.split('---')[2].trim(),'');
   const custom=sw.projectCreateMarkdown({...draft,type:' 实验 ',dueDate:'2027-01-15',description:'采购清单。\n\n[[材料]]',coverIcon:'beaker',parent:'选题'},'project-p');
   assert.deepEqual(keys(custom),{项目ID:'project-p',项目类型:'实验',状态:'进行中',计划日期:'2027-01-15',项目封面:{kind:'preset',icon:'beaker',tone:'slate'}});
-  assert.match(custom,/^# 项目正文\n\n采购清单。\n\n\[\[材料\]\]$/m);
+  assert.equal(custom.split('---\n')[2],'\n采购清单。\n\n[[材料]]\n');
   assert.deepEqual(keys(sw.projectCreateMarkdown({...draft,coverChosen:true},'project-p')).项目封面,{kind:'preset',icon:'folder-kanban',tone:'slate'});
   assert.deepEqual(keys(sw.projectCreateMarkdown({...draft,coverKind:'image',coverPath:'A/图.png'},'project-p')).项目封面,{kind:'image',path:'A/图.png'});
   assert.equal(sw.normalizeProjectStatus('进行中',true),'已完成');
   assert.equal(sw.normalizeProjectStatus('已完成',false),'已完成');
   assert.equal(sw.normalizeProjectStatus('进行中',undefined),'进行中');
+});
+
+test('Creating or migrating an empty project does not insert a heading or placeholder',()=>{
+  for (const description of ['', '  \n\t']) {
+    const note=sw.projectCreateMarkdown({...draft,description},'project-empty');
+    assert.equal(note.slice(note.lastIndexOf('---\n')+4),'');
+    const migrated=sw.cleanProjectBody('---\n项目ID: project-empty\n---\n\n', 'project-empty');
+    assert.equal(migrated.slice(migrated.lastIndexOf('---\n')+4),'');
+  }
+  const old='---\n项目ID: project-old\n---\n\n# 1 项目正文\n\n作者的原文\n';
+  assert.ok(sw.cleanProjectBody(old,'project-old').endsWith('\n# 1 项目正文\n\n作者的原文\n'));
+});
+
+test('New project descriptions remain editable without a generated heading',async t=>{
+  const {app}=await fixture(t);
+  const description='采购清单。\n\n[[材料]]';
+  const file=await sw.createStandaloneProject(app,'Projects',{...draft,description});
+  const raw=await app.vault.read(file);
+  const {start,end}=sw.primaryNoteRange(raw);
+  assert.equal(raw.slice(start,end),description);
+  assert.equal(raw.slice(raw.lastIndexOf('---\n')+4),'\n'+description+'\n');
+  const snapshot=source=>sw.buildProjectMigrationSnapshot(source,file.path,{frontmatter:keys(raw),migrationDate:'2026-12-27'});
+  assert.equal(snapshot(raw).sidecar.description,'采购清单。');
+  assert.equal(snapshot(raw.replace(description,'# 项目日志\n历史记录。')).sidecar.description,'');
+  const store=new sw.ProjectContextStore(app);
+  t.after(()=>store.dispose());
+  const edited=await store.savePrimaryBody(file,keys(raw).项目ID,{file,path:file.path,projectPath:file.path,raw,from:start,to:end},
+    [{from:0,to:description.length,insert:'整理清单。'}],()=>true);
+  assert.equal(edited,raw.replace(description,'整理清单。'));
 });
 
 test('Uncolored project icons follow the workspace without pinning a tone in Markdown',()=>{

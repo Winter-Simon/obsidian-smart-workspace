@@ -225,13 +225,9 @@
   & button:focus-visible { outline:2px solid var(--ov-accent); outline-offset:1px; }
   & button:is(.is-filtered,[aria-expanded=true]) { color:var(--ov-accent); background:var(--ov-tint); }
 }
-/* The picker and toolbar remain one centered cluster on the second row. */
-.smart-homepage-root .sws-workspace-main > .smart-homepage-header.sws-has-page-picker.sws-ov-header-wrap {
-  height:82px; min-height:82px; grid-template-rows:40px 34px;
-}
-.sws-ov-header-wrap .sws-header-page-group { grid-row:2; }
 .sws-header-page-group .sws-ov-toolbar { position:relative; padding-inline:6px; max-width:var(--sws-ov-room,none); }
 .sws-header-page-group .sws-ov-toolbar::before { content:""; position:absolute; inset-inline-start:-4px; width:1px; height:17px; background:var(--background-modifier-border); }
+.sws-header-secondary-row .sws-ov-toolbar::before { display:none; }
 .sws-ov-toolbar .sws-ov-filter-label { overflow:hidden; text-overflow:ellipsis; }
 .sws-ov-toolbar :is(.sws-icon-button,.sws-ov-count) { flex:none; }
 .sws-ov-toolbar.is-narrow:not(.is-icon-only) .sws-ov-filter > span:first-child,

@@ -38,8 +38,7 @@ export function buildProjectCreateFrontmatter(value: ProjectCreateDraft): Record
   return frontmatter;
 }
 
-/** The identity and user content are published in a single Markdown write.
- * The historic body heading lets older readers extract an entered description. */
+/** Only user-entered text follows the project properties. */
 export function projectCreateMarkdown(value: ProjectCreateDraft, id: string): string {
   const metadata: Record<string, unknown> = { 项目ID:id, ...buildProjectCreateFrontmatter(value) };
   if (value.coverKind === 'image' && value.coverPath) {
@@ -49,7 +48,7 @@ export function projectCreateMarkdown(value: ProjectCreateDraft, id: string): st
     metadata['项目封面'] = projectIconCover(value.coverIcon, value.coverTone);
   }
   const description = value.description?.trim();
-  const body = description ? '\n# 项目正文\n\n' + description + '\n' : '';
+  const body = description ? '\n' + description + '\n' : '';
   return `---\n${stringifyYaml(metadata).trimEnd()}\n---\n${body}`;
 }
 

@@ -672,7 +672,7 @@ export function cleanProjectBody(source: string, projectId: string): string {
   const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source)?.[1] ?? '';
   const remaining = header.replace(/^(?:项目ID|"项目ID"|'项目ID')[ \t]*:.*(?:\r?\n|$)/m, '');
   const minimal = '项目ID: ' + yamlScalar(projectId) + '\n' + (remaining ? remaining + '\n' : '');
-  return `---\n${minimal}---\n\n${body || "# 项目正文"}\n`;
+  return `---\n${minimal}---\n` + (body ? `\n${body}\n` : '');
 }
 
 export function buildPlainProjectTodo(projectId: string, tasks: ProjectTask[]): string {
@@ -824,8 +824,8 @@ function removeMachineOnlyProjectLog(source: string): string {
 function inferDescription(source: string): string {
   const withoutFrontmatter = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
   const section = findHeadingSection(withoutFrontmatter, "# 项目正文");
-  if (!section) return "";
-  const lines = withoutFrontmatter.split(/\r?\n/).slice(section.startLine + 1, section.endLine);
+  // New notes start with the description itself. Older notes may keep a numbered heading.
+  const lines = withoutFrontmatter.split(/\r?\n/).slice(section ? section.startLine + 1 : 0, section?.endLine);
   const paragraph: string[] = [];
   let inComment = false;
   let inFence = false;
@@ -845,6 +845,7 @@ function inferDescription(source: string): string {
       if (paragraph.length) break;
       continue;
     }
+    if (!section && parseSemanticHeading(trimmed)) break;
     if (isNonProseDescriptionLine(trimmed)) {
       if (paragraph.length) break;
       continue;

@@ -50,7 +50,6 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   const brand = header.querySelector<HTMLElement>('.smart-homepage-identity')!;
   const wordmark = brand.querySelector<HTMLElement>('.sws-app-wordmark');
   const brandTitle = brand.querySelector<HTMLElement>('.sws-app-header-title');
-  let pickerShift = 0;
   function setLength(element: HTMLElement, property: string, length: number) {
     const value = length + 'px';
     if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value);
@@ -89,10 +88,8 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     const calendar = !!context.querySelector('.sws-header-calendar-navigation');
     const width = header.getBoundingClientRect().width / scale;
     // On a very narrow split the full command row would clip the wordmark.
-    header.classList.toggle('sws-calendar-reduce-actions', width < (calendar ? 850 : 395));
+    header.classList.toggle('sws-calendar-reduce-actions', width < (calendar ? 850 : 430));
     header.classList.toggle('sws-calendar-reduce-views', calendar && width < 620);
-    const stacked = calendar && width < 500;
-    header.classList.toggle('sws-calendar-stack-nav', stacked);
     const gap = 6 * scale;
     const edgeGap = 4 * scale;
     setLength(group, '--sws-tools-gap', (picker.width + 2 * gap) / scale);
@@ -107,9 +104,8 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     const dates = context.querySelector<HTMLElement>('.sws-sr-controls');
     const stats = !!dates;
     const overview = context.querySelector<HTMLElement>('.sws-ov-toolbar');
-    const centered = today || habits || stats || !!overview;
     if (overview) {
-      const room = width - (picker.width + gap + 2 * edgeGap) / scale;
+      const room = width - 2 * edgeGap / scale - 8;
       setLength(overview, '--sws-ov-room', Math.max(0, room));
       overview.classList.toggle('is-narrow', room < 200);
       const label = overview.querySelector<HTMLElement>('.sws-ov-filter-label');
@@ -117,67 +113,50 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
       if (label && label.scrollWidth > label.clientWidth + 1) overview.classList.add('is-icon-only');
     }
     if (stats) setLength(header, '--sws-stats-width', width);
-    const center = picker.left - pickerShift * scale;
-    const midpoint = center + picker.width / 2;
-    // Keep both summary tracks the same width. Optional artwork can shrink
-    // before the picker moves or a label collides with the command buttons.
-    const available = (centered
-      ? 2 * Math.min(midpoint - textEnd, actionsStart - midpoint)
-      : actionsStart - textEnd) - 2 * edgeGap;
+    // The page button stays in the centre grid cell. A short control on
+    // one side cannot donate space to a longer control on the other.
+    const leftRoom = picker.left - textEnd - edgeGap;
+    const rightRoom = actionsStart - picker.right - edgeGap;
     const measure = () => {
       const rect = context.getBoundingClientRect();
       const lead = leading?.getBoundingClientRect();
       const before = lead?.width ? lead.right - rect.left + gap : -picker.width - gap;
-      return { before, after: rect.width ? Math.max(picker.width, rect.width - before) : picker.width };
+      const after = rect.width ? Math.max(0, rect.width - before - picker.width) : 0;
+      return { before, after, fits: Math.max(0, before) <= leftRoom && after <= rightRoom };
     };
 
     context.style.removeProperty('--sws-project-title-limit');
     context.classList.remove('is-compact-summary');
-    let { before, after } = measure();
-    const compact = today && Math.max(0, before) + after > available;
+    let layout = measure();
+    const compact = today && !layout.fits;
     if (compact) {
       context.classList.add('is-compact-summary');
-      ({ before, after } = measure());
+      layout = measure();
     }
     const projectTitle = context.querySelector<HTMLElement>('.sws-project-title-stack');
-    if (projectTitle && before + after > available) {
+    if (projectTitle && layout.before > leftRoom) {
       const titleWidth = projectTitle.getBoundingClientRect().width / scale;
-      const limit = Math.max(80, Math.floor(titleWidth - (before + after - available) / scale));
+      const limit = Math.max(80, Math.floor(titleWidth - (layout.before - leftRoom) / scale));
       if (limit < titleWidth) {
         setLength(context, '--sws-project-title-limit', limit);
-        ({ before, after } = measure());
+        layout = measure();
       }
     }
 
-    if (stacked) { before = 0; after = picker.width; }
-    // Keep the navigation target centered. Use intrinsic control widths so
-    // moving the tools down cannot change the breakpoint on the next resize.
+    // Use intrinsic widths for controls whose spacing changes on row two.
+    // Otherwise the reduced gap can make the next ResizeObserver pass undo the wrap.
     const flank = Math.max(leading?.getBoundingClientRect().width ?? 0, dates?.getBoundingClientRect().width ?? 0);
-    const separate = (habits || stats) && (2 * (flank + gap + picker.width / 2) > available || (stats && width < 702));
+    const separate = habits || stats
+      ? flank + gap > Math.min(leftRoom, rightRoom) || (stats && width < 702)
+      : calendar ? layout.before > leftRoom || width < 500
+      : !!overview && layout.after > rightRoom;
     header.classList.toggle('sws-header-secondary-row', separate);
-    // The project picker and filter move together. Keep the full first row for
-    // the brand and global actions, independent of the selected filter's width.
-    const projectRow = !!overview && (after > available || width <= 520);
-    header.classList.toggle('sws-ov-header-wrap', projectRow);
-    if (separate) { before = 0; after = picker.width; }
-    const folded = !calendar && !habits && !stats && !overview && context.getBoundingClientRect().width > 0 && Math.max(0, before) + after > available;
-    const rowBefore = folded ? 0 : Math.max(0, before);
-    const rowAfter = folded ? picker.width + gap + 28 * scale : after;
-    if (!centered) {
-      brand.classList.remove('sws-compact-brand');
-      brand.style.removeProperty('--sws-brand-width');
-    }
-    const min = centered ? center : brand.getBoundingClientRect().right + edgeGap + rowBefore;
-    const max = actionsStart - edgeGap - rowAfter;
-    const pickerLeft = overview ? center - (rowAfter - picker.width) / 2 :
-      habits || stats ? center : Math.min(Math.max(center, min), max);
-    pickerShift = (pickerLeft - center) / scale;
-    setLength(group, '--sws-picker-shift', pickerShift);
-    setLength(group, '--sws-tools-offset', (picker.left - before - slot.left) / scale);
-    const brandEnd = (projectRow ? actionsStart : pickerLeft - rowBefore) - edgeGap;
-    // Do not bring the illustration back as the summary folds. Its minimum
-    // slot accounts for the 14px gap and a 30px image.
-    if (centered) brand.classList.toggle('sws-compact-brand', compact || (projectRow && width < 520) || brandEnd - textEnd < 44 * scale);
+    const folded = !calendar && !habits && !stats && !overview && !layout.fits && context.getBoundingClientRect().width > 0;
+    const rowBefore = folded || separate ? 0 : Math.max(0, layout.before);
+    setLength(group, '--sws-tools-offset', (picker.left - layout.before - slot.left) / scale);
+    const brandEnd = picker.left - rowBefore - edgeGap;
+    // Artwork needs a 14px gap and at least 30px of its own.
+    brand.classList.toggle('sws-compact-brand', compact || brandEnd - textEnd < 44 * scale);
     setLength(brand, '--sws-brand-width', Math.max(0, (brandEnd - brandStart) / scale));
     group.classList.toggle('is-tools-folded', folded);
     more.hidden = !folded;
@@ -273,7 +252,7 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
   select(initial);
   return { select, dispose() {
     menu?.hide(); commandMenu?.hide(); commands.remove();
-    header.classList.remove('sws-calendar-reduce-actions', 'sws-calendar-reduce-views', 'sws-calendar-stack-nav', 'sws-header-secondary-row', 'sws-ov-header-wrap');
+    header.classList.remove('sws-calendar-reduce-actions', 'sws-calendar-reduce-views', 'sws-header-secondary-row');
     closeTools(); observer.disconnect(); changes.disconnect();
     doc.removeEventListener('pointerdown', outside); doc.removeEventListener('keydown', escape);
     header.classList.remove('sws-has-page-picker');

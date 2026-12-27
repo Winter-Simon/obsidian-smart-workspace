@@ -2700,6 +2700,9 @@ dialog.sws-p3-reminder-dialog {
 .sws-header-secondary-row .sws-header-page-group > .sws-header-tool-slot:not(.is-open) {
   left:50%; top:calc(100% + 2px); transform:translateX(-50%);
 }
+.smart-homepage-root[data-sws-page="statistics"] .sws-header-secondary-row .sws-header-tool-slot > .sws-page-context {
+  padding-inline: 0;
+}
 .smart-homepage-header.sws-has-page-picker > .smart-homepage-identity {
   grid-column: 1; grid-row: 1; width: max-content; min-width: 0;
   max-width: var(--sws-brand-width, none); overflow: hidden;
@@ -2720,7 +2723,7 @@ dialog.sws-p3-reminder-dialog {
 .sws-header-page-group {
   /* Reserve the same space for both locales. The highlight fits the active label. */
   --sws-picker-width:128px; --sws-picker-height:32px; --sws-picker-icon:18px; --sws-picker-type:14px;
-  grid-column: 2; grid-row: 1; position: relative; left: var(--sws-picker-shift, 0px); width: var(--sws-picker-width);
+  grid-column: 2; grid-row: 1; position: relative; width: var(--sws-picker-width);
   display: flex; align-items: center; min-width: 0;
 }
 .sws-header-page-group > button.sws-header-page-picker {
@@ -2909,13 +2912,7 @@ dialog.sws-p3-reminder-dialog {
 .smart-homepage-header.sws-calendar-reduce-actions .sws-header-actions > button.sws-calendar-more-actions {
   display:inline-flex; align-items:center; justify-content:center;
 }
-.smart-homepage-root .sws-workspace-main > .smart-homepage-header.sws-has-page-picker.sws-calendar-stack-nav {
-  height:78px; min-height:78px; grid-template-rows:40px 32px;
-}
-.sws-calendar-stack-nav .sws-header-page-group > .sws-header-tool-slot:not(.is-open) {
-  top:calc(100% + 1px); left:50%; transform:translateX(-50%);
-}
-.sws-calendar-stack-nav .sws-header-tool-slot:not(.is-open) .sws-header-calendar-navigation { margin-inline-end:3px; }
+.sws-header-secondary-row .sws-header-calendar-navigation { --sws-tools-gap: 3px; }
 .sws-p3-calendar-toolbar .sws-header-calendar-display.is-filtered {
   background:var(--background-modifier-active-hover); outline:1px solid var(--interactive-accent);
 }

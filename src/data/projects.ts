@@ -340,7 +340,7 @@ export interface ProjectCreateOptions {
 /**
  * 创建项目文件：先建文件再写 frontmatter（processFrontMatter），
  * 文件名用安全命名思想避免覆盖同名文件。
- * 正文生成不带编号的 # 项目正文 与 # 项目日志，由 Number Headings 处理编号。
+ * 正文仅保留用户输入，不生成默认标题。
  */
 export async function createProjectFile(app: App, settings: SmartHomepageSettings, value: ProjectCreateValue): Promise<TFile | null> {
   const folder = normalizePath(`${settings.projectFolder}/${value.folder}`.replace(/\/+$/, ""));
@@ -360,7 +360,7 @@ export async function createProjectFile(app: App, settings: SmartHomepageSetting
     if (await app.vault.read(file) !== raw) throw new Error('New Project source verification failed');
     return file;
   }
-  const file = await app.vault.create(path, `# 项目正文\n`);
+  const file = await app.vault.create(path, "");
   await app.fileManager.processFrontMatter(file, (frontmatter: unknown) => {
     assertFrontmatter(frontmatter);
     Object.assign(frontmatter, buildProjectCreateFrontmatter(value), { "项目ID": createProjectStableId() });
