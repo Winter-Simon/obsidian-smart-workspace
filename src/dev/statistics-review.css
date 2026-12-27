@@ -167,14 +167,22 @@
 @container sws-statistics-review (min-width:1470px) {
   .sws-sr-heat-grid {--sr-day-radius:3px;}
 }
-.sws-sr-calendar .sws-sr-square[data-level="unknown"] {background:transparent;box-shadow:inset 0 0 0 1px var(--sr-hair);}
-.sws-sr-calendar .sws-sr-square[data-level="1"] {background:color-mix(in srgb,var(--sr-tone) 25%,var(--sr-paper));}
-.sws-sr-calendar .sws-sr-square[data-level="2"] {background:color-mix(in srgb,var(--sr-tone) 47%,var(--sr-paper));}
-.sws-sr-calendar .sws-sr-square[data-level="3"] {background:color-mix(in srgb,var(--sr-tone) 69%,var(--sr-paper));}
-.sws-sr-calendar .sws-sr-square[data-level="4"] {background:color-mix(in srgb,var(--sr-tone) 92%,var(--sr-paper));}
-.sws-sr-calendar .sws-sr-square.is-away:not([data-level="0"]) {opacity:.48;}
+/* Fade only the paint. Changing the button's opacity creates and removes
+   stacking contexts as the pointer crosses populated days. */
+.sws-sr-calendar .sws-sr-square.is-away:not(.is-linked,.is-day) {--sr-day-alpha:48%;}
+.sws-sr-calendar .sws-sr-square[data-level="unknown"] {
+  background:transparent;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sr-hair) var(--sr-day-alpha,100%),transparent);
+}
+.sws-sr-calendar .sws-sr-square[data-level="1"] {--sr-day-tone:25%;}
+.sws-sr-calendar .sws-sr-square[data-level="2"] {--sr-day-tone:47%;}
+.sws-sr-calendar .sws-sr-square[data-level="3"] {--sr-day-tone:69%;}
+.sws-sr-calendar .sws-sr-square[data-level="4"] {--sr-day-tone:92%;}
+.sws-sr-calendar .sws-sr-square[data-level]:not([data-level="0"],[data-level="unknown"]) {
+  --sr-day-color:color-mix(in srgb,var(--sr-tone) var(--sr-day-tone),var(--sr-paper));
+  background:color-mix(in srgb,var(--sr-day-color) var(--sr-day-alpha,100%),transparent);
+}
 .sws-sr-calendar .sws-sr-square:is(.is-linked,.is-day,:focus-visible) {outline:1.5px solid var(--sr-tone);outline-offset:1px;}
-.sws-sr-calendar .sws-sr-grids .sws-sr-square:is(.is-linked,.is-day) {opacity:1;}
 .sws-sr-calendar .is-dragging button {cursor:crosshair;}
 .sws-sr-overview.without-heat {grid-template-columns:1fr; min-height:0;}
 .sws-sr-overview.without-heat .sws-sr-figures {display:grid;grid-template-columns:min(44%,260px) 1fr;align-items:center;}
