@@ -2,9 +2,11 @@
 
 Plan your day in Obsidian with your project notes, tasks and calendar side by side. Start a timer from a task, capture an idea in your daily note and see what you finished this week.
 
-**Windows desktop · Obsidian 1.15.1+**  |  [Install](https://community.obsidian.md/plugins/smart-workspace-desktop) · [2.1.0 release](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.1.0) · [User guide](README.en.md) · [简体中文](docs/overview.zh-CN.md)
+**Windows desktop · Obsidian 1.15.1+**  |  [Install](https://community.obsidian.md/plugins/smart-workspace-desktop) · [Latest release](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/latest) · [User guide](README.en.md) · [简体中文](docs/overview.zh-CN.md)
 
-## A walk through 2.1.0
+[**New in 2.1.1**](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.1.1) · Calendar shows new tasks while they save. Click a task marker in a note to find the task in its project, on its scheduled date or in Tasks.
+
+## A walk through Smart WorkSpace
 
 How much time does the step-free route around White Elm Bridge add to the walk? Open **City Walk Map**. The route notes are on the left and tasks are grouped by date in the middle. Select the bridge survey to see what to measure on the right.
 
@@ -12,7 +14,7 @@ How much time does the step-free route around White Elm Bridge add to the walk? 
 
 [Project workspace](docs/images/showcase/en/projects.png) · [Overview](docs/images/showcase/en/project-overview.png) · [Daily checkpoints](docs/images/showcase/en/project-data.png) · [Cumulative trend](docs/images/showcase/en/project-trend.png) · [Full-resolution MP4](docs/images/showcase/en/projects.mp4)
 
-The six new recordings show Smart WorkSpace 2.1.0 running in Obsidian on Windows with a sample vault.
+These six demos were recorded in a sample vault using Smart WorkSpace 2.1.0 and Obsidian for Windows.
 
 [Get started](#get-started) · [Planner](#plan-the-next-walk) · [Calendar](#compare-plans-with-results) · [Quick Capture](#save-an-idea-to-your-daily-note) · [Statistics](#find-the-notes-behind-the-chart) · [Settings](#make-it-yours) · [Backups](#back-up-your-tasks)
 
@@ -42,7 +44,7 @@ Drag **Map the riverside benches** from **To schedule** into tomorrow's column. 
 <details>
 <summary>Keep the route notes and the task list together</summary>
 
-Open a project to edit its main Markdown note in the left pane. Use **More** to link an existing note or create one additional note. Switching the link preserves both files. Collapse the note pane for more room to work through tasks.
+Open a project to edit its main Markdown note in the left pane. Click a link in the preview to open a note, heading or block in a new tab, or a website in your browser. Use **More** to link an existing note or create one additional note. Switching the link preserves both files. Collapse the note pane for more room to work through tasks.
 
 On the overview, highlight projects due soon or handpick one to four. You can also use **Cards** or **Project list**. Click the pencil in the header to choose which tasks and metrics count toward progress. In **Data**, compare daily checkpoints with the running total over 30 days. [Project guide](README.en.md#projects)
 
@@ -50,7 +52,9 @@ On the overview, highlight projects due soon or handpick one to four. You can al
 
 ## Compare plans with results
 
-Choose a date in **Schedule** to see the tasks and key events planned for that day. Switch to **Review** to see what you actually finished. A task planned for Monday and completed on Tuesday appears in Tuesday's review. Unscheduled tasks count too.
+Choose a date in **Schedule** to see its tasks and key events. Right-click a date to open the new task dialog, or type a task in the sidebar and press Enter. Once you submit it, the task appears at the top of that day's list.
+
+Switch to **Review** to see what you actually finished. A task planned for Monday and completed on Tuesday appears in Tuesday's review. Unscheduled tasks count too.
 
 ![Select a day in the month, switch from Schedule to Review, then return to the agenda.](docs/images/showcase/en/calendar.gif)
 

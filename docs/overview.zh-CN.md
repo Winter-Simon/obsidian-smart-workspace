@@ -2,9 +2,11 @@
 
 把项目笔记、待办和日历放在同一个 Obsidian 工作台里。点待办旁的播放键就能开始专注，临时想到的事可以随手记进日记。到了周末，再看看这周做了什么。
 
-**Windows 桌面版 · Obsidian 1.15.1 及以上**  |  [插件安装页](https://community.obsidian.md/plugins/smart-workspace-desktop) · [2.1.0 发行页](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.1.0) · [使用指南](../README.zh-CN.md) · [English](../README.md)
+**Windows 桌面版 · Obsidian 1.15.1 及以上**  |  [插件安装页](https://community.obsidian.md/plugins/smart-workspace-desktop) · [最新发行版](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/latest) · [使用指南](../README.zh-CN.md) · [English](../README.md)
 
-## 实机体验 2.1.0
+[**2.1.1 更新**](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.1.1) · 在日历新建待办，提交后就能看到。点击笔记里的待办状态块，优先打开所属项目。没有项目时，按计划日期定位到日历，未排期的则进入待办页。
+
+## 实机体验
 
 走白榆桥的无障碍路线，要多花几分钟？打开「城市散步地图」，左边是路线笔记，中间的待办按日期排好。点开「复核白榆桥无障碍绕行」，右边就能看到这次要记下的坡度和绕行时间。
 
@@ -12,7 +14,7 @@
 
 [项目执行页](images/showcase/zh-CN/projects.png) · [项目总览](images/showcase/zh-CN/project-overview.png) · [每日核验记录](images/showcase/zh-CN/project-data.png) · [累计趋势](images/showcase/zh-CN/project-trend.png) · [原始分辨率 MP4](images/showcase/zh-CN/projects.mp4)
 
-本页六段新版演示均在 Windows 版 Obsidian 中录制，使用 Smart WorkSpace 2.1.0 和示例库。
+这六段演示使用示例库和 Smart WorkSpace 2.1.0，在 Windows 版 Obsidian 中录制。
 
 [开始使用](#开始使用) · [规划路线](#规划下一次散步) · [日历回顾](#对照计划和实际完成情况) · [闪念日记](#把想法记进当天日记) · [查看统计](#从趋势图找到当天写过的笔记) · [个性设置](#按习惯调整工作台) · [完整备份](#备份待办)
 
@@ -42,13 +44,15 @@
 <details>
 <summary>项目笔记和待办放在一起</summary>
 
-进入项目后，可以直接编辑左侧的 Markdown 主笔记。点「···」可关联一篇已有笔记，或新建一篇附加笔记。更换关联时，两篇笔记的正文都会保留。收起左栏后，右侧任务列表有更多空间。
+进入项目后，可以直接编辑左侧的 Markdown 主笔记。点击预览里的内链，可在新标签页打开笔记、标题或段落。网页链接会在浏览器里打开。点「···」可关联一篇已有笔记，或新建一篇附加笔记。更换关联时，两篇笔记的正文都会保留。收起左栏后，右侧任务列表有更多空间。
 
 项目总览可以优先显示临期项目，也能手选一至四个重点项目，或切换到卡片和清单布局。点击页头的铅笔，在「进度构成」里选择参与计算的待办与指标。切到「数据」，对照每天核验了几处路标，以及 30 天内累计核验了多少处。[项目总览](../README.zh-CN.md#项目总览) · [项目笔记](../README.zh-CN.md#项目笔记)
 
 </details>
 
 ## 对照计划和实际完成情况
+
+右键点击日期可以打开新建待办窗口，也可以直接在日历右栏输入待办并按回车。提交后，新任务会出现在当天列表顶部。
 
 在 **日程** 选一个日期查看当天计划的待办和关键事件。切到 **回顾**，按实际完成日期查看做完的事。例如，周一安排、周二完成的待办会出现在周二的回顾里。没有排期的待办也会统计。
 
