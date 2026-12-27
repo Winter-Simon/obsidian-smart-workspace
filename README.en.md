@@ -57,7 +57,9 @@ Under **Pomodoro**, **Write to daily notes** defaults to **Choose each time**. Y
 
 ## Projects
 
-**Due soon first** highlights up to two active projects due today or in the next three days. The rest appear under **Up next**, **Overdue**, and **No due date**. Open **In progress** in the header to filter for projects due soon or overdue. Press `/` to search and `Esc` to clear and close the search.
+In the **Featured** layout, open **Featured projects** from **Project settings** in the header or **Projects** in workspace settings. The default **Due soon first** highlights up to two active projects due today or in the next three days. Choose **Custom** to select one to four open projects, including overdue projects and those without a due date. Use the arrows to reorder them and save. Switching back to automatic selection keeps your custom list.
+
+Completed, cancelled, archived and deleted projects leave the featured area. Searches and filters preserve your chosen order. Each project appears once. The rest appear under **Up next**, **Overdue**, and **No due date**. Open **In progress** in the header to filter for projects due soon or overdue. Press `/` to search and `Esc` to clear and close the search.
 
 Use **Project settings** in the header or **Projects → Project overview layout** in workspace settings to switch to **Cards** or **Project list**. Both controls use the same preference. Cards support automatic sizing or 2–6 columns, with fewer columns in narrow panes. Click a list heading again to reverse the sort order. Compact spacing, date display and long ID visibility are saved locally for this vault and leave project names and dates unchanged.
 

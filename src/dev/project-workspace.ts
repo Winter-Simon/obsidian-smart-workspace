@@ -272,6 +272,7 @@ export function mountProjectWorkspace(
     const view = displayData();
     const cards = projectContextCards(root,contexts.store,p=>view.remaining.get(p.file.path) ?? 0);
     projectSettings.projectOverviewLayout = settings.projectOverviewLayout;
+    projectSettings.projectPriority = settings.projectPriority;
     projectSettings.projectGridAutoColumns = settings.projectGridAutoColumns;
     projectSettings.projectGridDensity = settings.projectGridDensity;
     const unmount = renderProjectWorkspace(facade, root, view.data, {

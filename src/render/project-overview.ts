@@ -1,5 +1,7 @@
 import type { ProjectItem } from '../data/projects';
 import type { ProjectWorkspaceNode } from '../data/workspace';
+import type { ProjectPriority } from '../settings/model';
+import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { normalizeProjectStatus } from '../data/status';
 import { propertyText } from '../utils/property-text';
 import { daysBetween, parseDate } from '../utils/date';
@@ -61,12 +63,22 @@ export function matchesFilter(project: ProjectItem, filter: string, days: number
 
 export interface OverviewRow {
   project: ProjectItem;
+  priorityId?: string;
   lineage: string[];
   days: number | null;
   soon: boolean;
   searchable: string;
 }
-const normalize = (text: string) => text.toLowerCase().replace(/[\s·._-]/g, '');
+export const normalizeProjectQuery = (text: string) => text.toLowerCase().replace(/[\s·._-]/g, '');
+
+/** Resolve identities before filtering, so a search cannot disambiguate a duplicate ID. */
+export function priorityProjects(projects: readonly ProjectItem[]) {
+  const eligible = new Map<string, ProjectItem>();
+  for (const { projectId, metadata } of bindProjectMetadata(projects)) {
+    if (projectId && matchesFilter(metadata, 'active', null)) eligible.set(projectId, metadata);
+  }
+  return eligible;
+}
 
 export function overviewRows(tree: ProjectWorkspaceNode[], today = new Date()): OverviewRow[] {
   const seen = new Set<string>();
@@ -79,17 +91,21 @@ export function overviewRows(tree: ProjectWorkspaceNode[], today = new Date()): 
         seen.add(path);
         const days = project.dueDate ? daysBetween(today, project.dueDate) : null;
         rows.push({ project, lineage, days, soon: days !== null && days <= 3 && running(project),
-          searchable: normalize([project.name, project.description, project.type].join(' ')) });
+          searchable: normalizeProjectQuery([project.name, project.description, project.type].join(' ')) });
       }
       if (children.length) visit(children, [...lineage, project.name]);
     }
   }
   visit(tree, []);
+  const eligible = priorityProjects(rows.map(row => row.project));
+  for (const row of rows) {
+    if (eligible.get(row.project.stableId) === row.project) row.priorityId = row.project.stableId;
+  }
   return rows;
 }
 
 export function selectOverview(rows: OverviewRow[], state: OverviewState, collator: Intl.Collator) {
-  const query = normalize(state.search);
+  const query = normalizeProjectQuery(state.search);
   const base = rows.filter(row => matchesFilter(row.project, state.filter, row.days));
   const near = base.filter(row => row.soon);
   const visible = (state.dueOnly ? near : base).filter(row => row.searchable.includes(query));
@@ -108,14 +124,21 @@ export function selectOverview(rows: OverviewRow[], state: OverviewState, collat
   return { visible, count: base.length, soon: near.length };
 }
 
-/** Partition the current selection, so filtering can promote a previously
- * unfeatured project. Respect the user's sort order within each group. */
-export function overviewGroups(visible: OverviewRow[]) {
+/** Auto can promote the next due match. Manual slots always follow the saved order. */
+export function overviewGroups(visible: OverviewRow[], priority?: ProjectPriority) {
   const featured: OverviewRow[] = [], next: OverviewRow[] = [], past: OverviewRow[] = [], later: OverviewRow[] = [];
+  const custom = priority?.mode === 'custom';
+  if (custom) {
+    for (const id of priority.ids) {
+      const row = visible.find(item => item.priorityId === id);
+      if (row && !featured.includes(row)) featured.push(row);
+    }
+  }
   for (const row of visible) {
+    if (custom && featured.includes(row)) continue;
     if (row.days === null) later.push(row);
     else if (row.soon && row.days < 0) past.push(row);
-    else if (row.soon && featured.length < 2) featured.push(row);
+    else if (!custom && row.soon && featured.length < 2) featured.push(row);
     else next.push(row);
   }
   return { featured, next, past, later };

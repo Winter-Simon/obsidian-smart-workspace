@@ -1,5 +1,6 @@
 import { uiDate, uiLanguage } from '../i18n/language';
-import { PROJECT_OVERVIEW_LAYOUTS, type SmartHomepageSettings } from '../settings/model';
+import { PROJECT_OVERVIEW_LAYOUTS, type OverviewPreferences } from '../settings/model';
+import { openProjectPriorityPicker, projectPriorityLabel } from './project-priority-picker';
 import { createDetachedEl } from '../ui/create-detached-el';
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { overviewOption, overviewPopup } from './project-overview-popup';
@@ -190,8 +191,10 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   });
   observer.observe(deck);
   function update(next: OverviewPreferences) {
-    const changed = settings.projectOverviewLayout !== next.projectOverviewLayout;
+    const changed = settings.projectOverviewLayout !== next.projectOverviewLayout ||
+      (next.projectOverviewLayout === 'focus' && JSON.stringify(settings.projectPriority) !== JSON.stringify(next.projectPriority));
     settings.projectOverviewLayout = next.projectOverviewLayout;
+    settings.projectPriority = next.projectPriority;
     settings.projectGridAutoColumns = next.projectGridAutoColumns;
     settings.projectGridDensity = next.projectGridDensity;
     if (changed) { cache.clear(); paint(); }
@@ -208,7 +211,13 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
         catch (error) { Object.assign(plugin.settings, previous); throw error; }
         update(plugin.settings);
       }
-    } catch { new Notice(t('projects.viewSavedError')); }
+      else return false;
+      return true;
+    } catch { new Notice(t('projects.viewSavedError')); return false; }
+  }
+  function choosePriority() {
+    openProjectPriorityPicker(workspace, view, settings.projectPriority, data.projects,
+      projectPriority => savePreferences({ projectPriority }));
   }
   const layouts = {
     focus: [t('projects.focusLayout'), 'panel-top'], cards: [t('projects.cardLayout'), 'layout-grid'], list: [t('projects.listLayout'), 'list'],
@@ -259,6 +268,12 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     }
     if (layout !== 'list') {
       menu.createDiv('sws-ov-rule');
+      if (layout === 'focus' && (options.saveOverview || !options.readOnly)) {
+        const priority = overviewOption(menu, t('projects.priority'), choosePriority, 'pin');
+        priority.dataset.sub = 'priority';
+        priority.createSpan({ cls: 'sws-ov-subvalue', text: projectPriorityLabel(settings.projectPriority) });
+        setIcon(priority.createSpan(), 'chevron-right');
+      }
       if (layout === 'cards') submenu('columns', t('projects.perRow'),
         settings.projectGridAutoColumns ? t('projects.auto') : String(settings.projectGridDensity), columnOptions);
       submenu('sort', t(layout === 'focus' ? 'projects.groupOrder' : 'projects.sort'),
@@ -329,6 +344,8 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   // matching cards instead of invalidating every project and its SVG on each key.
   let searchable = false;
   function refine(visible: OverviewRow[]) {
+    const reselect = deck.querySelector<HTMLElement>('.sws-ov-reselect');
+    if (reselect) reselect.hidden = !!state.search;
     const selected = new Set(visible);
     for (const [row, el] of cache) {
       const hidden = !selected.has(row);
@@ -337,7 +354,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     for (const group of Array.from(deck.querySelectorAll<HTMLElement>('.sws-ov-group, .sws-ov-priority'))) {
       const matches = group.querySelectorAll('article:not([hidden])').length;
       if (group.hidden !== !matches) group.hidden = !matches;
-      group.classList.toggle('is-single', matches === 1);
+      if (group.hasClass('sws-ov-priority')) group.dataset.count = String(matches);
       const count = group.querySelector('.sws-ov-count');
       if (count && count.textContent !== String(matches)) count.setText(String(matches));
       const toggle = group.querySelector('button[data-group]');
@@ -361,7 +378,8 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
     }
     // A search can promote a third near-term project from Up next into a lead slot.
     searchable = !state.search && !!visible.length && !folded.size &&
-      (layout !== 'focus' || visible.filter(r => r.soon && r.days !== null && r.days >= 0).length <= 2);
+      (layout !== 'focus' || settings.projectPriority.mode === 'custom' ||
+        visible.filter(r => r.soon && r.days !== null && r.days >= 0).length <= 2);
     const selection = state.dueOnly ? t('projects.urgent') : filters[state.filter as keyof typeof filters] ?? filters.active;
     filterLabel.setText(selection);
     total.setText(String(state.dueOnly ? soon : count));
@@ -379,11 +397,14 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
         state.filter = 'all'; state.dueOnly = false; search.value = ''; searchChanged();
       } });
     } else if (layout === 'focus') {
-      const { featured: urgent, next, past, later } = overviewGroups(visible);
-      if (urgent.length) {
-        const top = deck.createEl('section', { cls: 'sws-ov-priority', attr: { 'aria-label': t('projects.soon') } });
-        top.classList.toggle('is-single', urgent.length === 1);
-        urgent.forEach(row => append(top, row, 'featured'));
+      const { featured, next, past, later } = overviewGroups(visible, settings.projectPriority);
+      const custom = settings.projectPriority.mode === 'custom';
+      if (featured.length) {
+        const top = deck.createEl('section', { cls: 'sws-ov-priority', attr: { 'aria-label': t(custom ? 'projects.priority' : 'projects.soon') } });
+        top.dataset.count = String(featured.length);
+        featured.forEach(row => append(top, row, 'featured'));
+      } else if (custom && !state.search && !state.dueOnly && state.filter === 'active' && (options.saveOverview || !options.readOnly)) {
+        createButton(deck, { text: t('projects.priorityChoose'), className: 'sws-ov-reselect', onClick: choosePriority });
       }
       group('next', t(state.filter === 'active' ? 'projects.next' : 'projects.dated'), next);
       group('past', t('projects.past'), past);
@@ -447,7 +468,6 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
 
 type Variant = 'featured' | 'follow' | 'shelf' | 'tile' | 'record';
 type DeadlineWriter = (next: string | null) => Promise<void>;
-type OverviewPreferences = Pick<SmartHomepageSettings, 'projectOverviewLayout' | 'projectGridAutoColumns' | 'projectGridDensity'>;
 
 function countdown(days: number): string {
   if (days === 0) return t('projects.todayDeadline');
@@ -528,6 +548,7 @@ function renderProjectCard(plugin: SmartHomepagePlugin, workspace: HTMLElement, 
       when.createSpan({ cls: 'sws-ov-day', text: uiDate(dated, { month: 'short', day: 'numeric' }) });
     }
   } else {
+    top.addClass('is-undated');
     when.addClass('no-date');
     if (write) setIcon(when.createSpan(), 'calendar-plus');
   }

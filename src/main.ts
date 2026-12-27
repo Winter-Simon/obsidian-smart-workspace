@@ -15,6 +15,7 @@ import { FileSystemAdapter, ItemView, MarkdownRenderChild, MarkdownPostProcessor
 import {
   cloneDefaultSettings,
   isProjectOverviewLayout,
+  normalizeProjectPriority,
   DEFAULT_SETTINGS,
   LegacySmartModuleLayout,
   migrateSettingsData,
@@ -6488,6 +6489,7 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.dossierSidebarExpanded = settings.dossierSidebarExpanded === true;
     settings.projectDataSidebarExpanded = settings.projectDataSidebarExpanded !== false;
     if (!isProjectOverviewLayout(settings.projectOverviewLayout)) settings.projectOverviewLayout = DEFAULT_SETTINGS.projectOverviewLayout;
+    settings.projectPriority = normalizeProjectPriority(settings.projectPriority);
     settings.projectGridAutoColumns = settings.projectGridAutoColumns !== false;
     settings.projectGridDensity = ([2, 3, 4, 5, 6].includes(Number(settings.projectGridDensity)) ? Number(settings.projectGridDensity) : 2) as SmartHomepageSettings["projectGridDensity"];
     settings.statisticsMonthHoverTone = (["orange", "purple", "blue", "green", "gray"] as const).includes(settings.statisticsMonthHoverTone) ? settings.statisticsMonthHoverTone : "purple";

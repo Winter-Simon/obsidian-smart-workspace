@@ -101,7 +101,8 @@ add('projects','prefs.notes',undefined,[
   ['projectCoverImageFolder','settings.projectCoverFolder','图片 cover images','protected'],
 ]);
 add('projects','prefs.cards',undefined,[
-  ['projectOverviewLayout','settings.projectOverviewLayout','临期优先 卡片式 项目清单 截止日期 deadlines due soon cards project list'],
+  ['projectOverviewLayout','settings.projectOverviewLayout','重点展示 临期优先 卡片式 项目清单 截止日期 deadlines due soon cards project list featured'],
+  ['projectPriority','projects.priority','重点展示 自定义项目优先 临期优先 置顶 手动排序 自选 项目优先级 featured projects priority pin custom due soon'],
   ['projectContextFontSize','settings.projectFontSize'],['projectGridAutoColumns','settings.autoProjectColumns'],
   ['projectGridDensity','settings.projectColumns','列数 每行卡片数 columns'],
 ]);
@@ -272,6 +273,7 @@ export function preferenceValues(s: Settings, mail: Partial<ReminderSettings> = 
 export function prerequisite(row: Preference, values: PreferenceValues): string | undefined {
   const id = row.id;
   if (id === 'workspaceRibbonPages' && values.workspaceRibbonMode !== 'custom') return 'workspaceRibbonMode';
+  if (id === 'projectPriority' && values.projectOverviewLayout !== 'focus') return 'projectOverviewLayout';
   if ((id === 'projectGridDensity' || id === 'projectGridAutoColumns') && values.projectOverviewLayout !== 'cards')
     return 'projectOverviewLayout';
   if (id === 'projectGridDensity' && values.projectGridAutoColumns) return 'projectGridAutoColumns';

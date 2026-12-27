@@ -48,6 +48,73 @@ test('Due soon leads with at most two upcoming projects, then scheduled, overdue
   assert.deepEqual(groups({ search: 'missing' }), { featured: [], next: [], past: [], later: [] });
 });
 
+test('Custom priorities keep manual order across searches and sorting without promoting due projects', () => {
+  const items = [null, 28, 40, 29, 30, null].map((date, i) =>
+    node('P' + i, date, { stableId: 'id-' + i, hasPersistentId: true }));
+  const rows = sw.overviewRows(items, today);
+  const ids = ['id-2', 'id-0', 'id-3', 'id-1'];
+  function group(patch, selected = ids) {
+    const { visible } = query(rows, patch);
+    const groups = sw.overviewGroups(visible, { mode: 'custom', ids: selected });
+    const all = Object.values(groups).flat();
+    assert.equal(all.length, visible.length);
+    assert.deepEqual(new Set(all), new Set(visible));
+    return Object.fromEntries(Object.entries(groups).map(([k,v]) => [k, names({ visible:v })]));
+  }
+  for (let n=1; n<=4; n++)
+    assert.deepEqual(group({sort:'name', reverse:true}, ids.slice(0,n)).featured, ['P2','P0','P3','P1'].slice(0,n));
+  assert.deepEqual(group(), {featured:['P2','P0','P3','P1'], next:['P4'], past:[], later:['P5']});
+  assert.deepEqual(group({search:'P4'}).featured, []);
+  assert.deepEqual(group({dueOnly:true}).featured, ['P3','P1']);
+  assert.deepEqual(group({filter:'overdue'}).featured, ['P1']);
+  assert.deepEqual(sw.overviewGroups(query(rows).visible, {mode:'due',ids}).featured.map(r=>r.project.name), ['P3','P4']);
+});
+
+test('Only stable unique active projects can be featured, even after renaming or filtering to one duplicate', () => {
+  const pin = (id, extra = {}) => node(id, null, {stableId:id, hasPersistentId:true, ...extra});
+  const items = [pin('a'), pin('b'), pin('c'), pin('d')];
+  const priorities = {mode:'custom',ids:['a','b','c','d']};
+  const results = (search='') => sw.overviewGroups(query(sw.overviewRows(items,today), {filter:'all',search}).visible, priorities)
+    .featured.map(row => row.project.name);
+  Object.assign(items[0].project, {name:'renamed', file:{path:'new/path.md'}});
+  items[1].project.completed = true;
+  items[2].project.retention = 'archived';
+  items[3].project.retention = 'deleted';
+  assert.deepEqual(results(), ['renamed']);
+  items.push(pin('another', {stableId:'a'}));
+  assert.deepEqual(results('renamed'), []);
+  items.pop();
+  items[0].project.abolished = true;
+  assert.deepEqual(results(), []);
+  items[0].project.abolished = false;
+  items[0].project.hasPersistentId = false;
+  assert.deepEqual(results(), []);
+});
+
+test('Project priority saves atomically, falls back for old settings and resets without touching layout or columns', () => {
+  const defaults = sw.desktopPreferenceDefaults('zh-CN');
+  const load = patch => ({ ...defaults, ...sw.normalizeActiveWorkspaceSettings(JSON.parse(JSON.stringify(patch))) });
+  const legacy = { projectGridDensity: 5, projectOverviewLayout: 'focus' };
+  assert.deepEqual(load(legacy).projectPriority, {mode:'due',ids:[]});
+  for (const ids of [undefined, {}, null, [null,'',0,'folder/name','💬']])
+    assert.deepEqual(load({projectPriority:{mode:'custom',ids}}).projectPriority, defaults.projectPriority);
+  const patch = {projectPriority:{mode:'custom',ids:['b','a','b',4,'c','d','f']}};
+  const saved = load(sw.mergeActiveWorkspaceSettings(legacy, patch));
+  assert.deepEqual(saved.projectPriority, {mode:'custom',ids:['b','a','c','d']});
+  const back = load(sw.mergeActiveWorkspaceSettings(saved, {projectPriority:{...saved.projectPriority,mode:'due'}}));
+  assert.deepEqual(back.projectPriority.ids, saved.projectPriority.ids);
+  assert.equal(back.projectGridDensity, 5);
+  const values = sw.preferenceValues(saved);
+  const changed = sw.modifiedPreferences(values,sw.preferenceValues(defaults)).filter(row=>row.id==='projectPriority');
+  assert.equal(changed.length,1);
+  assert.deepEqual(sw.preferenceReset(changed,defaults,saved).workspace, {projectPriority:defaults.projectPriority});
+  assert.equal(sw.prerequisite(changed[0], values),undefined);
+  for (const layout of ['cards','list'])
+    assert.equal(sw.prerequisite(changed[0], {...values,projectOverviewLayout:layout}), 'projectOverviewLayout');
+  for (const term of ['自定义项目','临期优先','重点项目','pin','featured projects','custom'])
+    assert.ok(sw.searchPreferences(term).some(row=>row.id==='projectPriority'),term);
+});
+
 test('Rescheduling and completion release a lead slot without promoting overdue or paused projects', () => {
   const first = node('first', 29), second = node('second', 30), third = node('third', 32);
   const items = [first, second, third, node('hold', 28, { sourceStatus: '暂停' }), node('done', 30, { completed: true })];

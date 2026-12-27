@@ -32,6 +32,22 @@ export type ProjectOverviewLayout = typeof PROJECT_OVERVIEW_LAYOUTS[number];
 export function isProjectOverviewLayout(value: unknown): value is ProjectOverviewLayout {
   return PROJECT_OVERVIEW_LAYOUTS.some(layout => layout === value);
 }
+export const PROJECT_PRIORITY_LIMIT = 4;
+export interface ProjectPriority {
+  mode: 'due' | 'custom';
+  ids: string[];
+}
+export function normalizeProjectPriority(value: unknown): ProjectPriority {
+  const ids: string[] = [];
+  if (!value || typeof value !== 'object' || !('ids' in value) || !Array.isArray(value.ids)) return {mode:'due', ids};
+  for (const id of value.ids) {
+    if (typeof id === 'string' && /^[A-Za-z0-9._-]{1,200}$/.test(id) && !ids.includes(id)) ids.push(id);
+    if (ids.length === PROJECT_PRIORITY_LIMIT) break;
+  }
+  return { mode: ids.length && 'mode' in value && value.mode === 'custom' ? 'custom' : 'due', ids };
+}
+export const PROJECT_OVERVIEW_KEYS = ['projectOverviewLayout', 'projectPriority', 'projectGridAutoColumns', 'projectGridDensity'] as const;
+export type OverviewPreferences = Pick<SmartHomepageSettings, typeof PROJECT_OVERVIEW_KEYS[number]>;
 export type SmartProjectGridDensity = 2 | 3 | 4 | 5 | 6;
 export type SmartStatisticsMonthHoverTone = "orange" | "purple" | "blue" | "green" | "gray";
 export type SmartFocusDefaultMode = "classic" | "pomodoro" | "stopwatch" | "last";
@@ -299,6 +315,7 @@ export interface SmartHomepageSettings extends StatisticsAppearance {
   dossierSidebarExpanded: boolean;
   projectDataSidebarExpanded: boolean;
   projectOverviewLayout: ProjectOverviewLayout;
+  projectPriority: ProjectPriority;
   projectGridAutoColumns: boolean;
   projectContextFontSize: number;
   projectGridDensity: SmartProjectGridDensity;
@@ -579,6 +596,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   dossierSidebarExpanded: false,
   projectDataSidebarExpanded: true,
   projectOverviewLayout: 'focus',
+  projectPriority: { mode: 'due', ids: [] },
   projectGridAutoColumns: true,
   projectContextFontSize: 16,
   projectGridDensity: 2,

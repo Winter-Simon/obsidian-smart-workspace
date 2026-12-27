@@ -35,7 +35,7 @@ import { HabitDashboardPage } from '../habits/dashboard-modal';
 import { recordBackgroundShutdown, waitForPreviousBackgroundShutdown } from '../utils/background-tasks';
 import { saveDiaryKeyEvent, loadDiaryHistoryForDate, loadDiaryKeyEventsForDate } from '../data/diary';
 import { loadCalendarProjectDeadlinesReadOnly } from '../data/calendar-project-deadlines';
-import { DEFAULT_SETTINGS } from '../settings/model';
+import { DEFAULT_SETTINGS, PROJECT_OVERVIEW_KEYS, type OverviewPreferences } from '../settings/model';
 import { ActiveWorkspaceSettingsTab, mergeActiveWorkspaceSettings, normalizeActiveWorkspaceSettings, type ActiveWorkspaceSettingsPatch } from '../settings/active-workspace-tab';
 import { readObsidianDiaryConfig } from '../settings/obsidian-diary-folder';
 import { cleanWorkspaceCalendarSettings, readFocusSettingsFallback } from '../settings/focus-settings-fallback';
@@ -378,11 +378,11 @@ export default class IsolatedTodoPlugin extends Plugin {
         this.syncModalAppearance();
       if (patch.noteIncludePaste !== undefined) this.writingStore?.notify();
       if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
-      if (patch.projectOverviewLayout !== undefined || patch.projectGridAutoColumns !== undefined || patch.projectGridDensity !== undefined) {
+      if (PROJECT_OVERVIEW_KEYS.some(key => patch[key] !== undefined)) {
         for (const { view } of this.app.workspace.getLeavesOfType(viewType)) {
           if (view instanceof IsolatedTodoView) view.refreshProjectOverview();
         }
-        if (Object.keys(patch).every(key => ['projectOverviewLayout', 'projectGridAutoColumns', 'projectGridDensity'].includes(key))) return;
+        if (Object.keys(patch).every(key => PROJECT_OVERVIEW_KEYS.some(field => field === key))) return;
       }
       if (!refresh) return;
       if (patch.workspaceRibbonMode !== undefined || patch.workspaceRibbonPages !== undefined)
@@ -407,7 +407,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (leaf.view instanceof IsolatedTodoView) leaf.view.applyCalendarDisplay(patch);
     }
   }
-  saveProjectOverview(patch: Pick<ActiveWorkspaceSettingsPatch, 'projectOverviewLayout' | 'projectGridAutoColumns' | 'projectGridDensity'>) {
+  saveProjectOverview(patch: Partial<OverviewPreferences>) {
     return this.saveWorkspaceAppearance(patch, false).then(() => this.activeSettingsTab?.refreshProjectPreferences());
   }
   savePlannerQueueCollapsed(collapsed: boolean): Promise<void> {
@@ -828,6 +828,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       () => readRecentInteractionTrace(this.app.vault.adapter, 30),
       () => this.hasFlashnoteDiary(),
       date => this.diaryPath(formatDate(date)),
+      async () => (await this.ensureProjectWorkspaceData()).projects,
     );
       this.addSettingTab(this.activeSettingsTab);
       const warn = () => { new Notice(t('writing.failure')); };

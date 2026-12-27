@@ -19,6 +19,7 @@ import { choiceLabels, type PreferencePanel } from './preference-surface';
 import { journalPath, mountShortcut, showSliderValue, type PreferenceHost } from './preference-shared';
 import { mountFocusPreferences } from './preference-focus';
 import { mountChartPreferences } from './preference-statistics';
+import { openProjectPriorityPicker, projectPriorityLabel } from '../render/project-priority-picker';
 
 export function buildPreferencePanel(panel: PreferencePanel, host: PreferenceHost) {
   switch(panel.page) {
@@ -187,6 +188,22 @@ function projects(panel: PreferencePanel,host: PreferenceHost) {
       if (isProjectOverviewLayout(value)) void save({ projectOverviewLayout: value });
     });
     panel.onRefresh(() => { field.setValue(current().projectOverviewLayout); });
+  });
+  panel.row('projectPriority').addButton(button => {
+    const update = () => { button.setButtonText(projectPriorityLabel(current().projectPriority)); };
+    update();
+    panel.onRefresh(update);
+    const choose = async () => {
+      if (!host.readProjects) return;
+      button.setDisabled(true);
+      try {
+        const projects = await host.readProjects();
+        if (button.buttonEl.isConnected)
+          openProjectPriorityPicker(panel.root, button.buttonEl, current().projectPriority, projects, projectPriority => save({ projectPriority }));
+      } catch { panel.notify(t('projects.metadataUnavailable')); }
+      finally { button.setDisabled(false); }
+    };
+    button.setDisabled(!host.readProjects).onClick(() => { void choose(); });
   });
   panel.row('projectContextFontSize').addSlider(field => {
     field.setLimits(11, 24, 1).setValue(current().projectContextFontSize);

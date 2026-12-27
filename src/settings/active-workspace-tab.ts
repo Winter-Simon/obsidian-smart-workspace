@@ -1,5 +1,6 @@
 import { PluginSettingTab, type SettingDefinitionItem, Notice, getLanguage, type App, type Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, isProjectOverviewLayout, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, plannerCapacityDays, normalizePlannerColumnWidth, type SmartHomepageSettings } from './model';
+import { DEFAULT_SETTINGS, isProjectOverviewLayout, normalizeProjectPriority, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, plannerCapacityDays, normalizePlannerColumnWidth, type SmartHomepageSettings } from './model';
+import type { ProjectItem } from '../data/projects';
 import { workspaceReviewLayers } from '../data/calendar-review';
 import type { InteractionTraceEvent } from '../data/interaction-trace';
 import { applyWorkspaceTypography, WORKSPACE_FONT_DEFAULTS, WORKSPACE_FONT_FIELDS } from './workspace-typography';
@@ -135,6 +136,7 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
   if (Array.isArray(data.calendarReviewDisplayLayers))
     result.calendarReviewDisplayLayers = workspaceReviewLayers(data.calendarReviewDisplayLayers);
   if (isProjectOverviewLayout(data.projectOverviewLayout)) result.projectOverviewLayout = data.projectOverviewLayout;
+  if (data.projectPriority !== undefined) result.projectPriority = normalizeProjectPriority(data.projectPriority);
   if (data.projectGridDensity === 2 || data.projectGridDensity === 3 || data.projectGridDensity === 4 ||
       data.projectGridDensity === 5 || data.projectGridDensity === 6)
     result.projectGridDensity = data.projectGridDensity;
@@ -192,7 +194,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     flashnoteShortcutHost?: ActiveWorkspaceFlashnoteShortcutHost, private readonly smartFocusHost?: SmartFocusSettingsHost,
     private readonly readActivity?: () => Promise<InteractionTraceEvent[]>,
     private readonly hasDiaryBinding?: () => boolean,
-    private readonly resolveDiaryPath?: (at: Date) => string) {
+    private readonly resolveDiaryPath?: (at: Date) => string,
+    private readonly readProjects?: () => Promise<ProjectItem[]>) {
     super(app, plugin);
     this.read = read;
     this.save = save;
@@ -320,7 +323,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       defaults:preferenceValues(defaults), values, reset,
       build: panel => buildPreferencePanel(panel, {
         app:this.app, current, normalize:normalizeActiveWorkspaceSettings, save, focus, shortcuts, readActivity:this.readActivity,
-        hasDiaryBinding:this.hasDiaryBinding, resolveDiaryPath:this.resolveDiaryPath,
+        hasDiaryBinding:this.hasDiaryBinding, resolveDiaryPath:this.resolveDiaryPath, readProjects:this.readProjects,
       }),
     },destination?.page,destination?.id);
     if(this.failedKeys.size)surface.notify(t('settings.saveFailed'),0);
