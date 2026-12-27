@@ -8,7 +8,11 @@ import { runtime } from './support/runtime.mjs';
 class TFile {}
 const sw=await runtime(['data/project-create','data/project-storage','dev/standalone-project-create','data/project-context-files',
   'data/daily-todo-fence','data/status','data/project-context-store','i18n/language'],
-  {stringifyYaml: JSON.stringify, parseYaml: JSON.parse, normalizePath: path => path, TFile, Plugin: class {}, Modal: class {}, Component: class {}});
+  {stringifyYaml: JSON.stringify, parseYaml: text => text.trim().startsWith('{') ? JSON.parse(text) :
+    Object.fromEntries(text.trim().split(/\r?\n/).filter(Boolean).map(line => {
+      const [key,value] = line.split(': ');
+      return [key, value?.replace(/^"|"$/g, '')];
+    })), normalizePath: path => path, TFile, Plugin: class {}, Modal: class {}, Component: class {}});
 const draft={name:'厨房改造',folder:'',type:'未分类',nature:'普通项目',startDate:'',dueDate:'',description:'',
   coverKind:'preset',coverIcon:'folder-kanban',coverTone:'slate',coverPath:''};
 const keys=raw=>JSON.parse(raw.split('\n')[1]);
@@ -60,7 +64,8 @@ async function fixture(t) {
       await writeFile(join(base,path),raw,{flag:'wx'});
       const file=Object.assign(new TFile(),{path,basename:path.split('/').pop().replace(/\.md$/,'')});files.set(path,file);return file;
     },
-    read:f=>readFile(join(base,f.path),'utf8')};
+    read:f=>readFile(join(base,f.path),'utf8'),
+    async process(f,fn){const result=fn(await this.read(f));await writeFile(join(base,f.path),result);return result;}};
   sw.enableLegacyDailyTodoFence(adapter);
   return {app:{vault,metadataCache:{getFileCache:()=>({})}},base};
 }
@@ -85,6 +90,97 @@ test('Standalone creation publishes a single verified primary note and refuses d
   assert.equal(await readFile(join(base,path),'utf8'),sw.contextMarkdown(id));
   assert.equal(store.index.files(id).length,1);
   assert.equal(await app.vault.read(file),raw);
+  store.dispose();
+});
+test('Malformed frontmatter cannot be covered by a second block of properties',()=>{
+  for (const head of ['---\r\r\n','--- \n','\uFEFF---\n']) assert.throws(()=>sw.attachContextMarker(head+'alias: name\n---\nBody','id'));
+});
+test('Explicit note replacement retains both bodies, other properties and the original project',async t=>{
+  const {app}=await fixture(t), v=app.vault;
+  const primary=await sw.createStandaloneProject(app,'Projects',draft);
+  const raw=await v.read(primary), id=keys(raw).项目ID;
+  const store=new sw.ProjectContextStore(app);
+  const old='---\r\n标签: 历史\r\n---\r\n\r\n旧内容\r\nsw-project-context: 正文\n';
+  const next='---\n标题: 资料\n---\n\n新内容\r\n';
+  const first=await v.create('old.md',old), second=await v.create('next.md',next);
+  await store.associate(primary,id,first);
+  await assert.rejects(store.associate(primary,id,second));
+  await store.associate(primary,id,second,undefined,()=>true,first);
+  assert.deepEqual(store.index.files(id),[second]);
+  assert.equal(await v.read(first),old);
+  assert.equal(await v.read(second),sw.attachContextMarker(next,id));
+  await assert.rejects(store.associate(primary,id,first,undefined,()=>true,first));
+  const extra=await store.associate(primary,id,undefined,'Projects/厨房改造/菜谱.md',()=>true,second);
+  assert.deepEqual(store.index.files(id),[extra]);
+  assert.equal(await v.read(second),next);
+  assert.equal(await v.read(primary),raw);
+  store.dispose();
+});
+test('A failed switch retains the previous link and rolls back only the exact new marker',async t=>{
+  const {app}=await fixture(t), v=app.vault;
+  const primary=await sw.createStandaloneProject(app,'Projects',draft);
+  const raw=await v.read(primary), id=keys(raw).项目ID;
+  const store=new sw.ProjectContextStore(app);
+  const old=await store.associate(primary,id,undefined,'Projects/厨房改造/原稿.md');
+  const next=await v.create('next.md','原文\n');
+  const process=v.process.bind(v);
+  v.process=async(f,fn)=>{if(f===old)throw Error('locked');return process(f,fn);};
+  const replace=()=>store.associate(primary,id,next,undefined,()=>true,old);
+  await assert.rejects(replace,/locked/);
+  assert.deepEqual(store.index.files(id),[old]);
+  assert.equal(await v.read(next),'原文\n');
+  assert.equal(await v.read(old),sw.contextMarkdown(id));
+  await process(old,()=>sw.contextMarkdown('other'));
+  await assert.rejects(replace);
+  assert.equal(await v.read(next),'原文\n');
+  assert.equal(await v.read(old),sw.contextMarkdown('other'));
+  assert.equal(await v.read(primary),raw);
+  store.dispose();
+});
+test('A concurrent edit during replacement survives and the verified new marker is rolled back',async t=>{
+  const {app}=await fixture(t), v=app.vault;
+  const primary=await sw.createStandaloneProject(app,'Projects',draft);
+  const main=await v.read(primary), id=keys(main).项目ID;
+  const store=new sw.ProjectContextStore(app);
+  const old=await store.associate(primary,id,undefined,'Projects/厨房改造/原稿.md');
+  const next=await v.create('next.md','新笔记原文\n');
+  const process=v.process.bind(v);
+  let modified=false;
+  v.process=async (file,fn)=>{
+    const result=await process(file,fn);
+    if(file===next && !modified){
+      modified=true;
+      store.index.update(next,id);
+      await process(old,raw=>raw+'同步编辑\n');
+    }
+    return result;
+  };
+  await assert.rejects(store.associate(primary,id,next,undefined,()=>true,old));
+  assert.equal(modified,true);
+  assert.deepEqual(store.index.files(id),[old]);
+  assert.equal(await v.read(next),'新笔记原文\n');
+  assert.equal(await v.read(old),sw.contextMarkdown(id)+'同步编辑\n');
+  assert.equal(await v.read(primary),main);
+  store.dispose();
+});
+test('Rollback cannot replace newer content in the destination with its pre-link snapshot',async t=>{
+  const {app}=await fixture(t), v=app.vault;
+  const primary=await sw.createStandaloneProject(app,'Projects',draft);
+  const id=keys(await v.read(primary)).项目ID;
+  const store=new sw.ProjectContextStore(app);
+  const old=await store.associate(primary,id,undefined,'Projects/厨房改造/原稿.md');
+  const next=await v.create('next.md','原文\n');
+  const process=v.process.bind(v);
+  v.process=async (file,fn)=>{
+    if(file===old){
+      await process(next,raw=>raw+'另一个编辑器的改动\n');
+      throw Error('locked');
+    }
+    return process(file,fn);
+  };
+  await assert.rejects(store.associate(primary,id,next,undefined,()=>true,old));
+  assert.equal(await v.read(old),sw.contextMarkdown(id));
+  assert.equal(await v.read(next),sw.attachContextMarker('原文\n',id)+'另一个编辑器的改动\n');
   store.dispose();
 });
 test('An interrupted creation never leaves an automatic extra note or overwrites a file after failed readback',async t=>{

@@ -9,9 +9,9 @@ export function projectContextCards(root:HTMLElement,store:ProjectContextStore,r
   let disposed=false;
   async function paint(el:HTMLElement,p:ProjectItem){
     const token=(requests.get(el) ?? 0)+1;requests.set(el,token);
-    const files=store.index.files(p.stableId);
-    let text=files.length>1?t('projects.contextConflict'):'';
-    if(files.length<=1)try{text=await store.preview(files[0] ?? p.file) || (!files.length ? p.description?.trim() : '') || text;}catch{text=t('projects.contextUnreadable');}
+    let text='';
+    try {text=await store.preview(p.file) || p.description?.trim() || '';}
+    catch {text=t('projects.contextUnreadable');}
     if(!text && !p.handoff?.trim()){const count=remaining(p);if(count>0)text=t(count === 1 ? 'projects.pendingTask' : 'projects.pendingTasks', { count });}
     if (!disposed && requests.get(el) === token && visible.has(el)) {
       el.setText(text);

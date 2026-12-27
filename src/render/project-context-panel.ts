@@ -1,5 +1,5 @@
 import { createDetachedEl } from "../ui/create-detached-el";
-import { Component, MarkdownRenderer, Notice, SuggestModal, getFrontMatterInfo, setIcon, type App, type TFile } from 'obsidian';
+import { Component, MarkdownRenderer, Menu, Modal, Notice, SuggestModal, getFrontMatterInfo, setIcon, type App, type TFile } from 'obsidian';
 import { checkTarget, contextFilename, projectNotesCollapsed } from '../data/project-context-files';
 import type { ProjectContextStore } from '../data/project-context-store';
 import type { ProjectItem } from '../data/projects';
@@ -18,7 +18,7 @@ class NotePicker extends SuggestModal<TFile> {
     this.setPlaceholder(t('projectNotes.picker'));
     this.candidates=app.vault.getMarkdownFiles().filter(f=>{
       const fm=app.metadataCache.getFileCache(f)?.frontmatter;
-      return f!==project && !fm?.['项目类型'] && fm?.['sw-project-context']===undefined &&
+      return f!==project && !fm?.['项目类型'] && !fm?.['项目ID'] && fm?.['sw-project-context']===undefined &&
         !f.path.split('/').some(part=>part.startsWith('.') || part.toLowerCase()==='_tasks');
     });
   }
@@ -41,13 +41,20 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
   }});
   setIcon(edit,'pencil');
   edit.hidden = true;
+  const more = head.createEl('button',{cls:'sws-context-tool',attr:{type:'button','data-sw063':'more',
+    'aria-label':t('projectNotes.more'),title:t('projectNotes.more'),'aria-haspopup':'menu'}});
+  setIcon(more,'ellipsis');
   let renderedFile:TFile | undefined;
-  let createModal:ProjectNoteModal | undefined;
+  let selected:TFile | undefined;
+  let dialog:Modal | undefined, popup:Menu | undefined;
+  const bound=()=>{
+    const files=store.index.files(id);
+    return files.length===1 && files[0]!==project.file ? files[0] : undefined;
+  };
   edit.addEventListener('click',()=>{
-    const current = store.index.files(id);
-    if (current.length === 1 && current[0] === renderedFile) void app.workspace.getLeaf(true).openFile(current[0]);
-    else if (!current.length && renderedFile === project.file && app.vault.getAbstractFileByPath(project.file.path) === project.file)
-      void app.workspace.getLeaf('tab').openFile(project.file);
+    const file=renderedFile;
+    if (file && (file===project.file || file===bound()) && app.vault.getAbstractFileByPath(file.path)===file)
+      void app.workspace.getLeaf('tab').openFile(file);
   });
   const toggle=rail.createEl('button',{cls:'sws-context-toggle',attr:{type:'button','data-sw063':'toggle'}});
   const content=body.createDiv('sws-context-content');
@@ -56,16 +63,14 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
   const cancelResize = bindContextWidth({ splitter, layout, rail, body, toggle, workbench },
     () => prefs.width, width => { prefs.width = width; prefs.collapsed = false; persist(); });
   let disposed = false, active = true, dirty = true, generation = 0, busy = false;
-  const title=bindContextTitle(heading,()=>{
-    const files=store.index.files(id);
-    return files.length===1?files[0]:undefined;
-  },()=>!disposed && canWrite() && store.canRenameNote(),
-    (file,path,name)=>store.renameNote(project.file,id,file,path,name,canWrite), () => project.file.basename, file => {
-      const directory = project.file.path.slice(0, project.file.path.lastIndexOf('/') + 1);
-      const defaultNote = directory + contextFilename(project.file.basename);
-      const legacyDefault = directory + contextFilename('上下文');
-      return file.path === defaultNote || file.path === legacyDefault ? project.file.basename : file.basename;
-    });
+  function noteName(file:TFile) {
+    const directory = project.file.path.slice(0, project.file.path.lastIndexOf('/') + 1);
+    const legacy = [contextFilename(project.file.basename),contextFilename('上下文')];
+    return legacy.some(name=>file.path===directory+name) ? t('projectNotes.additional') : file.basename;
+  }
+  const title=bindContextTitle(heading,()=>selected && selected===bound()?selected:undefined,
+    ()=>!disposed && !busy && canWrite() && store.canRenameNote(),
+    (file,path,name)=>store.renameNote(project.file,id,file,path,name,canWrite), () => project.file.basename, noteName);
   const recovery=body.createDiv({cls:'sws-context-recovery'});
   function paintDrafts(){
     recovery.empty();
@@ -89,85 +94,132 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     if (disposed || !active || !collapsed || prefs.collapsed !== undefined) return;
     const files = store.index.files(id);
     const version = generation;
-    let material = files.length > 1 || recoverableContextDrafts(app,id).length > 0;
-    if (files.length <= 1 && !material) {
-      try { material = !!(files.length === 0 && project.description?.trim()) || !!(await store.preview(files[0] ?? project.file)); }
+    let material = files.length > 0 || recoverableContextDrafts(app,id).length > 0;
+    if (!material) {
+      try { material = !!project.description?.trim() || !!(await store.preview(project.file)); }
       catch { material = true; } // surface read errors and conflicts
     }
     if (version !== generation || disposed || !active || prefs.collapsed !== undefined) return;
     if (!projectNotesCollapsed(prefs.collapsed, material)) { collapsed = false; apply(); }
   }
   function markDirty() {
+    if(selected && selected!==bound())selected=undefined;
+    more.hidden = !canWrite() && !bound() && store.index.files(id).length<2;
+    more.disabled = busy || !store.ready;
     title.sync();
     dirty = true; generation++;
     pending?.unload(); pending = undefined;
     if (collapsed) void revealMaterial(); else if (active && !disposed) void refresh();
   }
-  async function save(target?: TFile, path?: string) {
+  async function save(target?: TFile, path?: string, previous?: TFile) {
     const allowed = () => !disposed && !collapsed && active && canWrite();
     if (!allowed() || busy) throw Error(t('projectNotes.writeAccessChanged'));
     const release = store.hold();
     busy = true;
-    markDirty();
-    try { await store.associate(project.file,id,target,path,allowed); }
+    more.disabled = true;
+    try {
+      const file=await store.associate(project.file,id,target,path,allowed,previous);
+      if (allowed()) selected=file;
+    }
     finally {
       release();
       busy = false;
-      if (!disposed && !store.index.files(id).length) markDirty();
+      if (!disposed) markDirty();
     }
   }
+  function show(file?: TFile) {
+    if (disposed || busy || (file && bound()!==file)) return;
+    editor?.finish();
+    selected=file;
+    markDirty();
+  }
+  function choose(previous?: TFile) {
+    dialog=new NotePicker(app,project.file,file=>{
+      if(disposed)return;
+      const link=()=>void save(file,undefined,previous).catch(error=>new Notice(String(error)));
+      if(!previous)return link();
+      const confirm=dialog=new Modal(app);
+      confirm.setTitle(t('projectNotes.replace'));
+      const {contentEl}=confirm;
+      contentEl.createEl('p',{text:t('projectNotes.replaceHint',{old:noteName(previous),next:file.path})});
+      const footer=contentEl.createDiv('modal-button-container');
+      footer.createEl('button',{text:t('create.cancel')}).onclick=()=>confirm.close();
+      footer.createEl('button',{cls:'mod-cta',text:t('projectNotes.replace')}).onclick=()=>{confirm.close();link();};
+      confirm.open();
+    });
+    dialog.open();
+  }
+  more.onclick=()=>{
+    if(disposed || busy || !store.ready || dialog?.containerEl.isConnected)return;
+    popup?.hide();
+    const linked=bound(), conflict=store.index.files(id).length>0 && !linked;
+    const menu=popup=new Menu();
+    if(linked){
+      menu.addItem(item=>item.setTitle(t('projectNotes.main')).setIcon('file-text').setChecked(!selected).onClick(()=>show()));
+      menu.addItem(item=>item.setTitle(t('projectNotes.additional')).setIcon('notebook').setChecked(!!selected).onClick(()=>show(linked)));
+    }
+    if(conflict)menu.addItem(item=>item.setTitle(t('projectNotes.conflict')).setDisabled(true));
+    else if(canWrite()){
+      if(linked)menu.addSeparator();
+      menu.addItem(item=>item.setTitle(t(linked?'projectNotes.replace':'projectNotes.link')).setIcon('link').onClick(()=>choose(linked)));
+      menu.addItem(item=>item.setTitle(t('projectNotes.create')).setIcon('file-plus').onClick(()=>{
+        dialog = new ProjectNoteModal(app,project.file,path=>save(undefined,path,linked),linked && noteName(linked));
+        dialog.open();
+      }));
+    }
+    const view=more.ownerDocument.defaultView;
+    const dismiss=(event:KeyboardEvent)=>{
+      if (event.key!=='Escape' || event.isComposing || disposed || !active || (popup!==menu && event.target!==more)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if(popup===menu)menu.hide();
+      more.focus({preventScroll:true});
+    };
+    menu.onHide(()=>{
+      // Obsidian hides its menu before the same Escape reaches the workbench.
+      view?.setTimeout(()=>view.removeEventListener('keydown',dismiss,true),0);
+      if(popup===menu){
+        popup=undefined;
+        more.setAttribute('aria-expanded','false');
+      }
+    });
+    more.setAttribute('aria-expanded','true');
+    view?.addEventListener('keydown',dismiss,true);
+    const rect=more.getBoundingClientRect();
+    menu.showAtPosition({x:rect.right,y:rect.bottom+3,left:true},more.ownerDocument);
+  };
   async function refresh() {
     if (editor?.occupied || !dirty || disposed || collapsed || !active) return;
     dirty = false;
     const version = generation;
-    const files = store.index.files(id);
-    const state = files.length > 1 ? 'conflict' : files.length ? 'bound' : store.ready ? 'unbound' : 'indexing';
+    const linked=selected && selected===bound() ? selected : undefined;
+    const state = linked ? 'bound' : 'primary';
     // Stage a replacement. Do not discard the last successful native render while IO is pending.
     const stage = createDetachedEl(content.ownerDocument, 'div');
     let nextEditor:ReturnType<typeof bindContextEditor>|undefined;
     let scope:Component | undefined;
-    if (state === 'conflict') stage.createDiv({cls:'sws-context-hint',text:t('projectNotes.conflict')});
-    else if (!files.length) {
-      if (!store.ready) stage.createDiv({cls:'sws-context-hint', text:t('projectNotes.searching')});
-      else {
-        const file = project.file, path = file.path;
-        const host = stage.createDiv({cls:'markdown-rendered sws-context-markdown',attr:{'data-sw063':'primary','data-source-path':path}});
-        try {
-          await checkTarget(app,path,true);
-          const text = await app.vault.cachedRead(file);
-          if (version !== generation || file.path !== path || disposed) return;
-          if (!active || collapsed) { dirty = true; return; }
-          const source = text.slice(getFrontMatterInfo(text).contentStart).replace(/^\s*# 项目正文[ \t]*(?:\r?\n|$)/, '').trim();
-          if (source) {
-            scope = pending = new Component();
-            scope.load();
-            await MarkdownRenderer.render(app,source,host,path,scope);
-          } else if (project.description?.trim()) host.setText(project.description);
-          else host.createDiv({cls:'sws-context-hint',text:t('projectNotes.writeMain')});
-        } catch (error) {
-          if (version !== generation) return;
-          scope?.unload();scope=pending=undefined;
-          host.setText(t('projectNotes.readError',{error:String(error)}));
-        }
-      }
-      if (canWrite() && store.ready) {
-        const actions = stage.createDiv('sws-context-actions');
-        const action = (key:string,label:string,name:string,icon:string,fn:()=>void) => {
-          const el = actions.createEl('button',{cls:'sws-context-action',attr:{type:'button','data-sw063':key,'aria-label':name}});
-          setIcon(el.createSpan({attr:{'aria-hidden':'true'}}),icon);
-          el.createSpan({text:label}); el.disabled = busy;
-          el.addEventListener('click',fn);
-        };
-        action('link',t('projectNotes.choose'),t('projectNotes.link'),'file-text',()=>new NotePicker(app,project.file,
-          file=>void save(file).catch(error=>new Notice(String(error)))).open());
-        action('create',t('projectNotes.create'),t('projectNotes.createLabel'),'plus',()=>{
-          if (busy || createModal?.containerEl.isConnected) return;
-          createModal = new ProjectNoteModal(app,project.file,path=>save(undefined,path));
-          createModal.open();
-        });
+    if (!linked) {
+      const file = project.file, path = file.path;
+      const host = stage.createDiv({cls:'markdown-rendered sws-context-markdown',attr:{'data-sw063':'primary','data-source-path':path}});
+      try {
+        await checkTarget(app,path,true);
+        const text = await app.vault.cachedRead(file);
+        if (version !== generation || file.path !== path || disposed) return;
+        if (!active || collapsed) { dirty = true; return; }
+        const source = text.slice(getFrontMatterInfo(text).contentStart).replace(/^\s*# 项目正文[ \t]*(?:\r?\n|$)/, '').trim();
+        if (source) {
+          scope = pending = new Component();
+          scope.load();
+          await MarkdownRenderer.render(app,source,host,path,scope);
+        } else if (project.description?.trim()) host.setText(project.description);
+        else host.createDiv({cls:'sws-context-hint',text:t('projectNotes.writeMain')});
+      } catch (error) {
+        if (version !== generation) return;
+        scope?.unload();scope=pending=undefined;
+        host.setText(t('projectNotes.readError',{error:String(error)}));
       }
     } else {
-      const file = files[0], path = file.path;
+      const file = linked, path = file.path;
       const host = stage.createDiv({cls:'markdown-rendered sws-context-markdown',attr:{'data-sw063':'markdown','data-source-path':path}});
       try {
         await checkTarget(app,path,true);
@@ -201,10 +253,12 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     pending = undefined;
     editor?.dispose();editor=nextEditor;
     component?.unload(); component = scope;
-    renderedFile = state === 'bound' ? files[0] : state === 'unbound' ? project.file : undefined;
-    edit.title = t(state === 'unbound' ? 'projectNotes.primary' : 'projectNotes.edit');
-    edit.setAttribute('aria-label', t(state === 'unbound' ? 'projectNotes.primary' : 'projectNotes.open'));
-    edit.hidden = !renderedFile;
+    const nextFile = linked ?? project.file;
+    if(renderedFile!==nextFile) content.scrollTop=0;
+    renderedFile=nextFile;
+    edit.title = t(linked ? 'projectNotes.edit' : 'projectNotes.primary');
+    edit.setAttribute('aria-label', edit.title);
+    edit.hidden = false;
     rail.dataset.contextState = state;
     content.replaceChildren(stage);
   }
@@ -219,19 +273,21 @@ export function mountContextPanel(main:HTMLElement,app:App,store:ProjectContextS
     toggle.setAttribute('aria-expanded',String(!collapsed));if(!collapsed)void refresh();
   };
   toggle.addEventListener('click',()=>{cancelResize();if(!collapsed)editor?.finish();collapsed=!collapsed;prefs.collapsed=collapsed;apply();persist();});
-  const off=store.listen(changed=>{if(changed===id || (!changed && (!editor || !store.index.files(id).length)))markDirty();else if(!changed)title.sync();});
+  const off=store.listen(changed=>{if(changed===id || !changed)markDirty();});
   const activation=app.workspace.on?.('active-leaf-change',leaf=>{
     const next=!!leaf?.view.containerEl.contains(main);
     if(next===active)return;
     active=next;
     if (active) void (collapsed ? revealMaterial() : refresh());
-    else { cancelResize(); editor?.finish(); }
+    else { popup?.hide(); cancelResize(); editor?.finish(); }
   });
+  more.hidden = !canWrite() && !bound() && store.index.files(id).length<2;
+  more.disabled = !store.ready;
   apply();
   void revealMaterial();
   return {workbench,dispose(){
     if(disposed)return;
-    createModal?.close();
+    popup?.hide(); dialog?.close();
     cancelResize();disposed=true;title.dispose();editor?.dispose();unwatch();generation++;off();if(activation)app.workspace.offref(activation);
     pending?.unload();component?.unload();
   }};

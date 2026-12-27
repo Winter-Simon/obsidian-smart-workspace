@@ -55,7 +55,9 @@ The demo uses the Smart Focus extension on a mock Zhihu page with a global block
 
 ## Projects and progress
 
-Keep reference material, working notes, and a reminder of where you left off in the left pane. Your tasks and their details sit on the right. Collapse the left pane when you want to work through the list. The project overview calculates progress from the tasks and numeric metrics you choose.
+The left pane opens the main project note. The pencil opens the displayed file for editing. Use the adjacent **More** menu to switch notes, link an existing note, or create a new one. Each project supports one additional note. Replacing the link preserves both files and their contents.
+
+Your tasks and their details sit on the right. Collapse the left pane when you want to work through the list. The project overview calculates progress from the tasks and numeric metrics you choose.
 
 ![The project workspace with reference notes, tasks, and task details side by side](docs/images/showcase/en/projects.png)
 
@@ -75,9 +77,11 @@ Choose a reminder time and a recipient, then preview the subject and message bef
 
 ## Planner, habits, and statistics
 
-Use **Planner** to schedule overdue and unscheduled tasks against your daily capacity. In **Habits**, check in, follow streaks and review up to 52 weeks of history.
+In **Planner**, drag tasks to reorder them or move them between equal-width day columns. Drop a task on the queue button at the bottom to unschedule it even when the queue is collapsed. Use the date strip to jump to a day.
 
-In **Statistics**, choose dates to compare completed tasks, effective focus time and writing. Drag over the trend or heatmap to narrow the range. **View details** expands the list below the chart.
+In **Habits**, check in, follow streaks and review up to 52 weeks of history.
+
+In **Statistics**, choose dates to compare completed tasks, effective focus time and writing. Hover over a day or use the arrow keys on the heatmap to highlight the corresponding period in the trend. Drag over either chart to narrow the range. **View details** expands the list below the chart.
 
 Note statistics start when tracking first runs and count confirmed input in the Markdown editor. Pasted text is optional. The vault stores dates, file paths, deletion flags and counts in `.smart-workspace/writing.json`, without the text itself. [See what counts and how daily averages work](README.en.md#statistics).
 

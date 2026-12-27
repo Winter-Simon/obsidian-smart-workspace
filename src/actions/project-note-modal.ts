@@ -4,7 +4,7 @@ import { t } from '../i18n/messages';
 
 /** Preview only. The owner revalidates both the primary and the exact target on submit. */
 export class ProjectNoteModal extends Modal {
-  constructor(app: App, private project: TFile, private createNote: (path: string) => Promise<void>) {
+  constructor(app: App, private project: TFile, private createNote: (path: string) => Promise<void>, private previous?: string) {
     super(app);
   }
 
@@ -17,6 +17,7 @@ export class ProjectNoteModal extends Modal {
     this.setTitle(t('projectNotes.addTitle'));
     const root = this.contentEl;
     root.addClass('sws-additional-note');
+    if (this.previous) root.createEl('p',{text:t('projectNotes.replaceNew',{old:this.previous})});
     if (suggestion !== t('projectNotes.defaultName')) root.createDiv({text:t('projectNotes.otherName')});
     const label = root.createEl('label');
     label.createSpan({text:t('projectNotes.name')});

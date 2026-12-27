@@ -65,7 +65,9 @@ function mount(panel: HTMLElement, ports: Ports) {
   const chart = visuals.createDiv('sws-sr-chart');
   const detail = content.createEl('section',{ cls:'sws-sr-detail' });
   const tip = page.createDiv({ cls:'sws-sr-tip', attr:{ 'aria-hidden':'true' } });
-  tip.hidden = true;
+  const tipDate = tip.createSpan();
+  const tipAmount = tip.createEl('strong');
+  const tipPrevious = tip.createEl('small');
 
   let today = formatDate(ports.now());
   const initial = () => ({ start:shift(today,-29), end:today });
@@ -81,15 +83,22 @@ function mount(panel: HTMLElement, ports: Ports) {
   let unsubscribe: (() => void) | undefined, writingFrame = 0;
   let compact = false, awaitingSize = false;
   const highlighted: Element[] = [];
-  function clear() {
+  function unlink() {
     for (const node of highlighted) node.classList.remove('is-linked');
     highlighted.length = 0;
-    tip.hidden = true;
+  }
+  function clear() {
+    unlink();
+    tip.classList.remove('is-visible');
+    tip.style.removeProperty('left');
+    tip.style.removeProperty('top');
   }
   function mark(hit?: StatsHit) {
-    clear();
-    if (!hit || !active) return;
+    if (!hit || !active) return clear();
     const target = hit.node.getBoundingClientRect(), box = page.getBoundingClientRect();
+    const scale = box.width / (page.offsetWidth || 1);
+    const width = page.clientWidth, scroll = panel.scrollTop;
+    unlink();
     const column = trend.forDay(hit.start);
     if (column) {
       highlighted.push(column.node);
@@ -97,17 +106,18 @@ function mount(panel: HTMLElement, ports: Ports) {
     }
     if (heat) highlighted.push(...map.highlight(hit));
     for (const el of highlighted) el.classList.add('is-linked');
-    tip.empty();
-    tip.createSpan({text:hit.caption});
-    tip.createEl('strong',{text:hit.value});
-    if (hit.previous) tip.createEl('small',{text:hit.previous});
-    tip.hidden = false;
-    const scale = box.width / (page.offsetWidth || 1);
+    // Keep a single measured tooltip. Toggling [hidden] on each crossing
+    // invalidates styles across the workspace before the next layout read.
+    tipDate.textContent = hit.caption;
+    if (tipAmount.textContent !== hit.value) tipAmount.textContent = hit.value;
+    tipPrevious.textContent = hit.previous ?? '';
+    tip.classList.add('is-visible');
     const left = (target.left + target.width / 2 - box.left) / scale;
     const y = (target.top - box.top) / scale + (hit.y ?? 0);
     const top = y - tip.offsetHeight - 8;
-    tip.style.left = Math.max(0,Math.min(page.clientWidth-tip.offsetWidth,left-tip.offsetWidth/2)) + 'px';
-    tip.style.top = (top < panel.scrollTop ? y + (hit.y !== undefined ? 10 : target.height/scale+5) : top) + 'px';
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(0,Math.min(width-tw,left-tw/2)) + 'px';
+    tip.style.top = (top < scroll ? y + (hit.y !== undefined ? 10 : target.height/scale+5) : top) + 'px';
   }
   const actions: Gestures = {
     select(value) {

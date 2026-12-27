@@ -900,7 +900,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     if (!owner) throw new Error('Obsidian PluginManager 未找到已启用的 smart-workspace Focus Host。');
     const focus = resolveFocusWorkspacePortFromOwner(owner);
     if (typeof owner.registerWorkspaceFocusContextHandler !== 'function')
-      throw new Error('旧版 Smart WorkSpace 未提供新版工作台的 Focus 上下文回跳接口。');
+      throw new Error('旧版 Smart WorkSpace 不支持从专注返回工作台。');
 
     const bindings = createTodoWorkspaceFocusBindings(
       focus,

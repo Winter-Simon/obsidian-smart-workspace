@@ -52,7 +52,8 @@ test('Curve follows all observations, including flat zeros, without overshooting
 function fixture() {
   let width = 0, height = 230, resize;
   const counts = { calendars: 0, figures: 0 };
-  const tabs = [], axes = [], probes = [];
+  const tabs = [], axes = [], probes = [], cells = [];
+  let grid, tip;
   const doc = { defaultView: {
     matchMedia: () => ({ matches: true }),
     createEl: () => element(),
@@ -65,7 +66,8 @@ function fixture() {
     const node = {
       get clientWidth() { return width; }, get clientHeight() { return height; }, scrollTop: 0,
       ownerDocument: doc, dataset: {}, style: {removeProperty() {}}, textContent: '',
-      classList: { add() {}, toggle() {}, remove() {} },
+      classList: Object.assign(new Set(), { toggle() {}, remove(key) { this.delete(key); } }),
+      getBoundingClientRect: () => ({ left: 20, top: 40, width: 12, height: 12 }),
       createDiv: element, createSpan: element,
       createEl: (_, opts) => element(opts), createSvg: (_, opts) => element(opts),
       replaceChildren(child) { child.parentElement = this; },
@@ -73,6 +75,17 @@ function fixture() {
       matches: () => false, addEventListener() {}, removeEventListener() {},
     };
     if (cls === 'sws-sr-tab') tabs.push(node);
+    if (cls === 'sws-sr-grids') grid = node;
+    if (cls === 'sws-sr-square') cells.push(node);
+    if (cls === 'sws-sr-tip') {
+      tip = node;
+      tip.children = [];
+      tip.createSpan = tip.createEl = () => {
+        const part = element();
+        tip.children.push(part);
+        return part;
+      };
+    }
     if (cls === 'sws-sr-probe') probes.push(node);
     return node;
   }
@@ -92,8 +105,34 @@ function fixture() {
     tabs.find(b => b.dataset.statsMetric === metric).onclick({ detail: 0 });
     return { left: axes[0].x1, bottom: axes[0].y1, days: probes.map(p => [p.style.left, p.style.width, p.style['--sr-x']]) };
   }
-  return { counts, controller, select, size(w, h = 230) { width = w; height = h; resize(); } };
+  return { counts, controller, select, get grid() { return grid; }, get tip() { return tip; }, cells, probes,
+    size(w, h = 230) { width = w; height = h; resize(); } };
 }
+
+test('Heatmap keeps the tooltip mounted and moves one linked day and probe per pointer crossing', t => {
+  const original = globalThis.ResizeObserver;
+  t.after(() => { if (original) globalThis.ResizeObserver = original; else delete globalThis.ResizeObserver; });
+  const f = fixture();
+  const { controller, size, cells, probes } = f;
+  controller.update([]);
+  size(1100);
+  const { grid, tip } = f;
+  const children = tip.children.slice();
+  let hides = 0;
+  Object.defineProperty(tip, 'hidden', { set() { hides++; } });
+  for (let i = -20; i < 0; i++) {
+    const target = cells.at(i);
+    grid.onpointerover({ target });
+    assert.equal(tip.children[0].textContent, target.dataset.heatmapDate);
+    assert.ok(target.classList.has('is-linked') && probes.at(i).classList.has('is-linked'));
+    assert.equal(cells.filter(c => c.classList.has('is-linked')).length, 1);
+    grid.onpointerout({ target, relatedTarget: i < -1 ? cells.at(i+1) : null });
+  }
+  assert.equal(hides, 0);
+  assert.deepEqual(tip.children, children);
+  assert.ok(!cells.at(-1).classList.has('is-linked') && !probes.at(-1).classList.has('is-linked'));
+  controller.hide();
+});
 
 test('The trend follows height-only resizes without rebuilding the heatmap or changing dates', t => {
   const original = globalThis.ResizeObserver;

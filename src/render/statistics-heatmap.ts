@@ -39,6 +39,7 @@ export function annualHeatmap(host: HTMLElement, actions: Gestures, changeYear: 
         months.set(day.slice(0,7),button);
       }
       const node = statButton(grid, 'sws-sr-square', day);
+      if (col === columns) node.classList.add('is-last-column');
       node.style.gridArea = String(2 + i % 7) + ' / ' + col;
       node.dataset.heatmapDate = day;
       days.set(day, { node, start: day, end: day, caption: day, value: '' });
@@ -104,6 +105,10 @@ export function annualHeatmap(host: HTMLElement, actions: Gestures, changeYear: 
     }
   }
   function highlight(range: Period) {
+    if (range.start === range.end) {
+      const hit = days.get(range.start);
+      return hit ? [hit.node] : [];
+    }
     const cells: HTMLButtonElement[] = [];
     for (const [date, hit] of days) {
       if (date >= range.start && date <= range.end) cells.push(hit.node);

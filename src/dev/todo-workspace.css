@@ -2599,26 +2599,22 @@ dialog.sws-p3-reminder-dialog {
   .sws-project-execution-mount .sws-context-layout,
   .sws-project-execution-mount .sws-context-layout :is(.sws-context-rail,.sws-context-workbench) {transition:none;}
 }
-.sws-project-execution-mount .sws-context-head > button.sws-context-tool,
-.sws-project-execution-mount .sws-context-actions > button.sws-context-action {
+.sws-project-execution-mount .sws-context-head > button.sws-context-tool {
   display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box;
   min-width:0; min-height:0; height:28px; width:auto; margin:0; padding:0 5px;
   border:none; border-radius:var(--radius-s,4px); box-shadow:none; background:transparent;
   font:inherit; font-size:var(--font-ui-smaller,12px); color:var(--text-muted); cursor:pointer;
 }
 .sws-project-execution-mount .sws-context-head > button.sws-context-tool {width:26px;padding:0;}
-.sws-project-execution-mount .sws-context-actions {display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;}
-.sws-project-execution-mount .sws-context-actions > button.sws-context-action {gap:5px;}
-.sws-project-execution-mount .sws-context-actions > button[data-sw063="link"] {color:var(--text-normal);}
-.sws-project-execution-mount :is(.sws-context-tool,.sws-context-action) svg {display:block;width:15px;height:15px;}
+.sws-project-execution-mount .sws-context-tool svg {display:block;width:15px;height:15px;}
 .sws-project-execution-mount .sws-context-hint {padding:1px 5px 4px;color:var(--text-muted);font-size:var(--font-ui-smaller,12px);}
-.sws-project-execution-mount :is(.sws-context-head,.sws-context-actions) > button:not(:disabled):is(:hover,:focus-visible) {
+.sws-project-execution-mount .sws-context-head > button:not(:disabled):is(:hover,:focus-visible) {
   background:var(--background-modifier-hover); color:var(--text-normal);
 }
-.sws-project-execution-mount :is(.sws-context-head,.sws-context-actions) > button:focus-visible {
+.sws-project-execution-mount .sws-context-head > button:focus-visible {
   outline:2px solid var(--interactive-accent); outline-offset:1px;
 }
-.sws-project-execution-mount :is(.sws-context-head,.sws-context-actions) > button:disabled {
+.sws-project-execution-mount .sws-context-head > button:disabled {
   opacity:.45; cursor:default;
 }
 .sws-project-execution-mount .sws-context-rail > button.sws-context-toggle {

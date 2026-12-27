@@ -59,7 +59,9 @@ Under **Pomodoro**, **Write to daily notes** defaults to **Choose each time**. Y
 
 **Due soon first** highlights overdue projects and projects due today or in the next three days while they are in progress. Click the due count to show just these projects. Press / to search. Use the upper-right menu or **Projects → Project overview layout** in workspace settings to switch to **Cards** or **Project list**. Click a list heading again to reverse the sort order.
 
-Click an empty part of a row or card to open the project. Click an editable title to rename it or the icon to change its cover. The **More** menu shows progress details, project context and links to metrics. For editable projects stored directly in the main note, click the date or calendar icon to change or clear the deadline.
+Click an empty part of a row or card to open the project. Click an editable title to rename it or the icon to change its cover. The **More** menu shows progress details, project notes and links to metrics. For editable projects stored directly in the main note, click the date or calendar icon to change or clear the deadline.
+
+Each project opens with its main note on the left. The pencil opens the displayed file for editing. Use **More** beside the pencil to switch notes, link a note or create one. You can replace the linked note without changing the body of either file.
 
 A new project starts with a single Markdown note. Its description goes in the body. Create an additional note when you need one and confirm its filename first. Existing notes and links keep their original names when you change languages.
 

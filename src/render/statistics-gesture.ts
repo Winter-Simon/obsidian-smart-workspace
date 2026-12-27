@@ -115,7 +115,9 @@ export function bindStatisticsGesture(host: HTMLElement, grid: boolean, actions:
     }
     actions.mark(points[i]);
   };
-  const clear = (e: Event) => { if (!drag && at(e) !== undefined) actions.mark(); };
+  const clear = (e: PointerEvent | FocusEvent) => {
+    if (!drag && at(e) !== undefined && !index.has(e.relatedTarget as Element)) actions.mark();
+  };
   host.onpointerover = mark;
   host.onpointerout = clear;
   host.addEventListener('focusin', mark);

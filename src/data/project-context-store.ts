@@ -14,7 +14,10 @@ function parseFields(source: string): Record<string, unknown> {
 
 export function attachContextMarker(raw:string,id:string):string {
   const marker = contextMarkdown(id).split('\n')[1];
-  if (!/^---(?:\r?\n|$)/.test(raw)) return contextMarkdown(id)+raw;
+  if (!/^---(?:\r?\n|$)/.test(raw)) {
+    if (/^\uFEFF?---(?:\s|$)/.test(raw)) throw Error(t('projectNotes.incompleteProperties'));
+    return contextMarkdown(id)+raw;
+  }
   const header=/^---(\r?\n)([\s\S]*?)(?:^---\s*$)/m.exec(raw);
   if (!header) throw Error(t('projectNotes.incompleteProperties'));
   // Prepending a block key to a flow-style YAML mapping would invalidate it.
@@ -24,6 +27,21 @@ export function attachContextMarker(raw:string,id:string):string {
     throw Error(t('projectNotes.alreadyLinked'));
   const at=3+header[1].length;
   return raw.slice(0,at)+marker+header[1]+raw.slice(at);
+}
+
+// Remove only a verified top-level scalar. Keep comments, unrelated properties,
+// original line endings and every byte after the frontmatter delimiter.
+function detachContextMarker(raw:string,id:string):string {
+  const header=/^---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(raw);
+  if (!header || header.index) throw Error(t('projectNotes.linkChanged'));
+  const fields=parseFields(header[1]);
+  const line=/^(?:sw-project-context|"sw-project-context"|'sw-project-context')[ \t]*:[ \t]*(?:"[\w.-]+"|'[\w.-]+'|[\w.-]+)[ \t]*(#[^\r\n]*)?(\r?\n)/gm;
+  const match=[...header[1].matchAll(line)];
+  if (fields[CONTEXT_KEY]!==id || '项目类型' in fields || '项目ID' in fields || match.length!==1)
+    throw Error(t('projectNotes.linkChanged'));
+  const [marker,comment,eol]=match[0];
+  const at=header[0].indexOf('\n')+1+match[0].index;
+  return raw.slice(0,at)+(comment ? comment+eol : '')+raw.slice(at+marker.length);
 }
 export interface ContextSnapshot { file:TFile; path:string; projectPath:string; raw:string; from:number; to:number }
 export interface ContextChange { from:number; to:number; insert:string }
@@ -197,9 +215,15 @@ export class ProjectContextStore {
     this.operations++;
     return ()=>{if(!--this.operations && this.closing)this.dispose();};
   }
-  async associate(project:TFile,id:string,target?:TFile,proposedPath?:string,allowed:()=>boolean=()=>true){
+  async associate(project:TFile,id:string,target?:TFile,proposedPath?:string,allowed:()=>boolean=()=>true,replace?:TFile){
     const {vault}=this.app;
-    if(!allowed() || !legacyDailyTodoFenceEnabled(vault.adapter) || !this.ready || this.locks.has(id) || this.index.files(id).length)
+    const previousPath=replace?.path;
+    const expected=(incoming?:TFile)=>{
+      const files=this.index.files(id).filter(f=>f!==incoming);
+      return replace ? files.length===1 && files[0]===replace && replace!==project && replace!==target &&
+        previousPath===replace.path && vault.getAbstractFileByPath(previousPath)===replace : !files.length;
+    };
+    if(!allowed() || !legacyDailyTodoFenceEnabled(vault.adapter) || !this.ready || this.locks.has(id) || !expected())
       throw Error(t('projectNotes.indexNotReady'));
     this.locks.add(id);
     try {
@@ -209,30 +233,70 @@ export class ProjectContextStore {
       const fm=parseFields(/^---\r?\n([\s\S]*?)\r?\n---/.exec(proj)?.[1] ?? '');
       if ((fm['项目ID'] ?? fm.id) !== id || !fm['项目类型'] || CONTEXT_KEY in fm || (fm['项目保留状态'] ?? 'active') !== 'active')
         throw Error(t('projectNotes.projectIdentityChanged'));
-      const guard = () => {
-        if(!allowed() || !this.ready || this.index.files(id).length || project.path !== projectPath ||
+      const guard = (incoming?:TFile) => {
+        if(!allowed() || (!this.ready && !(incoming && this.pending.size===1 && this.pending.has(incoming))) ||
+            !expected(incoming) || project.path !== projectPath ||
             vault.getAbstractFileByPath(projectPath)!==project) throw Error(t('projectNotes.projectLinkChanged'));
       };
+      if(replace)await checkTarget(this.app,replace.path,true);
+      const before=replace ? await vault.read(replace) : '';
+      const after=replace ? detachContextMarker(before,id) : '';
       guard();
       let file:TFile;
+      let original='', attached='';
       if(target){
         if(target===project || !/\.md$/i.test(target.path)) throw Error(t('projectNotes.chooseMarkdown'));
         const path=target.path; await checkTarget(this.app,path,true);
         if(target.path!==path || vault.getAbstractFileByPath(path)!==target)throw Error(t('projectNotes.noteChanged'));
-        const expected=await vault.process(target,raw=>{
+        attached=await vault.process(target,raw=>{
           guard();
           if(target.path!==path || vault.getAbstractFileByPath(path)!==target)throw Error(t('projectNotes.noteLinkChanged'));
+          original=raw;
           return attachContextMarker(raw,id);
         });
-        if(await vault.read(target)!==expected)throw Error(t('projectNotes.linkNotVerified'));
         file=target;
       }else{
         const name = proposedPath?.split('/').pop();
         if (!name || additionalNotePath(projectPath,name) !== proposedPath) throw Error(t('projectNotes.invalidName'));
-        file=await createVerifiedNote(this.app,proposedPath,contextMarkdown(id),guard);
+        attached=contextMarkdown(id);
+        file=await createVerifiedNote(this.app,proposedPath,attached,guard);
       }
+      const destination=file.path;
+      if(replace){
+        const unchanged=()=>file.path===destination && vault.getAbstractFileByPath(destination)===file;
+        try {
+          guard(file);
+          if(!unchanged() || await vault.read(file)!==attached || await vault.read(project)!==proj)
+            throw Error(t('projectNotes.noteLinkChanged'));
+          await vault.process(replace,raw=>{
+            guard(file);
+            if(!unchanged() || raw!==before) throw Error(t('projectNotes.noteChanged'));
+            return after;
+          });
+        } catch(error) {
+          // A process call can fail after writing. Undo our new marker only
+          // when we can prove the old association survived and nothing else changed.
+          const stillLinked=()=>replace.path===previousPath && vault.getAbstractFileByPath(previousPath)===replace;
+          if(!stillLinked() || !unchanged()) throw Error(t('projectNotes.linkNotVerified'));
+          // An unrelated body edit is safe to leave untouched. Validate only
+          // the old marker here, never restore a stale copy of that file.
+          try { detachContextMarker(await vault.read(replace),id); }
+          catch { throw Error(t('projectNotes.linkNotVerified')); }
+          await vault.process(file,raw=>{
+            if(!stillLinked() || !unchanged() || raw!==attached)throw Error(t('projectNotes.linkNotVerified'));
+            return original;
+          });
+          if(await vault.read(file)!==original)throw Error(t('projectNotes.linkNotVerified'));
+          this.index.update(file,undefined).forEach(changed=>this.notify(changed));
+          throw error;
+        }
+        if(await vault.read(replace)!==after)throw Error(t('projectNotes.linkNotVerified'));
+        this.index.update(replace,undefined);
+      }
+      if(await vault.read(file)!==attached)throw Error(t('projectNotes.linkNotVerified'));
       const waiting=this.pending.delete(file);
       this.index.update(file,id).forEach(changed=>this.notify(changed));
+      if(replace)this.notify(id);
       if(waiting && !this.pending.size)this.notify('');
       return file;
     } finally {this.locks.delete(id);}

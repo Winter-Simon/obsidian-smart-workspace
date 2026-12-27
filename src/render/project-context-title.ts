@@ -8,7 +8,7 @@ export function bindContextTitle(heading:HTMLElement, bound:()=>TFile|undefined,
   const label=heading.createSpan();
   const button=heading.createEl('button',{attr:{type:'button','data-sw065':'context-title'}});
   const field=heading.createEl('input',{attr:{type:'text','aria-label':t('projectNotes.name'),'data-sw065':'context-title-input'}});
-  let editing:{file:TFile;path:string}|undefined, saving=false, disposed=false;
+  let editing:{file:TFile;path:string;initial:string}|undefined, saving=false, disposed=false;
   function sync(){
     if(disposed)return;
     const file=bound(), enabled=!!file && writable();
@@ -18,21 +18,21 @@ export function bindContextTitle(heading:HTMLElement, bound:()=>TFile|undefined,
     const name=file ? displayName(file) : defaultName();
     label.setText(name); label.title = name; label.hidden=enabled;
     button.setText(name); button.title = name;
-    button.setAttribute('aria-label',t('projectNotes.rename',{name:file?.basename ?? name}));
+    button.setAttribute('aria-label',t('projectNotes.rename',{name}));
     button.hidden=!enabled || !!editing; button.disabled=saving;
     field.hidden=!editing;
   }
   button.addEventListener('click',()=>{
     const file=bound();
     if(disposed || !file || !writable() || saving || editing)return;
-    editing={file,path:file.path};field.value=file.basename;sync();
+    editing={file,path:file.path,initial:displayName(file)};field.value=editing.initial;sync();
     field.focus();field.select();
   });
   async function finish(commit:boolean,returnFocus:boolean){
     const session=editing;
     if(!session || disposed)return;
     const name=field.value;editing=undefined;
-    const write=commit && name!==session.file.basename;
+    const write=commit && name!==session.initial;
     saving=write;sync();
     try { if(write)await rename(session.file,session.path,name); }
     catch(e){new Notice(String(e));}
