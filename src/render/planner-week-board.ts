@@ -14,7 +14,7 @@ import type { PlannerSources } from './todo-workspace-routes';
 import { openTodoCreateDialog, openTodoReminderDialog, type TodoDialogHandle } from './todo-create-dialog';
 import type { PlannerColumnWidth } from '../settings/model';
 import { plannerSummary } from './schedule-summary';
-import { plannerStripStart, plannerVisibleDays } from './planner-layout';
+import { dateAdd, plannerRange, plannerVisibleDays } from './planner-layout';
 import { t } from '../i18n/messages';
 import { uiDate, uiLanguage } from '../i18n/language';
 
@@ -91,10 +91,6 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     : value + 'min';
   const clock = (value: number) => value === 1440 ? '24:00'
     : String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0');
-  const dateAdd = (date: string, days: number) => {
-    const value = new Date(date + 'T00:00:00.000Z'); value.setUTCDate(value.getUTCDate() + days);
-    return value.toISOString().slice(0, 10);
-  };
   const dayDiff = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
   const weekdayIndex = (date: string) => (new Date(date + 'T00:00:00.000Z').getUTCDay() + 6) % 7;
   const weekdays = ['planner.monday', 'planner.tuesday', 'planner.wednesday', 'planner.thursday', 'planner.friday', 'planner.saturday', 'planner.sunday'] as const;
@@ -298,12 +294,12 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   const railCollapsedKey = `sws-planner-rail-collapsed:${options.preferenceKey}`;
   const saveRailCollapsed = (collapsed: boolean) => {
     if (options.planner?.saveQueueCollapsed) {
-      collapse.disabled = pool.disabled = true;
+      railToggle.setAttribute('aria-busy', 'true');
       railError.textContent = '';
       void options.planner.saveQueueCollapsed(collapsed).then(() => {
         options.planner!.queueCollapsed = collapsed;
       }).catch(error => { applyRailCollapsed(!collapsed); railError.textContent = t('planner.saveLayoutError', { error: String(error) }); })
-        .finally(() => { collapse.disabled = pool.disabled = false; });
+        .finally(() => railToggle.removeAttribute('aria-busy'));
       return;
     }
     try { win.localStorage.setItem(railCollapsedKey, collapsed ? 'true' : 'false'); } catch { /* Preferences are best-effort. */ }
@@ -323,7 +319,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     viewport.style.removeProperty('height');
     layout.classList.toggle('is-rail-collapsed', railClosed);
     railSplitter.hidden = railClosed;
-    rail.inert = railClosed;
+    railBody.inert = railClosed;
   }
   const applyRailCollapsed = (collapsed: boolean, animate = true) => {
     cancelResize();
@@ -334,27 +330,28 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     railClosed = collapsed;
     settleFold();
     if (before) {
+      const destination = viewport.getBoundingClientRect().top;
       layout.classList.remove('is-rail-collapsed');
       const board = viewport.getBoundingClientRect();
-      const dy = layout.getBoundingClientRect().top + layout.clientTop - board.top;
+      const dy = destination - board.top;
       layout.classList.add('is-folding');
       viewport.style.height = (board.height - dy) + 'px';
       const frames = [
         { transform: `translateY(${before.top - board.top}px)` },
-        { transform: `translateY(${collapsed ? dy : 0}px)` },
+        { transform: `translateY(${dy}px)` },
       ];
       foldAnimations = [rail, viewport].map(element =>
         element.animate(frames, { duration: 180, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'both' }));
       foldAnimations[1].onfinish = settleFold;
     }
     const label = collapsed ? t('planner.expandQueue') : t('planner.collapseQueue');
-    pool.title = label;
-    pool.setAttribute('aria-label', label);
-    pool.setAttribute('aria-expanded', String(!collapsed));
-    setIcon(poolIcon, collapsed ? 'panel-left-open' : 'panel-left-close');
-    poolCount.textContent = collapsed ? railTotal.textContent : '';
+    railToggle.title = label;
+    railToggle.setAttribute('aria-label', label);
+    railToggle.setAttribute('aria-expanded', String(!collapsed));
+    setIcon(railToggle, collapsed ? 'chevron-right' : 'chevron-left');
   };
   const toggleRail = () => {
+    if (railToggle.hasAttribute('aria-busy') || drag?.active) return;
     detachDrag();
     const collapsed = !railClosed;
     applyRailCollapsed(collapsed);
@@ -362,11 +359,13 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   };
   node('span', railHead, 'sws-p3-planner-rail-title', t('planner.inboxHeading'));
   const railTotal = node('span', railHead, 'sws-p3-planner-rail-total');
-  const collapse = button(railHead, t('planner.collapseQueue'), () => { toggleRail(); pool.focus({preventScroll:true}); }, 'panel-left-close');
-  collapse.className = 'sws-planner-head-action';
+  // Keep the single toggle outside the inert list and on the moving divider.
+  const railToggle = button(rail, t('planner.collapseQueue'), toggleRail);
+  railToggle.className = 'sws-p3-planner-rail-toggle';
+  railToggle.setAttribute('aria-description', t('planner.dropToQueue'));
   const railBody = node('div', rail, 'sws-p3-planner-rail-body');
   sizeBoard(root.clientWidth);
-  const railError = node('div', rail, 'sws-p3-planner-error');
+  const railError = node('div', root, 'sws-p3-planner-error');
   railError.setAttribute('role', 'status'); railError.setAttribute('aria-live', 'polite');
   const railEmpty = node('p', railBody, 'sws-p3-planner-rail-empty', t('planner.noUnscheduled'));
   function createRailGroup(kind: 'unscheduled' | 'overdue', title: string): RailGroup {
@@ -450,31 +449,16 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     paintRail(latest);
   }
   viewport.tabIndex = 0; viewport.setAttribute('aria-label', t('planner.calendarLabel'));
-  const pages = node('div', root, 'sws-planner-pages');
-  const pool = button(pages,t('planner.inboxHeading'),toggleRail);
-  pool.className = 'sws-planner-pool';
-  const poolIcon = node('span',pool);
-  node('span',pool,'sws-planner-pool-label',t('planner.inboxHeading'));
-  const poolCount = node('span',pool,'sws-planner-pool-count');
   applyRailCollapsed(readRailCollapsed(), false);
-  let visibleDays = 1, stripStart = 0;
-  const strip = node('div',pages,'sws-planner-strip');
-  const markers = Array.from({length:7}, () => {
-    const marker = button(strip,'',()=>{
-      if (drag?.active || !marker.dataset.date) return;
-      closeCalendar();
-      goTo(marker.dataset.date);
-    });
-    return marker;
-  });
-  const arrows = node('div',pages,'sws-planner-arrows');
-  function pageDates(direction: number) {
-    if (drag?.active) return;
+  let visibleDays = 1;
+  viewport.addEventListener('keydown', event => {
+    if (event.target !== viewport || event.defaultPrevented || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey || event.isComposing || drag?.active) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
     closeCalendar();
-    goTo(notBeforeToday(dateAdd(anchor, direction)));
-  }
-  const previousPage = button(arrows, t('planner.previousDates'), () => pageDates(-1), 'chevron-left');
-  button(arrows, t('planner.nextDates'), () => pageDates(1), 'chevron-right');
+    goTo(dateAdd(anchor, event.key === 'ArrowLeft' ? -1 : 1));
+  });
   const dateColumns = node('div', viewport, 'sws-p3-planner-overview');
   let viewportWidth=0, preferredColumnWidth: PlannerColumnWidth = 0;
   function fitDays(width:number) {
@@ -515,24 +499,9 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   }
   function showAnchor(date: string): void {
     anchor = date;
-    previousPage.disabled = date <= today();
-    const first = dayDiff(horizonStart,date);
-    stripStart = plannerStripStart(first,visibleDays,stripStart);
-    markers.forEach((marker,i)=>{
-      const offset=stripStart+i, value=dateAdd(horizonStart,offset);
-      if(marker.dataset.date!==value){
-        marker.dataset.date=value;
-        marker.textContent=value.slice(-2);
-        marker.title=value+' '+t(weekdays[weekdayIndex(value)]);
-        marker.setAttribute('aria-label',marker.title);
-        marker.classList.toggle('is-today',value===today());
-      }
-      marker.setAttribute('aria-pressed',String(offset>=first && offset<first+visibleDays));
-    });
-    const start = dateAdd(horizonStart,stripStart), finish = dateAdd(start, 6);
-    const label = start.slice(5).replace('-', '/') + ' — ' + finish.slice(5).replace('-', '/');
+    const { label, title } = plannerRange(date, visibleDays);
     if (range.textContent !== label) range.textContent = label;
-    range.title = start + ' — ' + finish;
+    range.title = title;
     if (root.dataset.weekStart !== horizonStart) root.dataset.weekStart = horizonStart;
     if (root.dataset.anchorDate !== date) root.dataset.anchorDate = date;
     if (host.dataset.weekStart !== horizonStart) host.dataset.weekStart = horizonStart;
@@ -674,10 +643,10 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     let list: HTMLElement | null;
     if (day) {
       list = complete && !day.completed.open ? null : complete ? day.completedList : day.active;
-    } else if (rail.contains(element) || element === pool) {
+    } else if (rail.contains(element)) {
       const group = railGroups.unscheduled;
       if (element.closest('.sws-p3-planner-overdue-details') && session.sourceList === railGroups.overdue.list) return null;
-      list = complete || railClosed || element===pool || !group.details.open || group.details.hidden ? null : group.list;
+      list = complete || railClosed || element === railToggle || !group.details.open || group.details.hidden ? null : group.list;
     } else return null;
     if (!list) return { date, list, anchor: null, before: false };
 
@@ -700,7 +669,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
   }
   function dragElement(session: DragSession, x: number, y: number): Element | null {
     const { boardRect: board, railRect } = session;
-    if (overRailToggle(session, x, y)) return pool;
+    if (overRailToggle(session, x, y)) return railToggle;
     if (x >= board.left && x < board.right && y >= board.top && y < board.bottom && session.columnPitch > 0) {
       const index = Math.floor((x + session.scrollLeft - session.columnLeft) / session.columnPitch);
       return dateColumns.children.item(index);
@@ -820,7 +789,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const column = target.date ? columns.get(target.date) : undefined;
     column?.header.classList.toggle('is-planner-drop-column', active);
     if (!target.list) column?.host.classList.toggle('is-planner-drop-date', active);
-    if (!target.date && !target.list) pool.classList.toggle('is-planner-drop-rail', active);
+    if (!target.date && !target.list) railToggle.classList.toggle('is-planner-drop-rail', active);
     if (target.anchor) target.anchor.classList.toggle(target.before ? 'is-drop-before' : 'is-drop-after', active);
     else target.list?.classList.toggle('is-drop-at-start', active && !target.list.firstElementChild);
   }
@@ -874,8 +843,8 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const boardBox = viewport.getBoundingClientRect();
     session.boardRect = new DOMRect(boardBox.left + viewport.clientLeft, boardBox.top + viewport.clientTop,
       viewport.clientWidth, viewport.clientHeight);
-    session.railRect = rail.getBoundingClientRect();
-    session.railToggleRect = pool.getBoundingClientRect();
+    session.railRect = railClosed ? new DOMRect() : rail.getBoundingClientRect();
+    session.railToggleRect = railToggle.getBoundingClientRect();
     session.startScrollLeft = viewport.scrollLeft;
     session.scrollLeft = session.startScrollLeft;
     session.maxScrollLeft = viewport.scrollWidth - viewport.clientWidth;
@@ -1457,7 +1426,6 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     railGroups.unscheduled.details.open = openState.unscheduled;
     railGroups.overdue.details.open = openState.overdue;
     railTotal.textContent = String(unscheduled.length + overdue.length);
-    poolCount.textContent = railClosed ? railTotal.textContent : '';
     railEmpty.hidden = unscheduled.length + overdue.length > 0;
     rail.dataset.unscheduledCount = String(unscheduled.length);
     rail.dataset.overdueCount = String(overdue.length);

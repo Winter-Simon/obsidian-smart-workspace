@@ -79,7 +79,7 @@ Choose a reminder time and a recipient, then preview the subject and message bef
 
 ## Planner, habits, and statistics
 
-In **Planner**, drag tasks to reorder them or move them between equal-width day columns. Drop a task on the queue button at the bottom to unschedule it even when the queue is collapsed. Use the date strip to jump to a day.
+In **Planner**, drag tasks to reorder them or move them between equal-width day columns. Click the arrow in the middle of the divider to collapse or expand the queue. Drop a task on the arrow to unschedule it, even when the queue is collapsed. Use the calendar at the top to jump to a date, scroll horizontally, or focus the board and press the left or right arrow key to move one day at a time.
 
 In **Habits**, check in, follow streaks and review up to 52 weeks of history.
 

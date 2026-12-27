@@ -33,7 +33,7 @@
     border:0; border-radius:8px; box-shadow:none; background:transparent; white-space:nowrap;
     font-size:inherit; font-weight:inherit;
   }
-  & :is(.sws-ov-search-row, .sws-ov-deck, .sws-ov-popup) button:not(.mod-cta):enabled:hover { background:var(--background-modifier-hover); color:var(--text-normal); }
+  & :is(.sws-ov-search-row, .sws-ov-deck, .sws-ov-popup) button:not(.mod-cta,.sws-project-card-title):enabled:hover { background:var(--background-modifier-hover); color:var(--text-normal); }
   & :is(.sws-ov-deck, .sws-ov-popup) button:is([aria-expanded=true]:not([data-group]),[aria-pressed=true]:not([data-column],[data-display])) {
     color:var(--ov-accent); background:var(--ov-tint);
   }
@@ -111,6 +111,7 @@
     background:color-mix(in srgb,currentColor 11%,transparent); color:var(--ov-ink); outline:1px solid currentColor;
   }
   & .sws-ov-item .sws-ov-heading .sws-project-card-title {
+    background:transparent; box-shadow:none; color:inherit;
     display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; max-height:none; min-height:0;
     padding:0; margin:0; text-align:start; font-weight:500; font-size:inherit; line-height:1.45; border-radius:4px;
     cursor:pointer; width:100%; height:auto; white-space:normal; word-break:normal; overflow-wrap:anywhere; overflow:hidden; text-wrap:pretty;

@@ -10708,8 +10708,6 @@ details[open] > summary .smart-homepage-toggle-mark::before {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.sws-project-card-title:hover { color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 7%, transparent); }
-.smart-homepage-root .sws-project-card-title { background: transparent; box-shadow: none; }
 .sws-project-card-title:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; border-radius: var(--radius-s, 6px); }
 .sws-project-card-secondary { grid-column: 2; grid-row: 2; display: flex; align-items: baseline; gap: .42rem; min-width: 0; min-height: 1.15rem; overflow: hidden; }
 .sws-project-card-description { color: var(--text-muted); font-size: var(--sws-type-body, 13px); line-height: 1.45; overflow-wrap: anywhere; }
