@@ -35,7 +35,7 @@ function drawLine(svg: SVGElement, points: { x: number; y: number | null }[], co
     const prev = points[i-1], next = points[i+1];
     if (prev?.y == null) line += 'M' + x + ',' + y;
     else {
-      const t = .275, dx = (x - prev.x) * t;
+      const t = .24, dx = (x - prev.x) * t;
       const a = prev.y + t * slope(points[i-2]?.y ?? prev.y, prev.y, y);
       const b = y - t * slope(prev.y, y, next?.y ?? y);
       line += 'C' + (prev.x + dx) + ',' + a + ' ' + (x - dx) + ',' + b + ' ' + x + ',' + y;
@@ -97,12 +97,15 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
     points = [];
     const values = bins.flatMap(bin => [bin.value, bin.prior]).filter((v): v is number => v !== null);
     const scale = chartScale(values, data.metric === 'focus', multi);
-    const left = Math.max(26, ...scale.labels.map(tick => tick.text.length * 7 + 13));
-    const top = 14, base = h - 29, gutter = useBars ? 0 : Math.min(14, (w - left) * .04);
-    const start = left + gutter, end = Math.max(start + 1, w - (useBars ? 4 : 18));
-    const dx = (end - start) / Math.max(1, bins.length - (useBars ? 0 : 1));
+    // Only the viewport and dates determine the grid. Changing units or
+    // switching between bars and lines must keep each day's hit area still.
+    const left = w < 410 ? 52 : 60, top = 14, base = h - 29;
+    const span = Math.max(1, w - 4 - left);
+    const inset = bins.length === 1 ? span / 2 : Math.min(32, span / (2 * bins.length));
+    const start = left + inset, end = left + span - inset;
+    const dx = bins.length === 1 ? span : (end - start) / (bins.length - 1);
     const y = (v: number) => base - (base - top) * v / scale.max;
-    const x = (i: number) => start + dx * (i + (useBars ? .5 : 0));
+    const x = (i: number) => start + dx * i;
     const svg = plot.createSvg('svg', { cls: 'sws-sr-graph', attr: {
       viewBox: '0 0 ' + w + ' ' + h, role: 'img',
       'aria-label': metricTitle(data.metric) + ' · ' + (label || t('stats.review.byDay')) + ' · ' + rangeText(range,today),
@@ -116,7 +119,13 @@ export function trendPlot(host: HTMLElement, actions: Gestures) {
     for (const tick of scale.labels) {
       const py = y(tick.value), near = showMean && Math.abs(y(average)-py) < 19;
       if (!near || !tick.value) line(py,'sws-sr-axis');
-      if (!near && values.length) text(left-9, py+4, tick.text);
+      if (!near && values.length) {
+        const tickLabel = text(left-9, py+4, tick.text);
+        if (tick.text.length * 6 > left-10) {
+          tickLabel.setAttribute('textLength', String(left-10));
+          tickLabel.setAttribute('lengthAdjust','spacingAndGlyphs');
+        }
+      }
     }
     if (showMean) {
       line(y(average),'sws-sr-mean');

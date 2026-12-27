@@ -177,6 +177,11 @@ export function bindTodayTaskCardBehavior(
   let editor: TaskTitleEditor | undefined;
   let pending: (()=>void) | undefined;
   const canEdit = () => !!callbacks.onRename && !editor && (callbacks.canRename?.() ?? true);
+  // Only the active press uses this hit test. Release, cancellation and
+  // dragging off the card can end :active without a document listener.
+  const press = (event: PointerEvent) => {
+    row.classList.toggle('is-card-target', !editor && isTitleTarget(event, body));
+  };
   const select = (event: MouseEvent) => {
     if (!isTitleTarget(event,body) || event.detail > 1 || editor) return;
     const open = () => { pending=undefined; callbacks.onSelect(taskId); };
@@ -197,6 +202,7 @@ export function bindTodayTaskCardBehavior(
   if (callbacks.onRename) registerTaskRename(body, edit);
   const focus = () => row.classList.toggle('is-title-focused',body.matches(':focus-visible'));
   const blur = () => row.classList.remove('is-title-focused');
+  row.addEventListener('pointerdown',press,true);
   row.addEventListener('click',select);
   row.addEventListener('dblclick',edit);
   body.addEventListener('focus',focus);
@@ -248,6 +254,7 @@ export function bindTodayTaskCardBehavior(
     dispose() {
       pending?.();
       editor?.dispose();
+      row.removeEventListener('pointerdown',press,true);
       row.removeEventListener('click',select);
       row.removeEventListener('dblclick',edit);
       body.removeEventListener('focus',focus);

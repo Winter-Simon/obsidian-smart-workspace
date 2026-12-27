@@ -9,7 +9,7 @@ import {
   focusSeries, previousPeriod, rangeToRestore, samePeriod, shift, taskSeries, writingSeries,
   type Category, type Period, type RangeSelection, type ReviewSeries,
 } from './statistics-data';
-import { amountText, icon, metricTitle, statButton, totalText } from './statistics-format';
+import { amountText, metricTitle, statButton, totalText } from './statistics-format';
 import { statisticsControls, choice, statsPopup } from './statistics-controls';
 import type { Gestures, StatsHit } from './statistics-gesture';
 import { annualHeatmap } from './statistics-heatmap';
@@ -33,10 +33,9 @@ function mount(panel: HTMLElement, ports: Ports) {
   const content = page.createDiv('sws-sr-content');
   const top = content.createDiv('sws-sr-overview');
   const summary = top.createDiv('sws-sr-summary');
-  const label = summary.createDiv('sws-sr-metric');
-  const unit = statButton(summary, 'sws-sr-unit', t('stats.review.selectUnit'));
-  const unitName = unit.createSpan();
-  icon(unit,'chevron-down');
+  const metric = summary.createDiv('sws-sr-metric');
+  const label = metric.createSpan();
+  const unit = statButton(metric, 'sws-sr-unit', t('stats.review.selectUnit'), 'chevron-down');
   const figures = summary.createDiv('sws-sr-figures');
   const total = figures.createDiv('sws-sr-value');
   const avg = figures.createDiv('sws-sr-average');
@@ -249,11 +248,12 @@ function mount(panel: HTMLElement, ports: Ports) {
     refreshChart(animate);
     const result = data.summary(range);
     const note = category === 'notes';
-    label.hidden = note;
+    const name = metricTitle(data.metric);
+    label.setText(name);
+    metric.classList.toggle('is-selectable', note);
     unit.hidden = !note;
-    (note ? unitName : label).setText(metricTitle(data.metric));
+    if (note) unit.setAttribute('aria-label', name + ' · ' + t('stats.review.selectUnit'));
     totalText(total,data.metric,result.total);
-    avg.hidden = result.average === null;
     average.setText(amountText(data.metric,result.average));
     avg.title = t('stats.review.avgHint',{count:result.days}) + (note && books ? ' · ' + t('stats.review.filesHint') : '');
     coverage.hidden = !data.from || data.from < range.start;

@@ -2398,7 +2398,7 @@ dialog.sws-p3-reminder-dialog {
 .sws-focus-time-section .sws-focus-time-rail{height:10px;margin-top:3px;border-radius:8px}
 .sws-focus-time-section .sws-focus-time-ticks{font-size:clamp(10px,var(--sws-task-meta-type,11px),13px)}
 .sws-focus-time-empty{font-size:var(--sws-task-meta-type,11px);color:var(--text-muted);padding:5px 0}
-.sws-focus-time-section :is(.sws-focus-time-amount,.sws-focus-time-context,.sws-focus-time-rail,.sws-focus-time-ticks,.sws-focus-time-empty)[hidden]{display:none}
+.sws-focus-time-section :is(.sws-focus-time-context,.sws-focus-time-rail,.sws-focus-time-ticks,.sws-focus-time-empty)[hidden]{display:none}
 .sws-p3-isolated .sws-r1-today-card .sws-r1-card-meta{align-self:center;align-items:center}
 .sws-p3-isolated .sws-r1-today-card .sws-r1-card-subcount{display:inline-flex;align-items:center;align-self:center;line-height:1.2;font-size:clamp(12px,calc(var(--sws-task-type,13px) * .9),19px);font-variant-numeric:tabular-nums;opacity:.85;color:var(--text-muted)}
 
@@ -2837,6 +2837,18 @@ dialog.sws-p3-reminder-dialog {
 .smart-homepage-root.smart-homepage-density-comfortable .sws-project-card-grid .sws-project-card.is-canonical-summary { padding:var(--smart-card-padding,19px); }
 @media (prefers-reduced-motion:no-preference) { .smart-homepage-root .sws-project-card-progress-fill { transition:width var(--sws-feedback-duration,200ms) ease; } }
 
+/* The row padding, title and space next to a project share one action.
+   Only an actual reorder should switch to the grabbing cursor. */
+.sws-p3-isolated .sws-r1-task-row.sws-r1-today-card,
+.sws-p3-isolated .sws-r1-task-row.sws-r1-today-card > :is(button.sws-r1-card-body,.sws-p3-root-number) {
+  cursor:var(--sws-task-pointer,pointer);
+}
+.sws-p3-isolated .sws-p3-task.is-queue-dragging {--sws-task-pointer:grabbing;}
+.sws-p3-isolated .sws-r1-today-list .sws-r1-today-card:is(.is-awaiting-detail,.is-card-target:active) {
+  transition-duration:0s;
+  background:var(--sws-card-highlight,color-mix(in srgb,var(--interactive-accent) 5%,var(--background-primary)));
+}
+
 /* Keep the existing card treatment for keyboard focus. The title action
    covers a whole grid track, so a rectangular outline would span the row. */
 .sws-p3-isolated .sws-r1-today-card > button.sws-r1-card-body:is(:hover,:focus,:focus-visible),
@@ -2844,9 +2856,9 @@ dialog.sws-p3-reminder-dialog {
 .sws-p3-isolated .sws-p3-planner-task:focus-visible {
   border-color:transparent; outline:none; box-shadow:none;
 }
-.sws-p3-isolated .sws-r1-today-list.sws-p3-today-list .sws-r1-today-card:is(.is-title-focused,.is-awaiting-detail,.is-renaming-task):not(.is-selected),
+.sws-p3-isolated .sws-r1-today-list.sws-p3-today-list .sws-r1-today-card:is(.is-title-focused,.is-renaming-task):not(.is-selected),
 .sws-p3-isolated .sws-p3-planner-week-board .sws-p3-planner-task:is(.is-renaming-task,:focus-visible,:focus-within) {
-  background:color-mix(in srgb,var(--interactive-accent) 5%,var(--background-primary));
+  background:var(--sws-card-highlight,color-mix(in srgb,var(--interactive-accent) 5%,var(--background-primary)));
 }
 .sws-p3-isolated .is-renaming-task {position:relative;}
 .sws-p3-isolated .is-renaming-task .sws-title-source {visibility:hidden;}

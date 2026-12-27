@@ -72,14 +72,15 @@ function* records(list: HTMLElement, data: ReviewSeries, period: Period, today: 
 export function statisticsDetails(host: HTMLElement, scroller: HTMLElement, open: Open, toggle: () => void) {
   const doc = host.ownerDocument, win = doc.defaultView!;
   const header = host.createDiv('sws-sr-detail-head');
+  const context = header.createDiv('sws-sr-detail-context');
+  const back = statButton(context,'sws-sr-return','','arrow-left');
+  const destination = back.createSpan();
+  back.onclick = () => open.day();
+  const title = context.createSpan({ cls:'sws-sr-detail-title', attr:{ 'aria-live':'polite' } });
   const button = statButton(header,'sws-sr-toggle',t('stats.review.details'));
   const label = button.createSpan();
   icon(button,'chevron-down');
   button.onclick = toggle;
-  const back = statButton(header,'sws-sr-return',t('stats.review.back'),'arrow-left');
-  back.createSpan({ text: t('stats.review.back') });
-  back.onclick = () => open.day();
-  const title = header.createSpan({ cls:'sws-sr-detail-title', attr:{ 'aria-live':'polite' } });
   type List = {
     root: HTMLElement; iterator: Generator; data: ReviewSeries; range: Period;
     scroll: number; count: number; focus?: HTMLElement;
@@ -120,14 +121,20 @@ export function statisticsDetails(host: HTMLElement, scroller: HTMLElement, open
     return { root, iterator: records(root, data, range, today, open), range, data, scroll: 0, count: 0 };
   }
   function update(data: ReviewSeries, range: Period, today: string, expanded: boolean, day?: string, reveal = false) {
+    const keyboard = reveal && doc.activeElement?.matches(':focus-visible');
     const period = day ? { start:day, end:day } : range;
     const text = t(expanded ? 'stats.review.collapse' : 'stats.review.details');
     label.setText(text);
     button.setAttribute('aria-label', text);
     button.setAttribute('aria-expanded', String(expanded));
     host.classList.toggle('is-open', expanded);
+    context.hidden = !expanded;
     back.hidden = !day;
-    title.hidden = !expanded;
+    if (day) {
+      const dates = rangeText(range,today);
+      destination.setText(t('stats.review.periodDetails', { range: dates }));
+      back.setAttribute('aria-label', t('stats.review.back', { range: dates }));
+    }
     if (!expanded && !all && !single) return;
     const scroll = scroller.scrollTop;
     const offset = reveal || !expanded ? host.getBoundingClientRect().top - scroller.getBoundingClientRect().top : 0;
@@ -161,11 +168,11 @@ export function statisticsDetails(host: HTMLElement, scroller: HTMLElement, open
     }
     if (returning) {
       scroller.scrollTop = returning.scroll;
-      (returning.focus ?? button).focus({preventScroll:true});
+      if (keyboard) (returning.focus ?? button).focus({preventScroll:true});
     } else if (reveal) {
       const until = Math.min(260, host.offsetHeight + 8, scroller.clientHeight * .6);
       scroller.scrollTop = scroll + (offset < 0 ? offset : Math.max(0, offset + until - scroller.clientHeight));
-      if (day) back.focus({preventScroll:true});
+      if (keyboard) (day ? back : button).focus({preventScroll:true});
     } else if (scroll !== scroller.scrollTop) scroller.scrollTop = scroll;
   }
   return { update, reset };

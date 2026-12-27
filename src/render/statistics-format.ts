@@ -46,6 +46,7 @@ export function amountText(metric: Metric, n: number | null): string {
 }
 export function totalText(host: HTMLElement, metric: Metric, amount: number | null) {
   host.empty();
+  host.classList.toggle('is-long', amount !== null && (metric === 'focus' ? amount >= 36000 : amount >= 100000));
   if (amount === null) { host.setText('—'); host.removeAttribute('aria-label'); return; }
   const add = (value: number, label: string) => {
     host.createSpan({ text: numberText(value) });
@@ -59,7 +60,6 @@ export function totalText(host: HTMLElement, metric: Metric, amount: number | nu
     if (!hrs && (seconds || !mins)) add(seconds, t('stats.review.sec'));
   }
   host.setAttribute('aria-label', amountText(metric, amount));
-  host.classList.toggle('is-long', host.textContent.length >= 8 || (metric === 'focus' && amount >= 36000));
 }
 
 export function icon(parent: HTMLElement, name: string) {

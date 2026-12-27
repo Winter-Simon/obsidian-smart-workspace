@@ -63,7 +63,7 @@
 .sws-sr-controls {gap:2px; font-variant-numeric:tabular-nums;}
 .sws-sr-toolbar .sws-sr-controls button {min-width:27px;height:31px;padding-inline:5px;}
 .sws-sr-toolbar .sws-sr-controls button:is(:hover,[aria-expanded=true]),
-.sws-sr-summary button.sws-sr-unit:is(:hover,[aria-expanded=true]) {background:var(--sr-track);color:var(--sr-ink);}
+.sws-sr-metric.is-selectable:is(:hover,:focus-within) {background:var(--sr-track);color:var(--sr-ink);}
 .sws-sr-toolbar .sws-sr-controls button.sws-sr-dates {font-family:var(--sr-numeric);gap:7px;}
 .sws-sr-dates .sws-sr-icon:last-child svg {width:12px;height:12px;}
 .sws-sr-more .sws-sr-icon svg {width:18px;height:18px;}
@@ -106,7 +106,13 @@
 }
 .sws-sr-summary,.sws-sr-figures { display:flex; flex-direction:column; align-items:flex-start; gap:9px; min-width:0; }
 .sws-sr-summary .sws-sr-metric,.sws-sr-summary button.sws-sr-unit { color:var(--sr-muted); font-weight:500; }
-.sws-sr-summary button.sws-sr-unit { display:inline-flex; align-items:center; gap:5px; padding:3px 5px; margin:-3px -5px; }
+.sws-sr-summary {position:relative;}
+.sws-sr-metric {
+  position:relative;display:flex;align-items:center;gap:5px;line-height:1.45;
+  border-radius:6px;padding:3px 5px;margin:-3px -5px;
+}
+.sws-sr-summary button.sws-sr-unit {position:static;display:inline-flex;color:inherit;}
+.sws-sr-unit::before {content:'';position:absolute;inset:0;}
 .sws-sr-unit .sws-sr-icon svg {width:12px;height:12px;}
 .sws-sr-value {
   display:flex; align-items:baseline; gap:5px; flex-wrap:wrap; font:590 clamp(33px,4.3cqi,46px)/1.1 var(--sr-numeric);
@@ -117,7 +123,9 @@
 .sws-sr-value small {font:450 13px/1.3 var(--sws-font-body,var(--font-interface));letter-spacing:0;}
 .sws-sr-average { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px; font-size:13px; }
 .sws-sr-average > :first-child,.sws-sr-coverage { color:var(--text-muted); }
-.sws-sr-coverage { font-size:12px; }
+/* The tracking start is a caption in the existing gutter. It must not
+   change the common summary, calendar or plot tracks when switching units. */
+.sws-sr-coverage {position:absolute;top:calc(100% + 4px);font-size:12px;line-height:16px;}
 .sws-sr-calendar { min-width:0; position:relative; user-select:none; }
 .sws-sr-calendar select.sws-sr-years {
   display:block; height:22px; margin:0 0 4px auto; padding-block:0; border:none;
@@ -152,12 +160,15 @@
 .sws-sr-calendar .sws-sr-grids .sws-sr-square:is(.is-linked,.is-day) {opacity:1;}
 .sws-sr-calendar .is-dragging button {cursor:crosshair;}
 .sws-sr-overview.without-heat {grid-template-columns:1fr; min-height:0;}
-.sws-sr-overview.without-heat .sws-sr-figures {flex-direction:row;align-items:baseline;gap:15px;flex-wrap:wrap;}
+.sws-sr-overview.without-heat .sws-sr-figures {display:grid;grid-template-columns:min(48%,260px) 1fr;width:100%;align-items:center;}
 @container sws-statistics-review (max-width:660px) {
-  .sws-sr-overview {grid-template-columns:minmax(0,1fr);gap:20px;padding-top:21px;min-height:0;}
-  .sws-sr-overview .sws-sr-figures {flex-direction:row;align-items:baseline;gap:14px;flex-wrap:wrap;}
+  .sws-sr-overview {grid-template-columns:minmax(0,1fr);gap:26px;padding-top:21px;min-height:0;}
+  .sws-sr-overview .sws-sr-figures {display:grid;grid-template-columns:min(48%,260px) 1fr;width:100%;align-items:center;}
   .sws-sr-calendar button.sws-sr-month {font-size:11px;}
   .sws-sr-heat-grid {gap:1.5px;}
+}
+@container sws-statistics-review (max-width:390px) {
+  .sws-sr-overview .sws-sr-summary .sws-sr-figures {display:flex;align-items:flex-start;}
 }
 .sws-sr-plot {position:relative; height:clamp(197px,22cqi,246px); isolation:isolate; user-select:none;}
 .sws-sr-plot .sws-sr-graph {display:block;width:100%;height:100%;overflow:visible;pointer-events:none;}
@@ -176,9 +187,10 @@
   display:block;position:absolute;top:4px;bottom:23px;touch-action:pan-y;cursor:crosshair;
   border-radius:3px;
 }
-.sws-sr-plot .sws-sr-probe.is-linked { background:color-mix(in srgb,var(--sr-tone) 5%,transparent); }
+.sws-sr-plot.is-bars .sws-sr-probe.is-linked { background:color-mix(in srgb,var(--sr-tone) 5%,transparent); }
+.sws-sr-probe::before,.sws-sr-probe::after { pointer-events:none; }
 .sws-sr-plot:not(.is-bars) .sws-sr-probe.is-linked:not(.is-unknown)::before {
-  content:'';position:absolute;left:var(--sr-x);width:1px;top:0;bottom:0;background:color-mix(in srgb,var(--sr-tone) 35%,transparent);
+  content:'';position:absolute;left:var(--sr-x);width:1px;top:10px;bottom:6px;background:color-mix(in srgb,var(--sr-tone) 23%,transparent);
 }
 .sws-sr-plot:not(.is-bars) .sws-sr-probe.is-linked:not(.is-unknown)::after {
   content:'';position:absolute;left:var(--sr-x);top:calc(var(--sr-y) - 4px);transform:translate(-50%,-50%);
@@ -211,14 +223,18 @@
   display:flex;align-items:center;justify-content:center;gap:5px 14px;flex-wrap:wrap;position:sticky;
   top:0;background:var(--sr-paper);z-index:3;padding-block:7px;
 }
-.sws-sr-detail.is-open .sws-sr-detail-head {justify-content:flex-start;border-bottom:1px solid var(--sr-hair);}
+.sws-sr-detail.is-open .sws-sr-detail-head {justify-content:space-between;flex-wrap:nowrap;border-bottom:1px solid var(--sr-hair);}
+.sws-sr-detail-context {
+  display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;min-width:0;font-variant-numeric:tabular-nums;
+}
+.sws-sr-detail-head button.sws-sr-toggle {flex:none;}
 .sws-sr-detail-head button.sws-sr-toggle,.sws-sr-detail-head button.sws-sr-return {
   display:inline-flex;align-items:center;gap:6px;min-height:30px;color:var(--sr-muted);padding:4px 8px;font-size:13px;
 }
-.sws-sr-detail-head button.sws-sr-return {color:var(--sr-tone);}
+.sws-sr-detail-head button.sws-sr-return {color:var(--sr-tone);white-space:normal;overflow-wrap:anywhere;}
 .sws-sr-detail-head button:is(:hover,:focus-visible) {background:var(--sr-track);color:var(--sr-ink);}
 .sws-sr-toggle[aria-expanded="true"] .sws-sr-icon {transform:rotate(180deg);}
-.sws-sr-detail-title {margin-left:auto;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;}
+.sws-sr-detail-title {padding-inline:8px;color:var(--sr-ink);font-size:13px;font-weight:550;overflow-wrap:anywhere;}
 .sws-sr-list {margin:0 0 12px;min-width:0;}
 .sws-sr-list button.sws-sr-day {display:flex;align-items:center;gap:12px;margin-top:14px;padding:5px 8px;font-weight:600;}
 .sws-sr-list button.sws-sr-day span {color:var(--text-muted);font-size:12px;font-weight:450;}

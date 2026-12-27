@@ -31,7 +31,9 @@ In **Habits**, the header counts today's completed and scheduled habits even whi
 
 ## Statistics
 
-Choose **Tasks**, **Focus** or **Notes** without losing your date range. Select a day or drag over a range. Use the arrow beside the dates to return to your previous multi-day range. **View details** expands below the trend. Scroll through the full list or return from a single day to the original range. The menu controls chart type, previous-period comparison, average line and year heatmap. Averages include covered days with no activity. Longer periods show daily averages at the indicated interval.
+Choose **Tasks**, **Focus** or **Notes** without losing your date range. Drag to select a range. The arrow beside the dates in the header restores the previous multi-day range. **View details** opens the full list below the trend. Select a day to see its total and records. Select the date range on the left of the details header to return to your place in the list. **Hide details** on the right closes the list.
+
+The menu controls chart type, previous-period comparison, average line and year heatmap. Averages include covered days with no activity. Longer periods show daily averages at the indicated interval.
 
 **Notes** counts confirmed input in the vault's Markdown editor from the first day tracking starts. Earlier days are marked as untracked. Composing text counts once on commit. Replacements count new input. Deleting text does not reduce the count. Whitespace, undo, redo and unverified or external edits are excluded. Editors or input methods that omit input signals can undercount. **Notes edited** counts unique files across the range and averages daily unique files.
 

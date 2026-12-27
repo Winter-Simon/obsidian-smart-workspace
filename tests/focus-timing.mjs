@@ -1,7 +1,37 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runtime } from './support/runtime.mjs';
-const ui = await runtime(['focus/launch-model','focus/duration','render/focus-report','render/todo-actual-time','focus/todo-workspace-adapter','i18n/language']);
+const ui = await runtime(['focus/launch-model','focus/duration','render/focus-report','render/todo-actual-time','focus/todo-workspace-adapter','i18n/language',
+  'render/focus-time-component'], { setIcon() {} });
+
+test('An empty task keeps its large zero duration without a placeholder or timeline', () => {
+  const doc = { defaultView: { createEl: element } };
+  function element() {
+    return Object.assign(new EventTarget(), {
+      ownerDocument: doc, children: [], dataset: {}, classList: { add() {} }, setAttribute() {},
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren() { this.children = []; this.textContent = ''; },
+    });
+  }
+  for (const language of ['zh-CN', 'en']) {
+    ui.setUiLanguage(language);
+    const host = element(), view = ui.mountInspectorFocusTime(host);
+    const find = (node, key) => node.children.find(c => c.className.includes('sws-focus-time-' + key));
+    const amount = find(find(view.details, 'main'), 'amount');
+    const update = state => view.update(ui.actualTimeProjection({}, state), [], new Date());
+    find(host, 'heading').dispatchEvent(new Event('click'));
+    for (const status of ['loading', 'error']) {
+      update({ status, message: 'Unavailable' });
+      assert.ok(!find(amount, 'number') && !find(view.details, 'empty').hidden);
+    }
+    update({ status: 'ready', seconds: 0, sessionCount: 0 });
+    assert.ok(!amount.hidden && find(amount, 'number')?.textContent === '0');
+    assert.equal(find(amount, 'unit').textContent.trim(), language === 'en' ? 's' : '秒');
+    assert.ok(find(view.details, 'empty').hidden && find(view.details, 'rail').hidden);
+    update({ status: 'ready', seconds: 62, sessionCount: 1 });
+    assert.equal(amount.children.map(n => n.textContent).join(''), ui.formatFocusDuration(62, language));
+  }
+});
 
 test('Seconds reach task details and Focus reports without per-session rounding',()=>{
   for(const language of ['zh-CN','en']){

@@ -45,7 +45,7 @@ export function mountInspectorFocusTime(host: HTMLElement) {
   function sync() {
     host.dataset.focusExpanded = String(expanded);
     toggle.setAttribute('aria-expanded', String(expanded));
-    compactAmount.hidden = expanded || !compactAmount.textContent;
+    compactAmount.hidden = expanded;
     reveal.inert = !expanded;
     reveal.setAttribute('aria-hidden', String(!expanded));
   }
@@ -60,10 +60,10 @@ export function mountInspectorFocusTime(host: HTMLElement) {
     details,
     estimate,
     update(projection: TodoActualTimeProjection, sessions: readonly FocusSession[] | null, now: Date) {
-      const hasTime = projection.kind === 'focus' || projection.kind === 'manual';
+      const pending = projection.kind === 'loading' || projection.kind === 'error';
       const text = projection.kind === 'focus' ? formatFocusDuration(projection.seconds)
         : projection.kind === 'manual' ? formatFocusDuration(projection.minutes * 60)
-        : projection.kind === 'loading' ? t('taskFocus.loading') : projection.kind === 'error' ? t('taskFocus.unavailable') : '';
+        : projection.kind === 'loading' ? t('taskFocus.loading') : projection.kind === 'error' ? t('taskFocus.unavailable') : formatFocusDuration(0);
       const data = projection.kind === 'focus' && sessions ? taskFocusTimeline(sessions, now) : null;
       const next = JSON.stringify([text, projection, data]);
       if (next === signature) return;
@@ -71,9 +71,7 @@ export function mountInspectorFocusTime(host: HTMLElement) {
 
       compactAmount.textContent = projection.kind === 'manual' ? `${text} ${t('taskFocus.manual')}` : text;
       amount.replaceChildren();
-      amount.hidden = projection.kind === 'unrecorded';
-      compactAmount.hidden = expanded || amount.hidden;
-      if (hasTime) {
+      if (!pending) {
         for (const token of text.split(/(\d+)/).filter(Boolean)) {
           make('span', amount, /^\d+$/.test(token) ? 'sws-focus-time-number' : 'sws-focus-time-unit', token);
         }
@@ -86,7 +84,7 @@ export function mountInspectorFocusTime(host: HTMLElement) {
       amount.dataset.kind = projection.kind;
 
       context.hidden = rail.hidden = ticks.hidden = !data;
-      empty.hidden = projection.kind !== 'loading' && projection.kind !== 'error';
+      empty.hidden = !pending;
       empty.textContent = projection.kind === 'loading' ? t('taskFocus.loadingHistory')
         : projection.kind === 'error' ? t('taskFocus.unavailableHistory') : '';
       date.hidden = !data?.latestDay;

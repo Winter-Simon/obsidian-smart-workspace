@@ -11202,15 +11202,27 @@ details[open] > summary .smart-homepage-toggle-mark::before {
 .sws-project-cover-editor-modal { width: min(44rem, calc(100vw - 2rem)); max-width: min(44rem, calc(100vw - 2rem)); }
 .sws-project-cover-editor-modal .modal-content { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; min-width: 0; max-height: min(88vh, 56rem); overflow-x: hidden; overflow-y: auto; }
 .sws-project-cover-source-tabs { display: flex; gap: .4rem; margin-block-end: .75rem; }
-.sws-project-cover-editor-modal :is(.sws-project-cover-source-tabs, .sws-project-icon-categories, .sws-project-icon-grid, .sws-project-cover-tone-grid) button {
-  background: transparent; box-shadow: none;
+.sws-project-cover-editor-modal { --sws-cover-tint: var(--interactive-accent); }
+.theme-dark .sws-project-cover-editor-modal { --sws-cover-tint: color-mix(in srgb, var(--interactive-accent) 60%, var(--text-normal)); }
+.sws-project-cover-editor-modal :is(.sws-project-cover-source-tabs, .sws-project-cover-panel) button {
+  background: transparent; box-shadow: none; cursor: pointer;
 }
-.sws-project-cover-editor-modal :is(.sws-project-cover-source-tabs, .sws-project-icon-categories, .sws-project-icon-grid, .sws-project-cover-tone-grid) button:hover {
-  background: var(--background-modifier-hover);
+/* Keep a theme's filled modal hover separate from the saved cover choice. */
+.modal.sws-project-cover-editor-modal .modal-content button:not(.mod-cta):enabled:is(:hover, :active) {
+  background: color-mix(in srgb, var(--sws-cover-tint) 5%, var(--background-primary));
+  color: var(--text-normal);
+  box-shadow: none;
 }
-.sws-project-cover-editor-modal :is(.sws-project-cover-source-tabs, .sws-project-icon-categories) button.is-active {
-  color: color-mix(in srgb, var(--interactive-accent) 32%, var(--text-normal));
-  background: color-mix(in srgb, var(--interactive-accent) 9%, var(--background-primary));
+.modal.sws-project-cover-editor-modal .modal-content button.is-active[aria-pressed=true]:enabled {
+  color: color-mix(in srgb, var(--sws-cover-tint) 32%, var(--text-normal));
+  background: color-mix(in srgb, var(--sws-cover-tint) 10%, var(--background-primary));
+}
+.modal.sws-project-cover-editor-modal :is(.sws-project-icon-grid, .sws-project-cover-tone-grid, .sws-project-image-grid) button.is-active[aria-pressed=true]:enabled {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sws-cover-tint) 24%, transparent);
+}
+.modal.sws-project-cover-editor-modal .modal-content button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--interactive-accent) 45%, var(--text-normal));
+  outline-offset: -2px;
 }
 .sws-project-cover-panel { flex: 0 0 auto; min-width: 0; min-height: 0; overflow: visible; }
 .sws-project-icon-search { box-sizing: border-box; width: 100%; min-width: 0; margin-block-end: .55rem; }
@@ -11221,14 +11233,6 @@ details[open] > summary .smart-homepage-toggle-mark::before {
 .sws-project-image-browser { min-width: 0; max-height: none; overflow: visible; scrollbar-gutter: auto; }
 .sws-project-icon-grid { box-sizing: border-box; width: 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(2.75rem, 100%), 1fr)); gap: .35rem; overflow-x: hidden; }
 .sws-project-icon-grid button { box-sizing: border-box; display: grid; place-items: center; width: 100%; min-width: 0; aspect-ratio: 1; padding: .45rem; }
-.sws-project-cover-editor-modal :is(.sws-project-icon-grid, .sws-project-cover-tone-grid, .sws-project-image-grid) button.is-active {
-  outline: 2px solid var(--interactive-accent); outline-offset: -2px;
-  background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-primary));
-  color: color-mix(in srgb, var(--interactive-accent) 32%, var(--text-normal));
-}
-.sws-project-cover-editor-modal :is(.sws-project-icon-grid, .sws-project-cover-tone-grid, .sws-project-image-grid) button:focus-visible {
-  outline: 2px solid currentColor; outline-offset: -3px;
-}
 .sws-project-icon-more { width: 100%; margin-block-start: .5rem; }
 .sws-project-cover-tone-section { margin-block-start: .9rem; }
 .sws-project-tone-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block-end: .45rem; }
@@ -23754,8 +23758,12 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
   border: 0; border-radius: 9px; box-shadow: none;
   min-height: 40px; padding: 3px 10px; gap: 8px;
 }
+.theme-dark .sws-r1-today .sws-r1-today-list .sws-r1-today-card {
+  --sws-r1-soft-surface:color-mix(in srgb, var(--text-normal) 5%, var(--background-primary));
+  --sws-card-highlight:color-mix(in srgb, var(--interactive-accent) 12%, var(--sws-r1-soft-surface));
+}
 .sws-r1-today .sws-r1-today-list .sws-r1-today-card.is-selected {
-  border: 0; background: color-mix(in srgb, var(--interactive-accent) 5%, var(--background-primary));
+  border: 0; background: var(--sws-card-highlight, color-mix(in srgb, var(--interactive-accent) 5%, var(--background-primary)));
 }
 .sws-r1-today .sws-r1-today-card .sws-r1-card-body { align-self:stretch; min-height:34px; justify-content:center; padding-block:8px; touch-action:pan-y; cursor:grab; }
 .sws-r1-today .sws-r1-today-card .sws-r1-task-star.is-important {
@@ -25474,8 +25482,13 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
 .sws-project-create-modal .smart-workspace-modal .sws-create-footer button.mod-cta {
   height:32px; padding:0 14px; cursor:pointer;
 }
-.sws-project-create-modal .modal-content button:not(.mod-cta):hover {background:var(--background-modifier-hover);color:var(--text-normal);}
-.sws-project-create-modal .modal-content :is(button,input):focus-visible {outline:2px solid var(--interactive-accent);outline-offset:2px;}
+.modal.sws-project-create-modal .modal-content button:not(.mod-cta):hover {
+  background:color-mix(in srgb,var(--sws-project-cover-tone,var(--sws-action-accent)) 7%,var(--background-primary));
+  color:var(--text-normal);box-shadow:none;
+}
+.modal.sws-project-create-modal .modal-content :is(button,input):focus-visible {
+  outline:2px solid color-mix(in srgb,var(--sws-action-accent) 45%,var(--text-normal));outline-offset:2px;
+}
 .sws-project-card-grid.has-continuations { grid-auto-rows:1fr; }
 .sws-project-continuation.has-context-summary { height:4.5em; overflow:hidden; }
 .sws-context-summary,.sws-context-handoff { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.4; overflow:hidden; overflow-wrap:anywhere; }
