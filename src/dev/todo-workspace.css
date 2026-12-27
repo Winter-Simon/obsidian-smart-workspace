@@ -2025,12 +2025,12 @@ dialog.sws-p3-reminder-dialog {
   flex-direction:row; flex-wrap:wrap; align-items:center; gap:9px;
 }
 .sws-p3-reminder-body .sws-p3-reminder-row.sws-checkbox-row input { margin:0; width:16px; height:16px; }
-.sws-p3-reminder-body .sws-p3-reminder-row > :is(input:not([type="checkbox"]),select,textarea,button:not(.sws-reminder-recipient-trigger)) {
+.sws-p3-reminder-task .sws-p3-reminder-row > :is(input:not([type="checkbox"]),select,textarea,button:not(.sws-reminder-recipient-trigger)) {
   display:block; width:100%; min-height:32px; margin:0; padding:6px 9px;
   border:1px solid #e7e5ed; border-radius:7px; background:#fff; color:#373440;
   box-shadow:none; font-size:12px; line-height:1.45;
 }
-.theme-dark .sws-p3-reminder-body .sws-p3-reminder-row > :is(input:not([type="checkbox"]),select,textarea,button:not(.sws-reminder-recipient-trigger)) {
+.theme-dark .sws-p3-reminder-task .sws-p3-reminder-row > :is(input:not([type="checkbox"]),select,textarea,button:not(.sws-reminder-recipient-trigger)) {
   background:#34323b; color:#f0edf6; border-color:#514d5c;
 }
 .sws-p3-reminder-body .sws-p3-reminder-row textarea { min-height:78px; resize:vertical; }
@@ -2046,31 +2046,9 @@ dialog.sws-p3-reminder-dialog {
 .sws-p3-reminder-body .sws-p3-reminder-preview:empty { display:none; }
 .sws-p3-reminder-body .sws-p3-reminder-history-fold { margin:0; padding:8px 0 0; border-top:1px solid #efedf2; }
 .sws-p3-reminder-history-fold > summary { color:var(--text-muted); cursor:pointer; font-size:11.5px; }
-.sws-p3-reminder-settings { padding:0 0 12px; font-family:var(--sws-v1-ui-font, inherit); }
+.sws-p3-reminder-settings { padding:0 0 12px; }
 .sws-p3-reminder-settings .sws-p3-reminder-body { display:flex; flex-direction:column; gap:12px; }
-.sws-p3-reminder-settings .sws-p3-reminder-smtp { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; min-width:0; }
-.sws-p3-reminder-settings .sws-p3-reminder-smtp > button { grid-column:1 / -1; justify-self:start; }
-.sws-p3-reminder-settings .sws-p3-reminder-group { padding:15px 0 8px; }
 .sws-p3-reminder-settings [hidden] { display:none; }
-.sws-p3-reminder-settings .sws-p3-reminder-connection-primary {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px 13px; min-width:0;
-}
-.sws-p3-reminder-settings .sws-p3-reminder-connection-primary > .sws-p3-reminder-row { min-width:0; }
-.sws-p3-reminder-settings .sws-p3-reminder-connection-primary > .sws-p3-reminder-row > :is(input,select) {
-  width:100%; min-height:36px; padding:7px 10px; border:1px solid #e4e2e9; border-radius:8px;
-  background:#fff; color:#373440; box-shadow:none;
-}
-.theme-dark .sws-p3-reminder-settings .sws-p3-reminder-connection-primary > .sws-p3-reminder-row > :is(input,select) {
-  background:#34323b; color:#f0edf6; border-color:#514d5c;
-}
-.sws-p3-reminder-settings .sws-p3-reminder-provider-help,
-.sws-p3-reminder-settings .sws-p3-reminder-connection-meta {
-  grid-column:1 / -1; margin:0; color:var(--text-muted); font-size:11.5px; line-height:1.55;
-}
-.sws-p3-reminder-settings .sws-p3-reminder-connection-meta { padding:8px 10px; border-radius:8px; background:#f7f6f9; }
-.theme-dark .sws-p3-reminder-settings .sws-p3-reminder-connection-meta { background:#302e36; }
-.sws-p3-reminder-settings .sws-p3-reminder-connection-meta[data-state="connected"] { color:#287c58; }
-.sws-p3-reminder-settings .sws-p3-reminder-connection-meta[data-state="needs-credential"] { color:#9a6a24; }
 .sws-p3-reminder-settings-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .sws-p3-reminder-settings-actions > button {
   min-height:34px; height:auto; padding:7px 12px; white-space:normal; line-height:1.3; box-shadow:none;
@@ -2250,7 +2228,6 @@ dialog.sws-p3-reminder-dialog {
 }
 @media(max-width:520px) {
   .sws-p3-reminder-dialog-content { padding:17px 14px 12px; }
-  .sws-p3-reminder-settings :is(.sws-p3-reminder-smtp,.sws-p3-reminder-connection-primary) { grid-template-columns:minmax(0,1fr); }
 }
 
 .sws-p3-isolated .sws-p3-secondary:is(.sws-v1-statistics,.sws-v1-journey) {

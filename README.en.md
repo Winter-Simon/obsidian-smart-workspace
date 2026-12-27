@@ -6,7 +6,9 @@
 
 Open **Smart WorkSpace** from the command palette or the left ribbon. A new installation keeps your existing tabs open. It uses Simplified Chinese or English based on Obsidian’s language. You can change the language, startup behavior and global shortcuts in settings.
 
-In **Settings → Smart WorkSpace**, you can set the language, startup behavior, left ribbon and accent color. The ribbon starts with one Home icon. Show all pages, choose individual pages or hide the shortcuts. Use **Appearance & layout → Navigation order** to reorder the page menu.
+In **Settings → Smart WorkSpace**, select **简体中文** or **English** under **Language**, or use the left and right arrow keys. Reload the plugin or restart Obsidian to apply the change.
+
+The settings home page also controls startup behavior, the left ribbon and the accent color. The ribbon starts with one Home icon. Show all pages, choose individual pages or hide the shortcuts. Use **Appearance & layout → Navigation order** to reorder the page menu.
 
 1. Add a task in **Today** to schedule it today. Leave a task unscheduled and drag it to a date in **Planner** when you are ready.
 2. Press play beside a task. Click the running or paused timer to bring the same timer window back.
@@ -17,7 +19,7 @@ In **Settings → Smart WorkSpace**, you can set the language, startup behavior,
 
 Press `/` inside the settings page to search in English or Chinese. Press Enter to open the first result and Esc to go back one level. If a control depends on a feature that is off, search takes you to that prerequisite. **Modified** shows differences from the defaults. Confirm before resetting one setting, a group or all eligible preferences. Folder bindings, permissions, external connections, contacts, rule libraries and records are preserved.
 
-- **Tasks & reminders** covers notifications and email. Verify the sending account before editing recipients and templates.
+- **Tasks & reminders** covers notifications and email. Enable email and select a provider. Choosing **Custom SMTP** opens the connection fields. Verify the sending account before editing recipients and templates.
 - **Calendar & planning** controls event colors, review filters, column width and daily capacity.
 - **Projects** includes note folders and the project overview layout. In Cards, turn off automatic columns to choose two to six columns. Narrow panes use fewer columns until space is available again.
 - **Habits** controls backfilling. **Pomodoro** covers journal entries, shortcuts and timer appearance. Enable Smart Focus for app and website rules and **Browser connection**.

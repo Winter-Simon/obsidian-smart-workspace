@@ -1,4 +1,10 @@
 import type { ReminderConnectionStatus } from '../todo/reminder-service';
+import type { ReminderSettings } from '../todo/reminder-config';
+import type { MessageKey } from '../i18n/messages';
+
+export const providerLabels = {
+  qq:'reminder.qq', netease163:'reminder.netease163', netease126:'reminder.netease126', custom:'reminder.customSmtp',
+} as const satisfies Record<ReminderSettings['smtp']['provider'],MessageKey>;
 
 export function reminderFormAccess(enabled: boolean, state: ReminderConnectionStatus['state'],
   { smtpDirty, deliveryDirty, testing }: { smtpDirty: boolean; deliveryDirty: boolean; testing: boolean }) {

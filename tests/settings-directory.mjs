@@ -4,6 +4,33 @@ import { runtime } from './support/runtime.mjs';
 
 const lib = await runtime(['settings/preference-directory','settings/desktop-startup','i18n/language']);
 const find = id => lib.directory.find(item => item.id === id);
+test('Language and mail settings display localized choices without changing saved identifiers', async () => {
+  const ui=await runtime(['settings/preference-surface','i18n/language']);
+  for(const lang of ['zh-CN','en']) {
+    ui.setUiLanguage(lang);
+    const labels=ui.choiceLabels('mail.smtp.provider');
+    assert.deepEqual(Object.keys(labels),['qq','netease163','netease126','custom']);
+    assert.equal(labels.netease163,lang==='en'?'NetEase 163 Mail':'网易 163 邮箱');
+    const settings=lib.desktopPreferenceDefaults(lang);
+    for(const [provider,label] of Object.entries(labels)) {
+      const smtp={provider,host:'smtp.example.org',from:'sample@example.org',security:'starttls',port:587};
+      const values=lib.preferenceValues(settings,{enabled:true,smtp});
+      assert.equal(ui.displayValue('mail.smtp.provider',values),label);
+      assert.equal(ui.displayValue('mail.smtp.security',values),'STARTTLS');
+      assert.equal(values['mail.smtp.security'],'starttls');
+      assert.equal(values['mail.smtp.provider'],provider);
+      assert.equal(values['mail.smtp.host'],true);
+      assert.equal(values['mail.smtp.from'],true);
+    }
+    assert.notEqual(ui.displayValue('mail.smtp.provider',lib.preferenceValues(settings)),labels.custom);
+    for (const [value,label] of Object.entries(ui.UI_LANGUAGES))
+      assert.equal(ui.displayValue('uiLanguage',{uiLanguage:value}),label);
+    const reset=lib.preferenceReset([find('uiLanguage')],settings);
+    assert.deepEqual(reset.workspace,{uiLanguage:lang});
+    assert.deepEqual(reset.mail,{});
+  }
+});
+
 test('Statistics appearance defaults and geometry are shared with the chart and sanitized on reload', async () => {
   const { chartAppearance, nodeGeometry, normalizeActiveWorkspaceSettings, mergeActiveWorkspaceSettings } =
     await runtime(['settings/statistics-appearance','settings/active-workspace-tab'], {

@@ -2,11 +2,13 @@ import { Setting, setIcon } from 'obsidian';
 import { statisticsFields, STATISTICS_DEFAULTS } from './statistics-appearance';
 import { t, type MessageKey } from '../i18n/messages';
 import { UI_LANGUAGES } from '../i18n/language';
+import { providerLabels } from '../render/reminder-settings-draft';
 import { orderedWorkspacePages } from '../render/primary-ribbon-navigation';
 import { directory, preferences, pages, searchPreferences, modifiedPreferences, prerequisite,
   type Preference, type PreferenceValues, type PreferencePage } from './preference-directory';
 
 const choiceNames: Record<string, Record<string, MessageKey>> = {
+  'mail.smtp.provider':providerLabels,
   projectOverviewLayout:{focus:'projects.focusLayout',cards:'projects.cardLayout',list:'projects.listLayout'},
   workspaceRibbonMode:{single:'prefs.homeIcon', all:'settings.ribbonAll', custom:'settings.ribbonCustom', hidden:'settings.ribbonHidden'},
   startupOpenMode:{keep:'settings.keepTabs','replace-current':'settings.replaceCurrent','replace-all':'settings.replaceAll'},
@@ -39,6 +41,8 @@ export function displayValue(id: string, values: PreferenceValues): string {
   if (id === 'smartFocusBrowserKey') return t(value ? 'prefs.connected':'settings.notPaired');
   if (id === 'focusIconImage') return t(value ? 'prefs.custom':'prefs.default');
   if (id === 'mail.credential') return t('prefs.admin');
+  if (id === 'mail.smtp.provider' && value === 'custom' && !values['mail.smtp.host']) return t('reminder.unset');
+  if (id === 'mail.smtp.security' && typeof value === 'string') return value.toUpperCase();
   if (id === 'mail.contacts' || id === 'smartFocusCatalog' || id === 'templates') return countLabel(Number(value));
   if (id.startsWith('mail.') && typeof value === 'boolean' && id !== 'mail.enabled' && id !== 'mail.systemNotificationsEnabled')
     return t(value ? 'prefs.shown':'prefs.unused');
@@ -223,7 +227,7 @@ export class PreferencePanel {
     for (let detail=node.closest('details');detail;detail=detail.parentElement?.closest('details') ?? null) detail.open=true;
     if (node.matches('details')) node.setAttribute('open','');
     const active = Array.from(node.querySelectorAll<HTMLElement>('input:not([type=hidden]),select,textarea,button,summary,[tabindex="0"]'))
-      .find(e=>!e.matches(':disabled') && !e.closest('[hidden]') && e.getClientRects().length);
+      .find(e=>!e.matches(':disabled,input[type=radio]:not(:checked)') && !e.closest('[hidden]') && e.getClientRects().length);
     if (!active) node.tabIndex = -1;
     (active ?? node).focus({preventScroll:true});
     node.scrollIntoView({block:node.clientHeight > this.shell.win.innerHeight/2 ? 'start' : 'nearest'});
@@ -367,6 +371,20 @@ export class PreferenceSurface {
     // by this visible editor, even when the native window initially focuses body.
     const doc=this.root.ownerDocument;
     const inside=this.root.contains(target);
+    // Desktop settings can intercept Escape on the window and focus the
+    // surrounding row. Dismiss the picker in that case without changing its value.
+    const picker=inside && target.matches('option') && target.closest('select');
+    if (picker && picker.closest('.sws-p3-reminder-choice')) {
+      if (ev.key==='Escape') {
+        ev.stopPropagation();
+        if (ev.defaultPrevented) {
+          picker.classList.add('is-dismissing');
+          picker.focus({preventScroll:true});
+          this.win.requestAnimationFrame(()=>picker.classList.remove('is-dismissing'));
+        }
+      }
+      return;
+    }
     // In the native settings window Escape may already have moved the focus
     // from a control to its parent row. Still finish the inner navigation.
     if (ev.defaultPrevented && (ev.key!=='Escape' || !inside || doc.querySelector('dialog[open],.menu,.suggestion-container'))) return;

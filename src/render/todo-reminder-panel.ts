@@ -4,7 +4,7 @@ import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { fillInspectorHeading } from './today-inspector-elements';
 import { MAIL_PROVIDER_PRESETS } from '../actions/email-reminder';
-import { bindReminderDraft, reminderFormAccess } from './reminder-settings-draft';
+import { bindReminderDraft, providerLabels, reminderFormAccess } from './reminder-settings-draft';
 import { mountReminderScheduleFields } from './reminder-schedule-fields';
 import { openReminderEditorDialog } from './reminder-editor-dialog';
 import { mountReminderRecipientPicker } from './reminder-recipient-picker';
@@ -213,11 +213,20 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     const input = create(row, 'input'); input.type = type; input.setAttribute('aria-label', label);
     return input;
   };
+  const menu = (parent: HTMLElement, label: string) => {
+    const choice = create(parent, 'span', 'sws-p3-reminder-choice');
+    const select = create(choice, 'select');
+    select.setAttribute('aria-label', label);
+    const arrow = create(choice, 'span');
+    arrow.setAttribute('aria-hidden', 'true');
+    setIcon(arrow, 'chevron-down');
+    return select;
+  };
   const providerRow = create(connectionPrimary, 'label', 'sws-p3-reminder-row'); create(providerRow, 'span', '', t('reminder.provider'));
-  const provider = create(providerRow, 'select'); provider.setAttribute('aria-label', t('reminder.provider'));
+  const provider = menu(providerRow, t('reminder.provider'));
   const chooseProvider = create(provider, 'option', '', t('reminder.chooseProvider')); chooseProvider.value = ''; chooseProvider.disabled = true;
-  for (const [value, label] of [['qq', t('reminder.qq')], ['netease163', t('reminder.netease163')], ['netease126', t('reminder.netease126')], ['custom', t('reminder.customSmtp')]]) {
-    const option = create(provider, 'option', '', label); option.value = value;
+  for (const [value, label] of Object.entries(providerLabels)) {
+    const option = create(provider, 'option', '', t(label)); option.value = value;
   }
   const sender = field(connectionPrimary, t('reminder.sender'), 'email');
   const defaultRecipientInput = field(connectionPrimary, t('reminder.defaultRecipient'), 'email');
@@ -240,8 +249,8 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   const port = field(smtp, t('reminder.smtpPort'), 'number');
   const username = field(smtp, t('reminder.smtpUsername'));
   const tlsRow = create(smtp, 'label', 'sws-p3-reminder-row'); create(tlsRow, 'span', '', t('reminder.connectionSecurity'));
-  const security = create(tlsRow, 'select'); security.setAttribute('aria-label', t('reminder.connectionSecurity'));
-  for (const item of ['ssl', 'starttls']) { const option = create(security, 'option', '', item); option.value = item; }
+  const security = menu(tlsRow, t('reminder.connectionSecurity'));
+  for (const item of ['ssl', 'starttls']) { const option = create(security, 'option', '', item.toUpperCase()); option.value = item; }
   const detached = createDetachedEl(doc, 'div');
   let historyDisclosure: HTMLDetailsElement | null = null;
   let deliveryOptions: HTMLDetailsElement | null = null;
@@ -257,15 +266,17 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
     return status;
   };
   let deliveryStatus = '';
-  const group = (heading: string, nodes: HTMLElement[], className = '') => {
+  const group = (heading: string, nodes: HTMLElement[], className = '', status?: HTMLElement) => {
     const section = create(body, 'section', 'sws-p3-reminder-group ' + className);
-    create(section, 'h4', 'sws-p3-reminder-group-heading', heading);
+    const header = status ? create(section, 'div', 'sws-p3-reminder-connection-header') : section;
+    create(header, 'h4', 'sws-p3-reminder-group-heading', heading);
+    if (status) header.append(status);
     nodes.forEach(node => section.append(node));
     return section;
   };
   disclosure(advanced, t('reminder.advancedSmtp'), 'settings');
-  const connectionGroup = group(t('reminder.verifyEmail'), [note, connectionPrimary, advanced, connectionActions, error],
-    'sws-p3-reminder-connection-group');
+  const connectionGroup = group(t('reminder.verifyEmail'), [connectionPrimary, advanced, connectionActions, error],
+    'sws-p3-reminder-connection-group', note);
   const runtimeNote = create(body, 'p', 'sws-p3-reminder-runtime-note',
     t('reminder.deliveryHelp'));
   const channelGroup = group(t('reminder.channels'), [globalRow, runtimeNote, systemGlobalRow], 'sws-p3-reminder-channels');
@@ -284,7 +295,7 @@ function mountReminderEditor(host: HTMLElement, options: TodoReminderPanelOption
   templatesContent.prepend(globalSubjectRow, globalTemplateRow, variables);
   const references = create(templatesContent, 'section', 'sws-p3-reminder-examples');
   create(references, 'h4', 'sws-p3-reminder-group-heading', t('reminder.examples'));
-  const scenario = create(references, 'select'); scenario.setAttribute('aria-label', t('reminder.exampleScenario'));
+  const scenario = menu(references, t('reminder.exampleScenario'));
   for (const [value, label] of [['self', t('reminder.self')], ['other', t('reminder.other')]]) {
     const option = create(scenario, 'option', '', label); option.value = value;
   }

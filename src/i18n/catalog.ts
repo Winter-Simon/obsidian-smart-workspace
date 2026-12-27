@@ -1430,7 +1430,7 @@ export const messages = {
   "reminder.selfSenderName": ["发给自己的显示名称","Sender name for emails to yourself"],
   "reminder.otherSenderName": ["发给他人的显示名称","Sender name for emails to others"],
   "reminder.credential": ["邮箱授权码","Email app password"],
-  "reminder.credentialHint": ["更换授权码时填写；留空保留已保存的授权码","Enter a new app password or leave blank to keep the saved one"],
+  "reminder.credentialHint": ["留空保留已保存的授权码","Leave blank to keep the saved one"],
   "reminder.emailExample": ["例如 name@example.com","e.g. name@example.com"],
   "reminder.saveSmtp": ["保存邮箱配置","Save email configuration"],
   "reminder.testEmail": ["发送测试邮件","Send test email"],

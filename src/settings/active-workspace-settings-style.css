@@ -215,6 +215,32 @@
 .sws-active-settings .sws-pref-group .sws-stacked-setting .setting-item-control { justify-content:flex-start; max-width:100%; gap:6px 14px; }
 .sws-active-settings .sws-pref-extra .setting-item { min-height:calc(var(--sws-pref-row) - 4px); }
 .sws-active-settings .sws-pref-extra .setting-item-name { font-size:.97em; }
+.sws-pref-languages {
+  display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); min-width:0;
+  padding:3px; gap:2px; background:var(--sws-pref-fill); border-radius:8px;
+}
+.sws-pref-languages label { position:relative; min-width:0; margin:0; cursor:pointer; }
+.sws-active-settings .sws-pref-languages input[type=radio] {
+  position:absolute; inset:0; opacity:0; width:100%; height:100%; padding:0; cursor:pointer;
+}
+.sws-pref-languages label > span {
+  display:grid; place-items:center; min-height:26px; padding:3px .85em; border-radius:6px;
+  font:500 .94em/1.45 var(--sws-font-body,var(--font-interface)); color:var(--sws-pref-sub); white-space:nowrap;
+}
+.sws-pref-languages label:hover span { color:var(--text-normal); }
+.sws-pref-languages input:checked + span {
+  background:var(--sws-pref-paper); color:var(--sws-pref-accent);
+  box-shadow:0 1px 3px var(--sws-pref-line),0 0 0 1px var(--sws-pref-line);
+}
+.sws-pref-languages input:focus-visible + span { outline:2px solid var(--sws-pref-accent); outline-offset:-1px; }
+@media (prefers-reduced-motion:no-preference) {
+  .sws-pref-languages label > span { transition:color .12s, background-color .12s, box-shadow .12s; }
+}
+@container sws-prefs (max-width:380px) {
+  .sws-active-settings .sws-pref-group [data-pref="uiLanguage"] { flex-wrap:wrap; }
+  .sws-active-settings .sws-pref-group [data-pref="uiLanguage"] .setting-item-control { max-width:100%; }
+  .sws-pref-languages label > span { padding-inline:.6em; }
+}
 .sws-active-settings .sws-pref-group :is(select,select.dropdown) {
   border:0; padding:5px 22px 5px 8px; min-height:31px; height:auto; width:auto; field-sizing:content; white-space:nowrap;
   color:var(--sws-pref-sub); text-overflow:ellipsis; border-radius:7px; text-align:end; text-align-last:end; font-size:.95em;
@@ -321,16 +347,80 @@
 .sws-pref-timer strong { flex:none; white-space:nowrap; margin-inline-start:auto; font-size:1.32em; color:var(--sws-pref-accent); }
 .sws-active-settings-slider-value,.sws-focus-orb-preview-value { color:var(--sws-pref-sub); font-size:.9em; text-align:end; white-space:nowrap; }
 .sws-active-settings .sws-pref-group .sws-focus-catalog-setting > .setting-item-control { max-width:100%; width:100%; display:block; }
-.sws-active-settings .sws-pref-group .sws-p3-reminder-group { border-color:var(--sws-pref-line); }
+/* Sender and SMTP fields share the preference palette, including in detached settings windows. */
+.sws-active-settings .sws-p3-reminder-settings {
+  --sws-mail-height:max(34px,2.45em);
+  --sws-mail-border:color-mix(in srgb,var(--text-normal) 14%,var(--sws-pref-paper));
+}
+.sws-active-settings .sws-pref-group .sws-p3-reminder-group { border-color:var(--sws-pref-line); gap:12px; }
+.sws-active-settings .sws-p3-reminder-settings h4.sws-p3-reminder-group-heading {
+  margin:0; padding:0; border:0; font:600 1em/1.5 var(--sws-font-body,var(--font-interface)); letter-spacing:0; color:var(--text-normal);
+}
+.sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-group-heading::before { display:none; }
+.sws-p3-reminder-connection-header { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
 .sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-channels { padding:0; border:0; }
 .sws-active-settings .sws-p3-reminder-channels .sws-p3-reminder-group-heading,.sws-active-settings .sws-p3-reminder-error:empty { display:none; }
 .sws-active-settings .sws-p3-reminder-channels .sws-checkbox-row {
   display:flex; justify-content:space-between; min-height:var(--sws-pref-row); align-items:center; line-height:1.5; font-size:inherit;
 }
 .sws-active-settings .sws-p3-reminder-channels .sws-checkbox-row > span { font-size:1.02em; color:inherit; }
-.sws-active-settings .sws-p3-reminder-settings :is(.sws-p3-reminder-runtime-note,.sws-p3-reminder-provider-help) { font-size:.87em; }
-.sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-smtp { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; }
-.sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-smtp input { width:100%; }
+.sws-active-settings .sws-p3-reminder-settings :is(.sws-p3-reminder-runtime-note,.sws-p3-reminder-provider-help,
+  .sws-p3-reminder-status,.sws-p3-reminder-connection-meta) {
+  grid-column:1 / -1; margin:0; font-size:.88em; color:var(--sws-pref-sub); line-height:1.55; overflow-wrap:anywhere;
+}
+.sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-connection-meta {
+  background:var(--sws-pref-fill); border-radius:7px; padding:7px 10px;
+}
+.sws-active-settings .sws-p3-reminder-settings :is(.sws-p3-reminder-smtp,.sws-p3-reminder-connection-primary) {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:end; gap:12px 14px; min-width:0;
+}
+.sws-p3-reminder-connection-primary [data-pref="mail.credential"] { grid-column:1 / -1; }
+.sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-row:not(.sws-checkbox-row) { font-size:inherit; gap:5px; }
+.sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-row:not(.sws-checkbox-row) > span:first-child { font-size:.91em; color:var(--sws-pref-sub); }
+.sws-active-settings .sws-pref-group .sws-p3-reminder-settings :is(.sws-p3-reminder-row,.sws-p3-reminder-choice)
+  :is(input:where(:not([type=checkbox])),textarea,select) {
+  display:block; min-width:0; width:100%; min-height:var(--sws-mail-height); height:var(--sws-mail-height);
+  padding:0 10px; border:1px solid var(--sws-mail-border); border-radius:7px; font:inherit; font-size:.95em;
+  color:var(--text-normal); background:var(--sws-pref-paper); text-align:start; text-align-last:start; box-shadow:none;
+}
+.sws-active-settings .sws-pref-group .sws-p3-reminder-settings .sws-p3-reminder-row textarea {
+  min-height:6em; height:auto; padding-block:7px;
+}
+.sws-p3-reminder-choice { display:flex; align-items:center; position:relative; min-width:0; }
+.sws-p3-reminder-choice > span { display:flex; pointer-events:none; position:absolute; inset-inline-end:10px; color:var(--sws-pref-sub); }
+.sws-p3-reminder-choice svg { width:15px; height:15px; }
+.sws-active-settings .sws-pref-group .sws-p3-reminder-settings .sws-p3-reminder-choice select {
+  appearance:none; padding-inline-end:32px; field-sizing:fixed;
+}
+.sws-active-settings .sws-pref-group .sws-p3-reminder-settings .sws-p3-reminder-choice select:hover {
+  background:var(--sws-pref-fill); border-color:var(--sws-pref-sub);
+}
+.sws-active-settings .sws-pref-group .sws-p3-reminder-settings .sws-p3-reminder-body :is(input:not([type=checkbox]),textarea,select):focus {
+  border-color:var(--sws-pref-accent); box-shadow:0 0 0 2px var(--sws-pref-soft); outline:none;
+}
+.sws-active-settings .sws-p3-reminder-settings .sws-p3-reminder-settings-fold { border-color:var(--sws-pref-line); }
+.sws-active-settings .sws-p3-reminder-settings details > summary {
+  font-size:.94em; color:var(--text-normal); background:var(--sws-pref-fill); min-height:var(--sws-mail-height);
+}
+.sws-active-settings .sws-p3-reminder-settings details > summary:hover { background:var(--sws-pref-hover); }
+.sws-p3-reminder-settings details[open] > summary .sws-p3-reminder-disclosure-chevron { transform:rotate(180deg); }
+@supports (appearance:base-select) {
+  .sws-active-settings .sws-pref-group .sws-p3-reminder-settings .sws-p3-reminder-choice select:not(.is-dismissing),
+  .sws-p3-reminder-choice select::picker(select) { appearance:base-select; }
+  .sws-active-settings .sws-pref-group .sws-p3-reminder-settings .sws-p3-reminder-choice select {
+    display:flex; align-items:center; justify-content:flex-start; line-height:1.5;
+  }
+  .sws-p3-reminder-choice select::picker-icon { display:none; }
+  .sws-p3-reminder-choice select::picker(select) {
+    padding:4px; margin-block:4px; background:var(--sws-pref-paper); color:var(--text-normal);
+    border:1px solid var(--sws-mail-border); border-radius:8px; box-shadow:0 3px 12px var(--sws-pref-line);
+  }
+  .sws-active-settings .sws-p3-reminder-choice option { padding:6px 8px; border-radius:5px; font:inherit; cursor:pointer; }
+  .sws-p3-reminder-choice option::checkmark { order:1; margin-inline-start:auto; }
+  .sws-active-settings .sws-p3-reminder-choice option:disabled { display:none; }
+  .sws-active-settings .sws-p3-reminder-choice option:is(:hover,:focus-visible) { background:var(--sws-pref-hover); }
+  .sws-active-settings .sws-p3-reminder-choice option:checked { background:var(--sws-pref-soft); color:var(--sws-pref-accent); }
+}
 .sws-active-settings .sws-pref-surface :is([hidden],[data-unavailable=true]),
 .sws-active-settings .sws-pref-group .setting-item .setting-item-control [hidden],
 .sws-active-settings .sws-pref-group .setting-item[hidden] { display:none; }

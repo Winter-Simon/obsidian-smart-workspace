@@ -38,10 +38,20 @@ export function buildPreferencePanel(panel: PreferencePanel, host: PreferenceHos
 
 function home(panel: PreferencePanel, {current,save}: PreferenceHost) {
   const language=panel.row('uiLanguage');
-  language.addDropdown(field => field.addOptions(UI_LANGUAGES).setValue(current().uiLanguage)
-    .onChange(async value => { if (isUiLanguage(value)) await save({uiLanguage:value}); }));
+  const choices=language.controlEl.createDiv({cls:'sws-pref-languages',attr:{role:'radiogroup','aria-label':t('prefs.language')}});
+  const languages=Object.entries(UI_LANGUAGES).map(([value,label])=>{
+    const option=choices.createEl('label',{attr:{lang:value}});
+    const input=option.createEl('input',{type:'radio',value,attr:{name:'sws-ui-language'}});
+    option.createSpan({text:label});
+    input.onchange=()=>{
+      if(input.checked && isUiLanguage(value) && value!==current().uiLanguage) void save({uiLanguage:value});
+    };
+    return input;
+  });
   panel.onRefresh(()=>{
-    const message=current().uiLanguage===uiLanguage()?'':t('settings.languagePending');
+    const selected=current().uiLanguage;
+    for(const input of languages) input.checked=input.value===selected;
+    const message=selected===uiLanguage()?'':t('settings.languagePending');
     if (language.descEl.textContent!==message) language.setDesc(message);
   });
   panel.row('openOnStartup').addToggle(field=>field.setValue(current().openOnStartup)
