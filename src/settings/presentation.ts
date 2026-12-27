@@ -259,6 +259,7 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   projectChartTargetStrength: tab("appearance", "projects", "project-data-chart"),
 
   interfaceDensity: tab("home", "appearance", "typography"),
+  showScrollbars: tab("home", "appearance", "typography"),
   quantityTodoIcon: managed("appearance", "appearance", "layout", "workspace-control",
     "由统一 Smart WorkSpace 外观设置中的数量待办图标选项管理。"),
   recordZeroColor: managed("appearance", "appearance", "branding", "workspace-control", "由新工作台的外观设置调整项目记录的零值标记色。"),

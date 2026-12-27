@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runtime } from './support/runtime.mjs';
 
-const { todoInspectorLayout, bindTodayTaskCardBehavior } = await runtime([
-  'render/todo-inspector-layout', 'render/today-card-elements',
+const { todoInspectorLayout, bindTodayTaskCardBehavior, keepRenameTarget } = await runtime([
+  'render/todo-inspector-layout', 'render/today-card-elements', 'render/task-title-editor',
 ]);
 
 test('Card presses and selection share a hit target, preserving embedded actions', () => {
@@ -40,6 +40,69 @@ test('Card presses and selection share a hit target, preserving embedded actions
   view.dispose();
   row.dispatchEvent(Object.assign(new Event('click'), { button: 0, detail: 1 }));
   assert.deepEqual(selected, ['task', 'task']);
+});
+
+test('Opening the inspector selects on the first click even when the row supports inline rename', () => {
+  class Element extends EventTarget {
+    classList = { add() {}, remove() {}, toggle() {} };
+    getAttribute() { return null; }
+    setAttribute() {}
+    closest() { return null; }
+  }
+  const doc = new EventTarget();
+  const win = Object.assign(new EventTarget(), { Element, AbortController, setTimeout, clearTimeout });
+  doc.defaultView = win;
+  const layout = new Element(), row = new Element(), body = new Element();
+  row.parentElement = layout;
+  layout.ownerDocument = row.ownerDocument = body.ownerDocument = doc;
+  const selected = [];
+  const view = bindTodayTaskCardBehavior({row, body, check: new Element(), title: new Element()}, 'A', {
+    movesList: () => true,
+    openingInspector: () => ({ layout, restore: () => assert.fail('No double click') }),
+    onSelect: id => selected.push(id),
+    onRename: () => assert.fail('Unexpected rename'),
+    onToggle: () => assert.fail('Unexpected completion'),
+  });
+  row.dispatchEvent(Object.assign(new Event('click'), {button: 0, detail: 1, clientX: 450, clientY: 80}));
+  view.dispose();
+  assert.deepEqual(selected, ['A']);
+});
+
+test('A second press keeps the original card through a long hold, then releases the target', () => {
+  const doc = new EventTarget(), layout = new EventTarget(), timers = new Set();
+  doc.defaultView = Object.assign(new EventTarget(), {
+    AbortController,
+    setTimeout(fn) { timers.add(fn); return fn; },
+    clearTimeout(fn) { timers.delete(fn); },
+  });
+  layout.ownerDocument = doc;
+  layout.setPointerCapture = id => assert.equal(id, 4);
+  const point = {button:0, clientX:50, clientY:40, pointerId:4, isPrimary:true};
+  const fire = (type,x=50,host=doc) => host.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),
+    point, {clientX:x,composedPath:()=>[layout,doc]}));
+  const expire = () => { for (const fn of [...timers]) fn(); };
+  let edits = 0;
+  const start = () => keepRenameTarget(layout, point, () => edits++);
+  start();
+  assert.equal(fire('pointerdown'),false);
+  expire();
+  fire('pointerup');
+  assert.equal(fire('click',50,layout), false);
+  assert.equal(edits,1);
+  assert.equal(timers.size,0);
+  for (const end of [expire, () => fire('pointermove',60), () => fire('pointercancel'),
+    () => fire('keydown'), () => fire('wheel'), () => doc.defaultView.dispatchEvent(new Event('blur'))]) {
+    start();
+    end();
+    assert.equal(fire('pointerdown'),true);
+  }
+  start();
+  fire('pointerdown');
+  fire('pointermove',70);
+  fire('pointerup');
+  assert.equal(fire('click',50,layout),false);
+  assert.equal(edits,1);
+  assert.equal(timers.size,0);
 });
 
 test('A compact task list still fits beside a 300px inspector with both Obsidian docks open', () => {

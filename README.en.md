@@ -25,6 +25,8 @@ Press `/` inside the settings page to search in English or Chinese. Press Enter 
 
 In **Appearance and layout**, choose fonts for the workspace, titles, wordmark and numbers. Leave the workspace font blank to follow the Obsidian interface. A custom font also applies to tooltips and dialogs, with system fonts filling in missing characters. Blank title, wordmark and number fields use the workspace font.
 
+Workspace scrollbars are hidden by default. You can still scroll with a mouse wheel, trackpad or keyboard. Turn on **Appearance and layout → Show scrollbars** to drag the scrollbars in long lists and the planner. This setting leaves the Obsidian editor and other plugins unchanged.
+
 ## Calendar and habits
 
 **Schedule** keeps tasks on their planned dates. The month covering the most visible space determines the heading and date colors. **Review** shows completed tasks on their actual local completion dates, including tasks with no scheduled date. Check the selected categories to see which tasks are included. The optional unfinished layer uses planned dates. Double-click a task title or an unused area on the card to rename it. Enter saves and Esc cancels.

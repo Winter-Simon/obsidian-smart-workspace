@@ -56,7 +56,7 @@ const enums = {
 } as const;
 const openModes = { keep: 'settings.keepTabs', 'replace-current': 'settings.replaceCurrent', 'replace-all': 'settings.replaceAll' } as const;
 const flagKeys = ['flashnoteEnabled', 'interactionTraceEnabled', 'noteIncludePaste', 'habitAllowBackfill', 'openOnStartup', 'openWhenEmpty', 'hideMainWorkspaceRail', 'workspaceFloatEnabled', 'workspaceFloatPinned', 'progressAnimationEnabled', 'plannerQueueCollapsed',
-  'calendarMonthShowKeyEvents', 'calendarProjectDeadlinesEnabled', 'calendarHideOtherRecipients', 'projectGridAutoColumns'] as const;
+  'calendarMonthShowKeyEvents', 'calendarProjectDeadlinesEnabled', 'calendarHideOtherRecipients', 'projectGridAutoColumns', 'showScrollbars'] as const;
 const colorKeys = ['accentColor', 'railFillColor', 'recordZeroColor'] as const;
 
 export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings> {
@@ -209,6 +209,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         setting.settingEl.addClass('sws-settings-editor-row');
         const group = setting.settingEl.closest('.setting-items');
         group?.classList.add('sws-settings-editor-group');
+        const scroller = setting.settingEl.closest('.vertical-tab-content');
         this.surface?.dispose();
         const destination = this.destination;
         this.destination = undefined;
@@ -221,6 +222,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         return () => {
           win?.removeEventListener('pagehide',onClose);
           group?.classList.remove('sws-settings-editor-group');
+          scroller?.classList.remove('sws-settings-hide-scrollbars');
           surface.dispose();
           if (surface === this.surface) this.surface = undefined;
         };
@@ -238,6 +240,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     const appearance = () => {
       const settings=current();
       applyWorkspaceTypography(el,settings);
+      el.closest('.vertical-tab-content')?.classList.toggle('sws-settings-hide-scrollbars', !settings.showScrollbars);
       el.style.setProperty('--sws-settings-accent',settings.accentColor || 'var(--interactive-accent)');
     };
     appearance();
@@ -259,7 +262,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         const operation = this.saveQueue.then(() => this.save(patch));
         this.saveQueue = operation.catch(() => {});
         await operation;
-        if(keys.some(k=>k.endsWith('FontFamily')||k==='homepageFontSize'||k==='accentColor'||k==='projectContextFontSize'))appearance();
+        if(keys.some(k=>k.endsWith('FontFamily')||k==='homepageFontSize'||k==='accentColor'||k==='projectContextFontSize'||k==='showScrollbars'))appearance();
         for (const key of keys) {
           if (this.latestRequestByKey.get(key) === revision) {
             this.failedKeys.delete(key);

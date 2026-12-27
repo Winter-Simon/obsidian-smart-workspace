@@ -342,6 +342,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     } catch { inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = ''; }
   };
   let inspectorHistoryPaused = false;
+  // The host maps history.back/forward to its file navigation. Pair only
+  // our own pushState entries with same-document browser traversals.
+  const backFromInspector = () => win.History.prototype.back.call(win.history);
   const syncInspectorHistorySelection = (previousId: string | null, nextId: string | null) => {
     if (applyingInspectorHistory || inspectorHistoryPaused) return;
     const route = currentRoute();
@@ -352,7 +355,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       writeInspectorHistory(nextId, replace);
     } else if (previousId !== null && inspectorHistoryEntry) {
       const marker = readInspectorHistoryMarker(win.history.state);
-      if (marker?.route === route && inspectorHistoryRoute === route) win.history.back();
+      if (marker?.route === route && inspectorHistoryRoute === route) backFromInspector();
       else { inspectorHistoryEntry = false; inspectorForwardAvailable = false; inspectorHistoryRoute = ''; }
     }
   };
@@ -369,7 +372,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       markInspectorPopState(event);
       if (!runtime.query.get(marker.todoId)) {
         inspectorHistoryEntry = false; inspectorHistoryRoute = '';
-        win.history.back();
+        backFromInspector();
         return true;
       }
       applyingInspectorHistory = true; collapsed = false;
@@ -396,9 +399,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     if (inspectorHistoryPaused) return;
     const route = currentRoute(), marker = readInspectorHistoryMarker(win.history.state);
     if (event.button === 3 && inspectorHistoryEntry && inspectorHistoryRoute === route && marker?.route === route) {
-      event.preventDefault(); event.stopImmediatePropagation(); win.history.back();
+      event.preventDefault(); event.stopImmediatePropagation(); backFromInspector();
     } else if (event.button === 4 && inspectorForwardAvailable && inspectorHistoryRoute === route) {
-      event.preventDefault(); event.stopImmediatePropagation(); win.history.forward();
+      event.preventDefault(); event.stopImmediatePropagation(); win.History.prototype.forward.call(win.history);
     }
   };
   const restoreInspectorHistoryFromCurrentState = () => {
@@ -1273,7 +1276,19 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     };
     const sharedBehavior = bindTodayTaskCardBehavior({ row, check, body, title }, todo.todoId, {
       onSelect: selectCard,
-      movesList: () => !sidebarOpen || calendarMode || root.classList.contains('is-narrow'),
+      movesList: () => calendarMode,
+      openingInspector: () => sidebarOpen || calendarMode ? undefined : {
+        layout,
+        restore() {
+          if (!sidebarOpen || ui.selectedId !== todo.todoId || disposed || closing) return false;
+          collapseSidebar();
+          if (main.inert) {
+            stopSidebarExit();
+            render();
+          }
+          return true;
+        },
+      },
       canRename: () => !closing && !historyPreview(todo.todoId) && !root.classList.contains('is-root-dragging'),
       onRename: title => submit(ui.send({kind:'patch',todoId:todo.todoId,patch:{title}})),
       onToggle(id) { if (!closing) void toggleTodo(id, id).catch(() => {}); },

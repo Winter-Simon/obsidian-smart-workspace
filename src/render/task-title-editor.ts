@@ -113,9 +113,52 @@ export function editTaskTitle({row,title,button,event,finish}: EditOptions): Tas
   return {host:input, dispose:()=>close(false,false,false)};
 }
 
-/** A second pointer click must still land on the original card. Let the
- * first click highlight immediately. Moving away ends the wait early.
- * Keyboard activation and switching within an open split are immediate. */
+/** Opening the inspector can move a control under the pointer, or cover
+ * the list entirely. Keep only the second press at the original point
+ * attached to the card. The first selection never waits for this timer. */
+export function keepRenameTarget(layout: HTMLElement, first: MouseEvent, rename: () => void) {
+  const doc = layout.ownerDocument;
+  const win = doc.defaultView!;
+  const guard = new win.AbortController();
+  const opts = { capture: true, signal: guard.signal };
+  const cancel = () => { guard.abort(); win.clearTimeout(timer); };
+  let timer = win.setTimeout(cancel, 300);
+  let pressed = false, moved = false;
+  const near = (e: MouseEvent) => Math.abs(e.clientX - first.clientX) <= 5 && Math.abs(e.clientY - first.clientY) <= 5;
+  doc.addEventListener('pointerdown', e => {
+    if (e.button || !e.isPrimary || !near(e) || !e.composedPath().includes(layout)) { cancel(); return; }
+    // Only the second press must start within the double-click window.
+    // Capture its release even if a different button slides underneath.
+    win.clearTimeout(timer);
+    pressed = true;
+    e.preventDefault();
+    e.stopPropagation();
+    layout.setPointerCapture(e.pointerId);
+    doc.addEventListener('pointerup', up => {
+      if (up.pointerId === e.pointerId) timer = win.setTimeout(cancel, 0);
+    }, opts);
+    doc.addEventListener('pointerdown', cancel, opts);
+    layout.addEventListener('click', click => {
+      cancel();
+      click.preventDefault();
+      click.stopPropagation();
+      if (!moved && near(click)) rename();
+    }, opts);
+  }, { ...opts, once: true });
+  doc.addEventListener('pointermove', e => {
+    if (near(e)) return;
+    if (pressed) moved = true;
+    else cancel();
+  }, opts);
+  for (const type of ['pointercancel','keydown','wheel','scroll','dragstart','contextmenu'] as const) {
+    doc.addEventListener(type,cancel,opts);
+  }
+  // A narrow inspector moves focus off the now-inert card inside this window.
+  win.addEventListener('blur', cancel, { signal: guard.signal });
+  return cancel;
+}
+
+/** Some adapters replace the entire source list when selecting a task. */
 export function deferCardDetails(row: HTMLElement, event: MouseEvent, select: () => void) {
   const doc = row.ownerDocument;
   const win = doc.defaultView!;

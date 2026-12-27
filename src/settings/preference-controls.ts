@@ -374,6 +374,8 @@ function appearance(panel: PreferencePanel,host: PreferenceHost) {
   });
   panel.row('interfaceDensity').addDropdown(field=>field.addOptions(choiceLabels('interfaceDensity')).setValue(current().interfaceDensity)
     .onChange(value=>save({interfaceDensity:value as Settings['interfaceDensity']})));
+  panel.row('showScrollbars').addToggle(field=>field.setValue(current().showScrollbars)
+    .onChange(value=>save({showScrollbars:value})));
   const fonts=panel.fold('settings.fonts','prefs.interface');
   fonts.createDiv({ cls: 'setting-item-description', text: t('settings.fontStackHelp') });
   for (const [key, labelKey] of WORKSPACE_FONT_FIELDS) {

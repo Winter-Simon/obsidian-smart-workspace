@@ -151,7 +151,10 @@ add('flashnote','prefs.destination','settings.journalCapture',[
 add('flashnote','settings.captureAppearance','settings.captureAppearance',[
   ['flashnoteDisplayName','settings.captureName'],['quickCaptureIdentityMode','settings.captureIcon','图片 自定义 image icon'],
 ]);
-add('appearance','prefs.interface',undefined,[['homepageFontSize','settings.fontSize'],['interfaceDensity','settings.cardSpacing','布局 间距 密度 density spacing']]);
+add('appearance','prefs.interface',undefined,[
+  ['homepageFontSize','settings.fontSize'],['interfaceDensity','settings.cardSpacing','布局 间距 密度 density spacing'],
+  ['showScrollbars','settings.showScrollbars','滑动条 隐藏滚动条 scroll bar hide scrollbar'],
+]);
 add('appearance','prefs.interface','settings.fonts',WORKSPACE_FONT_FIELDS.map(([id,label])=>[id,label,'字体 typeface font']));
 add('appearance','prefs.interface','prefs.titleHelp',[
   ['headerKicker','settings.subtitle'],['titlePrimary','settings.title','工作台标题 title branding'],['brandingMode','settings.illustration','品牌 插图 图片 banner image'],

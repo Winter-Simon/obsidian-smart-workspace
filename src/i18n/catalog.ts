@@ -1440,6 +1440,7 @@ export const messages = {
   "settings.illustration": ["插图","Illustration"],
   "settings.fonts": ["字体","Fonts"],
   "settings.cardSpacing": ["卡片间距","Card spacing"],
+  "settings.showScrollbars": ["显示滚动条","Show scrollbars"],
   "settings.workspaceColors": ["工作台配色","Workspace colors"],
   "settings.dateWidth": ["日期列宽","Date column width"],
   "settings.projectCoverFolder": ["项目封面目录","Project cover folder"],

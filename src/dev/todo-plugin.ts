@@ -368,7 +368,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.reminderPluginData = next;
       this.visualProfile = { ...this.visualProfile, appearance: { ...this.visualProfile.appearance, ...appearance, diaryConfirmation: appearance.diaryConfirmation } };
       Object.assign(this.projectSettings, appearance, { projectFolder: this.projectSettings.projectFolder });
-      if ('accentColor' in patch || 'homepageFontFamily' in patch || WORKSPACE_FONT_FIELDS.some(([key]) => key in patch))
+      if ('showScrollbars' in patch || 'accentColor' in patch || 'homepageFontFamily' in patch || WORKSPACE_FONT_FIELDS.some(([key]) => key in patch))
         this.syncModalAppearance();
       if (patch.noteIncludePaste !== undefined) this.writingStore?.notify();
       if (patch.interactionTraceEnabled !== undefined) await this.configureTrace();
@@ -410,12 +410,14 @@ export default class IsolatedTodoPlugin extends Plugin {
     for (const doc of this.modalDocuments) {
       if (!doc.body) continue;
       syncDialogFonts(doc, settings);
+      doc.body.classList.toggle('sws-hide-scrollbars', !settings.showScrollbars);
       if (accent === DEFAULT_SETTINGS.accentColor) doc.body.style.removeProperty('--sws-modal-accent');
       else doc.body.style.setProperty('--sws-modal-accent', accent || 'var(--interactive-accent)');
     }
   }
   private clearModalAppearance(doc: Document): void {
     syncDialogFonts(doc);
+    doc.body?.classList.remove('sws-hide-scrollbars');
     doc.body?.style.removeProperty('--sws-modal-accent');
   }
   private obsidianDiaryFolder: string | undefined;

@@ -309,6 +309,7 @@ export interface SmartHomepageSettings {
   projectChartTextSize: number;
   projectChartTargetStrength: number;
   interfaceDensity: SmartInterfaceDensity;
+  showScrollbars: boolean;
   quantityTodoIcon: 'growth' | 'ruler' | 'gauge';
   accentColor: string;
   recordZeroColor: string;
@@ -586,6 +587,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   projectChartTextSize: 15,
   projectChartTargetStrength: 72,
   interfaceDensity: "compact",
+  showScrollbars: false,
   quantityTodoIcon: "growth",
   accentColor: "#140bc0",
   recordZeroColor: "#ba7832",

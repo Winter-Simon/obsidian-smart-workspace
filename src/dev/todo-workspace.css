@@ -1584,9 +1584,18 @@
   min-height:0;overflow:hidden;
 }
 .sws-p3-product-layout:is([data-route="today"],[data-route="inbox"]) > .sws-r1-today-layout > :is(.sws-r1-today-main,.sws-r1-today-side) {
-  min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-width:none;
+  min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-width:thin;
 }
-.sws-p3-product-layout:is([data-route="today"],[data-route="inbox"]) > .sws-r1-today-layout > :is(.sws-r1-today-main,.sws-r1-today-side)::-webkit-scrollbar{display:none}
+
+/* Obsidian owns the settings scroller. Limit this rule to the active SW tab
+   and to surfaces owned by the plugin, including detached dialogs. */
+body.sws-hide-scrollbars :is(.workspace-leaf-content .view-content.smart-homepage-root, .smart-workspace-modal, .sws-modal-surface,
+    .sws-task-picker, .sws-note-modal, .sws-note-picker, .sws-note-dialog, .sws-focus-source-popover,
+    dialog.sws-v1-create-dialog, dialog.sws-p3-reminder-dialog, dialog.sws-actual-time-dialog, dialog.sws-today-delete-dialog),
+.vertical-tab-content.sws-settings-hide-scrollbars {
+  &, & * { scrollbar-width: none; }
+  &::-webkit-scrollbar, & *::-webkit-scrollbar { display: none; }
+}
 
 /* The Inspector may overlay a narrow task list, but must not squeeze its
    ordinary cards below usable width. The same root owns the overlay and its

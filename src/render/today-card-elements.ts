@@ -1,4 +1,4 @@
-import { registerTaskRename, deferCardDetails, editTaskTitle, isTitleTarget, type TaskTitleEditor } from './task-title-editor';
+import { registerTaskRename, deferCardDetails, keepRenameTarget, editTaskTitle, isTitleTarget, type TaskTitleEditor } from './task-title-editor';
 import { createDetachedEl } from "../ui/create-detached-el";
 import { setIcon } from 'obsidian';
 import { t } from '../i18n/messages';
@@ -63,6 +63,7 @@ export interface TodayTaskCardBehaviorCallbacks {
   onRename?(title:string): void;
   canRename?(): boolean;
   movesList?(): boolean;
+  openingInspector?(): { layout: HTMLElement; restore(): boolean } | undefined;
   onToggle(id: string): void;
   /** Share the mark independently of Today/Inbox list exit animations. */
   completionMark?: 'today';
@@ -186,7 +187,14 @@ export function bindTodayTaskCardBehavior(
     if (!isTitleTarget(event,body) || event.detail > 1 || editor) return;
     const open = () => { pending=undefined; callbacks.onSelect(taskId); };
     pending?.();
-    if (event.detail && canEdit() && callbacks.movesList?.()) pending=deferCardDetails(row,event,open);
+    const editable = event.detail && canEdit();
+    const opening = editable && callbacks.openingInspector?.();
+    if (opening) {
+      pending = keepRenameTarget(opening.layout, event, () => {
+        if (canEdit() && row.isConnected && opening.restore()) edit(event);
+      });
+      callbacks.onSelect(taskId);
+    } else if (editable && callbacks.movesList?.()) pending=deferCardDetails(row,event,open);
     else open();
   };
   const edit = (event?: MouseEvent) => {

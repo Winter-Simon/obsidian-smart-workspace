@@ -4,6 +4,27 @@ import { runtime } from './support/runtime.mjs';
 
 const lib = await runtime(['settings/preference-directory','settings/desktop-startup','i18n/language']);
 const find = id => lib.directory.find(item => item.id === id);
+test('Workspace scrollbars default to hidden, survive reload and reset independently', async () => {
+  const { mergeActiveWorkspaceSettings, normalizeActiveWorkspaceSettings } = await runtime(
+    ['settings/active-workspace-tab'], {PluginSettingTab:class {}, Modal:class {}, SuggestModal:class {}, AbstractInputSuggest:class {}});
+  const base = lib.desktopPreferenceDefaults('zh-CN');
+  assert.equal(base.showScrollbars, false);
+  assert.equal(find('showScrollbars').page, 'appearance');
+  for (const term of ['滚动条','滑动条','scrollbar','scroll bar'])
+    assert.ok(lib.searchPreferences(term).some(r => r.id === 'showScrollbars'), term);
+  for (const invalid of [undefined, null, 'true', 1])
+    assert.equal(normalizeActiveWorkspaceSettings({showScrollbars:invalid}).showScrollbars, undefined);
+  const saved = mergeActiveWorkspaceSettings({interfaceDensity:'comfortable'}, {showScrollbars:true});
+  const loaded = normalizeActiveWorkspaceSettings(JSON.parse(JSON.stringify(saved)));
+  assert.equal(loaded.showScrollbars, true);
+  assert.equal(loaded.interfaceDensity, 'comfortable');
+  const edited = lib.modifiedPreferences(lib.preferenceValues({...base, ...loaded}),lib.preferenceValues(base));
+  assert.ok(edited.some(r => r.id === 'showScrollbars'));
+  const reset = lib.preferenceReset([find('showScrollbars')], base);
+  assert.deepEqual(reset.workspace, {showScrollbars:false});
+  assert.equal(normalizeActiveWorkspaceSettings(mergeActiveWorkspaceSettings(loaded,reset.workspace)).showScrollbars, false);
+});
+
 test('Desktop defaults have no false positives in either locale, including initial language, ribbon and diary', async () => {
   for (const [locale,lang] of [['zh-CN','zh-CN'],['de-DE','en']]) {
     lib.setUiLanguage(lang);

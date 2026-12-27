@@ -2113,6 +2113,10 @@
   gap: 0;
   margin: 0 5px 2px;
   padding-inline: 0;
+  /* Match the native gutter on the scrolling weeks when it is visible. */
+  overflow: hidden;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
   border: 0;
   border-block-end: 1px solid var(--sws-calendar-grid-divider);
   border-radius: 0;
@@ -13900,12 +13904,11 @@ details[open] > summary .smart-homepage-toggle-mark::before {
   height: clamp(320px, calc(100dvh - 160px), 1000px);
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   overflow-anchor: none;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
 }
-.sws-calendar-week-scroll::-webkit-scrollbar { display: none; }
 /* Calendar owns only the inner workspace viewport. Keep Obsidian's host/root
  * geometry identical across routes so entering Calendar cannot move the shell. */
 .smart-homepage-root[data-sws-page="calendar"] > .sws-workspace-body {
