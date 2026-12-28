@@ -26,7 +26,6 @@ export interface DataDeskRecordView {
   canEditDay(date: string): boolean;
   renderBubbleReading(host: HTMLElement, date: string): (() => void) | null;
   navigateDate(date: string, focusLabel: string): boolean;
-  renderDay(host: HTMLElement, date: string): void;
 }
 // Prevent two writes for the same metric/day even if a view is replaced.
 const pendingRecordWrites = new WeakMap<object, Set<string>>();
@@ -42,10 +41,8 @@ interface DeskOptions {
   guardAction(): boolean;
   tools: HTMLElement;
   editable: boolean;
-  historyUnavailable: boolean;
   renameLegacy(name: string): Promise<void>;
-  goal?: GoalReading & { required: boolean; share: number | null };
-  goRecord(): void;
+  goal?: GoalReading;
   openProgress?: () => void;
   removeGoal?: () => Promise<void>;
   changeSpan(): void;
@@ -138,7 +135,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
   const writable = isEditableProjectDay(o, date, active);
   if (!writable) {
     slot.createDiv('sws-desk-entry-display').createEl('strong', { cls: 'sws-desk-reading-value',
-      text: old === null ? emptyLabel(date) : formatProjectDeskRecord(d, old) });
+      text: old === null ? emptyLabel(date) : o.rail ? textNumber(old / scale) : formatProjectDeskRecord(d, old) });
     return null;
   }
   slot.classList.add('has-editor');
@@ -338,7 +335,7 @@ export function renderProjectDayRecord(row: HTMLElement, date: string, o: Projec
     field.style.setProperty('--sws-reading-rest', input.value ? `calc(${Math.max(2, input.value.length)}ch + 12px)` : 'calc(2em + 12px)');
     input.readOnly = true;
     const saving = write?.status === 'writing';
-    suffix.hidden = !unit;
+    suffix.hidden = !unit || !!o.rail;
     feedback.setText(saving ? t('projects.dataDesk.saving') : '');
     slot.classList.toggle('is-saving', saving);
   };
@@ -373,7 +370,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
     if (next) navigateDate(next, label);
   };
   const prevLabel = t('projectGoals.prev'), nextLabel = t('projectGoals.next');
-  icon(dates, 'chevron-left', prevLabel, () => moveDate(-7, prevLabel));
+  icon(dates, 'chevron-left', prevLabel, () => moveDate(-1, prevLabel));
   const pickerInput = projectDateField(dates, dateLabel);
   pickerInput.required = true;
   pickerInput.max = o.today;
@@ -384,47 +381,34 @@ export function renderProjectDataDesk(o: DeskOptions) {
     navigateDate(pickerInput.value, dateLabel);
     if (pickerInput.isConnected && pickerInput.value !== date) pickerInput.value = date;
   });
-  const nextWeek = icon(dates, 'chevron-right', nextLabel, () => moveDate(7, nextLabel));
+  const nextDay = icon(dates, 'chevron-right', nextLabel, () => moveDate(1, nextLabel));
   const reset = icon(dates, 'sun', t('projectGoals.today'), () => {
     navigateDate(o.today, dateLabel);
     if (reset.disabled) pickerButton.focus({ preventScroll: true });
   });
   function updateDateControls() {
     pickerInput.value = date;
-    nextWeek.disabled = addDateOnlyDays(date, 7)! > o.today;
+    nextDay.disabled = date >= o.today;
     reset.disabled = date === o.today;
   }
   updateDateControls();
   header.append(o.tools);
   const upper = record ? section.createDiv('sws-record-upper') : undefined;
-  const updateCalendar = record && renderProjectRecordCalendar(upper!, {
+  const calendar = record && renderProjectRecordCalendar(upper!, {
     date: record.date, today: o.today, validFrom: d.validFrom, series: days, scale, unit,
     scrollLeft: selection.recordCalendarScrollLeft,
     saveScrollLeft: left => { selection.recordCalendarScrollLeft = left; },
     select: day => { record.selectHeatmapDate(day); },
   });
-  const daily = upper?.createDiv('sws-record-daily');
-  if (record && daily) record.renderDay(daily, date);
-  if (goal) {
-    const summary = section.createDiv('sws-goal-summary');
-    const amount = summary.createDiv('sws-goal-amount');
-    amount.createEl('strong', { text: goal.value });
-    amount.createSpan({ text: [goal.target ? '/ ' + goal.target : '', goal.unit].filter(Boolean).join(' ') });
-    amount.createEl('small', { cls: goal.met ? 'is-met' : '', text: goal.detail });
-    const factors = summary.createDiv('sws-goal-factors');
-    if (goal.required) {
-      const flag = factors.createSpan();
-      setIcon(flag.createSpan(), 'flag');
-      flag.createSpan({ text: t('projectGoals.required') });
-    }
-    factors.createSpan({ text: goal.share == null ? t('projectGoals.excluded')
-      : t('projectGoals.share', { share: textNumber(goal.share * 100) + '%' }) });
-  }
   const chart = section.createDiv('sws-desk-chart');
   const rangeHost = chart.createDiv('sws-desk-header sws-desk-chart-bar');
-  const label = rangeHost.createEl('h4', { cls: 'sws-desk-record-chart-label', text: t(record ? 'projects.dataDesk.dailyBars' : 'projectGoals.trend') });
-  if (record && unit) label.createSpan({ text: ' (' + unit + ')' });
-  if (goal?.target) rangeHost.createSpan({ cls: 'sws-goal-key', text: t('chart.target', { value: goal.target }) + ' ' + goal.unit });
+  if (goal) {
+    const summary = rangeHost.createDiv('sws-goal-summary');
+    if (goal.calculation !== goal.name) summary.createSpan({ cls: 'sws-goal-method', text: goal.calculation });
+    summary.createEl('strong', { cls: 'sws-goal-amount', text: goal.value });
+  } else {
+    rangeHost.createEl('h4', { cls: 'sws-desk-record-chart-label', text: t('projects.dataDesk.dailyBars') });
+  }
   const range = rangeHost.createDiv('sws-goal-range');
   const rangeItems = (record ? [7, 30] : [7, 14, 28]).map(n => ({ id: String(n), label: t('projectGoals.shortDays', { n }) }));
   const segments = projectSegments(range, t('projectGoals.period'), rangeItems,
@@ -584,13 +568,15 @@ export function renderProjectDataDesk(o: DeskOptions) {
   else if (selected) rename(selected.name, name => o.saveRules(rules.map(rule => rule.id === selected.id ? { ...rule, name } : rule)));
   else if (o.renameMetric) rename(d.name, o.renameMetric);
   if (goal) {
-    const links = section.createDiv('sws-goal-links');
     const openEdit = (trigger: HTMLElement) => {
       if (!o.editable || !o.guardAction()) return;
       if (selected && editor) edit(trigger, selected);
       else o.manageMetric?.(trigger);
     };
-    if (o.editable) {
+    if (selected && editor) {
+      const pencil = icon(identity, 'pencil', t('projectGoals.editGoal'), () => openEdit(pencil));
+      pencil.classList.add('sws-goal-more');
+    } else if (o.editable) {
       const menu = createProjectActionMenu(identity, t('projectGoals.goalMenu'));
       menu.trigger.classList.add('sws-goal-more');
       const action = (glyph: string, text: string, run: () => void) => {
@@ -611,32 +597,15 @@ export function renderProjectDataDesk(o: DeskOptions) {
         remove.classList.add('is-danger');
       }
     }
-    const link = (label: string, value: string, action: string, glyph: string) => {
-      const row = links.createEl('button', { cls: 'sws-goal-link', attr: { type: 'button' } });
-      row.createSpan({ text: label });
-      row.createEl('strong', { text: value });
-      const end = row.createSpan({ text: action });
-      if (action) setIcon(end.createSpan(), glyph);
-      return row;
-    };
-    const condition = link(t('projectGoals.condition'), goal.condition, o.editable ? t('projectGoals.edit') : t('projectGoals.readOnly'), 'pencil');
-    condition.disabled = !o.editable;
-    condition.onclick = () => openEdit(condition);
-    const reading = days.find(day => day.periodKey === date && day.observationCount > 0);
-    const current = typeof reading?.value === 'number' ? formatProjectDeskRecord(d, reading.value)
-      : t(o.historyUnavailable ? 'projects.dataDesk.historyUnavailable' : 'projects.dataDesk.unrecorded');
-    const source = link(t('projectGoals.source'), d.name + ' · ' + current, t('projectGoals.goRecord'), 'arrow-up-right');
-    source.onclick = o.goRecord;
   }
   return {
     updateRecordDate(next: string, fromHeatmap: boolean) {
       if (!record) return;
       date = record.date = next;
-      updateCalendar?.(date, !fromHeatmap);
-      if (daily) { daily.empty(); record.renderDay(daily, date); }
+      calendar?.update(date, !fromHeatmap);
       updateDateControls();
       renderChart();
     },
-    dispose() { nameEvents?.abort(); disposePlot?.(); },
+    dispose() { nameEvents?.abort(); calendar?.dispose(); disposePlot?.(); },
   };
 }

@@ -45,3 +45,13 @@ export function projectRecordCalendarData(series: readonly MetricPeriodValue[], 
     return fraction <= .20 ? 1 : fraction <= .45 ? 2 : fraction <= .75 ? 3 : 4;
   } };
 }
+
+/** The project heatmap places one month on each row, with days 1–31 in columns. */
+export function recordCalendarNeighbor(day: string, key: string) {
+  if (key === 'ArrowLeft' || key === 'ArrowRight') return addDateOnlyDays(day, key === 'ArrowLeft' ? -1 : 1);
+  if (key !== 'ArrowUp' && key !== 'ArrowDown') return null;
+  const month = shiftRecordCalendar(day, 'month', key === 'ArrowUp' ? -1 : 1);
+  const last = addDateOnlyDays(shiftRecordCalendar(month, 'month', 1), -1)!;
+  const sameDay = month.slice(0, 8) + day.slice(8);
+  return sameDay < last ? sameDay : last;
+}

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime } from './support/runtime.mjs';
 
-const sw = await runtime(['render/project-goal-view', 'render/project-data-controls',
+const sw = await runtime(['render/project-data-desk-chart', 'data/project-record-calendar', 'data/project-metric-chart', 'render/project-goal-view', 'render/project-data-controls',
   'render/statistics-controls', 'todo/quantity-metric', 'i18n/language'], { setIcon() {} });
 const at = '2026-12-28T03:00:00.000Z';
 const source = sw.newProjectMetric({ projectId: 'q', metricId: 'reading', name: 'Reading',
@@ -138,4 +138,95 @@ for (const page of ['statistics','project']) test(page + ' popover flips at edge
   keys('Escape');assert.equal(doc.activeElement,trigger);
   assert.equal(trigger.attrs['aria-expanded'],'false');
   assert.equal(observers(),0);
+});
+
+test('Trend scale fits nearby targets without compressing measured variation below two thirds', () => {
+  for (const [start, end] of [[20,25],[0,2],[-4,-1],[1.013,1.016]]) {
+    const delta = end - start;
+    for (const [target, direction] of [[null,null], [start,null], [end,null], [end + .49*delta,null],
+      [start - .45*delta,null], [end + .51*delta,'above'], [start - .6*delta,'below'], [end + 100*delta,'above']]) {
+      const scale = sw.computeDeskTrendScale([start,NaN,end], target);
+      assert.equal(scale.targetDirection,direction,JSON.stringify({start,end,target,scale}));
+      assert.equal(scale.targetOnScale,target !== null && !direction);
+      assert.ok(scale.min <= start && scale.max >= end);
+      if (scale.targetOnScale) assert.ok(scale.min <= target && target <= scale.max);
+      assert.ok(delta/(scale.max-scale.min) >= 2/3 - 1e-10);
+      assert.ok(scale.ticks.length >= 2 && scale.ticks.every(t => t >= scale.min && t <= scale.max));
+    }
+  }
+  for (const values of [[0], [23,23], [-1], [], [NaN]]) {
+    const axis = sw.computeDeskTrendScale(values, 50);
+    assert.ok(Number.isFinite(axis.max - axis.min) && axis.max > axis.min);
+    if (values.some(Number.isFinite)) assert.equal(axis.targetDirection,'above');
+  }
+});
+
+test('Statistic headline separates calculation, value and axis unit, including duration and target-free rules', () => {
+  const daily = goal({ ...week,method:'daily-average',target:50 });
+  assert.equal(daily.calculation,'近 7 天日均');
+  assert.equal(daily.unit,'页/日');
+  assert.equal(goal({ ...week,method:'daily-average',target:50 },[20,22,21,25,20,21,23].map((v,i)=>point(22+i,v))).value,'21.7');
+  assert.ok(!daily.value.includes('页') && !daily.value.includes('/'));
+  const free = goal({ ...rule,target:null,baseline:null,method:'max' });
+  assert.equal(free.calculation,'全部记录 · 最大值');
+  assert.equal(free.percent,null);
+  assert.equal(goal({ ...week,method:'weekly-average' },readings,'2026-12-28',
+    { ...source,measurement:'duration',unitCode:'s' }).unit,'分钟/周');
+});
+
+// Exercise the actual SVG renderer. The fake document only supplies the Obsidian element factories.
+function trend(values, target, width = 540, records) {
+  const doc = { defaultView:{ getComputedStyle:() => ({fontSize:'14px'}) }, addEventListener() {} };
+  const node = (tag, { attr = {} } = {}) => ({
+    tag, attr, ownerDocument:doc, clientWidth:width, clientHeight:300, children:[], classList:{toggle(){}},
+    append(child) { this.children.push(child); }, replaceChildren() { this.children = []; },
+    createSvg(name, opts) { const child = node(name,opts); this.append(child); return child; },
+    createDiv() { return this.createSvg('div'); }, createSpan() { return this.createSvg('span'); },
+    setAttribute(name,v) { attr[name] = v; },
+  });
+  const chart = sw.drawDeskChart(node('div'),values.map((v,i)=>point(22+i,v)),'2026-12-28',7,records ? '页' : '页/日',target,records);
+  const svg = chart.plot.children[0];
+  chart.dispose();
+  return svg.children;
+}
+test('Real SVG marks distant targets outside the scale and preserves gaps, real zero, and isolated points', () => {
+  for (const [target,side] of [[50,'above'],[0,'below'],[23,null],[27,null],[null,null]]) {
+    const children = trend([20,25,null,21,22,null,23],target,298);
+    const by = cls => children.filter(n => n.attr.class?.split(' ').includes(cls));
+    const points = by('day-point');
+    assert.equal(points.length,5);
+    assert.equal(by('trend').length,2);
+    assert.deepEqual(by('axis-unit').map(n=>n.textContent),['页/日']);
+    assert.equal(by('goal').length,target === null ? 0 : 1);
+    assert.equal(by('goal-label')[0]?.textContent,target === null ? undefined : '目标 '+target);
+    assert.equal(by('axis-break').length,side ? 1 : 0);
+    const ys = points.map(n=>Number(n.attr.cy));
+    const top = Math.min(...ys), bottom = Math.max(...ys);
+    assert.ok(bottom - top > 140);
+    const y = Number(by('goal')[0]?.attr.y1);
+    if (side === 'above') assert.ok(y < top);
+    if (side === 'below') assert.ok(y > bottom);
+    if (target === 23) closeEnough(y, bottom-(bottom-top)*.6);
+    function closeEnough(a,b) { assert.ok(Math.abs(a-b)<1e-6); }
+  }
+  const empty = trend([null,NaN],50);
+  assert.ok(empty.some(n=>n.attr.class==='empty-label'));
+  assert.equal(empty.filter(n=>n.tag==='path').length,0);
+  assert.ok(trend([0],50).some(n=>n.attr.class?.includes('day-point')));
+});
+
+test('Month rows move by day horizontally and clamp vertical movement to the adjacent month', () => {
+  assert.equal(sw.recordCalendarNeighbor('2026-12-05','ArrowLeft'),'2026-12-04');
+  assert.equal(sw.recordCalendarNeighbor('2026-11-30','ArrowRight'),'2026-12-01');
+  assert.equal(sw.recordCalendarNeighbor('2026-03-31','ArrowUp'),'2026-02-28');
+  assert.equal(sw.recordCalendarNeighbor('2024-01-30','ArrowDown'),'2024-02-29');
+  assert.equal(sw.recordCalendarNeighbor('2026-12-05','Escape'),null);
+});
+
+test('Bars leave a separate line for the axis unit even when the highest tick sits at the plot edge', () => {
+  const children = trend([20,22,21,25,20,21,23],null,916,{anchorDate:'2026-12-28'});
+  const unitY = Number(children.find(n=>n.attr.class==='axis-unit').attr.y);
+  const topTickY = Math.min(...children.filter(n=>n.tag==='text' && /^\d+$/.test(n.textContent)).map(n=>Number(n.attr.y)));
+  assert.ok(topTickY-unitY >= 1.3*14);
+  assert.equal(children.filter(n=>n.textContent==='页').length,1);
 });

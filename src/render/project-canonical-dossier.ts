@@ -4,7 +4,8 @@ import { handleAsyncAction } from "../ui/async-action";
 import { buildProjectSourceFields, buildProjectStatisticFields, createProjectSetupDialog } from './project-data-setup';
 import {createSplitHandle} from './split';
 import { projectHasOriginalStatistic, projectStatisticMemberId, type ProjectStatistic } from '../data/project-statistics';
-import { goalMembership, goalReading, type GoalReading, type TrendSpan } from './project-goal-view';
+import { projectRailProgressLabel } from '../data/project-rail-progress';
+import { goalReading, type GoalReading, type TrendSpan } from './project-goal-view';
 import { canEditProjectDay, effectiveProjectMetricComparator, renderProjectDataDesk, renderProjectDayRecord, type DataDeskRecordView, type DataDeskSelection, type ProjectDayRecordSource } from "./project-data-desk";
 import { focusMetricObservations, projectFocusSeconds } from "../todo/project-focus-metric";
 import { renderDailyProjectMetricTrend } from "./project-metric-chart";
@@ -336,20 +337,6 @@ export async function renderCanonicalProjectDossier(
     tools.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus({ preventScroll: true });
   });
   if (!splitDataDesk) tools.remove();
-  const jump = (view: 'record' | 'progress', sourceId: string, ruleId?: string) => {
-    if (!canChangeDesk()) return;
-    blocked = undefined;
-    recordMetricId = sourceId;
-    rawDesk.recordPin = undefined;
-    rawDesk.recordCalendarScrollLeft = undefined;
-    if (view === 'progress') { selectedMetricId = sourceId; desk.ruleId = ruleId; }
-    dataView = view;
-    renderMetrics(true);
-    savePrefs();
-    const row = metricList.querySelector<HTMLElement>('button[aria-pressed=true]');
-    row?.scrollIntoView({ block: 'nearest' });
-    row?.focus({ preventScroll: true });
-  };
   const metricRail = v3 ? metricLayout.createDiv('sws-desk-rail') : metricLayout;
   const railHead = v3 ? metricRail.createDiv('sws-desk-header') : null;
   const railLabel = railHead?.createEl('h4');
@@ -700,23 +687,6 @@ export async function renderCanonicalProjectDossier(
         const source = sources.get(id)!;
         const record: DataDeskRecordView = {
           date: day, navigateDate: setDay,
-          renderDay(host, date) {
-            host.createEl('small', { text: date.replaceAll('-', '/') });
-            renderProjectDayRecord(host, date, {
-              ...source, recordWriteScope: presenter.runtime,
-              currentRow: () => metricDetail.querySelector('.sws-record-daily'),
-              canStartEditing: row => canLeaveRecord(row) && !metricDetail.querySelector('.sws-desk-title-input'),
-              refresh: () => renderMetrics(), flushDeferredRefresh: () => flushMetricRefresh(host),
-            });
-            const links = host.createDiv({ cls: 'sws-record-related', attr: { role: 'group', 'aria-label': t('projectGoals.related') } });
-            for (const { rule, reading } of projectGoals(state, source.days, date)) {
-              const item = links.createEl('button', { attr: { type: 'button', 'data-rule-id': rule?.id ?? '' } });
-              item.createSpan({ text: reading.name });
-              item.createEl('strong', { text: reading.summary });
-              setIcon(item.createSpan(), 'chevron-right');
-              item.onclick = () => jump('progress', id, rule?.id);
-            }
-          },
           canEditDay: date => date <= today && canEditProjectDay(source, date),
           selectHeatmapDate: next => setDay(next, 'heatmap'),
           renderBubbleReading: (host, date) => renderProjectDayRecord(host, date, {
@@ -727,7 +697,7 @@ export async function renderCanonicalProjectDossier(
             flushDeferredRefresh: () => flushMetricRefresh(host),
           }),
         };
-        showDesk(state, source.definition, [...source.days], source.historyUnavailable, record);
+        showDesk(state, source.definition, [...source.days], record);
       }
       if (chosenRecord) renderRecord(chosenRecord);
       restoreScroll();
@@ -737,9 +707,9 @@ export async function renderCanonicalProjectDossier(
       railLabel?.setText(t('projectGoals.list'));
       const date = recordDate || today;
       // Viewing an earlier point must not change the plan, its closing date or the progress footer.
-      let plan: ReturnType<typeof evaluatePhaseOneProject>['evaluation'] = null;
+      let plan: ReturnType<typeof evaluatePhaseOneProject>['evaluation'] | null = null;
       let invalid = !!project.phaseOnePlanInvalid;
-      if (binding?.projectId && projectProgressPlan.members.length) {
+      if (binding?.projectId) {
         try {
           plan = evaluatePhaseOneProject(presenter.runtime.query, project, focusSessions, nowIso(), today).evaluation;
         } catch { invalid = true; }
@@ -748,7 +718,7 @@ export async function renderCanonicalProjectDossier(
         progressLink.replaceChildren();
         progressLink.createSpan({ text: t('projectGoals.plan') });
         const score = plan?.progress;
-        progressLink.createEl('strong', { text: invalid ? t('projectGoals.unavailable') : score == null ? '—' : Math.round(score * 100) + '%' });
+        progressLink.createEl('strong', { text: invalid ? t('projectGoals.unavailable') : score == null ? '—' : projectRailProgressLabel(score * 100) });
         if (!progressLink.disabled) setIcon(progressLink.createSpan(), 'sliders-horizontal');
       }
       const entries = activeFirst.flatMap(state => {
@@ -785,12 +755,11 @@ export async function renderCanonicalProjectDossier(
           type: 'button', 'aria-pressed': String(item === entry), 'aria-label': name, title: name,
           'data-rule-id': rule?.id ?? '', 'data-metric-id': d.metricId, 'data-plan-id': item.id,
         } });
-        button.createSpan('sws-project-ledger-line').createSpan({ text: name, cls: 'sws-project-metric-ledger-name' });
-        const meta = button.createSpan('sws-desk-source-meta');
-        meta.createSpan({ cls: 'sws-desk-source-recency', text: reading.summary });
-        meta.createSpan({ text: reading.badge, cls: 'sws-desk-percent' + (reading.met ? ' is-met' : '') });
+        const line = button.createSpan('sws-project-ledger-line');
+        line.createSpan({ text: name, cls: 'sws-project-metric-ledger-name' });
         button.setAttribute('aria-description', [reading.summary, d.name, reading.detail].join(' · '));
         if (reading.percent !== null) {
+          line.createSpan({ text: projectRailProgressLabel(reading.percent), cls: 'sws-desk-percent' + (reading.met ? ' is-met' : '') });
           const track = button.createSpan({ cls: 'sws-desk-progress-track', attr: { 'aria-hidden': 'true' } });
           track.createSpan().style.width = Math.max(0, Math.min(100, reading.percent)) + '%';
         }
@@ -809,9 +778,7 @@ export async function renderCanonicalProjectDossier(
       }
       function renderEntry(item: typeof entries[number]) {
         const { state, reading, source } = item;
-        showDesk(state, source.definition, [...source.days], source.historyUnavailable, undefined, {
-          ...reading, ...goalMembership(plan, item.id, projectProgressPlan.version !== 2),
-        });
+        showDesk(state, source.definition, [...source.days], undefined, reading);
       }
       renderEntry(entry);
       restoreScroll();
@@ -852,15 +819,14 @@ export async function renderCanonicalProjectDossier(
       const action = empty.createEl('button', { cls: 'mod-cta', text: t(needSource ? 'projectGoals.newSource' : 'projectGoals.newGoal'), attr: { type: 'button' } });
       action.onclick = () => openSplitSetup(action, needSource ? 'record' : 'progress');
     }
-    function showDesk(state: MetricAggregateState, definition: MetricDefinition, days: ReturnType<typeof projectMetricDailySeries>, historyUnavailable: boolean,
-      record?: DataDeskRecordView, goal?: GoalReading & { required: boolean; share: number | null }) {
+    function showDesk(state: MetricAggregateState, definition: MetricDefinition, days: ReturnType<typeof projectMetricDailySeries>,
+      record?: DataDeskRecordView, goal?: GoalReading) {
       const source = state.definition;
       const canManage = canWriteMetrics && Boolean(presenter.runtime.reviseMetric);
       const rename = (patch: Partial<MetricDefinition>) => reviseProjectDefinition(state, patch);
       const rule = source.projectPolicy?.statistics?.find(r => r.id === desk.ruleId);
       dataDeskView = renderProjectDataDesk({ host: metricDetail, definition, selection: record ? rawDesk : desk, today, record, goal,
         tools, guardAction: canChangeDesk, changeSpan: savePrefs, openProgress: options.openProgress,
-        goRecord: () => jump('record', source.metricId),
         progressDate: record ? undefined : { date: recordDate || today, select: date => {
           recordDate = date === today ? '' : date;
           rawDesk.recordPin = undefined;
@@ -873,7 +839,7 @@ export async function renderCanonicalProjectDossier(
           removeGoal: () => rule ? saveProjectStatistics(state, source.projectPolicy!.statistics!.filter(item => item.id !== rule.id))
             : deleteLegacyStatistic(state),
         } : {}),
-        historyUnavailable, days, editable: canManage && source.projectPolicy?.state === 'active',
+        days, editable: canManage && source.projectPolicy?.state === 'active',
         refresh: () => { renderMetrics(); },
         flushDeferredRefresh: () => flushMetricRefresh(metricDetail.firstElementChild),
         renameLegacy: name => rename({ projectPolicy: { ...source.projectPolicy!, originalStatisticName: name } }),

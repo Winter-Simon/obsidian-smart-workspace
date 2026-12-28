@@ -210,15 +210,22 @@ export function completionScale(values: readonly number[]): MetricNiceScale {
 export function computeDeskTrendScale(values: number[], target: number | null): MetricNiceScale {
   const finite = values.filter(Number.isFinite);
   if (!finite.length) return computeNiceMetricScale([], { kind: 'none' }, 6);
+  const reference = target !== null && Number.isFinite(target) ? target : null;
   const low = Math.min(...finite), high = Math.max(...finite);
   const span = high - low;
   // A constant line has no variation to emphasize. Give it a readable band
   // and derive the ticks from that band, not the observed value alone.
   const fitsVariation = span >= Math.max(1e-12, Math.abs(low) * Number.EPSILON * 12);
-  const padding = fitsVariation ? span / 6 : low === 0 && span === 0 ? 1
+  const padding = fitsVariation ? span / 12 : low === 0 && span === 0 ? 1
     : Math.max(minimumObservationSpan(low), Math.abs(low) * .025);
-  const paddedMin = low >= 0 ? Math.max(0, low - padding) : low - padding;
-  const paddedMax = high + padding;
+  // A target can borrow padding from either end. Beyond 1.5 spans the
+  // renderer gives it a separate broken-axis marker, outside the data scale.
+  const include = fitsVariation && reference !== null && reference >= low - span / 2 && reference <= high + span / 2;
+  const dataMin = include ? Math.min(low, reference) : low;
+  const dataMax = include ? Math.max(high, reference) : high;
+  const margin = include ? Math.max(0, Math.min(padding, (span * 1.5 - (dataMax - dataMin)) / 2)) : padding;
+  const paddedMin = dataMin >= 0 ? Math.max(0, dataMin - margin) : dataMin - margin;
+  const paddedMax = dataMax + margin;
   const axis = !fitsVariation ? computeNiceMetricScale([paddedMin, paddedMax], { kind: 'none' }, 6, low >= 0) : (() => {
     const step = niceStep((paddedMax - paddedMin) / 4, 'down');
     const ticks = scaleTicks(Math.ceil(paddedMin / step) * step, paddedMax, step)
@@ -226,8 +233,8 @@ export function computeDeskTrendScale(values: number[], target: number | null): 
     return { min: paddedMin, max: paddedMax, step, ticks, precision: tickPrecision(step) };
   })();
   const { min, max } = axis;
-  const targetOnScale = target !== null && target >= min && target <= max;
-  const targetDirection = target === null || targetOnScale ? null : target < min ? 'below' : 'above';
+  const targetOnScale = reference !== null && reference >= min && reference <= max;
+  const targetDirection = reference === null || targetOnScale ? null : reference < min ? 'below' : 'above';
   return { ...axis, targetOnScale, targetDirection };
 }
 

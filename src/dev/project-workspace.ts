@@ -1,4 +1,5 @@
 import { t } from "../i18n/messages";
+import { projectRailProgressLabel } from '../data/project-rail-progress';
 import { parseProjectStatisticMemberId } from '../data/project-statistics';
 import { uiLanguage } from "../i18n/language";
 import { createProjectActionMenu } from "../render/project-data-controls";
@@ -215,7 +216,7 @@ export function mountProjectWorkspace(
           const plan = current.evaluation;
           if (plan) {
             overallProgress = plan.progress === null ? null : plan.progress * 100;
-            progressLabel = overallProgress === null ? t("projects.awaitingRecords") : `${Math.round(overallProgress)}%`;
+            progressLabel = overallProgress === null ? t("projects.awaitingRecords") : projectRailProgressLabel(overallProgress);
             if (plan.totalWeight) coverage.set(project.file.path, Math.round(plan.knownWeight / plan.totalWeight * 100));
           }
           if (current.blockers.length) notes.set(project.file.path, t("projects.blockers", { items: current.blockers.join(' · ') }));

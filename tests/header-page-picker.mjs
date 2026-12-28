@@ -82,3 +82,21 @@ test('Project details keep tabs and management reachable in narrow panes without
   check(t,710,86,true,495,215,true);
   check(t,1140,105,false,434,145,true);
 });
+
+test('Today header uses the short Focus label while the statistics caption stays specific', async () => {
+  const { createTodayHeaderSummary, t } = await runtime(['render/today-header-summary', 'i18n/messages'], { setIcon() {} });
+  const node = ({ text = '' } = {}) => ({
+    textContent: text, classList: { add() {} }, children: [], attrs: {},
+    createSpan(opts) { const child = node(opts); this.append(child); return child; },
+    createSvg: node, append(...items) { this.children.push(...items); },
+    setAttribute(k,v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; },
+  });
+  const context = node();
+  const summary = createTodayHeaderSummary({ defaultView: { createEl: node, createSvg: node } });
+  summary.mount(context);
+  summary.setFocus('0 秒');
+  const metric = context.children[0];
+  assert.deepEqual(metric.children.slice(1).map(child => child.textContent), ['专注', '0 秒']);
+  assert.equal(metric.attrs['aria-label'], '今日专注 0 秒');
+  assert.equal(t('stats.todayFocus'), '今日有效专注');
+});

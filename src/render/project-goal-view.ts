@@ -4,13 +4,15 @@ import type { MetricDefinition, MetricEvaluation, MetricPeriodValue } from '../t
 import type { ProjectProgressPlanEvaluation } from '../todo/project-progress-plan';
 import { projectRailProgress, projectRailProgressLabel } from '../data/project-rail-progress';
 import { projectStatisticSeries, statisticComparator, type ProjectStatistic } from '../data/project-statistics';
+import { numberText } from './statistics-format';
 import { formatProjectReadingNumber as number } from './project-reading-format';
-import { ruleSentence } from './project-rule-composer';
+import { projectStatisticMethodName, ruleSentence } from './project-rule-composer';
 
 export type TrendSpan = 7 | 14 | 28;
 
 export interface GoalReading {
   name: string;
+  calculation: string;
   value: string;
   target: string;
   unit: string;
@@ -63,7 +65,10 @@ export function goalReading(d: MetricDefinition, rule: ProjectStatistic | undefi
   const percent = met ? 100 : progress !== null && progress < 100 ? progress : null;
   const quantity = (n: number | boolean | null | undefined) => typeof n === 'number' ? number(n / scale)
     : typeof n === 'boolean' ? (n ? '✓' : '×') : '—';
-  const shown = quantity(value), limit = hasTarget ? quantity(goal) : '';
+  const average = method === 'daily-average' || method === 'weekly-average';
+  const shown = average && typeof value === 'number' && Math.abs(value / scale) >= .1
+    ? numberText(value / scale, 1) : quantity(value);
+  const limit = hasTarget ? quantity(goal) : '';
   const summary = [shown + (limit ? ' / ' + limit : ''), unit].filter(Boolean).join(' ');
   const gap = typeof goal === 'number' && typeof value === 'number' ? goal - value : null;
   const delta = gap === null ? '' : [quantity(Math.abs(gap)), unit].filter(Boolean).join(' ');
@@ -79,6 +84,10 @@ export function goalReading(d: MetricDefinition, rule: ProjectStatistic | undefi
     : w.kind === 'calendar-weeks' ? t(w.excludeCurrent ? 'projectGoals.fullWeeks' : 'projectGoals.weeks', { n: w.weeks, method: legacyMethod })
     : w.kind === 'schedule-periods' ? t('projectGoals.samples', { n: w.count, method: legacyMethod })
     : t('projects.dataDesk.ruleAll', { method: legacyMethod });
+  const calculationMethod = rule ? projectStatisticMethodName(rule.method) : legacyMethod;
+  const windowDays = rule ? rule.windowDays : w.kind === 'rolling-days' ? w.days : null;
+  const calculation = windowDays ? t('projectGoals.calculationDays', { days: windowDays, method: calculationMethod })
+    : rule || w.kind === 'all-history' ? t('projectGoals.calculationAll', { method: calculationMethod }) : scope;
   const symbol = compare === '>=' ? '≥' : compare === '<=' ? '≤' : compare;
   const condition = rule ? ruleSentence(rule, scale, rawUnit) : [
     scope + (hasTarget ? ` ${symbol} ${limit} ${unit}` : ''),
@@ -89,7 +98,7 @@ export function goalReading(d: MetricDefinition, rule: ProjectStatistic | undefi
   const trend = points.filter(p => calendar.has(p.periodKey)).map(p => ({ ...p, value: p.value === null ? null : p.value / scale }));
   return {
     name: rule?.name ?? d.projectPolicy?.originalStatisticName ?? d.name,
-    value: shown, target: limit, unit, summary, detail, badge, met, percent, condition, reference,
+    calculation, value: shown, target: limit, unit, summary, detail, badge, met, percent, condition, reference,
     curve(span) {
       if (rule) return trend.filter(p => p.periodKey >= addDateOnlyDays(date, 1 - span)!);
       return days.filter(day => day >= addDateOnlyDays(date, 1 - span)!).map(day => {

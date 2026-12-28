@@ -53,6 +53,8 @@ export interface ProjectSidecarRecord extends Omit<NumericMetricRecord, "line"> 
 }
 export interface ProjectProgressPlan {
   version?: 1 | 2;
+  /** Rebuild the two equal groups when membership changes. Closing flags remain explicit. */
+  automaticWeights?: true;
   members: Array<{ kind: 'metric'; metricId: string; includeInProgress?: boolean; weight: number; requiredForCompletion: boolean } |
     { kind: 'todo'; todoId: string; includeInProgress?: boolean; weight: number; requiredForCompletion: boolean }>;
 }
@@ -381,7 +383,8 @@ export const readProjectArchiveProjection = trackVaultOperation('project-storage
 
 export function readProgressPlan(value: unknown): ProjectProgressPlan | undefined {
   if (!value || typeof value !== 'object' || !('members' in value) || !Array.isArray(value.members)) return undefined;
-  const source = value as { version?: unknown; members: unknown[] };
+  const source = value as { version?: unknown; automaticWeights?: unknown; members: unknown[] };
+  if (source.automaticWeights !== undefined && (source.version !== 2 || source.automaticWeights !== true)) return undefined;
   if (source.version !== undefined && source.version !== 1 && source.version !== 2) return undefined;
   const version: 1 | 2 = source.version === 2 ? 2 : 1;
   const valid = source.members.every(raw => {
@@ -393,7 +396,9 @@ export function readProgressPlan(value: unknown): ProjectProgressPlan | undefine
       typeof member.requiredForCompletion === 'boolean' &&
       (version === 1 || typeof member.includeInProgress === 'boolean');
   });
-  return valid ? { ...(source.version === undefined ? {} : { version }), members: source.members as ProjectProgressPlan['members'] } : undefined;
+  return valid ? { ...(source.version === undefined ? {} : { version }),
+    ...(source.automaticWeights ? { automaticWeights: true } : {}),
+    members: source.members as ProjectProgressPlan['members'] } : undefined;
 }
 
 export const readProjectSidecar = trackVaultOperation('project-storage:readProjectSidecar', async function readProjectSidecar(app: App, projectId: string, defaultReviewDays: number = 7): Promise<ProjectSidecar | null> {

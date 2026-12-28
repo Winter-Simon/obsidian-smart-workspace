@@ -3,6 +3,7 @@ import { t } from '../i18n/messages';
 import { parseDate } from '../utils/date';
 import type { ProjectCreateValue, ProjectItem } from '../data/projects';
 import type { ProjectProgressPlan } from '../data/project-storage';
+import { projectRailProgressLabel } from '../data/project-rail-progress';
 import { statisticProgress } from '../data/project-statistics';
 import { ruleSentence } from './project-rule-composer';
 import type { TodoChild } from '../todo/model';
@@ -11,17 +12,29 @@ import type { FocusSession } from '../focus/types';
 import { metricProgressDirection } from '../todo/metric-evaluator';
 import { evaluatePhaseOneProject, phaseOneProjectMetrics, projectMetricUnit,
   projectPlanUsesLegacyTodoCompletionRule } from '../todo/project-metric-phase1';
-import { projectPlanMetricIndex } from '../todo/project-progress-plan';
+import { automaticProjectProgressPlan, projectPlanMetricIndex, projectStatisticHasTarget, usesAutomaticProjectWeights } from '../todo/project-progress-plan';
 
 /** Draft only. Opening the disclosure alone must never upgrade a legacy plan. */
 export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, draft: ProjectCreateValue,
   query: TodoQuery, sessions: () => readonly FocusSession[] | null) {
-  const projectProgressPlan: ProjectProgressPlan = project.phaseOnePlan?.version
-    ? project.phaseOnePlan : { version: 1, members: [] };
   const projectTodos = () => query.read({ projectId: project.stableId });
+  const sources = phaseOneProjectMetrics(query, project.stableId, { includeDeleted: true });
+  const automaticPlan = (previous?: ProjectProgressPlan) =>
+    automaticProjectProgressPlan(project.stableId, projectTodos(), sources, previous);
+  const stored = project.phaseOnePlan;
+  const projectProgressPlan = !stored || usesAutomaticProjectWeights(stored) ? automaticPlan(stored) : stored;
+  let automatic = !!projectProgressPlan.automaticWeights;
   let dirty = false;
   const progressSummary = host.createDiv({ cls: 'sws-p3-project-progress-summary', attr: { 'aria-live': 'polite' } });
-  const progressRows = host.createDiv('sws-p3-project-progress-rows');
+  const mode = host.createEl('button', { cls: 'sws-project-plan-mode', attr: {
+    type: 'button', 'data-plan-mode': 'automatic', 'aria-pressed': String(automatic),
+  } });
+  mode.createSpan({ text: t('projects.automaticWeights') });
+  const modeIcon = mode.createSpan();
+  const details = host.createEl('details', { cls: 'sws-project-plan-options' });
+  const options = details.createEl('summary');
+  const progressRows = details.createDiv('sws-p3-project-progress-rows');
+  details.createDiv({ cls: 'sws-project-flag-hint', text: t('projects.closeFlagHint') });
   type MemberControl = { kind: 'metric' | 'todo'; id: string; include: HTMLButtonElement; required: HTMLButtonElement; weight: HTMLInputElement };
   const memberControls: MemberControl[] = [];
   const currentPlanEvaluation = (plan: ProjectProgressPlan) => evaluatePhaseOneProject(query, {
@@ -31,8 +44,8 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
     const next: ProjectProgressPlan = {
       version: 2,
       members: memberControls.filter(item => !item.include.disabled || !item.required.disabled).map(item => {
-        const weight = Number(item.weight.value);
-        if (!item.weight.value.trim() || !Number.isFinite(weight) || weight < 0 || weight > 100)
+        const weight = automatic ? 0 : Number(item.weight.value);
+        if (!automatic && (!item.weight.value.trim() || !Number.isFinite(weight) || weight < 0 || weight > 100))
           throw new Error(t('projects.invalidWeight'));
         const includeInProgress = item.include.getAttribute('aria-pressed') === 'true';
         const requiredForCompletion = item.required.getAttribute('aria-pressed') === 'true';
@@ -41,25 +54,27 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
           : { kind: 'todo', todoId: item.id, includeInProgress, weight, requiredForCompletion };
       }),
     };
-    return next;
+    return automatic ? automaticPlan(next) : next;
   };
   const updateProgressSummary = (plan: ProjectProgressPlan = projectProgressPlan, preview = false): void => {
     try {
       const snapshot = currentPlanEvaluation(plan);
-      const evaluation = snapshot.evaluation ?? { progress: null, totalWeight: 0, knownWeight: 0 };
+      const evaluation = snapshot.evaluation;
       progressSummary.replaceChildren();
-      const score = evaluation.progress === null ? '—' : Math.round(evaluation.progress * 100) + '%';
-      const coverage = evaluation.totalWeight ? Math.round(evaluation.knownWeight / evaluation.totalWeight * 100) + '%'
-        + ' · ' + evaluation.knownWeight + '/' + evaluation.totalWeight : '—';
+      const score = evaluation.progress === null ? '—' : projectRailProgressLabel(evaluation.progress * 100);
+      const weights = { todo: 0, metric: 0 };
+      for (const { member, progress } of evaluation.members) {
+        if (progress !== null && (plan.version !== 2 || member.includeInProgress)) weights[member.kind] += member.weight;
+      }
+      const total = weights.metric + weights.todo;
+      const todos = automatic && weights.metric && weights.todo ? 50 : total ? Math.round(100 * weights.todo / total) : 0;
       const track = progressSummary.createDiv('sws-project-progress-preview-track');
       const fill = track.createDiv('sws-project-progress-preview-fill');
       fill.style.width = evaluation.progress === null ? '0%' : Math.min(100, Math.max(0, evaluation.progress * 100)) + '%';
       const stats = progressSummary.createDiv('sws-project-progress-stats');
-      for (const [name, value] of [[preview ? t('projects.planPreview') : t('projects.planScore'), score], [t('projects.planCoverage'), coverage]]) {
-        const item = stats.createDiv();
-        item.createSpan({ text: name });
-        item.createEl('strong', { text: value });
-      }
+      stats.createEl('strong', { text: (preview ? t('projects.planPreview') : t('projects.planScore')) + ' ' + score });
+      if (total) stats.createSpan({ text: t('projects.weightSplit', { todos, statistics: 100 - todos }) });
+      if (automatic) progressSummary.createDiv({ cls: 'sws-project-weight-hint', text: t('projects.equalGroups') });
       const blockers = snapshot.blockers;
       if (blockers.length) {
         const blocked = progressSummary.createEl('details', { cls: 'sws-project-progress-blockers' });
@@ -141,11 +156,11 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
       sync();
       memberControls.push({ kind, id, include, required, weight });
     };
-    const metrics = projectPlanMetricIndex(project.stableId, phaseOneProjectMetrics(query, project.stableId, { includeDeleted: true }));
+    const metrics = projectPlanMetricIndex(project.stableId, sources);
     for (const [id, { source: { definition }, label, rule }] of metrics.choices) {
       const active = definition.projectPolicy?.state === 'active';
       const normalized = rule ? statisticProgress(rule, rule.target) !== null : metricProgressDirection(definition) !== null;
-      const targeted = rule ? rule.target !== null : definition.progressDirection ? normalized : definition.comparator !== 'none';
+      const targeted = projectStatisticHasTarget(definition, rule);
       const status = !active ? t('projects.memberArchived') : !targeted ? t('projects.setTarget')
         : normalized ? t('projects.normalized') : t('projects.confirmBaseline');
       const { measurement, unitCode } = definition;
@@ -172,7 +187,20 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
     if (todoGroup.childElementCount === 1) todoGroup.createDiv({ text: t('projects.noMembersTodos'), cls: 'smart-homepage-muted' });
     updateProgressSummary(projectProgressPlan);
   };
+  const displayMode = () => {
+    mode.setAttribute('aria-pressed', String(automatic));
+    setIcon(modeIcon, automatic ? 'toggle-right' : 'toggle-left');
+    options.setText(t(automatic ? 'projects.closeFlags' : 'projects.manualMembers'));
+    details.open = !automatic;
+    for (const { weight, include } of memberControls) weight.hidden = include.hidden = automatic;
+  };
   renderProgressControls();
+  displayMode();
+  mode.addEventListener('click', () => {
+    automatic = !automatic;
+    displayMode();
+    previewProgressSummary();
+  });
   return {
     refresh() {
       if (dirty) previewProgressSummary();

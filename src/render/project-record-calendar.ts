@@ -1,7 +1,7 @@
 import { createDetachedEl } from "../ui/create-detached-el";
 import type { MetricPeriodValue } from '../todo/metric-evaluator';
 import { addDateOnlyDays } from '../utils/date';
-import { projectRecordCalendarData, recordCalendarRange } from '../data/project-record-calendar';
+import { recordCalendarNeighbor, projectRecordCalendarData, recordCalendarRange } from '../data/project-record-calendar';
 import { formatProjectReadingNumber } from './project-reading-format';
 import { t } from '../i18n/messages';
 import { uiLanguage } from '../i18n/language';
@@ -51,6 +51,12 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
   const identity = toolbar.createDiv('sws-record-calendar-id');
   identity.createEl('h4', { text: title, attr: { title: t(o.summary ? 'stats.calendar.summaryHint' : 'stats.calendar.recordHint') } });
   const hint = identity.createSpan('sws-record-calendar-hint');
+  if (!o.summary) {
+    const legend = toolbar.createSpan({ cls: 'sws-record-legend', attr: { 'aria-hidden': 'true' } });
+    legend.createSpan({ text: t('projectGoals.less') });
+    for (const level of [15, 30, 51, 78, 100]) legend.createSpan('sws-record-key').style.opacity = String(level / 100);
+    legend.createSpan({ text: t('projectGoals.more') });
+  }
   const hintText = host.ownerDocument.createTextNode('');
   hint.append(hintText);
   const preview = (day?: string) => {
@@ -73,7 +79,11 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
   function reveal(cell: HTMLButtonElement) {
     const view = viewport.getBoundingClientRect(), mark = cell.getBoundingClientRect();
     if (mark.right > view.right - 2) viewport.scrollLeft += mark.right - view.right + 2;
-    else if (mark.left < view.left + 2) viewport.scrollLeft -= view.left - mark.left + 2;
+    else {
+      const month = !o.summary ? viewport.querySelector<HTMLElement>('.sws-record-calendar-monthmark') : null;
+      const inset = month ? month.getBoundingClientRect().width + 3 : 2;
+      if (mark.left < view.left + inset) viewport.scrollLeft -= view.left + inset - mark.left;
+    }
   }
   const describe = (day: string) => {
     const value = data.readings.get(day);
@@ -107,25 +117,26 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
     grid.setAttribute('role', 'group');
     grid.setAttribute('aria-label', t('stats.calendar.yearDates'));
     contents.append(grid);
-    grid.style.setProperty('--sws-calendar-columns', String(Math.ceil((days.length + inset) / 7)));
+    const firstMonth = Number(days[0].slice(5, 7));
+    if (o.summary) grid.style.setProperty('--sws-calendar-columns', String(Math.ceil((days.length + inset) / 7)));
+    else {
+      grid.classList.add('is-month-rows');
+      for (const tick of [1, 5, 10, 15, 20, 25, 30]) {
+        const label = grid.createSpan({ cls: 'sws-record-daymark', text: String(tick), attr: { 'aria-hidden': 'true' } });
+        label.style.gridColumn = String(tick + 1);
+      }
+    }
+    const monthFormat = new Intl.DateTimeFormat(uiLanguage(), { month: 'short' });
     for (const [index, day] of days.entries()) {
       const offset = index + inset;
-      const weekday = offset % 7;
       const week = Math.floor(offset / 7);
-      const column = String(week + 1);
-      const row = String(weekday + 2);
-      const startsMonth = day.endsWith('-01');
-      if (index === 0 || startsMonth) {
-        const label = grid.createSpan({ cls: 'sws-record-calendar-monthmark', text: new Intl.DateTimeFormat(uiLanguage(), { month: 'short' }).format(new Date(`${day.slice(0, 7)}-01T12:00:00`)), attr: { 'aria-hidden': 'true' } });
-        label.style.gridColumn = column;
-        if (index !== 0 && week < 3) grid.classList.add('has-stacked-monthmarks');
-        if (!o.summary && index !== 0) {
-          // Month boundaries annotate the shared week grid without adding an empty row or column.
-          const divider = grid.createSpan({ cls: 'sws-record-calendar-divider', attr: { 'aria-hidden': 'true', 'data-month-start': day } });
-          divider.style.gridColumn = column;
-          divider.style.gridRow = weekday === 0 ? '2 / span 7' : row;
-          if (weekday === 0) divider.classList.add('is-between-weeks');
-        }
+      const column = String(o.summary ? week + 1 : Number(day.slice(8)) + 1);
+      const row = String(o.summary ? offset % 7 + 2 : Number(day.slice(5, 7)) - firstMonth + 2);
+      if (index === 0 || day.endsWith('-01')) {
+        const label = grid.createSpan({ cls: 'sws-record-calendar-monthmark', text: monthFormat.format(new Date(`${day.slice(0, 7)}-01T12:00:00`)), attr: { 'aria-hidden': 'true' } });
+        label.style.gridColumn = o.summary ? column : '1';
+        if (!o.summary) label.style.gridRow = row;
+        else if (index !== 0 && week < 3) grid.classList.add('has-stacked-monthmarks');
       }
       const cell = grid.createEl('button', { cls: 'sws-record-calendar-day',
         attr: { type: 'button', 'data-heatmap-date': day, 'data-level': String(data.level(day)), 'aria-label': describe(day), 'aria-pressed': String(day === date), tabindex: '-1' } });
@@ -145,7 +156,10 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
         }
         o.select(day);
       };
-      cell.onfocus = () => setTabStop(cell);
+      cell.onfocus = () => {
+        setTabStop(cell);
+        if (!o.summary) reveal(cell);
+      };
     }
     // Preview only text. In particular, never render or select a chart on pointer movement.
     grid.onpointerover = event => {
@@ -170,16 +184,25 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
       if (!day) return;
       const jumps: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
       const edge = event.key === 'Home' ? days[0] : event.key === 'End' ? days.at(-1) : undefined;
-      if (!edge && !Object.hasOwn(jumps, event.key)) return;
+      const target = edge ?? (o.summary
+        ? Object.hasOwn(jumps, event.key) && addDateOnlyDays(day, jumps[event.key])
+        : recordCalendarNeighbor(day, event.key));
+      if (!target) return;
       event.preventDefault();
-      const target = edge ?? addDateOnlyDays(day, jumps[event.key]);
       const next = target && cells.get(target);
       if (next) next.focus();
     };
   }
   if (o.summary) viewport.onscroll = () => o.saveScrollLeft(viewport.scrollLeft);
   draw();
-  return (next: string, revealSelection = true) => {
+  // When a pane shrinks, keep the selected date visible without changing
+  // the selection or writing a view preference for automated scrolling.
+  const observer = o.summary || typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+    const selected = cells.get(date);
+    if (selected && viewport.clientWidth > 0) reveal(selected);
+  });
+  observer?.observe(viewport);
+  const update = (next: string, revealSelection = true) => {
     if (next === date) return;
     const redraw = !o.summary && date.slice(0, 4) !== next.slice(0, 4);
     const previous = cells.get(date);
@@ -192,4 +215,5 @@ export function renderProjectRecordCalendar(host: HTMLElement, o: {
     setTabStop(selected ?? cells.values().next().value);
     if (selected && revealSelection) reveal(selected);
   };
+  return { update, dispose: () => observer?.disconnect() };
 }

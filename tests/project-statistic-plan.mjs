@@ -323,7 +323,7 @@ class Element extends EventTarget {
   get childElementCount() { return this.children.length; }
   createEl(tag, opts = {}) {
     const child = new Element();
-    Object.assign(child, { tag, attrs: { ...opts.attr }, value: opts.attr?.value, text: opts.text });
+    Object.assign(child, { tag, style: {}, attrs: { ...opts.attr }, value: opts.attr?.value, text: opts.text });
     this.children.push(child);
     return child;
   }
@@ -339,7 +339,7 @@ class Element extends EventTarget {
 function editor(item, states, todos = []) {
   const host = new Element();
   const instance = sw.mountProjectPlanEditor(host, item, {}, query(states, todos), () => []);
-  const groups = host.children[1].children;
+  const groups = host.children[2].children[1].children;
   const rows = groups.flatMap(group => group.children).filter(row => row.attrs['data-member-id']);
   const control = key => {
     const row = rows.find(row => row.attrs['data-member-id'] === key);
@@ -348,7 +348,8 @@ function editor(item, states, todos = []) {
     const [weight, required] = controls.children;
     return { include, weight, required, title: label.children[0].text };
   };
-  return { ...instance, control };
+  const mode = host.children.find(child => child.attrs?.['data-plan-mode']);
+  return { ...instance, control, mode, rows:host.children[2].children[1], summary:host.children[0] };
 }
 
 test('The editor separates inclusion, weight and completion, permits only eligible actions and never migrates on open', () => {
@@ -411,4 +412,111 @@ test('Removed choices stay gone, archived choices are releasable and same-name m
   assert.deepEqual(archived.read().members, [member(id('week'), 2, true, false)]);
   current.required.click();
   assert.deepEqual(archived.read().members, []);
+});
+
+const automatic = (metrics, todos, options = {}) => sw.evaluatePhaseOneProject(query(metrics,todos),
+  {stableId:projectId,...options}, [], at);
+
+test('Automatic progress splits by group, then by root or targeted statistic without modifying existing projects', () => {
+  const state = source([rule('one',100),rule('two',200),rule('watch',null,{baseline:null})]);
+  const todos = [todo('root',[todo('nested',[],true)],true),todo('other'),todo('third')];
+  const before = structuredClone({state,todos});
+  const pending = automatic([state],todos);
+  closeTo(pending.evaluation.progress,1/3);
+  assert.deepEqual(pending.blockers,['same','same']);
+  assert.deepEqual({state,todos},before);
+  record(state,today,50);
+  const result = automatic([state],todos);
+  closeTo(result.evaluation.progress, (1/3 + (.5+.25)/2)/2);
+  const weights = result.evaluation.members.map(({member})=>member.weight);
+  assert.equal(weights.length,5);
+  assert.deepEqual(weights.sort((a,b)=>a-b),[50/3,50/3,50/3,25,25]);
+  assert.equal(result.evaluation.members.some(({member})=>member.todoId==='nested' || member.metricId===id('watch')),false);
+  assert.deepEqual(result.blockers,['same','same']);
+  const legacy = automatic([state],todos,{phaseOnePlan:{version:1,members:[]}});
+  assert.equal(legacy.evaluation.progress,result.evaluation.progress);
+  const configured = [task('other',true),member(id('one'),9,true)];
+  closeTo(evaluate(state,configured,{todos}).evaluation.progress,.45);
+  assert.deepEqual(evaluate(state,configured,{todos}).blockers,['one']);
+  assert.equal(evaluate(state,[],{todos}).evaluation.progress,null);
+  assert.deepEqual(evaluate(state,[],{todos}).blockers,[]);
+});
+
+test('Automatic groups exclude missing samples without diluting the other group and safely handle empty or single groups', () => {
+  const state = source([rule('partial',60,{windowDays:3}),rule('measured',100),rule('watch',null,{baseline:null})]);
+  assert.equal(automatic([],[]).evaluation?.progress ?? null,null);
+  assert.equal(automatic([state],[]).evaluation?.progress ?? null,null);
+  record(state,today,40);
+  closeTo(automatic([state],[todo('done',[],true)]).evaluation.progress,.7);
+  closeTo(automatic([state],[]).evaluation.progress,.4);
+  assert.equal(automatic([],[todo('open')]).evaluation.progress,0);
+  assert.equal(automatic([source([rule('none',null,{baseline:null})])],[todo('done',[],true)]).evaluation.totalWeight,100);
+  const inactive = structuredClone(state);
+  inactive.definition.projectPolicy.state='archived';
+  assert.equal(automatic([inactive],[todo('done',[],true)]).evaluation.totalWeight,100);
+  const noBase = source([rule('limit',50,{baseline:null})]);
+  record(noBase,today,25);
+  closeTo(automatic([noBase],[]).evaluation.progress,.5);
+  assert.equal(evaluate(noBase,[member(id('limit'),1,true)]).evaluation.progress,null);
+  const old = source([],original);
+  record(old,today,20);
+  closeTo(automatic([old],[]).evaluation.progress,.5);
+});
+
+test('The plan editor starts simple and keeps automatic weights while changing independent closing flags', async () => {
+  const state = source([...goals, rule('watch',null,{baseline:null})]);
+  const todos = [todo('open'),todo('complete',[],true)];
+  const view = editor({stableId:projectId},[state],todos);
+  assert.equal(view.read(),undefined);
+  assert.equal(view.mode.getAttribute('aria-pressed'),'true');
+  assert.equal(view.control('open').weight.hidden,true);
+  assert.equal(view.control(id('all')).include.getAttribute('aria-pressed'),'true');
+  assert.equal(view.control(id('week')).weight.value,'25');
+  assert.equal(view.control('open').required.getAttribute('aria-pressed'),'true');
+  view.control('open').required.click();
+  view.control(id('week')).required.click();
+  const next = view.read();
+  assert.equal(next.automaticWeights,true);
+  assert.deepEqual(sw.readProgressPlan(structuredClone(next)),next);
+  const note = memoryProject();
+  await sw.saveProjectProgressPlan(note.open(),await note.load(),next);
+  const saved = await note.load();
+  assert.deepEqual(saved.phaseOnePlan,next);
+  const again = automatic([state],[...todos,todo('new')],saved);
+  assert.deepEqual(again.blockers,['week']);
+  assert.equal(again.plan.members.find(m=>m.todoId==='new').weight,50/3);
+  assert.equal(again.plan.members.find(m=>m.metricId===id('week')).weight,25);
+  view.mode.click();
+  assert.equal(view.control('open').weight.hidden,false);
+  view.control('open').weight.input('4.5');
+  const manual = view.read();
+  assert.equal(manual.automaticWeights,undefined);
+  assert.equal(manual.members.find(m=>m.todoId==='open').weight,4.5);
+  assert.equal(manual.members.find(m=>m.todoId==='open').requiredForCompletion,false);
+  const reloaded = editor({...saved, phaseOnePlan: manual},[state],todos);
+  assert.equal(reloaded.mode.getAttribute('aria-pressed'),'false');
+  reloaded.mode.click();
+  assert.equal(reloaded.read().automaticWeights,true);
+  reloaded.mode.click();
+  assert.equal(reloaded.control('open').weight.value,'4.5');
+});
+
+test('A paused or unmeasured automatic goal does not count as a finished task or stored default', () => {
+  const state = source([rule('watch',null,{baseline:null}),rule('exact',10,{baseline:null,comparator:'='}),
+    rule('strict',5,{comparator:'>'})]);
+  record(state,today,5);
+  const result = automatic([state],[]);
+  assert.equal(result.evaluation.members.length,2);
+  const strict = result.evaluation.members.find(row => row.member.metricId === id('strict'));
+  assert.equal(strict.satisfied,false);
+  closeTo(strict.progress,.999);
+  const fixed = evaluate(state,[member(id('watch'),90),member(id('strict'),10,true)]);
+  assert.equal(fixed.evaluation.totalWeight,10);
+  assert.equal(fixed.plan.members[0].weight,90);
+  assert.deepEqual(fixed.blockers,['strict']);
+  const unknown = source([rule('partial',1,{windowDays:7,allowAbsence:false})]);
+  record(unknown,today,2);
+  assert.equal(automatic([unknown],[]).evaluation.progress,null);
+  const absent = {version:2,automaticWeights:true,members:[task('gone',false,true)]};
+  assert.deepEqual(automatic([unknown],[],{phaseOnePlan:absent}).blockers,['gone']);
 });

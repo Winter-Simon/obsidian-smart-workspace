@@ -38,7 +38,7 @@ export function drawDeskChart(
   );
   const vals = days.map((d) => {
     const p = lookup.get(d);
-    return typeof p?.value === 'number' && (!records || p.observationCount > 0)
+    return typeof p?.value === 'number' && Number.isFinite(p.value) && (!records || p.observationCount > 0)
       ? p.value
       : null;
   });
@@ -48,7 +48,7 @@ export function drawDeskChart(
   const scale = !values.length ? null : records
     ? computeNiceMetricScale([...values, 0, ...(values.every(v => v === 0) ? [1] : [])], { kind: 'none' }, 4, true)
     : selection?.integerCounts ? completionScale(values)
-    : target !== null ? computeDeskTrendScale([...values, target], target) : computeDeskTrendScale(values, null);
+    : computeDeskTrendScale(values, target);
   const ticks = scale?.ticks.map(value => {
     const plain = formatMetricTick(value, scale.precision);
     return { value, text: plain.length <= 7 ? plain : Number(value.toPrecision(3)).toExponential() };
@@ -109,13 +109,17 @@ export function drawDeskChart(
     left = selection ? Math.ceil(font * 4.8) + 13
       : Math.max(34, ...ticks.map(tick => tick.text.length * font * .65 + 13));
     right = w - Math.max(24, Math.ceil(font * 1.9));
-    top = Math.ceil(font * (target !== null ? 2.3 : 1.45));
-    bottom = h - Math.ceil(font * (scale?.targetDirection === 'below' ? 3.45 : 2.05));
+    const broken = scale?.targetDirection;
+    top = Math.ceil(font * (broken === 'above' ? 3.15 : target !== null || unit ? 2.15 : 1.45));
+    bottom = h - Math.ceil(font * (broken === 'below' ? 3.85 : 2.05));
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.replaceChildren();
     bars.clear();
-    if (selection && unit) label(0, font * .9, unit, 'start');
-    for (const tick of ticks) {
+    if (unit) label(0, font, unit, 'start', 'axis-unit');
+    // Skip intermediate labels when vertical space is tight, keeping the scale intact.
+    const stride = Math.max(1, Math.ceil((ticks.length - 1) * font * 1.45 / (bottom - top)));
+    for (const [index, tick] of ticks.entries()) {
+      if (index % stride) continue;
       line(left, y(tick.value), right, y(tick.value), 'grid');
       label(left - 8, y(tick.value) + font * .34, tick.text, 'end');
     }
@@ -127,10 +131,19 @@ export function drawDeskChart(
       const text = t('chart.target', { value: Number(target.toPrecision(12)) });
       if (scale.targetOnScale) {
         line(left, y(target), right, y(target), 'goal');
-        if (selection) label(right, y(target) - 10, text, 'end', 'goal-label');
-      } else if (scale.targetDirection) {
-        const above = scale.targetDirection === 'above';
-        label(right, above ? top - 9 : bottom + font * 1.25, `${above ? '↑' : '↓'} ${text}`, 'end', 'goal-label goal-off-scale');
+        label(right, y(target) - font * .55, text, 'end', 'goal-label');
+      } else if (broken) {
+        // The double slash explicitly interrupts the vertical scale. The target
+        // band is outside the plot and never contributes a tick or a sample.
+        const above = broken === 'above';
+        const edge = above ? top : bottom;
+        const guide = edge + (above ? -1 : 1) * font * 1.6;
+        const cut = (edge + guide) / 2;
+        const dx = font * .36;
+        line(left, guide, right, guide, 'goal goal-off-scale');
+        svg.createSvg('path', { attr: { class: 'axis-break',
+          d: `M${left-dx} ${cut}l${2*dx} ${-dx}M${left-dx} ${cut+dx}l${2*dx} ${-dx}` } });
+        label(right, guide + font * .32, text, 'end', 'goal-label goal-off-scale');
       }
     }
     const last = vals.reduce((a, v, i) => (v === null ? a : i), -1);
@@ -190,7 +203,7 @@ export function drawDeskChart(
     });
     flush();
     const dateStep = Math.max(1, Math.ceil((span - 1) / (right - left < font * 12 ? 1 : 3)));
-    const axisY = bottom + font * (scale?.targetDirection === 'below' ? 2.6 : 1.42);
+    const axisY = bottom + font * (broken === 'below' ? 3.15 : 1.42);
     for (let i = 0; i < span; i += dateStep) {
       if (records && Math.abs(x(i) - x(anchorIndex)) < font * 3.5) continue;
       if (!records && i !== span - 1 && Math.abs(x(i) - x(span - 1)) < font * 3.5) continue;
@@ -227,8 +240,8 @@ export function drawDeskChart(
     positionBubble(bubble, i);
   }
   let current = selectedIndex();
-  const info = (i: number) => days[i] + ' · ' + (vals[i] === null
-    ? (records ? t("chart.notRecorded") : t("chart.noResult")) : numberText(vals[i], 2) + (unit ? ' ' + unit : ''));
+  const info = (i: number, withUnit = true) => days[i] + ' · ' + (vals[i] === null
+    ? (records ? t("chart.notRecorded") : t("chart.noResult")) : numberText(vals[i], 2) + (unit && withUnit ? ' ' + unit : ''));
   const restore = () => {
     current = selectedIndex();
     tip.hidden = true;
@@ -245,7 +258,7 @@ export function drawDeskChart(
   restore();
   function inspect(i: number) {
     current = i;
-    tip.setText(info(i));
+    tip.setText(info(i, false));
     tip.hidden = Boolean(bubble && !bubble.hidden);
     if (records) positionBubble(tip, i);
     else tip.style.left = `clamp(0px, calc(${(100 * x(i)) / w}% - ${tip.offsetWidth / 2}px), calc(100% - ${tip.offsetWidth}px))`;
