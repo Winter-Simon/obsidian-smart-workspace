@@ -17,6 +17,24 @@ const collator = new Intl.Collator('en', { numeric: true });
 const query = (rows, patch) => sw.selectOverview(rows, { filter: 'active', sort: 'due', search: '', ...patch }, collator);
 const names = result => result.visible.map(r => r.project.name);
 
+test('Project colors preserve existing palettes, isolate the saved custom color and reject malformed settings', () => {
+  const read = data => ({ ...sw.DEFAULT_SETTINGS, ...sw.normalizeActiveWorkspaceSettings(data) });
+  const original = { mode: 'default', color: '#2c7887' };
+  assert.deepEqual(read({}).projectTone, original);
+  assert.equal(Object.hasOwn(sw.normalizeActiveWorkspaceSettings({}), 'projectTone'), false);
+  const legacy = { accentColor: '#0401a7', recordZeroColor: '#ba7832', projectOverviewLayout: 'list' };
+  const custom = sw.mergeActiveWorkspaceSettings(legacy, { projectTone: { mode: 'custom', color: '#A13D75' } });
+  for (const mode of ['theme', 'default', 'custom']) {
+    const stored = sw.mergeActiveWorkspaceSettings(custom, { projectTone: { ...custom.projectTone, mode } });
+    const restored = read(JSON.parse(JSON.stringify(stored)));
+    assert.deepEqual(restored.projectTone, { mode, color: '#a13d75' });
+    for (const key of Object.keys(legacy)) assert.equal(restored[key], legacy[key]);
+  }
+  for (const value of [null, 'blue', {}, {mode:'custom'}, {mode:'other',color:'#abc123'},
+    { mode:'custom', color:'var(--text-normal)' }, {mode:'custom',color:'#ffffff00'}, {mode:'custom',color:['#112233']}])
+    assert.deepEqual(read({ projectTone: value }).projectTone, original);
+});
+
 test('Local days, overdue visibility, cross-year cutoff, independent projects and duplicate identities', () => {
   const nested = node('day3', 32);
   const rows = sw.overviewRows([node('later', null), node('day4', 33), node('today', 29), nested,
@@ -226,6 +244,22 @@ test('Both SVG rings round each end, compensate cap length and close exactly at 
     assert.equal(length, Math.max(0.01, percent - ends));
     assert.equal(arc.transform, 'rotate(' + (-90 + 1.8 * (percent - length)) + ' 50 50)');
   }
+});
+
+test('Project palette can be found, changed and reset without resetting the workspace accent or zero markers', () => {
+  for (const term of ['项目页配色', '跟随主题色', '自定义颜色', 'Project colors', 'chart color']) {
+    assert.ok(sw.searchPreferences(term).some(r => r.id === 'projectTone' && r.page === 'projects'), term);
+  }
+  const defaults = sw.desktopPreferenceDefaults('zh-CN');
+  const settings = { ...defaults, accentColor: '#0401a7', recordZeroColor: '#9a6911',
+    projectTone: { mode: 'custom', color: '#a13d75' } };
+  const changed = sw.modifiedPreferences(sw.preferenceValues(settings), sw.preferenceValues(defaults))
+    .filter(r => r.id === 'projectTone');
+  assert.equal(changed.length, 1);
+  assert.deepEqual(sw.preferenceReset(changed, defaults, settings).workspace, { projectTone: defaults.projectTone });
+  const restored = { ...settings, projectTone: { ...settings.projectTone, mode: 'default' } };
+  assert.equal(sw.modifiedPreferences(sw.preferenceValues(restored), sw.preferenceValues(defaults))
+    .some(r => r.id === 'projectTone'), false, 'remembering a hidden custom color is not an active override');
 });
 
 test('Overview preferences survive a cold read, support bilingual lookup and reset independently of saved columns', () => {

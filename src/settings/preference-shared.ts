@@ -12,7 +12,7 @@ export interface PreferenceHost {
   readProjects?: () => Promise<import('../data/projects').ProjectItem[]>;
   app: App;
   current: () => Settings;
-  save: (patch: ActiveWorkspaceSettingsPatch) => Promise<boolean>;
+  save: (patch: ActiveWorkspaceSettingsPatch, source?: 'inline' | 'dialog') => Promise<boolean>;
   normalize: (value: unknown) => Partial<Settings>;
   focus?: SmartFocusSettingsHost;
   shortcuts?: ActiveWorkspaceFlashnoteShortcutHost;

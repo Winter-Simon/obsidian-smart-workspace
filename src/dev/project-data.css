@@ -1,3 +1,59 @@
+/* Keep the appearance preview inside its own color scope, including in Settings. */
+dialog.sws-project-tone-dialog {
+  width:min(436px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto;
+  font:400 var(--sws-type-body,14px)/1.5 var(--sws-font-body,var(--font-interface));
+  & .sws-project-data-dialog-header {padding:16px 18px 2px;}
+  & .sws-project-data-dialog-header h2 {font-size:16px; color:var(--text-normal); font-weight:600;}
+  & .sws-project-data-dialog-body {padding:4px 18px 16px;}
+  & .sws-tone-scope {color:var(--text-muted); font-size:13px; margin-bottom:14px;}
+  & fieldset {padding:0; margin:0; border:0; min-inline-size:0;}
+  & .sws-project-segments {width:100%; min-height:36px;}
+  & .sws-project-segments button.sws-sr-tab {padding:4px 3px; text-align:center;}
+  & .sws-project-tone-preview {
+    display:grid; grid-template-columns:1fr 1.2fr .7fr; align-items:center; justify-items:center;
+    gap:7%; padding:20px 6%; margin:14px 0; border-radius:10px;
+    border:1px solid color-mix(in srgb,var(--text-normal) 10%,transparent);
+    background:var(--background-primary);
+  }
+  & .sws-tone-bars {display:flex; align-items:end; gap:6%; width:100%; height:39px;}
+  & .sws-tone-bars > span {
+    flex:1; border-radius:3px 3px 0 0;
+    background:color-mix(in srgb,var(--sws-record-ink) 43%,var(--background-primary));
+  }
+  & .sws-tone-bars > span:last-child {background:var(--sws-record-ink);}
+  & .sws-tone-trend {width:100%; height:48px; stroke:var(--sws-trend-ink); stroke-width:2.3; fill:var(--background-primary);}
+  & .sws-tone-ring {width:48px; height:48px; max-width:100%; fill:none; stroke-width:4; stroke:var(--ov-gauge); stroke-linecap:round;}
+  & .sws-tone-ring circle:first-child {stroke:color-mix(in srgb,var(--text-normal) 10%,var(--background-primary));}
+  & .sws-tone-custom {display:flex; align-items:center; flex-wrap:wrap; gap:8px;}
+  & .sws-tone-hint {display:flex; align-items:center; min-height:32px; color:var(--text-muted); font-size:13px;}
+  & :is(.sws-tone-hint,.sws-tone-custom)[hidden] {display:none;}
+  & .sws-tone-custom input[type=color] {
+    cursor:pointer; height:32px; width:36px; padding:2px; border-radius:7px;
+    border:1px solid var(--background-modifier-border); background:var(--background-primary);
+  }
+  & .sws-tone-custom input[type=color]::-webkit-color-swatch-wrapper {padding:0;}
+  & .sws-tone-custom input[type=color]::-webkit-color-swatch {border:none; border-radius:4px;}
+  & .sws-tone-custom input[type=text] {
+    width:10ch; min-width:96px; height:32px; padding:4px 8px;
+    font:500 14px/1.3 var(--font-monospace); text-align:center;
+  }
+  & .sws-tone-custom input[aria-invalid=true] {border-color:var(--text-error);}
+  & .sws-tone-presets {display:flex; gap:4px; margin-inline-start:auto; flex-wrap:wrap;}
+  & .sws-tone-presets button {
+    display:grid; place-items:center; padding:0; margin:0; width:29px; height:29px; border:0; border-radius:50%;
+    background:transparent; box-shadow:none;
+  }
+  & .sws-tone-presets button::before {
+    content:''; width:20px; height:20px; border-radius:50%; background:var(--swatch);
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text-normal) 10%,transparent);
+  }
+  & .sws-tone-presets button:is(:hover,[aria-pressed=true])::before {outline:1.5px solid var(--swatch); outline-offset:2px;}
+  & :is(.sws-tone-presets button,input):focus-visible {outline:2px solid var(--interactive-accent); outline-offset:1px;}
+  & .sws-project-data-error {padding-top:6px;}
+  & .sws-project-data-dialog-actions {padding-top:6px;}
+  & :is(.sws-tone-custom,.sws-tone-hint):not([hidden]) {margin-bottom:10px;}
+}
+
 /* Project data reuses the statistics controls. Only the surrounding layout lives here. */
 .sws-project-ledger-layout[data-data-view] {
   --goal-edge: color-mix(in srgb,var(--background-modifier-border) 78%,transparent);
@@ -46,7 +102,7 @@
 .sws-project-ledger-layout .sws-desk-percent.is-met,.sws-goal-amount > small.is-met {color:var(--goal-success);}
 .sws-project-ledger-layout[data-data-view=progress] .sws-desk-rail .sws-desk-progress-track {height:5px;}
 .sws-project-ledger-layout[data-data-view=progress] .sws-desk-rail .sws-desk-progress-track > span {
-  background:color-mix(in srgb,var(--interactive-accent) 84%,var(--text-muted));
+  background:var(--sws-project-tone,color-mix(in srgb,var(--interactive-accent) 84%,var(--text-muted)));
 }
 .smart-homepage-root .sws-project-ledger-layout :is(.sws-goal-plan,.sws-goal-filter,.sws-goal-link,.sws-record-related > button) {
   display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; height:auto; min-width:0;

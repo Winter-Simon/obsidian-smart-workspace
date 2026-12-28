@@ -245,6 +245,7 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   projectDataSidebarExpanded: tab("appearance", "workspace", "dossier-layout"),
   projectOverviewLayout: managed("appearance", "workspace", "dossier-layout", "workspace-control", "由项目设置和总览快捷入口调整。"),
   projectPriority: managed("appearance", "workspace", "dossier-layout", "workspace-control", "由项目设置和总览快捷入口调整。"),
+  projectTone: managed("appearance", "workspace", "dossier-layout", "workspace-control", "项目页配色由项目设置、总览和详情菜单共用。"),
   projectGridAutoColumns: managed("appearance", "workspace", "dossier-layout", "workspace-control", "由项目页的视图设置调整。"),
   projectContextFontSize: managed("appearance", "projects", "typography", "workspace-control", "由独立工作台设置的项目页调整。"),
   projectGridDensity: managed("appearance", "workspace", "dossier-layout", "workspace-control", "由项目页的视图设置调整。"),

@@ -1,4 +1,5 @@
 import { SYSTEM_UI_FONT_STACK } from "../settings/workspace-typography";
+import { workspaceAccent } from "../settings/model";
 import { renderHeader, renderPrimaryNavigation, type WorkspaceHeaderHost } from "./header";
 
 export function setWorkspacePage(content: HTMLElement, level: string): void {
@@ -67,9 +68,8 @@ export function applyRootAppearance(plugin: Pick<WorkspaceHeaderHost, "settings"
   el.style.setProperty("--sws-light-surface-user", plugin.settings.lightSurfaceColors.surface);
   el.style.setProperty("--sws-light-secondary-user", plugin.settings.lightSurfaceColors.secondary);
   el.style.setProperty("--sws-record-zero", plugin.settings.recordZeroColor || "#ba7832");
-  for (const token of ["--smart-accent", "--interactive-accent", "--text-accent"]) {
-    if (plugin.settings.accentColor) el.style.setProperty(token,
-      plugin.settings.accentColor === "#140bc0" ? "var(--sws-default-blue, #140bc0)" : plugin.settings.accentColor);
+  for (const token of ["--smart-accent", "--interactive-accent", "--text-accent", "--sws-project-theme"]) {
+    if (plugin.settings.accentColor) el.style.setProperty(token, workspaceAccent(plugin.settings.accentColor));
     else el.style.removeProperty(token);
   }
   if (plugin.settings.railFillColor) el.style.setProperty("--sws-rail-fill", plugin.settings.railFillColor);

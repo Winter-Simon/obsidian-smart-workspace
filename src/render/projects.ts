@@ -4,6 +4,7 @@ import { bindPriorityDrag, openProjectPriorityPicker, projectPriorityLabel } fro
 import { createDetachedEl } from '../ui/create-detached-el';
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { overviewOption, overviewPopup } from './project-overview-popup';
+import { applyProjectTone, openProjectTone, projectToneLabel } from './project-tone';
 import { matchesFilter, overviewGroups, overviewRows, progressRing, projectAutoColumns, running, selectOverview,
   type OverviewRow, type OverviewState } from './project-overview';
 export { projectAutoColumns } from './project-overview';
@@ -79,6 +80,7 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
   if (!Object.hasOwn(filters, state.filter)) state.filter = 'active';
   if (!Object.hasOwn(sortNames, state.sort)) state.sort = 'due';
   const settings = { ...plugin.settings };
+  if (!options.bindOverview) applyProjectTone(workspace, settings.projectTone);
   const doc = workspace.ownerDocument;
   const win = doc.defaultView!;
   const controls = createToolbar(workspace, { label: t('projects.toolbar'), className: 'sws-ov-toolbar' });
@@ -193,6 +195,8 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
       (next.projectOverviewLayout === 'focus' && JSON.stringify(settings.projectPriority) !== JSON.stringify(next.projectPriority));
     settings.projectOverviewLayout = next.projectOverviewLayout;
     settings.projectPriority = next.projectPriority;
+    settings.projectTone = next.projectTone;
+    if (!options.bindOverview) applyProjectTone(workspace, settings.projectTone);
     settings.projectGridAutoColumns = next.projectGridAutoColumns;
     settings.projectGridDensity = next.projectGridDensity;
     if (changed) { cache.clear(); paint(); }
@@ -278,6 +282,13 @@ export function renderProjectWorkspace(plugin: SmartHomepagePlugin, parent: HTML
         sortNames[state.sort as SortKey] + ((state.sort === 'progress') !== !!state.reverse ? ' ↓' : ' ↑'), sortOptions);
     }
     menu.createDiv('sws-ov-rule');
+    if (options.saveOverview || !options.readOnly) {
+      const colors = overviewOption(menu, t('projects.pageColors'), () =>
+        openProjectTone(workspace, view, settings.projectTone, projectTone => savePreferences({ projectTone })), 'palette');
+      colors.dataset.sub = 'tone';
+      colors.createSpan({ cls: 'sws-ov-subvalue', text: projectToneLabel(settings.projectTone) });
+      setIcon(colors.createSpan(), 'chevron-right');
+    }
     const toggle = (key: 'compact' | 'absoluteDates' | 'showIds', label: string, icon: string) => {
       overviewOption(menu, label, () => {
         state[key] = !state[key];

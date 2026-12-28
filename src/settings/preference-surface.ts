@@ -1,6 +1,7 @@
 import { Setting, setIcon } from 'obsidian';
 import { projectPriorityLabel } from '../render/project-priority-picker';
-import type { ProjectPriority } from './model';
+import { projectToneLabel } from '../render/project-tone';
+import type { ProjectPriority, ProjectTone } from './model';
 import { statisticsFields, STATISTICS_DEFAULTS } from './statistics-appearance';
 import { t, type MessageKey } from '../i18n/messages';
 import { UI_LANGUAGES } from '../i18n/language';
@@ -40,6 +41,7 @@ export function orbValueText(key: string, value: number): string {
 export function displayValue(id: string, values: PreferenceValues): string {
   const value = values[id];
   if (id === 'projectPriority') return projectPriorityLabel(value as ProjectPriority);
+  if (id === 'projectTone' && value) return projectToneLabel(value as ProjectTone);
   if (id === 'uiLanguage') return UI_LANGUAGES[value as keyof typeof UI_LANGUAGES];
   if (id === 'smartFocusBrowserKey') return t(value ? 'prefs.connected':'settings.notPaired');
   if (id === 'focusIconImage') return t(value ? 'prefs.custom':'prefs.default');

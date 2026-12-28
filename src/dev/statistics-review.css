@@ -33,7 +33,7 @@
 }
 .sws-sr-toolbar, .sws-sr-switch, .sws-sr-icon { display:inline-flex; align-items:center; flex:none; }
 .sws-sr-icon svg, .sws-sr-action-menu .sws-sr-choice svg { height:14px; width:14px; stroke-width:1.9; }
-.smart-homepage-root :is(.sws-sr-toolbar,.sws-sr-page,.sws-project-segments) button,
+:is(.smart-homepage-root,.sws-project-tone-dialog) :is(.sws-sr-toolbar,.sws-sr-page,.sws-project-segments) button,
 :is(.smart-homepage-root,.sws-project-create-modal) .sws-sr-pop button:where(.sws-sr-choice, .sws-shared-date-direct button),
 :is(.smart-homepage-root,.sws-project-create-modal) button.sws-sr-trigger {
   appearance:none; box-sizing:border-box; margin:0; padding:0; height:auto; min-width:0; min-height:0;
@@ -43,7 +43,7 @@
 .sws-sr-toolbar, .sws-project-segments, :is(.smart-homepage-root,.sws-project-create-modal) button.sws-sr-trigger {
   font:450 13px/1.4 var(--sws-font-body,var(--font-interface)) !important;
 }
-.smart-homepage-root :is(.sws-sr-toolbar,.sws-sr-page,.sws-project-segments,.sws-sr-pop) button:focus-visible,
+:is(.smart-homepage-root,.sws-project-tone-dialog) :is(.sws-sr-toolbar,.sws-sr-page,.sws-project-segments,.sws-sr-pop) button:focus-visible,
 :is(.smart-homepage-root,.sws-project-create-modal) button.sws-sr-trigger:focus-visible {
   outline:2px solid var(--sr-tone); outline-offset:2px;
 }
@@ -61,7 +61,7 @@
   background:var(--sr-paper); box-shadow:0 1px 3px rgb(19 28 58 / 10%),0 0 0 1px rgb(19 28 58 / 2%);
 }
 .theme-dark .sws-sr-thumb::before {background:color-mix(in srgb,var(--sr-ink) 14%,var(--sr-paper));}
-.sws-sr-toolbar .sws-sr-switch button, .smart-homepage-root .sws-project-segments button,
+.sws-sr-toolbar .sws-sr-switch button, :is(.smart-homepage-root,.sws-project-tone-dialog) .sws-project-segments button,
 :is(.smart-homepage-root,.sws-project-create-modal) button.sws-sr-trigger {
   display:inline-flex; align-items:center; justify-content:center; gap:5px; position:relative;
   white-space:nowrap; color:var(--sr-muted); font-weight:450;
@@ -69,12 +69,12 @@
 .sws-sr-tabs.sws-project-segments {
   --sws-tools-gap:0px; width:max-content; flex:0 1 auto; min-width:0; max-width:100%;
 }
-.smart-homepage-root .sws-project-segments button.sws-sr-tab {
+:is(.smart-homepage-root,.sws-project-tone-dialog) .sws-project-segments button.sws-sr-tab {
   font:inherit !important;
   padding-inline:clamp(4px,.8em,12px); white-space:normal; overflow-wrap:anywhere;
 }
 .sws-sr-tabs button > * { pointer-events:none; }
-.smart-homepage-root .sws-sr-tabs button:is(:hover,.is-near) {color:var(--sr-ink);}
+:is(.smart-homepage-root,.sws-project-tone-dialog) .sws-sr-tabs button:is(:hover,.is-near) {color:var(--sr-ink);}
 .sws-sr-toolbar .sws-sr-tab.is-near svg {color:var(--sr-tone);}
 .smart-homepage-root .sws-sr-tabs.is-held button { cursor:grabbing; }
 .sws-sr-controls {gap:2px; font-variant-numeric:tabular-nums;}

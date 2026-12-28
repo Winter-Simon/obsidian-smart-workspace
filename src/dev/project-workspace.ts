@@ -2,6 +2,7 @@ import { t } from "../i18n/messages";
 import { parseProjectStatisticMemberId } from '../data/project-statistics';
 import { uiLanguage } from "../i18n/language";
 import { createProjectActionMenu } from "../render/project-data-controls";
+import { applyProjectTone, openProjectTone } from '../render/project-tone';
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { noteOverviewChanges, type OverviewState } from '../render/project-overview';
 import { formatDate, todayDateOnly } from '../utils/date';
@@ -111,6 +112,7 @@ export function mountProjectWorkspace(
 ): ProjectWorkspaceController {
   const root = parent.createDiv("sws-project-v1-surface");
   applyWorkspaceTypography(root, settings);
+  applyProjectTone(root, settings.projectTone);
   root.hidden = true;
   if (!data) {
     root.createDiv({ cls: "sws-project-quiet-empty", text: t("projects.metadataUnavailable") });
@@ -326,6 +328,7 @@ export function mountProjectWorkspace(
     const cards = projectContextCards(root,contexts.store,p=>view.remaining.get(p.file.path) ?? 0);
     projectSettings.projectOverviewLayout = settings.projectOverviewLayout;
     projectSettings.projectPriority = settings.projectPriority;
+    projectSettings.projectTone = settings.projectTone;
     projectSettings.projectGridAutoColumns = settings.projectGridAutoColumns;
     projectSettings.projectGridDensity = settings.projectGridDensity;
     const unmount = renderProjectWorkspace(facade, root, view.data, {
@@ -616,6 +619,15 @@ export function mountProjectWorkspace(
           else panel.createDiv({ cls: 'sws-project-masthead-reason', text: reason, attr: { tabindex: '0' } });
         }
       }
+      const save = focus.saveOverview;
+      if (save) {
+        panel.createEl('hr');
+        action(panel, 'palette', t('projects.pageColors'), () =>
+          openProjectTone(root, menu.trigger, settings.projectTone, async projectTone => {
+            await save({ projectTone });
+            return true;
+          }));
+      }
       if (!writable) return;
       if (isActive() && project.completed && project.lastEvaluationSnapshot?.version === 1)
         action(panel, 'rotate-ccw', t('projects.reopen'), reopen);
@@ -759,7 +771,10 @@ export function mountProjectWorkspace(
   return {
     root,
     patchHeader,
-    refreshOverview() { updateOverview?.(); },
+    refreshOverview() {
+      applyProjectTone(root, settings.projectTone);
+      updateOverview?.();
+    },
     refreshProjects() {
       bindingByFile = bindings();
       if (activeProject && projectIdentity) {

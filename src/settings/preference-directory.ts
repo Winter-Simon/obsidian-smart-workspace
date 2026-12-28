@@ -103,6 +103,7 @@ add('projects','prefs.notes',undefined,[
 add('projects','prefs.cards',undefined,[
   ['projectOverviewLayout','settings.projectOverviewLayout','重点展示 临期优先 卡片式 项目清单 截止日期 deadlines due soon cards project list featured'],
   ['projectPriority','projects.priority','重点展示 自定义项目优先 临期优先 置顶 手动排序 自选 项目优先级 featured projects priority pin custom due soon'],
+  ['projectTone','projects.pageColors','项目色调 默认色调 跟随主题色 自定义颜色 图表 趋势折线 柱形图 热力图 进度条 chart color theme accent custom palette heatmap progress'],
   ['projectContextFontSize','settings.projectFontSize'],['projectGridAutoColumns','settings.autoProjectColumns'],
   ['projectGridDensity','settings.projectColumns','列数 每行卡片数 columns'],
 ]);
@@ -250,6 +251,8 @@ export function preferenceValues(s: Settings, mail: Partial<ReminderSettings> = 
   // Older headings are aliases used to find existing entries. Only the active heading is a setting.
   result.flashnoteHeadings = s.flashnoteHeadings[0];
   result.workspaceUiFontFamily = workspaceUiFont(s);
+  // A dormant custom swatch does not count as an active override in Modified.
+  if (s.projectTone?.mode === 'default') result.projectTone = DEFAULT_SETTINGS.projectTone;
   result.workspacePageOrder = orderedWorkspacePages(s.workspacePageOrder).map(p=>p.id);
   result.calendarReviewDisplayLayers = workspaceReviewLayers(s.calendarReviewDisplayLayers).sort();
   result.titlePrimary = [s.titlePrimary,s.titleSecondary].filter(Boolean).join(' ');

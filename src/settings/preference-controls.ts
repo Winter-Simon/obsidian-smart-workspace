@@ -20,6 +20,7 @@ import { journalPath, mountShortcut, showSliderValue, type PreferenceHost } from
 import { mountFocusPreferences } from './preference-focus';
 import { mountChartPreferences } from './preference-statistics';
 import { openProjectPriorityPicker, projectPriorityLabel } from '../render/project-priority-picker';
+import { openProjectTone, projectToneLabel } from '../render/project-tone';
 
 export function buildPreferencePanel(panel: PreferencePanel, host: PreferenceHost) {
   switch(panel.page) {
@@ -204,6 +205,13 @@ function projects(panel: PreferencePanel,host: PreferenceHost) {
       finally { button.setDisabled(false); }
     };
     button.setDisabled(!host.readProjects).onClick(() => { void choose(); });
+  });
+  panel.row('projectTone').setDesc(t('projects.toneScope')).addButton(button => {
+    const update = () => { button.setButtonText(projectToneLabel(current().projectTone)); };
+    update();
+    panel.onRefresh(update);
+    button.buttonEl.setAttribute('aria-haspopup', 'dialog');
+    button.onClick(() => openProjectTone(panel.root, button.buttonEl, current().projectTone, projectTone => save({ projectTone }, 'dialog')));
   });
   panel.row('projectContextFontSize').addSlider(field => {
     field.setLimits(11, 24, 1).setValue(current().projectContextFontSize);

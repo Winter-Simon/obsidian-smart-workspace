@@ -1,5 +1,7 @@
 /* Multi-project overview. Breakpoints follow the pane, including pop-out windows. */
 .smart-homepage-root .sws-project-workspace { container: sws-overview / inline-size; }
+.sws-project-workspace, .sws-project-tone-preview { --ov-gauge:var(--sws-project-tone, #525f77); }
+.theme-dark :is(.sws-project-workspace, .sws-project-tone-preview) { --ov-gauge:var(--sws-project-tone, #c2cce0); }
 .smart-homepage-root :is(.sws-project-workspace, .sws-ov-toolbar) {
   --ov-accent: var(--smart-accent, var(--interactive-accent));
   --ov-bg: var(--background-primary);
@@ -9,7 +11,6 @@
   --ov-text: color-mix(in srgb, var(--text-normal) 35%, var(--text-muted));
   --ov-tint: color-mix(in srgb, var(--ov-accent) 8%, var(--ov-bg));
   --ov-time: #a05223;
-  --ov-gauge: #525f77;
   --ov-paper: var(--background-primary);
   --ov-bright: 0%;
   --ov-small: var(--sws-type-secondary, 13px);
@@ -19,7 +20,6 @@
 }
 .theme-dark .smart-homepage-root :is(.sws-project-workspace, .sws-ov-toolbar) {
   --ov-time: #f2ac77;
-  --ov-gauge: #c2cce0;
   --ov-trail: color-mix(in srgb,var(--text-normal) 21%,var(--ov-bg));
   --ov-paper: color-mix(in srgb,var(--ov-bg),#fff 5%);
   --ov-bright: 30%;
@@ -164,7 +164,7 @@
   & .is-featured .sws-project-cover img { width:68%; height:68%; border-radius:50%; }
   & .is-featured .sws-project-cover .sws-ov-ring { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   & .is-featured .sws-ov-base { stroke:color-mix(in srgb,currentColor 14%,var(--ov-paper)); }
-  & .is-featured .sws-ov-value { stroke:currentColor; }
+  & .is-featured .sws-ov-value { stroke:var(--sws-project-tone,currentColor); }
   & .is-featured .sws-ov-when { grid-area:date; align-self:start; justify-self:start; padding-block:2px; min-height:24px; }
   & .is-featured .sws-ov-more { grid-area:more; }
   & .is-featured .sws-ov-meter { grid-area:meter; font-size:calc(var(--ov-size) + 9px); color:var(--text-normal); }

@@ -7,7 +7,7 @@ import { runtime } from './support/runtime.mjs';
 const sw = await runtime([
   'todo/project-metric-phase1', 'data/project-statistics', 'todo/project-metadata-adapter', 'todo/quantity-metric', 'todo/model',
   'render/project-todo-timeline', 'i18n/messages', 'i18n/language', 'ui/primitives',
-  'data/project-create', 'data/project-detail', 'utils/date', 'utils/display',
+  'data/project-create', 'data/project-detail', 'utils/date', 'utils/display', 'render/project-tone', 'settings/model',
 ], { setIcon() {} });
 
 // Keep host operations, shared controls and the two destination panes at the
@@ -95,6 +95,7 @@ function element(doc, tag = 'div', options = {}) {
   const attrs = { ...options.attr };
   const node = {
     tag, ownerDocument: doc, children, attrs, isConnected: true, dataset: {}, text: options.text ?? '',
+    style: { setProperty(name, value) { this[name] = value; } },
     classList: { add() {}, remove() {}, toggle() {} },
     addClass() {}, removeClass() {}, setText(text) { this.text = text; },
     setAttribute(name, value) { attrs[name] = value; }, removeAttribute(name) { delete attrs[name]; },
@@ -136,7 +137,8 @@ function fixture() {
   const query = { read: () => state.todos, metricsForOwner: () => { state.evaluations++; return state.metrics; } };
   const presenter = { runtime: { query, verifyProjectClose: close => { state.verified++; return close(); } }, subscribe: () => () => {} };
   const ports = {
-    ...sw, DEFAULT_SETTINGS: {}, applyWorkspaceTypography() {}, setIcon() {}, setTooltip() {}, isRendererRecord: () => false,
+    ...sw, applyWorkspaceTypography() {}, setIcon() {}, setTooltip() {}, isRendererRecord: () => false,
+    openProjectTone(host, anchor, tone, save) { state.colors = { host, anchor, tone, save }; },
     acquireContexts: () => ({ release() {} }), patchHeaderContext() {}, titleOwnerAvailable: () => true,
     loadProjects: async () => [project], applyProjectLifecycle() {}, markdownCacheFor: () => ({ invalidate() {} }),
     mountContextPanel: workbench => ({ workbench, dispose() {}, flush: async () => true }),
@@ -166,7 +168,10 @@ function fixture() {
     async setProjectRetention(_app, item, next) { item.retention = next; state.writes.push(next); },
   };
   const app = { metadataCache: { on() {}, offref() {} } };
-  const view = workspace(ports).mountProjectWorkspace(root, app, { projects: [project] }, presenter, {}, null, { phaseOneWrites: true });
+  const settings = structuredClone(sw.DEFAULT_SETTINGS);
+  const view = workspace(ports).mountProjectWorkspace(root, app, { projects: [project] }, presenter, settings, null, {
+    phaseOneWrites: true, saveOverview: async patch => { Object.assign(settings, patch); view.refreshOverview(); },
+  });
   view.root.hidden = false;
   view.openProjectById('p');
   state.menu = () => {
@@ -175,6 +180,23 @@ function fixture() {
   };
   return Object.assign(state, { view, context, presenter, ports, doc });
 }
+
+test('Project colors follow the same preference in both mastheads even when project data is read-only', async () => {
+  const s = fixture();
+  const tone = { mode: 'custom', color: '#a13d75' };
+  await s.menu().button('项目页配色').emit('click');
+  assert.equal(s.colors.anchor, s.context.button('更多项目操作'));
+  assert.equal(s.colors.tone.mode, 'default');
+  const mounts = s.options.length;
+  await s.colors.save(tone);
+  assert.equal(s.options.length, mounts);
+  await s.context.button('数据').emit('click');
+  s.presenter.runtime.metricWritesDisabled = true;
+  await s.menu().button('项目页配色').emit('click');
+  assert.deepEqual(s.colors.tone, tone);
+  assert.deepEqual(s.writes, []);
+  s.view.dispose();
+});
 
 test('Both mastheads route by stable ID, skip optional goals and share the editor with different initial disclosure', async () => {
   const s = fixture();

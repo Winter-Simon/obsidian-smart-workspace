@@ -1,5 +1,5 @@
 import { PluginSettingTab, type SettingDefinitionItem, Notice, getLanguage, type App, type Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, isProjectOverviewLayout, normalizeProjectPriority, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, plannerCapacityDays, normalizePlannerColumnWidth, type SmartHomepageSettings } from './model';
+import { DEFAULT_SETTINGS, isProjectOverviewLayout, normalizeProjectPriority, normalizeProjectTone, workspaceAccent, normalizeCalendarColors, normalizeLightSurfaceColors, normalizePlannerCapacityByWeekday, plannerCapacityDays, normalizePlannerColumnWidth, type SmartHomepageSettings } from './model';
 import type { ProjectItem } from '../data/projects';
 import { workspaceReviewLayers } from '../data/calendar-review';
 import type { InteractionTraceEvent } from '../data/interaction-trace';
@@ -137,6 +137,7 @@ export function normalizeActiveWorkspaceSettings(raw: unknown): Partial<Settings
     result.calendarReviewDisplayLayers = workspaceReviewLayers(data.calendarReviewDisplayLayers);
   if (isProjectOverviewLayout(data.projectOverviewLayout)) result.projectOverviewLayout = data.projectOverviewLayout;
   if (data.projectPriority !== undefined) result.projectPriority = normalizeProjectPriority(data.projectPriority);
+  if (data.projectTone !== undefined) result.projectTone = normalizeProjectTone(data.projectTone);
   if (data.projectGridDensity === 2 || data.projectGridDensity === 3 || data.projectGridDensity === 4 ||
       data.projectGridDensity === 5 || data.projectGridDensity === 6)
     result.projectGridDensity = data.projectGridDensity;
@@ -248,17 +249,22 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       applyWorkspaceTypography(el,settings);
       el.closest('.vertical-tab-content')?.classList.toggle('sws-settings-hide-scrollbars', !settings.showScrollbars);
       el.style.setProperty('--sws-settings-accent',settings.accentColor || 'var(--interactive-accent)');
+      if (settings.accentColor) el.style.setProperty('--sws-project-theme', workspaceAccent(settings.accentColor));
+      else el.style.removeProperty('--sws-project-theme');
     };
     appearance();
     const service = getTodoReminderPanelContext()?.service;
     const values = () => preferenceValues(current(), service?.settingsSnapshot(), service?.connectionStatus().state === 'connected');
-    const save = async (patch: ActiveWorkspaceSettingsPatch): Promise<boolean> => {
+    const save = async (patch: ActiveWorkspaceSettingsPatch, source: 'inline' | 'dialog' = 'inline'): Promise<boolean> => {
       const entries = settingsPatchEntries(patch);
       const keys = entries.map(([key]) => key);
       const revision = ++this.nextRequestRevision;
       for (const [key, value] of entries) {
-        this.latestRequestByKey.set(key, revision);
-        this.draftValues.set(key, value);
+        // Dialogs own drafts and retry feedback until a successful commit.
+        if (source === 'inline') {
+          this.latestRequestByKey.set(key, revision);
+          this.draftValues.set(key, value);
+        }
       }
       this.pendingSaves++;
       this.surface?.refresh();
@@ -277,6 +283,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
         }
         return true;
       } catch {
+        if (source === 'dialog') return false;
         let isLatestFailure = false;
         for (const key of keys) {
           if (this.latestRequestByKey.get(key) !== revision) continue;
@@ -288,7 +295,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       } finally {
         this.pendingSaves--;
         this.surface?.refresh();
-        if (!this.pendingSaves) this.surface?.notify(t(this.failedKeys.size ? 'settings.saveFailed' : 'settings.saved'), this.failedKeys.size ? 0 : 1150);
+        if (source === 'inline' && !this.pendingSaves) this.surface?.notify(t(this.failedKeys.size ? 'settings.saveFailed' : 'settings.saved'), this.failedKeys.size ? 0 : 1150);
       }
     };
     const smart = this.smartFocusHost;

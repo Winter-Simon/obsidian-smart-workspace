@@ -46,7 +46,24 @@ export function normalizeProjectPriority(value: unknown): ProjectPriority {
   }
   return { mode: ids.length && 'mode' in value && value.mode === 'custom' ? 'custom' : 'due', ids };
 }
-export const PROJECT_OVERVIEW_KEYS = ['projectOverviewLayout', 'projectPriority', 'projectGridAutoColumns', 'projectGridDensity'] as const;
+export interface ProjectTone {
+  mode: 'default' | 'theme' | 'custom';
+  /** Remember the last custom swatch even when a different mode is active. */
+  color: string;
+}
+/** Preserve a live CSS reference, including the desktop default's dark variant. */
+export function workspaceAccent(color: string): string {
+  return color === DEFAULT_SETTINGS.accentColor ? `var(--sws-default-blue, ${color})` : color;
+}
+export function normalizeProjectTone(raw: unknown): ProjectTone {
+  const { mode, color } = (raw ?? {}) as Partial<ProjectTone>;
+  if (mode === 'default' || mode === 'theme' || mode === 'custom') {
+    if (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) return { mode, color: color.toLowerCase() };
+    if (mode === 'theme') return { ...DEFAULT_SETTINGS.projectTone, mode };
+  }
+  return { ...DEFAULT_SETTINGS.projectTone };
+}
+export const PROJECT_OVERVIEW_KEYS = ['projectOverviewLayout', 'projectPriority', 'projectGridAutoColumns', 'projectGridDensity', 'projectTone'] as const;
 export type OverviewPreferences = Pick<SmartHomepageSettings, typeof PROJECT_OVERVIEW_KEYS[number]>;
 export type SmartProjectGridDensity = 2 | 3 | 4 | 5 | 6;
 export type SmartStatisticsMonthHoverTone = "orange" | "purple" | "blue" | "green" | "gray";
@@ -316,6 +333,7 @@ export interface SmartHomepageSettings extends StatisticsAppearance {
   projectDataSidebarExpanded: boolean;
   projectOverviewLayout: ProjectOverviewLayout;
   projectPriority: ProjectPriority;
+  projectTone: ProjectTone;
   projectGridAutoColumns: boolean;
   projectContextFontSize: number;
   projectGridDensity: SmartProjectGridDensity;
@@ -597,6 +615,7 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   projectDataSidebarExpanded: true,
   projectOverviewLayout: 'focus',
   projectPriority: { mode: 'due', ids: [] },
+  projectTone: { mode: 'default', color: '#2c7887' },
   projectGridAutoColumns: true,
   projectContextFontSize: 16,
   projectGridDensity: 2,
@@ -1110,6 +1129,7 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
   migrated.railFillColor = typeof migrated.railFillColor === "string" && /^#[0-9a-f]{6}$/i.test(migrated.railFillColor)
     ? migrated.railFillColor
     : "";
+  if (migrated.projectTone !== undefined) migrated.projectTone = normalizeProjectTone(migrated.projectTone);
   migrated.hideMainWorkspaceRail = migrated.hideMainWorkspaceRail === true;
   if (typeof migrated.opinionFolder !== "string") migrated.opinionFolder = DEFAULT_SETTINGS.opinionFolder;
   migrated.schemaVersion = SETTINGS_SCHEMA_VERSION;
