@@ -85,7 +85,7 @@ function surface() {
   const doc = { defaultView:view, documentElement:{clientWidth:320,clientHeight:260}, addEventListener() {} };
   function node(parent, tag, props) {
     const buttons = [], listeners = new Map(), attrs = { ...props?.attr };
-    const classes = new Set((props?.cls ?? '').split(' '));
+    const classes = new Set((typeof props === 'string' ? props : props?.cls ?? '').split(' '));
     const el = {
       ownerDocument:doc, children:buttons, tag, attrs, isConnected:true, style:{setProperty(){}},
       classList:{ add:v=>classes.add(v), remove:v=>classes.delete(v), contains:v=>classes.has(v) },
@@ -109,6 +109,28 @@ function surface() {
   }
   return { host:node(null,'div'), doc, observers:()=>observers };
 }
+
+test('Project dialogs use the SW modal surface and controls while keeping Escape and focus local', () => {
+  const { host, doc } = surface();
+  const trigger = host.createEl('button');
+  const editor = sw.createProjectDataDialog(host);
+  const input = editor.body.createEl('input');
+  assert.ok(editor.dialog.classList.contains('sws-modal-surface'));
+  assert.ok(editor.body.classList.contains('smart-workspace-modal'));
+  editor.dialog.showModal = () => { editor.dialog.open = true; };
+  editor.dialog.close = () => { editor.dialog.open = false; editor.dialog.emit('close'); };
+  editor.dialog.querySelector = () => null;
+  const escape = () => editor.dialog.emit('keydown', { key: 'Escape', stopPropagation() {}, preventDefault() {} });
+  editor.open('New source', trigger, input);
+  assert.equal(doc.activeElement, input);
+  editor.setBusy(true);
+  escape();
+  assert.equal(editor.dialog.open, true);
+  editor.setBusy(false);
+  escape();
+  assert.equal(editor.dialog.open, false);
+  assert.equal(doc.activeElement, trigger);
+});
 
 for (const page of ['statistics','project']) test(page + ' popover flips at edges and returns focus. IME and disabled rows are respected', () => {
   const { host, doc, observers } = surface();

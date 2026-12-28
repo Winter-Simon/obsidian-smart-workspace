@@ -6,12 +6,12 @@ import { slidingSegments } from './shared-segments';
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 
 export function createProjectDataDialog(host: HTMLElement, size?: "wide") {
-  const dialog = host.createEl("dialog", { cls: "sws-project-data-dialog" + (size ? " is-" + size : "") });
+  const dialog = host.createEl("dialog", { cls: "sws-project-data-dialog sws-modal-surface" + (size ? " is-" + size : "") });
   const header = dialog.createDiv("sws-project-data-dialog-header");
   const title = header.createEl("h2");
   const close = header.createEl("button", { cls: "sws-project-data-tool", attr: { type: "button", "aria-label": t("settings.close"), title: t("settings.close") } });
   setIcon(close, "x");
-  const body = dialog.createDiv("sws-project-data-dialog-body");
+  const body = dialog.createDiv("sws-project-data-dialog-body smart-workspace-modal");
   let anchor: HTMLElement | null = null;
   let fallback: HTMLElement | undefined;
   const dismiss = () => dialog.close();

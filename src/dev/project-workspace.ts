@@ -710,7 +710,7 @@ export function mountProjectWorkspace(
       } else if (tab === "数据") {
         const cleanup = await renderCanonicalProjectDossier(facade, main, project, presenter, data!, focus, {
           metricsOnly: true, readOnly: !isActive(), initialMetricId: metricId, v3: true,
-          openProgress, blockedMetricIds,
+          blockedMetricIds,
         });
         if (request !== detailRequest || disposed || !root.isConnected) cleanup();
         else activeDossierCleanup = cleanup;

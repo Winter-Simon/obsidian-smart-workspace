@@ -198,7 +198,7 @@ test('Project colors follow the same preference in both mastheads even when proj
   s.view.dispose();
 });
 
-test('Both mastheads route by stable ID, skip optional goals and share the editor with different initial disclosure', async () => {
+test('Execution and data share one project editor and keep progress settings out of the data pane', async () => {
   const s = fixture();
   assert.equal(s.evaluations, 0);
   assert.ok(s.context.button('更多项目操作'));
@@ -216,9 +216,18 @@ test('Both mastheads route by stable ID, skip optional goals and share the edito
   assert.equal('actionsHost' in options || 'projectTools' in options, false);
   assert.ok(s.context.button('编辑项目'));
   assert.ok(s.context.button('更多项目操作'));
-  options.openProgress();
+  assert.equal('openProgress' in options, false);
+  const executionEditor = s.edit;
+  await s.context.button('编辑项目').emit('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.notEqual(s.edit, executionEditor);
+  assert.equal(s.edit.expandProgress, false);
+  assert.equal(typeof s.edit.progress, 'function');
+  // A closing warning still takes the user to the same editor.
+  await s.menu().button('同名 · 专注记录暂不可用').emit('click');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(s.edit.expandProgress, true);
+  assert.equal(typeof s.edit.progress, 'function');
   await s.menu().button('2 项待办未完成').emit('click');
   assert.equal(s.options.at(-1).showMetrics, false);
   assert.deepEqual(s.revealed, ['b', 'a']);
@@ -332,6 +341,7 @@ test('Pencil loads progress lazily, direct progress opens once, date changes ref
   const pencil = form(initial);
   assert.equal(pencil.mounts(), 0);
   const section = pencil.modal.contentEl.querySelector('details');
+  assert.deepEqual(section.querySelector('summary').children.map(child => child.text).filter(Boolean), ['项目进度']);
   section.open = true;
   await section.emit('toggle');
   assert.equal(pencil.mounts(), 1);

@@ -1213,7 +1213,7 @@
   --font-family-strong: var(--sws-font-body);
 }
 
-:is(.sws-project-create-modal, .sws-project-edit-modal, .sws-project-cover-editor-modal) {
+:is(.sws-project-create-modal, .sws-project-edit-modal, .sws-project-cover-editor-modal, .sws-project-data-dialog) {
   --interactive-accent: var(--sws-action-accent);
   --text-accent: var(--interactive-accent);
 }
@@ -24071,14 +24071,18 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
   margin: auto;
   padding: 0;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--background-primary);
   color: var(--text-normal);
-  box-shadow: var(--shadow-l);
+  box-shadow: none;
 }
 .sws-project-data-dialog:not([open]) { display: none; }
 .sws-project-data-dialog.is-wide { width: min(620px, calc(100vw - 24px)); }
-.sws-project-data-dialog::backdrop { background: rgba(18, 19, 24, .32); }
+/* Native dialog lives in the top layer. Match Obsidian's .modal-bg in both themes. */
+.sws-project-data-dialog::backdrop {
+  background: var(--background-modifier-cover, var(--background-modifier-hover));
+  opacity: .85;
+}
 .sws-project-data-dialog-header {
   position: sticky;
   top: 0;
@@ -24111,13 +24115,7 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-project-data-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 10px; }
 .sws-project-data-dialog-actions > button { padding-inline: 12px; min-height: 32px; }
 .sws-project-data-dialog .sws-project-data-dialog-actions > .mod-cta {
-  border: var(--sws-project-submit-border, 0);
-  background: var(--sws-project-submit-bg, var(--interactive-accent));
-  color: var(--sws-project-submit-color, var(--text-on-accent, #fff));
-  box-shadow: none;
-}
-.sws-project-data-dialog .sws-project-data-dialog-actions > .mod-cta:hover:not(:disabled) {
-  background: var(--sws-project-submit-hover, var(--interactive-accent-hover, var(--interactive-accent)));
+  display: inline-flex; align-items: center; gap: 6px; padding-inline: 14px;
 }
 .sws-project-data-dialog .sws-project-data-dialog-actions > .mod-cta:disabled { opacity: .6; }
 .sws-project-data-dialog .sws-project-data-tool {
@@ -24564,39 +24562,17 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-project-data-dialog .sws-metric-setup { margin: 0; padding: 0; border: 0; background: transparent; }
 .sws-project-data-dialog .sws-metric-setup > * { grid-column: 1 / -1; }
 .sws-project-data-dialog .sws-metric-name-field {
-  width: 100%;
-  min-height: 40px;
-  padding-inline: 2px;
-  border: 0;
-  border-bottom: 1px solid var(--sws-border, var(--background-modifier-border));
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  font: inherit;
-  font-size: var(--sws-type-title, 16px);
-  font-weight: 650;
+  width: 100%; min-height: 39px; padding-inline: 9px;
+  font: inherit; font-size: 1.12em; font-weight: 650;
 }
-.sws-project-data-dialog .sws-metric-name-field:focus { border-color: var(--interactive-accent); }
 .sws-desk-rule-dialog .sws-project-data-error:empty { display: none; }
 /* Project desk: Today-style quiet actions and property rows instead of framed fields. */
 .sws-project-data-dialog.sws-project-quick-editor {
   width: min(420px, calc(100vw - 24px));
 }
-.sws-project-quick-editor { border-radius: 16px; }
 .sws-project-quick-editor .sws-project-record-date { padding: 0; border: 0; background: transparent; }
 .sws-project-quick-editor .sws-project-data-dialog-header { padding: 13px 19px 6px; }
 .sws-project-quick-editor .sws-project-data-dialog-body { padding: 5px 19px 15px; }
-.sws-project-quick-editor .sws-metric-name-field {
-  min-height: 40px;
-  border-bottom-color: transparent;
-  border-radius: 8px;
-  padding-inline: 6px;
-  font-size: 1.25em;
-}
-.sws-project-quick-editor .sws-metric-name-field:focus {
-  background: var(--background-modifier-hover);
-  border-bottom-color: transparent;
-}
 .sws-rule-composer, .sws-rule-fields,
 .sws-project-quick-editor .sws-project-editor-advanced-fields { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .sws-rule-composer { gap: 7px; }
@@ -24631,9 +24607,9 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-data-desk .sws-desk-day-editor input[type="number"] { appearance: textfield; }
 .sws-project-data-dialog .sws-rule-field input::-webkit-inner-spin-button,
 .sws-data-desk .sws-desk-day-editor input::-webkit-inner-spin-button { appearance: none; }
-.sws-project-data-dialog :is(.sws-rule-field, .sws-project-progress-controls) input:not([readonly]):hover,
+.sws-project-data-dialog .sws-project-progress-controls input:not([readonly]):hover,
 .sws-data-desk :is(.sws-desk-day-editor, .sws-desk-identity) input:hover { background-color: var(--background-modifier-hover); }
-.sws-project-data-dialog :is(.sws-rule-field, .sws-project-progress-controls) input:not([readonly]):focus,
+.sws-project-data-dialog .sws-project-progress-controls input:not([readonly]):focus,
 .sws-data-desk :is(.sws-desk-day-editor, .sws-desk-identity) input:focus {
   background-color: var(--background-modifier-hover);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 45%, transparent);
@@ -24687,7 +24663,7 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-project-data-dialog,
 .sws-project-popover { --sws-desk-quiet-active: color-mix(in srgb, var(--interactive-accent) 10%, transparent); }
 :is(.sws-project-v1-surface, .sws-project-data-dialog) :is(
-  .sws-project-data-tool, .sws-project-progress-action, .sws-desk-read-action, .sws-project-data-dialog-actions > button,
+  .sws-project-data-tool, .sws-project-progress-action, .sws-desk-read-action, .sws-project-data-dialog-actions > button:where(:not(.mod-cta)),
   .sws-project-progress-toggle, .sws-project-progress-required, .sws-desk-range button, .sws-p3-capture-mode button,
   .sws-project-metric-ledger-row, .sws-project-more-items button
 ), .sws-project-choice-trigger, .sws-project-choice-options > button {
@@ -24703,7 +24679,7 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-project-data-choice > button.sws-project-choice-trigger:hover:not(:disabled):not([aria-expanded="true"]),
 .sws-project-choice-options > button:hover:not([aria-pressed="true"]) { background-color: var(--background-modifier-hover); }
 :is(.sws-project-v1-surface, .sws-project-data-dialog) :is(
-  .sws-project-data-tool, .sws-project-progress-action, .sws-desk-read-action, .sws-project-data-dialog-actions > button,
+  .sws-project-data-tool, .sws-project-progress-action, .sws-desk-read-action, .sws-project-data-dialog-actions > button:where(:not(.mod-cta)),
   .sws-project-progress-toggle, .sws-project-progress-required, .sws-desk-range button, .sws-p3-capture-mode button
 ):active:not(:disabled):not([aria-disabled="true"]),
 .sws-project-choice-trigger:active:not(:disabled), .sws-project-choice-options > button:active { opacity: .76; }
@@ -24711,12 +24687,6 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-project-v1-surface .sws-desk-range button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -2px;
-}
-.sws-project-data-dialog .sws-project-data-dialog-actions > .mod-cta {
-  min-height: 33px;
-  padding-inline: 14px;
-  border-radius: 9px;
-  box-shadow: none;
 }
 .sws-project-quick-editor .sws-p3-capture-mode button { padding-inline: 10px; }
 .sws-project-quick-editor .sws-p3-capture-mode button:disabled { opacity: .55; }
@@ -24903,29 +24873,8 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-desk-plot .grid { stroke: color-mix(in srgb, var(--text-muted) 17%, transparent); }
 .sws-desk-plot .day-point { stroke-width: 1.6; }
 .sws-desk-plot .day-point.is-latest { stroke-width: 2; }
-.sws-project-quick-editor {
-  border-color: color-mix(in srgb, var(--text-muted) 19%, transparent);
-  box-shadow: 0 14px 42px color-mix(in srgb, #11121b 17%, transparent);
-}
-.sws-project-quick-editor::backdrop { background: rgb(18 19 24 / .19); }
 .sws-project-quick-editor .sws-project-data-dialog-header { padding-block: 12px 8px; }
 .sws-project-quick-editor .sws-project-data-dialog-header h2 { font-size: var(--sws-type-title, 16px); font-weight: 620; }
-.sws-project-quick-editor .sws-metric-name-field {
-  font-size: 1.12em; min-height: 36px; padding-inline: 5px; background: transparent;
-}
-.sws-project-quick-editor .sws-metric-name-field:focus {
-  background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--interactive-accent) 32%, transparent);
-}
-.sws-project-data-dialog.sws-project-quick-editor {
-  --sws-project-submit-bg: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
-  --sws-project-submit-hover: color-mix(in srgb, var(--interactive-accent) 21%, var(--background-primary));
-  --sws-project-submit-color: var(--text-accent);
-  --sws-project-submit-border: 1px solid color-mix(in srgb, var(--interactive-accent) 17%, transparent);
-}
-.sws-project-data-dialog.sws-project-quick-editor .sws-project-data-dialog-actions > .mod-cta {
-  min-height: 32px; border-radius: 8px; font-weight: 610;
-}
 .smart-homepage-root .sws-project-desk-tools .sws-project-more-items[popover] {
   padding: 4px; border-radius: 11px; border-color: color-mix(in srgb, var(--text-muted) 18%, transparent);
   box-shadow: 0 10px 28px color-mix(in srgb, #11121b 15%, transparent);
@@ -25022,17 +24971,6 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 .sws-desk-record-chart-label > span { color: var(--text-muted); font-size: var(--sws-type-meta, 12px); font-weight: normal; }
 .sws-project-ledger-layout[data-data-view=record] .sws-desk-chart-bar > .sws-desk-range { margin-inline-start: 0; }
 
-/* The new-metric dialog follows Today's embedded editor rhythm rather than a
-   stack of input borders. Its popovers remain in the top layer. */
-.sws-project-quick-editor.sws-metric-quick-editor { border-radius: 15px; }
-.sws-project-quick-editor.sws-metric-quick-editor::backdrop { background: rgb(18 19 24 / .14); }
-.sws-project-quick-editor .sws-p3-project-metric-create .sws-metric-name-field {
-  min-height: 39px; padding-inline: 9px; border: 1px solid transparent; border-radius: 9px;
-  background: color-mix(in srgb, var(--background-secondary) 58%, var(--background-primary));
-}
-.sws-project-quick-editor .sws-p3-project-metric-create .sws-metric-name-field:focus {
-  border-color: color-mix(in srgb, var(--text-accent) 26%, transparent); box-shadow: none;
-}
 .sws-project-quick-editor .sws-p3-project-metric-create .sws-p3-capture-mode {
   width: fit-content; max-inline-size: 100%; gap: 2px; padding: 2px;
   border-radius: 9px; background: color-mix(in srgb, var(--background-secondary) 42%, transparent);
@@ -25076,7 +25014,6 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 }
 .is-managing-metric .sws-metric-editor-rules .sws-rule-field { padding-inline: 8px 0; }
 .is-managing-metric .sws-project-data-dialog-actions { padding-top: 6px; }
-.is-managing-metric .sws-project-data-dialog-actions > .mod-cta { display: inline-flex; align-items: center; gap: 6px; }
 .is-managing-metric .sws-project-data-dialog-actions > .mod-cta svg { display: block; }
 
 /* Record workbench: one masthead and the same inset reading field in both panes. */
@@ -25249,14 +25186,7 @@ button.sws-project-v4-fact-row:hover span { color: var(--interactive-accent); }
 /* Creation surfaces share the workspace type settings and the neutral controls of Today. */
 .smart-homepage-root .sws-project-record-row .sws-project-record-identity :is(.sws-project-record-name,small),
 .smart-homepage-root .sws-project-setup-dialog :is(button,input,.sws-rule-field-label) { font-family: var(--sws-font-body,inherit); }
-.smart-homepage-root dialog.sws-project-setup-dialog { width: min(490px,calc(100% - 24px)); border-radius: 16px; border: 1px solid var(--background-modifier-border); box-shadow: 0 4px 18px rgb(0 0 0 / .08); }
-.sws-project-setup-dialog::backdrop { background: rgb(18 23 24 / .12); }
-dialog.sws-project-data-dialog.sws-project-setup-dialog {
-  --sws-project-submit-color: var(--text-normal);
-  --sws-project-submit-bg: color-mix(in srgb,#518a82 11%,var(--background-primary));
-  --sws-project-submit-hover: color-mix(in srgb,#518a82 19%,var(--background-primary));
-  --sws-project-submit-border: 1px solid transparent;
-}
+.smart-homepage-root dialog.sws-project-setup-dialog { width: min(490px,calc(100% - 24px)); }
 .sws-project-setup-dialog :is(.sws-source-composer,.sws-stat-composer) .sws-rule-field { display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-content:start;padding:6px 0;border:0; }
 .sws-project-setup-dialog .sws-rule-field-value {justify-content:flex-start;}
 .sws-project-setup-dialog .sws-source-composer {grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 15px;}
@@ -25264,20 +25194,13 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
 .sws-source-composer > :last-child {padding-inline-start:14px;border-inline-start:1px solid var(--background-modifier-border);}
 .smart-homepage-root .sws-project-setup-dialog .sws-source-composer input:not([type=checkbox]) {width:100%;text-align:start;}
 .sws-source-composer > :first-child input {font-size:var(--sws-type-title,16px);}
-.smart-homepage-root dialog.sws-project-setup-dialog .sws-rule-field input:not([type=checkbox]):is(:focus,:hover) {
-  background: color-mix(in srgb,var(--text-normal) 3%,transparent); box-shadow:none;
-}
-.smart-homepage-root dialog.sws-project-setup-dialog .sws-rule-field input:focus-visible {
-  outline:1px solid var(--background-modifier-border-hover); outline-offset:-1px;
-}
 .smart-homepage-root dialog.sws-project-setup-dialog .sws-rule-field input::placeholder {
   font:inherit; font-weight:400; color:var(--text-muted); opacity:1;
 }
 .sws-project-setup-dialog .sws-stat-composer {gap:10px;}
 .sws-stat-composer .sws-rule-sentence {justify-content:flex-start;gap:5px;}
-.sws-stat-composer .sws-project-choice-trigger {background:var(--background-secondary);border-radius:7px;max-width:100%;}
-.sws-stat-composer > :first-child .sws-project-choice-trigger {font-size:var(--sws-type-title,16px);background:transparent;}
-.sws-rule-threshold {display:inline-flex;align-items:center;max-width:100%;background:var(--background-secondary);border-radius:7px;}
+.sws-stat-composer > :first-child .sws-project-choice-trigger {font-size:var(--sws-type-title,16px);}
+.sws-rule-threshold {display:inline-flex;align-items:center;max-width:100%;}
 .smart-homepage-root .sws-rule-threshold input:not([type=checkbox]) {width:5.4em;text-align:start;}
 .sws-rule-threshold .sws-rule-unit {padding-inline:2px 8px;color:var(--text-muted);}
 .sws-project-setup-dialog .sws-rule-sentence :is(.sws-project-data-choice,input) {flex:0 1 auto;}
@@ -25370,7 +25293,6 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
 }
 .sws-desk-record-bubble {--sws-bubble-half:min(53px,calc(50% - 6px)); padding:5px; text-align:center;}
 .sws-desk-bubble-date {padding:0;}
-.smart-homepage-root dialog.sws-project-setup-dialog {box-shadow:0 2px 9px rgb(0 0 0 / .045);}
 .sws-stat-composer .sws-rule-sentence .sws-project-popover {text-align:start;}
 .sws-project-ledger-layout[data-data-view]:not(.is-stacked) > .sws-project-metric-detail {scrollbar-width:none;scrollbar-gutter:auto;}
 .smart-homepage-root .sws-record-calendar .sws-record-calendar-day.is-observed-zero {background:color-mix(in srgb,var(--sws-record-zero,#ba7832) 19%, var(--background-primary));border:1px solid var(--sws-record-zero,#ba7832);}
@@ -25379,24 +25301,6 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
 .sws-desk-plot .bar.is-observed-zero {fill:var(--sws-record-zero,#ba7832);}
 .smart-homepage-root .sws-project-ledger-layout .sws-desk-record-dates .sws-project-record-date-trigger {display:inline-flex;width:auto;align-items:center;gap:5px;font-family:var(--sws-font-numeric,var(--sws-font-body));font-variant-numeric:tabular-nums;background:transparent;box-shadow:none;}
 .sws-project-record-date-trigger svg {width:14px;height:14px;}
-.smart-homepage-root dialog.sws-project-setup-dialog {
-  --sws-project-setup-field: color-mix(in srgb,var(--sws-record-ink,#337b81) 8%,var(--background-primary));
-  --sws-project-setup-field-active: color-mix(in srgb,var(--sws-record-ink,#337b81) 16%,var(--background-primary));
-}
-.smart-homepage-root dialog.sws-project-setup-dialog :is(.sws-source-composer,.sws-stat-composer) .sws-rule-field input:not([type=checkbox]),
-.smart-homepage-root dialog.sws-project-setup-dialog .sws-stat-composer :is(.sws-project-choice-trigger,.sws-rule-threshold) {
-  background:var(--sws-project-setup-field); border-radius:7px;
-}
-.smart-homepage-root dialog.sws-project-setup-dialog :is(.sws-source-composer,.sws-stat-composer) .sws-rule-field input:not([type=checkbox]):is(:hover,:focus),
-.smart-homepage-root dialog.sws-project-setup-dialog .sws-stat-composer :is(.sws-project-choice-trigger:is(:hover,[aria-expanded=true]),.sws-rule-threshold:is(:hover,:focus-within)) {
-  background:var(--sws-project-setup-field-active);
-}
-.smart-homepage-root dialog.sws-project-setup-dialog .sws-stat-composer .sws-rule-field .sws-rule-threshold input:not([type=checkbox]) {
-  background:transparent; border:0; outline:none; box-shadow:none;
-}
-.sws-project-setup-dialog .sws-stat-composer .sws-rule-threshold:focus-within {
-  outline:1px solid var(--background-modifier-border-hover); outline-offset:-1px;
-}
 
 /* Shared by the main calendar, Today, and the project record workbench. */
 .sws-shared-date-picker {
@@ -25480,9 +25384,22 @@ dialog.sws-project-data-dialog.sws-project-setup-dialog {
 .sws-project-create-modal .sws-project-create-icon svg {width:20px;height:20px;}
 .sws-project-create-modal .sws-create-name-field {display:grid;gap:6px;min-width:0;}
 .sws-project-create-modal .sws-create-name-field > span {font-size:var(--font-ui-small,13px); font-weight:550;}
+/* Project forms share the editor surface. The chart palette applies only to data. */
+.sws-project-create-modal .sws-create-name-field > input[type="text"],
+dialog.sws-project-quick-editor :is(.sws-metric-name-field, .sws-rule-field-value > input:not([type=checkbox]), .sws-rule-threshold) {
+  box-sizing:border-box; border:1px solid var(--background-modifier-border); border-radius:7px;
+  background:var(--background-primary); color:var(--text-normal); box-shadow:none;
+}
 .sws-project-create-modal .sws-create-name-field > input[type="text"] {
-  width:100%; min-width:0; height:40px; border:1px solid var(--background-modifier-border);
-  border-radius:7px; padding-inline:10px; background:var(--background-primary); color:var(--text-normal); box-shadow:none;
+  width:100%; min-width:0; height:40px; padding-inline:10px;
+}
+dialog.sws-project-quick-editor :is(.sws-metric-name-field, .sws-rule-field-value > input:not([type=checkbox]), .sws-rule-threshold) {
+  &:hover { border-color:var(--background-modifier-border-hover); }
+  &:focus-within { border-color:var(--interactive-accent); }
+}
+/* The threshold input and its unit form one field. */
+dialog.sws-project-quick-editor .sws-rule-field .sws-rule-threshold input[type=number] {
+  background:transparent; border:0; outline:none; box-shadow:none;
 }
 .sws-project-create-modal .sws-create-properties {display:grid;gap:4px;min-width:0;}
 .sws-project-create-modal .sws-project-create-row {

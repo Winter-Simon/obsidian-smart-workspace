@@ -18,7 +18,7 @@ import type { MetricAggregateState } from '../todo/transactions';
 import type { FocusSession } from '../focus/types';
 import { FocusStore } from '../focus/store';
 import { localDateAt, localDateNoon, projectMetricSampleDue, type MetricAggregate, type MetricComparator } from '../todo/metric-evaluator';
-import { evaluatePhaseOneProject, evaluateProjectMetric, effectiveProjectMetricDefinition, phaseOneProjectMetrics, projectMetricTerm, projectMetricDisplayValue, projectMetricUnit, PROJECT_METRIC_ZONE } from '../todo/project-metric-phase1';
+import { evaluateProjectMetric, effectiveProjectMetricDefinition, phaseOneProjectMetrics, projectMetricTerm, projectMetricDisplayValue, projectMetricUnit, PROJECT_METRIC_ZONE } from '../todo/project-metric-phase1';
 import { newProjectMetric, type ProjectMetricPreset } from '../todo/quantity-metric';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { mountCanonicalProjectPanel, type ProjectCanonicalPanel, type ProjectExecutionFocusOptions } from './project-canonical-panel';
@@ -93,7 +93,7 @@ export async function renderCanonicalProjectDossier(
   focus: ProjectExecutionFocusOptions = {},
   options: { onExecutionReady?: (panel: ProjectCanonicalPanel) => void;
     metricsOnly?: boolean; showMetrics?: boolean; readOnly?: boolean; initialMetricId?: string; v3?: boolean;
-    openProgress?: () => void; blockedMetricIds?: readonly string[] } = {},
+    blockedMetricIds?: readonly string[] } = {},
 ): Promise<() => void> {
   const data = workspaceData ?? await plugin.ensureProjectWorkspaceData();
   const doc = parent.ownerDocument;
@@ -343,11 +343,6 @@ export async function renderCanonicalProjectDossier(
   if(railHead && metricAdd)railHead.append(metricAdd);
   const filter = v3 ? metricRail.createEl('button', { cls: 'sws-goal-filter', attr: { type: 'button', 'aria-label': t('projectGoals.all'), hidden: '' } }) : null;
   const metricList = metricRail.createDiv('sws-p3-project-metric-list');
-  const progressLink = v3 ? metricRail.createEl('button', { cls: 'sws-goal-plan', attr: { type: 'button', 'aria-label': t('projectGoals.adjust'), hidden: '' } }) : null;
-  if (progressLink) {
-    progressLink.disabled = !options.openProgress;
-    progressLink.onclick = () => { if (canChangeDesk()) options.openProgress?.(); };
-  }
 
   if(v3){const key='sws:project-data:rail',initial=.22;let ratio=initial;
     const stored = loadViewPreference(plugin.app, doc, key);
@@ -548,7 +543,6 @@ export async function renderCanonicalProjectDossier(
       metricLayout.dataset.dataView = dataView;
       tabs.set(dataView);
       if (filter) filter.hidden = true;
-      if (progressLink) progressLink.hidden = dataView !== 'progress';
       const label = t(dataView === 'record' ? 'projectGoals.newSource' : 'projectGoals.newGoal');
       if (metricAdd) { metricAdd.setAttribute('aria-label', label); metricAdd.title = label; }
     }
@@ -706,21 +700,6 @@ export async function renderCanonicalProjectDossier(
     if (splitDataDesk) {
       railLabel?.setText(t('projectGoals.list'));
       const date = recordDate || today;
-      // Viewing an earlier point must not change the plan, its closing date or the progress footer.
-      let plan: ReturnType<typeof evaluatePhaseOneProject>['evaluation'] | null = null;
-      let invalid = !!project.phaseOnePlanInvalid;
-      if (binding?.projectId) {
-        try {
-          plan = evaluatePhaseOneProject(presenter.runtime.query, project, focusSessions, nowIso(), today).evaluation;
-        } catch { invalid = true; }
-      }
-      if (progressLink) {
-        progressLink.replaceChildren();
-        progressLink.createSpan({ text: t('projectGoals.plan') });
-        const score = plan?.progress;
-        progressLink.createEl('strong', { text: invalid ? t('projectGoals.unavailable') : score == null ? '—' : projectRailProgressLabel(score * 100) });
-        if (!progressLink.disabled) setIcon(progressLink.createSpan(), 'sliders-horizontal');
-      }
       const entries = activeFirst.flatMap(state => {
         const source = recordSource(state, today);
         return projectGoals(state, source.days, date)
@@ -826,7 +805,7 @@ export async function renderCanonicalProjectDossier(
       const rename = (patch: Partial<MetricDefinition>) => reviseProjectDefinition(state, patch);
       const rule = source.projectPolicy?.statistics?.find(r => r.id === desk.ruleId);
       dataDeskView = renderProjectDataDesk({ host: metricDetail, definition, selection: record ? rawDesk : desk, today, record, goal,
-        tools, guardAction: canChangeDesk, changeSpan: savePrefs, openProgress: options.openProgress,
+        tools, guardAction: canChangeDesk, changeSpan: savePrefs,
         progressDate: record ? undefined : { date: recordDate || today, select: date => {
           recordDate = date === today ? '' : date;
           rawDesk.recordPin = undefined;

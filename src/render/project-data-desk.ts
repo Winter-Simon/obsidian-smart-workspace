@@ -43,7 +43,6 @@ interface DeskOptions {
   editable: boolean;
   renameLegacy(name: string): Promise<void>;
   goal?: GoalReading;
-  openProgress?: () => void;
   removeGoal?: () => Promise<void>;
   changeSpan(): void;
   refresh(): void;
@@ -586,7 +585,6 @@ export function renderProjectDataDesk(o: DeskOptions) {
         return item;
       };
       action('pencil', t('projectGoals.editGoal'), () => openEdit(menu.trigger));
-      if (o.openProgress) action('sliders-horizontal', t('projectGoals.adjust'), o.openProgress);
       if (o.removeGoal) {
         menu.panel.createEl('hr');
         const remove = action('trash-2', t('projectGoals.removeGoal'), () => {
