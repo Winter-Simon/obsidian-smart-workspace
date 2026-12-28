@@ -1,4 +1,5 @@
 import { createDetachedEl } from "../ui/create-detached-el";
+import { addDateOnlyDays } from '../utils/date';
 import { t } from '../i18n/messages';
 import { uiDate, uiLanguage } from '../i18n/language';
 /** Shared month picker: presentation only. The caller owns all Todo commands. */
@@ -12,7 +13,8 @@ export interface SharedDatePickerOptions {
   onClose?(): void;
   /** Omit to keep the usual clear action; false for required dates. */
   clearLabel?: string | false;
-  surface?: 'flat';
+  /** Embedded calendars delegate focus, positioning and dismissal to their parent popup. */
+  surface?: 'flat' | 'embedded';
   dateInputLabel?: string;
   onConfirm(date: string | null): void;
 }
@@ -41,13 +43,14 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   let disposed = false;
   let opened = true;
   const today = localToday();
-  const defaultDate = minDate && today < minDate ? minDate : today;
-  const initial = isDate(currentDate) && (!minDate || currentDate >= minDate) ? currentDate : defaultDate;
+  const embedded = surface === 'embedded';
+  const limit = (day: string) => minDate && day < minDate ? minDate : maxDate && day > maxDate ? maxDate : day;
+  const initial = limit(isDate(currentDate) ? currentDate : today);
   let month = initial.slice(0, 7);
   const popup = createDetachedEl(doc, 'div');
   popup.className = 'sws-shared-date-picker';
   if (surface === 'flat') popup.classList.add('sws-shared-date-picker-flat');
-  popup.setAttribute('role', 'dialog');
+  popup.setAttribute('role', embedded ? 'group' : 'dialog');
   popup.setAttribute('aria-label', granularity === 'month' ? t('date.chooseMonth') : t('date.chooseDate'));
   popup.style.fontFamily = win.getComputedStyle(anchor).fontFamily;
   const swAccent = win.getComputedStyle(anchor).getPropertyValue("--smart-accent").trim();
@@ -65,11 +68,11 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
   };
   const finish = (date: string | null) => {
     if (disposed || !opened) return;
-    close(true);
+    close(!embedded);
     options.onConfirm(date);
   };
   const position = () => {
-    if (!opened || disposed) return;
+    if (embedded || !opened || disposed) return;
     const r = anchor.getBoundingClientRect();
     const width = Math.max(0, Math.min(292, win.innerWidth - 16));
     popup.style.width = width + 'px';
@@ -124,7 +127,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
       position(); return;
     }
     if (dateInputLabel) {
-      const form = createDetachedEl(doc, 'form');
+      const form = createDetachedEl(doc, embedded ? 'div' : 'form');
       form.className = 'sws-shared-date-direct';
       const input = createDetachedEl(doc, 'input');
       input.type = 'text'; input.maxLength = 10; input.placeholder = 'YYYY-MM-DD';
@@ -149,8 +152,16 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
       });
       form.append(input);
       const submit = createDetachedEl(doc, 'button');
-      submit.type = 'submit'; submit.textContent = t('date.confirm'); form.append(submit, error);
-      form.addEventListener('submit', event => { event.preventDefault(); confirm(); });
+      submit.type = embedded ? 'button' : 'submit';
+      submit.textContent = t('date.confirm'); form.append(submit, error);
+      if (embedded) {
+        // The host can already be a form. Never submit it from the calendar.
+        submit.onclick = confirm;
+        input.onkeydown = event => {
+          if (event.key !== 'Enter' || event.isComposing) return;
+          event.preventDefault(); event.stopPropagation(); confirm();
+        };
+      } else form.addEventListener('submit', event => { event.preventDefault(); confirm(); });
       popup.append(form);
     }
     const shift = (delta: number) => {
@@ -185,12 +196,36 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
     for (let day = 1; day <= days; day++) {
       const date = month + '-' + String(day).padStart(2, '0');
       const button = makeButton(grid, String(day), t('date.chooseDate') + ' ' + date, () => finish(date));
+      button.dataset.date = date;
       button.classList.toggle('is-selected', date === currentDate);
       button.classList.toggle('is-today', date === today);
       button.disabled = (!!minDate && date < minDate) || (!!maxDate && date > maxDate);
       if (date === today) button.setAttribute('aria-current', 'date');
       if (date === currentDate) button.setAttribute('aria-pressed', 'true');
     }
+    const enabled = Array.from(grid.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    const selected = enabled.find(b => b.dataset.date === initial) ?? enabled[0];
+    for (const b of enabled) b.tabIndex = b === selected ? 0 : -1;
+    grid.onkeydown = event => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      const from = (event.target as HTMLElement).dataset.date;
+      if (!from) return;
+      const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+      const next = event.key === 'Home' ? enabled[0]?.dataset.date :
+        event.key === 'End' ? enabled.at(-1)?.dataset.date : offset ? addDateOnlyDays(from, offset) : null;
+      if (!next) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const date = limit(next);
+      if (!isDate(date)) return;
+      if (month !== date.slice(0, 7)) { month = date.slice(0, 7); paint(); }
+      const target = popup.querySelector<HTMLButtonElement>('[data-date="' + date + '"]');
+      if (!target) return;
+      const previous = popup.querySelector<HTMLButtonElement>('[data-date][tabindex="0"]');
+      if (previous) previous.tabIndex = -1;
+      target.tabIndex = 0;
+      target.focus();
+    };
     if (clearLabel) {
       const footer = createDetachedEl(doc, 'div');
       footer.className = 'sws-shared-date-footer';
@@ -225,6 +260,7 @@ export function openSharedDatePicker(options: SharedDatePickerOptions): SharedDa
     disposed = true;
   }
   paint();
+  if (embedded) return { popup, close, dispose };
   doc.addEventListener('pointerdown', outside, true);
   doc.addEventListener('keydown', keydown, true);
   win.addEventListener('resize', position);

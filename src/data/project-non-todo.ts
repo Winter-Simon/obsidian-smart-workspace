@@ -209,12 +209,13 @@ export async function saveProjectWeights(app: App, project: ProjectItem, weights
 
 function validateProgressPlan(plan: storage.ProjectProgressPlan): void {
   if (plan.version !== undefined && plan.version !== 1 && plan.version !== 2) throw new Error('项目进度计划版本无效');
+  // Reject anything that would disappear on readback before touching frontmatter.
+  if (!storage.readProgressPlan(plan)) throw Error(t('projects.planInvalid'));
   const seen = new Set<string>();
   for (const member of plan.members) {
-    const identity = member.kind + ':' + (member.kind === 'metric' ? member.metricId : member.todoId);
-    if (!identity || seen.has(identity) || !Number.isFinite(member.weight) || member.weight < 0 || member.weight > 100 ||
-        (plan.version === 2 && typeof member.includeInProgress !== 'boolean'))
-      throw new Error('项目进度成员、参与状态或权重无效');
+    const id = member.kind === 'metric' ? member.metricId : member.todoId;
+    const identity = member.kind + ':' + id;
+    if (!id.trim() || seen.has(identity)) throw Error(t('projects.planInvalid'));
     seen.add(identity);
   }
 }
@@ -227,8 +228,9 @@ export async function saveProjectProgressPlan(app: App, project: ProjectItem, pl
     await serializeOwnerWrite(app, project.file.path, async () => {
       await app.fileManager.processFrontMatter(project.file, (fields: unknown) => {
         assertFrontmatter(fields);
+        const current = storage.readProgressPlan(fields['项目评价一期']);
         if (fieldText(fields['项目ID'] ?? fields.id ?? '').trim() !== project.stableId ||
-            canonical(storage.readProgressPlan(fields['项目评价一期']) ?? null) !== expected)
+            (fields['项目评价一期'] !== undefined && !current) || canonical(current ?? null) !== expected)
           throw new Error('项目或评价配置已变化，请刷新后重试');
         fields['项目评价一期'] = structuredClone(plan);
       });
@@ -292,7 +294,7 @@ export async function editProjectDetails(app: App, project: ProjectItem, draft: 
     if (error) throw Error(error);
     if (target !== projectEditPath(source, draft.name)) throw Error(t('projects.editConflict'));
     if (plan) {
-      if (plan.version !== 2 || !storage.readProgressPlan(plan)) throw Error(t('projects.planInvalid'));
+      if (plan.version !== 2) throw Error(t('projects.planInvalid'));
       validateProgressPlan(plan);
     }
   }

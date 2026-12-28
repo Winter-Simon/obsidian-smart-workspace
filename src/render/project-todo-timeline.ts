@@ -1,6 +1,6 @@
 import { t } from '../i18n/messages';
 import { uiLanguage } from '../i18n/language';
-import type { Todo } from '../todo/model';
+import type { Todo, TodoChild } from '../todo/model';
 import type { TodoRecurrenceInfo } from '../todo/workspace-recurrence';
 import { differenceInCalendarDays, parseDateOnly, startOfDateOnlyWeek } from '../utils/date';
 
@@ -21,8 +21,31 @@ export interface ProjectTodoRow {
 const scheduled = (todo: Todo) => todo.scheduledDate ?? todo.occurrence?.originScheduledDate ?? null;
 const ascending = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '');
 
+/** Resolve a single navigation intent in plan order, even for nested legacy
+ * children. Never fall back to a title, a different occurrence or a sibling. */
+export function projectTodoTargets(todos: readonly Todo[], ids: readonly string[]) {
+  const wanted = new Set(ids);
+  const roots = new Map<string, string>();
+  function visit(node: TodoChild, rootId: string) {
+    if (wanted.delete(node.todoId)) roots.set(node.todoId, rootId);
+    for (const child of node.children) {
+      if (!wanted.size) break;
+      visit(child, rootId);
+    }
+  }
+  for (const root of todos) {
+    if (!wanted.size) break;
+    if (!root.deleted) visit(root, root.todoId);
+  }
+  return ids.flatMap(id => {
+    const rootId = roots.get(id);
+    return rootId ? [{ rootId, id }] : [];
+  });
+}
+
 export function projectTodoRows(todos: readonly Todo[], today: string,
-  infoFor: (id: string) => RecurrenceInfo | null, firstTodoId?: (seriesId: string) => string | undefined): ProjectTodoRow[] {
+  infoFor: (id: string) => RecurrenceInfo | null, firstTodoId?: (seriesId: string) => string | undefined,
+  reveal?: ReadonlySet<string>): ProjectTodoRow[] {
   const rows: ProjectTodoRow[] = [];
   const series = new Map<string, { items: Todo[]; info: RecurrenceInfo | null }>();
   const rowFor = (todo: Todo, date = scheduled(todo)): ProjectTodoRow => ({
@@ -56,16 +79,22 @@ export function projectTodoRows(todos: readonly Todo[], today: string,
     const unfinishedOriginal = items.find(todo => !todo.occurrence && !todo.completed && !scheduled(todo));
     const todo = now ?? overdue ?? (preview ? unfinishedOriginal ?? items.find(item => !item.occurrence) ?? dated[0] : future) ??
       unfinishedOriginal ?? dated.find(item => !item.occurrence && !item.completed) ?? dated[0];
-    const row = rowFor(todo, preview ? nextDate : scheduled(todo));
-    if (preview) {
-      row.preview = true;
-      row.previewSeriesId = seriesId;
-      row.historyPreview = !!todo.occurrence || todo.completed || firstTodoId?.(seriesId) !== todo.todoId;
-      row.group = nextDate === today ? 'today' : 'upcoming';
-    } else if (!pending.includes(todo) && todo.occurrence) row.group = 'completed';
-    row.waiting = preview || row.group === 'upcoming';
-    if (row.group === 'completed' && !todo.completed) row.detail = t(todo.occurrence?.skippedAt ? 'projects.timeline.skipped' : 'projects.timeline.missed');
-    rows.push(row);
+    // The ordinary timeline uses a single representative per series. A close
+    // blocker can name another real occurrence, including one scheduled later.
+    const visible = reveal?.size ? [todo, ...items.filter(item => item !== todo && reveal.has(item.todoId))] : [todo];
+    for (const item of visible) {
+      const showPreview = item === todo && preview && !(reveal?.has(item.todoId) && scheduled(item));
+      const row = rowFor(item, showPreview ? nextDate : scheduled(item));
+      if (showPreview) {
+        row.preview = true;
+        row.previewSeriesId = seriesId;
+        row.historyPreview = !!item.occurrence || item.completed || firstTodoId?.(seriesId) !== item.todoId;
+        row.group = nextDate === today ? 'today' : 'upcoming';
+      } else if (!pending.includes(item) && item.occurrence) row.group = 'completed';
+      row.waiting = showPreview || row.group === 'upcoming';
+      if (row.group === 'completed' && !item.completed) row.detail = t(item.occurrence?.skippedAt ? 'projects.timeline.skipped' : 'projects.timeline.missed');
+      rows.push(row);
+    }
   }
   // Recurring rows are collected separately. Restore the canonical project
   // order within each date, including ties between regular and recurring rows.

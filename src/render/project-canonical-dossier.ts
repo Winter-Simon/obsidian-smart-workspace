@@ -3,12 +3,12 @@ import { isRendererRecord } from "../utils/desktop-runtime";
 import { handleAsyncAction } from "../ui/async-action";
 import { buildProjectSourceFields, buildProjectStatisticFields, createProjectSetupDialog } from './project-data-setup';
 import {createSplitHandle} from './split';
-import { projectHasOriginalStatistic, projectStatisticSeries, statisticComparator, type ProjectStatistic } from '../data/project-statistics';
-import { projectRailProgress, projectRailProgressLabel } from '../data/project-rail-progress';
-import { canEditProjectDay, effectiveProjectMetricComparator, formatProjectDeskRecord, renderProjectDataDesk, renderProjectDayRecord, type DataDeskRecordView, type DataDeskSelection, type ProjectDayRecordSource } from "./project-data-desk";
+import { projectHasOriginalStatistic, projectStatisticMemberId, type ProjectStatistic } from '../data/project-statistics';
+import { goalMembership, goalReading, type GoalReading, type TrendSpan } from './project-goal-view';
+import { canEditProjectDay, effectiveProjectMetricComparator, renderProjectDataDesk, renderProjectDayRecord, type DataDeskRecordView, type DataDeskSelection, type ProjectDayRecordSource } from "./project-data-desk";
 import { focusMetricObservations, projectFocusSeconds } from "../todo/project-focus-metric";
 import { renderDailyProjectMetricTrend } from "./project-metric-chart";
-import { addDateOnlyDays } from "../utils/date";
+import { addDateOnlyDays, parseDateOnly } from "../utils/date";
 import { type App, Notice, setIcon } from 'obsidian';
 import type SmartHomepagePlugin from '../main';
 import type { ProjectItem } from '../data/projects';
@@ -17,7 +17,7 @@ import type { MetricAggregateState } from '../todo/transactions';
 import type { FocusSession } from '../focus/types';
 import { FocusStore } from '../focus/store';
 import { localDateAt, localDateNoon, projectMetricSampleDue, type MetricAggregate, type MetricComparator } from '../todo/metric-evaluator';
-import { evaluateProjectMetric, effectiveProjectMetricDefinition, phaseOneProjectMetrics, projectMetricTerm, projectMetricDisplayValue, projectMetricUnit, PROJECT_METRIC_ZONE } from '../todo/project-metric-phase1';
+import { evaluatePhaseOneProject, evaluateProjectMetric, effectiveProjectMetricDefinition, phaseOneProjectMetrics, projectMetricTerm, projectMetricDisplayValue, projectMetricUnit, PROJECT_METRIC_ZONE } from '../todo/project-metric-phase1';
 import { newProjectMetric, type ProjectMetricPreset } from '../todo/quantity-metric';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { mountCanonicalProjectPanel, type ProjectCanonicalPanel, type ProjectExecutionFocusOptions } from './project-canonical-panel';
@@ -25,10 +25,11 @@ import type { TodoWorkspacePresenter } from './todo-workspace-presenter';
 import type { ProjectWorkspaceData } from '../data/workspace';
 import type { ProjectProgressPlan } from '../data/project-storage';
 import { projectMetricDailySeries, type ProjectMetricRangeDays } from '../data/project-metric-chart';
-import { createProjectDataChoice, createProjectDataDialog, createProjectDataPopover, createProjectJudgment, createProjectProperty } from './project-data-controls';
+import { projectSegments, projectDateField, createProjectActionMenu, createProjectDataChoice, createProjectDataDialog, createProjectDataPopover, createProjectJudgment, createProjectProperty } from './project-data-controls';
 const legacyAggregateLabel = (d: MetricDefinition) => ({
-  sum: '累计', average: d.projectPolicy?.bucket === 'week' ? '周均' : '日均', latest: '最近值',
-  min: '最小值', max: '最大值', all: '全部满足', any: '任一满足',
+  sum: t('projects.dataDesk.sum'), average: t(d.projectPolicy?.bucket === 'week' ? 'projects.dataDesk.weeklyAverage' : 'projects.dataDesk.dailyAverage'),
+  latest: t('projects.dataDesk.latest'), min: t('projects.dataDesk.min'), max: t('projects.dataDesk.max'),
+  all: t('projectGoals.allRules'), any: t('projectGoals.someRules'),
 })[d.windowAggregate];
 
 interface MetricDraft { date: string; value: string; note: string; correction: string }
@@ -36,7 +37,16 @@ interface PendingMetricRecord { observation: MetricObservation; heads: string[] 
 const metricDrafts = new WeakMap<TodoWorkspacePresenter, Map<string, MetricDraft>>();
 const pendingMetricRecords = new WeakMap<TodoWorkspacePresenter, Map<string, PendingMetricRecord>>();
 
-interface ProjectDataViewPrefs { range: ProjectMetricRangeDays; metricId?: string; }
+interface ProjectDataViewPrefs {
+  range: ProjectMetricRangeDays;
+  metricId?: string;
+  ruleId?: string;
+  sourceId?: string;
+  view?: 'record' | 'progress';
+  date?: string;
+  span?: TrendSpan;
+  bars?: 'week' | 'month';
+}
 const PROJECT_DATA_PREFS = "sws:sw043:project-data:";
 function saveViewPreference(app: App, key: string, value: unknown): void {
   try { app.saveLocalStorage(key, value); } catch { /* preference only */ }
@@ -62,6 +72,12 @@ function readProjectDataPrefs(app: App, doc: Document, key: string): ProjectData
   if (!isRendererRecord(saved)) return { range: 30 };
   return {
     range: saved.range === 7 || saved.range === 14 || saved.range === null ? saved.range : 30,
+    view: saved.view === 'progress' ? 'progress' : 'record',
+    ruleId: typeof saved.ruleId === 'string' ? saved.ruleId : undefined,
+    sourceId: typeof saved.sourceId === 'string' ? saved.sourceId : undefined,
+    date: typeof saved.date === 'string' && parseDateOnly(saved.date) ? saved.date : undefined,
+    span: saved.span === 7 || saved.span === 28 ? saved.span : 14,
+    bars: saved.bars === 'month' ? 'month' : 'week',
     metricId: typeof saved.metricId === "string" ? saved.metricId : undefined,
   };
 }
@@ -75,8 +91,8 @@ export async function renderCanonicalProjectDossier(
   presenter: TodoWorkspacePresenter, workspaceData?: ProjectWorkspaceData,
   focus: ProjectExecutionFocusOptions = {},
   options: { onExecutionReady?: (panel: ProjectCanonicalPanel) => void;
-    metricsOnly?: boolean; showMetrics?: boolean; readOnly?: boolean; initialMetricId?: string; v3?: boolean; actionsHost?: HTMLElement; projectTools?: HTMLElement; onDataViewReady?: (toggle: () => void) => void;
-    onDataViewChange?: (view: 'record' | 'progress') => void } = {},
+    metricsOnly?: boolean; showMetrics?: boolean; readOnly?: boolean; initialMetricId?: string; v3?: boolean;
+    openProgress?: () => void; blockedMetricIds?: readonly string[] } = {},
 ): Promise<() => void> {
   const data = workspaceData ?? await plugin.ensureProjectWorkspaceData();
   const doc = parent.ownerDocument;
@@ -86,18 +102,16 @@ export async function renderCanonicalProjectDossier(
   const prefsKey = PROJECT_DATA_PREFS + `${project.file.path}|${binding?.projectId ?? "unbound"}`;
   const prefs = readProjectDataPrefs(plugin.app, doc, prefsKey);
   let selectedMetricId = options.initialMetricId ?? prefs.metricId;
-  const savePrefs = () => saveViewPreference(plugin.app, prefsKey, { ...prefs, metricId: selectedMetricId });
   const projectProgressPlan: ProjectProgressPlan = structuredClone(project.phaseOnePlan?.version === 1 || project.phaseOnePlan?.version === 2
     ? project.phaseOnePlan : { version: 1, members: [] });
   const root = parent.createDiv(options.metricsOnly ? `sws-project-v4-data${v3 ? " is-v3" : ""}` : 'sws-project-v4-execution');
   let disposeMetricLayout = () => {};
   if (options.showMetrics !== false) {
   const metricSection = root.createDiv('sws-p3-project-metric-section');
-  const actionsHost = options.v3 ? (options.actionsHost ?? metricSection.createDiv('sws-project-v3-data-tools')) : null;
   const metricHeader = v3 ? null : metricSection.createDiv('sws-p3-project-metric-header');
   if (metricHeader) metricHeader.createEl('h3', { text: '项目指标' });
   const metricAdd = canWriteMetrics
-    ? (actionsHost ?? metricHeader)!.createEl('button', { cls: v3 ? 'sws-project-data-tool' : '', attr: { type: 'button', 'aria-label': '添加项目指标', title: '添加项目指标' } })
+    ? (metricHeader ?? metricSection).createEl('button', { cls: v3 ? 'sws-project-data-tool' : '', attr: { type: 'button', 'aria-label': '添加项目指标', title: '添加项目指标' } })
     : null;
   if (metricAdd) setIcon(metricAdd, 'plus');
   const focusTotal = (metricHeader ?? metricSection).createDiv({ cls: v3 ? 'sws-metric-focus-total is-hidden' : 'sws-metric-focus-total' });
@@ -206,8 +220,8 @@ export async function renderCanonicalProjectDossier(
   syncWindow();
   const independentLabel = advancedFields.createEl('label', { text: '独立期限' });
   const independentInput = independentLabel.createEl('input', { type: 'checkbox' });
-  const startInput = extraField('起始日期').createEl('input', { type: 'date', attr: { 'aria-label': '指标起始日期' } });
-  const endInput = extraField('截止日期').createEl('input', { type: 'date', attr: { 'aria-label': '指标截止日期' } });
+  const startInput = projectDateField(extraField('起始日期'), t('projectGoals.metricStart'));
+  const endInput = projectDateField(extraField('截止日期'), t('projectGoals.metricEnd'));
   const syncTerm = () => {
     for (const field of [startInput, endInput]) (v3 ? field.parentElement!.parentElement! : field).hidden = !independentInput.checked;
   };
@@ -284,22 +298,22 @@ export async function renderCanonicalProjectDossier(
   };
   if (!metricEditor) createActions.createEl('button', { text: '取消', attr: { type: 'button' } })
     .addEventListener('click', () => { resetMetricEditor(); createForm.hidden = true; });
-  const desk: DataDeskSelection = {};
-  const rawDesk: DataDeskSelection = {};
-  let dataView: 'progress' | 'record' = 'record';
-  let renderedView: 'record' | 'progress' = dataView;
-  let recordDate = '';
-  let progressDate = '';
-  let recordMetricId = options.initialMetricId;
-  const paneScroll = { record: [0, 0], progress: [0, 0] };
+  const desk: DataDeskSelection = { ruleId: options.initialMetricId ? undefined : prefs.ruleId, statisticSpan: prefs.span };
+  const rawDesk: DataDeskSelection = { recordSpan: prefs.bars };
+  let blocked = options.blockedMetricIds?.length ? new Set(options.blockedMetricIds) : undefined;
+  let focusBlocker = !!blocked;
+  let dataView: 'progress' | 'record' = blocked ? 'progress' : options.initialMetricId ? 'record' : prefs.view ?? 'record';
+  let renderedView = dataView;
+  const todayAtOpen = localDateAt(new Date().toISOString(), PROJECT_METRIC_ZONE);
+  let recordDate = !blocked && prefs.date && prefs.date < todayAtOpen ? prefs.date : '';
+  let recordMetricId = options.initialMetricId ?? prefs.sourceId;
+  const savePrefs = () => saveViewPreference(plugin.app, prefsKey, {
+    ...prefs, metricId: selectedMetricId, ruleId: desk.ruleId, sourceId: recordMetricId,
+    view: dataView, date: recordDate || undefined, span: desk.statisticSpan, bars: rawDesk.recordSpan,
+  });
+  const paneScroll = { record: [0, 0, 0], progress: [0, 0, 0] };
   const splitDataDesk = v3;
   const metricLayout = metricSection.createDiv('sws-project-metric-layout' + (v3 ? ' is-v3 sws-project-ledger-layout' : ''));
-  const dataIcon = (host: HTMLElement, name: string, label: string, run: () => void) => {
-    const button = host.createEl('button', { cls: 'sws-project-data-tool', attr: { type: 'button', 'aria-label': label, title: label } });
-    setIcon(button, name);
-    button.onclick = run;
-    return button;
-  };
   function canLeaveRecord(row?: HTMLElement) {
     const busy = metricLayout.querySelector<HTMLElement>('.sws-desk-day-editor[data-editing]');
     if (!busy || row?.contains(busy)) return true;
@@ -309,16 +323,44 @@ export async function renderCanonicalProjectDossier(
   function canChangeDesk() {
     return canLeaveRecord() && !metricLayout.querySelector('.sws-desk-title-input');
   }
-  function toggleDataView() {
-    if (metricLayoutDisposed || !canChangeDesk() || metricSection.querySelector('dialog[open]') || metricEditor?.dialog.open || setup?.dialog.open) return;
-    dataView = dataView === 'record' ? 'progress' : 'record';
+  const tools = metricLayout.createDiv('sws-data-segments');
+  const tabs = projectSegments(tools, t('projectGoals.view'), [
+    { id: 'record', label: t('projectGoals.records') }, { id: 'progress', label: t('projectGoals.goals') },
+  ] as const, dataView, next => {
+    if (metricLayoutDisposed || !canChangeDesk() || root.querySelector('dialog[open]')) { tabs.set(dataView); return; }
+    if (next === dataView) return;
+    blocked = undefined;
+    dataView = next;
     renderMetrics(true);
-  }
+    savePrefs();
+    tools.querySelector<HTMLButtonElement>('button[aria-pressed=true]')?.focus({ preventScroll: true });
+  });
+  if (!splitDataDesk) tools.remove();
+  const jump = (view: 'record' | 'progress', sourceId: string, ruleId?: string) => {
+    if (!canChangeDesk()) return;
+    blocked = undefined;
+    recordMetricId = sourceId;
+    rawDesk.recordPin = undefined;
+    rawDesk.recordCalendarScrollLeft = undefined;
+    if (view === 'progress') { selectedMetricId = sourceId; desk.ruleId = ruleId; }
+    dataView = view;
+    renderMetrics(true);
+    savePrefs();
+    const row = metricList.querySelector<HTMLElement>('button[aria-pressed=true]');
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.focus({ preventScroll: true });
+  };
   const metricRail = v3 ? metricLayout.createDiv('sws-desk-rail') : metricLayout;
   const railHead = v3 ? metricRail.createDiv('sws-desk-header') : null;
   const railLabel = railHead?.createEl('h4');
   if(railHead && metricAdd)railHead.append(metricAdd);
+  const filter = v3 ? metricRail.createEl('button', { cls: 'sws-goal-filter', attr: { type: 'button', 'aria-label': t('projectGoals.all'), hidden: '' } }) : null;
   const metricList = metricRail.createDiv('sws-p3-project-metric-list');
+  const progressLink = v3 ? metricRail.createEl('button', { cls: 'sws-goal-plan', attr: { type: 'button', 'aria-label': t('projectGoals.adjust'), hidden: '' } }) : null;
+  if (progressLink) {
+    progressLink.disabled = !options.openProgress;
+    progressLink.onclick = () => { if (canChangeDesk()) options.openProgress?.(); };
+  }
 
   if(v3){const key='sws:project-data:rail',initial=.22;let ratio=initial;
     const stored = loadViewPreference(plugin.app, doc, key);
@@ -348,7 +390,12 @@ export async function renderCanonicalProjectDossier(
   const refreshFocus = (): Promise<void> => {
     if (focusLoad) return focusLoad;
     const history = focus.confirmedFocusHistory?.();
-    if (history?.status === 'ready') { focusSessions = [...history.sessions]; renderMetrics(); return Promise.resolve(); }
+    if (history?.status === 'ready') {
+      const needsRender = focusSessions === null || metricStates().some(s => s.definition.projectPolicy?.preset === 'focus');
+      focusSessions = [...history.sessions];
+      if (needsRender) renderMetrics();
+      return Promise.resolve();
+    }
     if (history) { focusSessions = null; renderMetrics(); return Promise.resolve(); }
     focusLoad = new FocusStore(plugin.app.vault.adapter).history().then(sessions => { focusSessions = sessions; renderMetrics(); })
       .catch(error => { new Notice(`读取 Focus 指标来源失败：${error instanceof Error ? error.message : String(error)}`); })
@@ -471,7 +518,7 @@ export async function renderCanonicalProjectDossier(
     && source.sourceMode === 'manual' && source.projectPolicy?.state === 'active';
   function recordSource(state: MetricAggregateState, today: string): ProjectDayRecordSource {
     const source = state.definition, id = source.metricId;
-    const { definition, evaluation } = evaluateProjectMetric(state, project, focusSessions, today, undefined, true);
+    const { definition, evaluation } = evaluateProjectMetric(state, project, focusSessions, today, undefined, 'history');
     return {
       definition, observations: state.observations,
       days: projectMetricDailySeries(definition, evaluation?.dailyHistory ?? []),
@@ -503,51 +550,75 @@ export async function renderCanonicalProjectDossier(
       return;
     }
     refreshAfterDialog = false;
-    paneScroll[renderedView] = [metricRail.scrollTop, metricDetail.scrollTop];
+    paneScroll[renderedView] = [metricRail.scrollTop, metricDetail.scrollTop, metricList.scrollTop];
     renderedView = dataView;
+    const restoreMetricFocus = metricList.contains(doc.activeElement) && doc.activeElement?.matches('.sws-project-metric-ledger-row');
     metricList.replaceChildren();
     dataDeskView?.dispose();
     dataDeskView = undefined;
     metricDetail.replaceChildren();
     if (splitDataDesk) {
       metricLayout.dataset.dataView = dataView;
-      options.onDataViewChange?.(dataView);
-      const label = dataView === 'record' ? '新建数据源' : '新建指标';
+      tabs.set(dataView);
+      if (filter) filter.hidden = true;
+      if (progressLink) progressLink.hidden = dataView !== 'progress';
+      const label = t(dataView === 'record' ? 'projectGoals.newSource' : 'projectGoals.newGoal');
       if (metricAdd) { metricAdd.setAttribute('aria-label', label); metricAdd.title = label; }
     }
     const restoreScroll = () => {
-      [metricRail.scrollTop, metricDetail.scrollTop] = paneScroll[dataView];
+      [metricRail.scrollTop, metricDetail.scrollTop, metricList.scrollTop] = paneScroll[dataView];
+      // A stacked rail scrolls independently. Bring the selection back into
+      // view without scrolling the whole page away from its date controls.
+      if (!splitDataDesk || !metricLayout.classList.contains('is-stacked')) return;
+      const active = metricList.querySelector<HTMLElement>('.sws-project-record-row.is-selected, .sws-project-metric-ledger-row[aria-pressed="true"]');
+      if (!active) return;
+      const list = metricList.getBoundingClientRect(), row = active.getBoundingClientRect();
+      if (row.top < list.top) metricList.scrollTop += row.top - list.top;
+      else if (row.bottom > list.bottom) metricList.scrollTop += row.bottom - list.bottom;
     };
-    focusTotal.setText(!binding?.projectId || !focusSessions ? '项目专注总时长 · 暂不可用'
+    if (!splitDataDesk) focusTotal.setText(!binding?.projectId || !focusSessions ? '项目专注总时长 · 暂不可用'
       : '项目专注总时长 · ' + (projectFocusSeconds(focusSessions, binding.projectId) / 60).toFixed(1) + ' 分钟');
     const states = metricStates();
     const today = workspaceToday();
     selectedMetricId = states.find(state => state.definition.metricId === selectedMetricId)?.definition.metricId ??
       states.find(state => state.definition.projectPolicy?.state === 'active')?.definition.metricId ?? states[0]?.definition.metricId;
     const selected = states.find(state => state.definition.metricId === selectedMetricId);
-    const statusSuffix = (d: MetricDefinition) => d.projectPolicy?.state === 'archived' ? ' · 已归档' : '';
+    const statusSuffix = (d: MetricDefinition) => d.projectPolicy?.state === 'archived' ? t('projectGoals.archiveSuffix') : '';
     const planned = new Set(projectProgressPlan.members.flatMap(member => member.kind === 'metric' ? [member.metricId] : []));
     const sourcePriority = (state: MetricAggregateState) => state.definition.projectPolicy?.state !== 'active' ? 2
       : planned.has(state.definition.metricId) ? 0 : 1;
     const activeFirst = [...states].sort((a, b) => sourcePriority(a) - sourcePriority(b));
+    function projectGoals(state: MetricAggregateState, series: ProjectDayRecordSource['days'], date: string) {
+      const d = effectiveProjectMetricDefinition(state.definition, project);
+      const snapshot = (day: string) => evaluateProjectMetric(state, project, focusSessions, day).evaluation;
+      const cache = new Map<string, ReturnType<typeof snapshot>>();
+      const legacyAt = (day: string) => {
+        if (!cache.has(day)) cache.set(day, snapshot(day));
+        return cache.get(day)!;
+      };
+      const rules = [...(projectHasOriginalStatistic(d) ? [undefined] : []), ...(d.projectPolicy?.statistics ?? [])];
+      return rules.map(rule => ({
+        state, rule, id: rule ? projectStatisticMemberId(d.metricId, rule.id) : d.metricId,
+        reading: goalReading(d, rule, series, date, legacyAt, legacyAggregateLabel(d)),
+      }));
+    }
     if (splitDataDesk && dataView === 'record') {
       let day = recordDate || today;
-      railLabel?.setText(t('projects.dataDesk.records'));
-      if (metricAdd && railHead) railHead.append(metricAdd);
+      railLabel?.setText(t('projectGoals.sources'));
       const chosenRecord = activeFirst.find(state => state.definition.metricId === recordMetricId) ?? activeFirst[0];
       recordMetricId = chosenRecord?.definition.metricId;
       const feedback = metricList.createDiv({ cls: 'sws-project-record-feedback', attr: { role: 'status' } });
-      const list = metricList.createDiv({ cls: 'sws-project-record-rows', attr: { role: 'list', 'aria-label': '当日数据源' } });
+      const list = metricList.createDiv({ cls: 'sws-project-record-rows', attr: { role: 'list', 'aria-label': t('projectGoals.sources') } });
       const sources = new Map<string, ProjectDayRecordSource>();
       const rows = new Map<string, { row: HTMLElement; button: HTMLButtonElement }>();
-      if (!chosenRecord) renderEmptyDesk('还没有数据源。可点击左栏的「＋」新建。');
+      if (!chosenRecord) renderEmptyDesk(t('projectGoals.emptySource'));
       for (const state of activeFirst) {
         const d = state.definition, id = d.metricId;
         const row = list.createDiv({ cls: 'sws-project-record-row', attr: { role: 'listitem', 'data-record-source': id } });
         const label = row.createEl('button', { cls: 'sws-project-record-identity', attr: { type: 'button', 'aria-label': d.name, title: d.name + statusSuffix(d), 'aria-pressed': String(id === recordMetricId) } });
         label.createSpan({ cls: 'sws-project-record-name', text: d.name + statusSuffix(d) });
         if (d.projectPolicy?.preset === 'focus' || d.sourceMode !== 'manual')
-          label.createEl('small', { text: d.projectPolicy?.preset === 'focus' ? '专注自动同步' : '外部来源' });
+          label.createEl('small', { text: t(d.projectPolicy?.preset === 'focus' ? 'projectGoals.focused' : 'projectGoals.external') });
         const source = recordSource(state, today);
         sources.set(id, source);
         rows.set(id, { row, button: label });
@@ -561,6 +632,7 @@ export async function renderCanonicalProjectDossier(
           selectRecord(state);
         });
         renderRailReading(row, state, source);
+        if (canWriteMetrics && presenter.runtime.reviseMetric) sourceMenu(row, state);
       }
       function renderRailReading(row: HTMLElement, state: MetricAggregateState, source: ProjectDayRecordSource) {
         const id = state.definition.metricId;
@@ -585,6 +657,7 @@ export async function renderCanonicalProjectDossier(
         rawDesk.recordPin = undefined;
         rawDesk.recordCalendarScrollLeft = undefined;
         recordMetricId = id;
+        savePrefs();
         for (const [sourceId, { row, button }] of rows) {
           row.classList.toggle('is-selected', sourceId === id);
           button.setAttribute('aria-pressed', String(sourceId === id));
@@ -598,6 +671,7 @@ export async function renderCanonicalProjectDossier(
         if (next > today || (next === day && !rawDesk.recordPin) || !canChangeDesk()) return false;
         rawDesk.recordPin = undefined;
         recordDate = next === today ? '' : next;
+        savePrefs();
         // A date change alone does not invalidate the source projections or panel chrome.
         // Keep the normal rebuild when a deferred refresh, write, or day rollover can change them.
         if (!dataDeskView || refreshAfterDialog || workspaceToday() !== today ||
@@ -626,6 +700,23 @@ export async function renderCanonicalProjectDossier(
         const source = sources.get(id)!;
         const record: DataDeskRecordView = {
           date: day, navigateDate: setDay,
+          renderDay(host, date) {
+            host.createEl('small', { text: date.replaceAll('-', '/') });
+            renderProjectDayRecord(host, date, {
+              ...source, recordWriteScope: presenter.runtime,
+              currentRow: () => metricDetail.querySelector('.sws-record-daily'),
+              canStartEditing: row => canLeaveRecord(row) && !metricDetail.querySelector('.sws-desk-title-input'),
+              refresh: () => renderMetrics(), flushDeferredRefresh: () => flushMetricRefresh(host),
+            });
+            const links = host.createDiv({ cls: 'sws-record-related', attr: { role: 'group', 'aria-label': t('projectGoals.related') } });
+            for (const { rule, reading } of projectGoals(state, source.days, date)) {
+              const item = links.createEl('button', { attr: { type: 'button', 'data-rule-id': rule?.id ?? '' } });
+              item.createSpan({ text: reading.name });
+              item.createEl('strong', { text: reading.summary });
+              setIcon(item.createSpan(), 'chevron-right');
+              item.onclick = () => jump('progress', id, rule?.id);
+            }
+          },
           canEditDay: date => date <= today && canEditProjectDay(source, date),
           selectHeatmapDate: next => setDay(next, 'heatmap'),
           renderBubbleReading: (host, date) => renderProjectDayRecord(host, date, {
@@ -643,55 +734,66 @@ export async function renderCanonicalProjectDossier(
       return;
     }
     if (splitDataDesk) {
-      railLabel?.setText(t('projects.dataDesk.statistics'));
-      // One source may supply several independent calculation entries. The IDs
-      // remain projections of the existing definitions; no observations are duplicated.
+      railLabel?.setText(t('projectGoals.list'));
+      const date = recordDate || today;
+      // Viewing an earlier point must not change the plan, its closing date or the progress footer.
+      let plan: ReturnType<typeof evaluatePhaseOneProject>['evaluation'] = null;
+      let invalid = !!project.phaseOnePlanInvalid;
+      if (binding?.projectId && projectProgressPlan.members.length) {
+        try {
+          plan = evaluatePhaseOneProject(presenter.runtime.query, project, focusSessions, nowIso(), today).evaluation;
+        } catch { invalid = true; }
+      }
+      if (progressLink) {
+        progressLink.replaceChildren();
+        progressLink.createSpan({ text: t('projectGoals.plan') });
+        const score = plan?.progress;
+        progressLink.createEl('strong', { text: invalid ? t('projectGoals.unavailable') : score == null ? '—' : Math.round(score * 100) + '%' });
+        if (!progressLink.disabled) setIcon(progressLink.createSpan(), 'sliders-horizontal');
+      }
       const entries = activeFirst.flatMap(state => {
-        const d = state.definition;
-        const rules = d.projectPolicy?.statistics ?? [];
-        if (!rules.length && !projectHasOriginalStatistic(state.definition)) return [];
-        const result = evaluateProjectMetric(state, project, focusSessions, today, undefined, true);
-        const series = projectMetricDailySeries(result.definition, result.evaluation?.dailyHistory ?? []);
-        return [...(projectHasOriginalStatistic(state.definition) ? [undefined] : []), ...rules].map(rule => ({ state, result, series, rule }));
+        const source = recordSource(state, today);
+        return projectGoals(state, source.days, date)
+          .filter(item => !blocked || blocked.has(item.id))
+          .map(item => ({ ...item, source }));
       });
+      if (blocked && filter) {
+        filter.hidden = false;
+        filter.setText(t('projectGoals.filter', { count: blocked.size }));
+        setIcon(filter.createSpan(), 'x');
+        filter.onclick = () => {
+          blocked = undefined;
+          renderMetrics(true);
+          metricList.querySelector<HTMLElement>('button[aria-pressed=true]')?.focus({ preventScroll: true });
+        };
+      }
       const entry = entries.find(item => item.state.definition.metricId === selectedMetricId && item.rule?.id === desk.ruleId)
         ?? entries.find(item => item.state.definition.metricId === selectedMetricId) ?? entries[0];
       if (!entry) {
-        renderEmptyDesk(states.some(({ definition }) => definition.projectPolicy?.state === 'active')
-          ? '还没有统计指标。可点击左栏的「＋」新建。' : '还没有数据源。请先在记录页新建数据源。');
+        renderEmptyDesk(t(blocked ? 'projectGoals.emptyFilter' : states.some(({ definition }) => definition.projectPolicy?.state === 'active')
+          ? 'projectGoals.emptyGoal' : 'projectGoals.emptySource'));
         restoreScroll();
         return;
       }
       selectedMetricId = entry.state.definition.metricId;
       desk.ruleId = entry.rule?.id;
       for (const item of entries) {
-        const { state, result, series, rule } = item;
+        const { state, reading, rule } = item;
         const d = state.definition;
-        const name = (rule?.name ?? d.projectPolicy?.originalStatisticName ?? d.name) + statusSuffix(d);
+        const name = reading.name + statusSuffix(d);
         const button = metricList.createEl('button', { cls: 'sws-project-metric-ledger-row', attr: {
           type: 'button', 'aria-pressed': String(item === entry), 'aria-label': name, title: name,
-          'data-rule-id': rule?.id ?? '', 'data-metric-id': d.metricId,
+          'data-rule-id': rule?.id ?? '', 'data-metric-id': d.metricId, 'data-plan-id': item.id,
         } });
-        const point = rule ? projectStatisticSeries(rule, series, [today]).find(item => item.periodKey === today) : undefined;
-        const value = rule ? point?.value : result.evaluation?.value;
-        const percent = projectRailProgress(value, rule ? rule.target : result.definition.target,
-          rule ? statisticComparator(rule) : effectiveProjectMetricComparator(result.definition),
-          rule ? point?.progress ?? null : result.evaluation?.progressPercent ?? null, d.measurement === 'duration' ? 60 : 1);
-        const line = button.createSpan('sws-project-ledger-line');
-        line.createSpan({ text: name, cls: 'sws-project-metric-ledger-name' });
-        const reading = typeof value === 'number' ? formatProjectDeskRecord(d, value) : '';
-        if (reading) line.createSpan({ text: reading, cls: 'sws-project-metric-ledger-value' });
-        const context = rule ? d.name : legacyAggregateLabel(d);
+        button.createSpan('sws-project-ledger-line').createSpan({ text: name, cls: 'sws-project-metric-ledger-name' });
         const meta = button.createSpan('sws-desk-source-meta');
-        meta.createSpan({ cls: 'sws-desk-source-recency', text: context });
-        button.setAttribute('aria-description', [reading, context,
-          percent === null ? '' : projectRailProgressLabel(percent), point?.provisional ? '暂定' : ''].filter(Boolean).join(' · '));
-        if (percent !== null) {
-          const progress = projectRailProgressLabel(percent);
-          meta.createSpan({ text: point?.provisional ? `${progress} · 暂定` : progress, cls: 'sws-desk-percent' });
+        meta.createSpan({ cls: 'sws-desk-source-recency', text: reading.summary });
+        meta.createSpan({ text: reading.badge, cls: 'sws-desk-percent' + (reading.met ? ' is-met' : '') });
+        button.setAttribute('aria-description', [reading.summary, d.name, reading.detail].join(' · '));
+        if (reading.percent !== null) {
           const track = button.createSpan({ cls: 'sws-desk-progress-track', attr: { 'aria-hidden': 'true' } });
-          track.createSpan().style.width = `${Math.max(0, Math.min(100, percent))}%`;
-        } else if (point?.provisional) meta.createSpan({ text: '暂定' });
+          track.createSpan().style.width = Math.max(0, Math.min(100, reading.percent)) + '%';
+        }
         button.onclick = () => {
           if (button.getAttribute('aria-pressed') === 'true' || !canChangeDesk()) return;
           metricList.querySelector('button[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
@@ -700,29 +802,25 @@ export async function renderCanonicalProjectDossier(
           desk.ruleId = rule?.id;
           dataDeskView?.dispose();
           metricDetail.replaceChildren();
-          renderProgressEntry(item);
+          renderEntry(item);
           metricDetail.scrollTop = 0;
           savePrefs();
         };
       }
-      function renderProgressEntry(item: typeof entries[number]) {
-        const { state, result, series, rule } = item;
-        const { definition, evaluation } = result;
-        let legacy: Parameters<typeof renderProjectDataDesk>[0]['legacy'];
-        if (!rule) {
-          const curve = (end: string, span: number) => Array.from({length:span}, (_, i) => addDateOnlyDays(end, i + 1 - span)!)
-            .filter(date => date >= definition.validFrom && (!definition.validUntil || date <= definition.validUntil))
-            .map(date => {
-              const value = (date === today ? evaluation : evaluateProjectMetric(state, project, focusSessions, date).evaluation)?.value;
-              return { periodKey: date, value: typeof value === 'number' ? value / (definition.measurement === 'duration' ? 60 : 1) : null, observationCount: 0 };
-            });
-          legacy = { name: state.definition.projectPolicy?.originalStatisticName ?? definition.name, method: legacyAggregateLabel(definition),
-            unit: projectMetricUnit(definition), curve, target: typeof definition.target === 'number' ? definition.target / (definition.measurement === 'duration' ? 60 : 1) : null };
-        }
-        showDesk(state, definition, series, evaluation === null, undefined, legacy);
+      function renderEntry(item: typeof entries[number]) {
+        const { state, reading, source } = item;
+        showDesk(state, source.definition, [...source.days], source.historyUnavailable, undefined, {
+          ...reading, ...goalMembership(plan, item.id, projectProgressPlan.version !== 2),
+        });
       }
-      renderProgressEntry(entry);
+      renderEntry(entry);
       restoreScroll();
+      if (focusBlocker || restoreMetricFocus) {
+        focusBlocker = false;
+        const row = metricList.querySelector<HTMLElement>('button[aria-pressed=true]');
+        row?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: 'nearest' });
+      }
       return;
     }
     if (!selected) {
@@ -747,20 +845,33 @@ export async function renderCanonicalProjectDossier(
     renderLegacyMetric(selected);
 
     function renderEmptyDesk(text: string) {
-      if (options.projectTools) metricDetail.createDiv('sws-desk-header sws-desk-masthead is-empty').append(options.projectTools);
-      metricDetail.createDiv({ cls: 'sws-project-quiet-empty', text });
+      metricDetail.createDiv('sws-desk-header sws-desk-masthead is-empty').append(tools);
+      const empty = metricDetail.createDiv({ cls: 'sws-project-quiet-empty sws-data-empty', text });
+      if (blocked || !metricAdd) return;
+      const needSource = dataView === 'record' || !states.some(({ definition }) => definition.projectPolicy?.state === 'active');
+      const action = empty.createEl('button', { cls: 'mod-cta', text: t(needSource ? 'projectGoals.newSource' : 'projectGoals.newGoal'), attr: { type: 'button' } });
+      action.onclick = () => openSplitSetup(action, needSource ? 'record' : 'progress');
     }
     function showDesk(state: MetricAggregateState, definition: MetricDefinition, days: ReturnType<typeof projectMetricDailySeries>, historyUnavailable: boolean,
-      record?: DataDeskRecordView, legacy?: Parameters<typeof renderProjectDataDesk>[0]['legacy']) {
+      record?: DataDeskRecordView, goal?: GoalReading & { required: boolean; share: number | null }) {
       const source = state.definition;
       const canManage = canWriteMetrics && Boolean(presenter.runtime.reviseMetric);
       const rename = (patch: Partial<MetricDefinition>) => reviseProjectDefinition(state, patch);
-      dataDeskView = renderProjectDataDesk({ host: metricDetail, definition, selection: record ? rawDesk : desk, today, record, legacy,
-        projectTools: options.projectTools, projectMenu: options.actionsHost, guardAction: canChangeDesk,
-        progressDate: record ? undefined : { date: progressDate || today, select: date => { progressDate = date === today ? '' : date; } },
+      const rule = source.projectPolicy?.statistics?.find(r => r.id === desk.ruleId);
+      dataDeskView = renderProjectDataDesk({ host: metricDetail, definition, selection: record ? rawDesk : desk, today, record, goal,
+        tools, guardAction: canChangeDesk, changeSpan: savePrefs, openProgress: options.openProgress,
+        goRecord: () => jump('record', source.metricId),
+        progressDate: record ? undefined : { date: recordDate || today, select: date => {
+          recordDate = date === today ? '' : date;
+          rawDesk.recordPin = undefined;
+          savePrefs();
+          renderMetrics(true);
+          metricDetail.querySelector<HTMLElement>('.sws-project-record-date-trigger')?.focus({ preventScroll: true });
+        } },
         ...(canManage ? { renameMetric: (name: string) => rename({ name }),
-          ...(record ? { manageMetric: (trigger: HTMLElement) => openSourceActions(state, trigger) }
-            : legacy ? { manageMetric: (trigger: HTMLElement) => openMetricEditor(state, definition, trigger) } : {}),
+          manageMetric: (trigger: HTMLElement) => openMetricEditor(state, definition, trigger),
+          removeGoal: () => rule ? saveProjectStatistics(state, source.projectPolicy!.statistics!.filter(item => item.id !== rule.id))
+            : deleteLegacyStatistic(state),
         } : {}),
         historyUnavailable, days, editable: canManage && source.projectPolicy?.state === 'active',
         refresh: () => { renderMetrics(); },
@@ -846,7 +957,8 @@ export async function renderCanonicalProjectDossier(
       const input = form.createEl('input', { type: 'number', attr: { step: 'any', placeholder: '输入数值', 'aria-label': '记录 ' + state.definition.name } });
       const dateControl = form.createDiv('sws-project-record-date');
       setIcon(dateControl.createSpan(), 'calendar-days');
-      const dateInput = dateControl.createEl('input', { type: 'date', attr: { max: workspaceToday(), value: workspaceToday(), 'aria-label': '记录日期 ' + state.definition.name } });
+      const dateInput = projectDateField(dateControl, t('projectGoals.date') + ' · ' + state.definition.name);
+      dateInput.max = dateInput.value = workspaceToday();
       const correctable = state.observations.filter(item => item.value !== null && item.source === 'manual' &&
         !state.observations.some(next => next.correctsObservationId === item.observationId || next.retractsObservationId === item.observationId));
       const correctionLabel = (item: MetricObservation) =>
@@ -1097,40 +1209,59 @@ export async function renderCanonicalProjectDossier(
     return reviseProjectDefinition(state, { comparator: 'none', progressDirection: null, target: null, baseline: null, purpose: 'record-only', emptyAdHocDeltaAsZero: false,
       projectPolicy: { ...policy, statistics: policy.statistics ?? [] } });
   }
-  function openSourceActions(state: MetricAggregateState, trigger: HTMLElement) {
+  function sourceMenu(row: HTMLElement, state: MetricAggregateState) {
     if (!setup) return;
     const d = state.definition;
-    setup.body.replaceChildren();
-    setup.body.createEl('p', { cls: 'sws-project-source-label', text: d.name });
-    const feedback = setup.body.createDiv({ cls: 'sws-project-data-error', attr: { role: 'alert' } });
-    const actions = setup.body.createDiv('sws-project-data-dialog-actions');
-    const archive = d.projectPolicy?.state === 'archived' ? ['恢复数据源', 'archive-restore', 'active'] as const : ['归档数据源', 'archive', 'archived'] as const;
-    for (const [label, icon, stateName] of [archive, ['删除数据源', 'trash-2', 'deleted'] as const]) {
-      const button = dataIcon(actions, icon, label, handleAsyncAction(async () => {
-        if (stateName === 'deleted' && !doc.defaultView?.confirm(`删除「${d.name}」？该数据源、原始记录及其关联指标将从项目工作台移除。`)) return;
-        setup.setBusy(true);
-        actions.inert = true;
-        feedback.empty();
-        try { await reviseLifecycle(state, stateName); refreshAfterDialog = true; setup.close(); }
-        catch (err) { feedback.setText(String(err)); }
-        finally { actions.inert = false; setup.setBusy(false); }
-      }));
-      if (stateName === 'deleted') button.classList.add('is-danger');
-    }
-    setup.open('管理数据源', trigger, undefined, metricAdd ?? undefined);
+    const disabled = d.projectPolicy?.state !== 'active';
+    const count = (d.projectPolicy?.statistics?.length ?? 0) + Number(projectHasOriginalStatistic(d));
+    const menu = createProjectActionMenu(row, t('projectGoals.sourceMenu', { name: d.name }));
+    menu.trigger.classList.add('sws-source-more');
+    const action = (glyph: string, label: string, run: () => void) => {
+      const button = menu.panel.createEl('button', { attr: { type: 'button' } });
+      setIcon(button.createSpan(), glyph);
+      button.createSpan({ text: label });
+      button.onclick = () => { if (canChangeDesk()) run(); };
+      return button;
+    };
+    action('pencil', t('projectGoals.editSource'), () => {
+      setup.openSetup(t('projectGoals.editSource'), menu.trigger, host => buildProjectSourceFields(host, d), async ({ name }) => {
+        if (d.name === name) return;
+        await reviseProjectDefinition(state, { name });
+        refreshAfterDialog = true;
+      }, true);
+    });
+    if (!disabled) action('target', t('projectGoals.fromSource'), () => openSplitSetup(menu.trigger, 'progress', d.metricId));
+    menu.panel.createEl('hr');
+    let busy = false;
+    const change = async (next: 'active' | 'archived' | 'deleted') => {
+      if (busy || !canChangeDesk()) return;
+      const current = metricStates().find(item => item.definition.metricId === d.metricId);
+      if (!current || current.definition.ruleRevision !== d.ruleRevision) throw Error(t('projects.editConflict'));
+      if (next === 'deleted' && (count || current.observations.length || d.sourceMode !== 'manual')) return;
+      if (next !== 'active' && !doc.defaultView?.confirm(t(next === 'deleted' ? 'projectGoals.confirmDelete' : 'projectGoals.confirmDisable', { name: d.name, n: count }))) return;
+      busy = menu.trigger.disabled = true;
+      try { await reviseLifecycle(state, next); }
+      finally { busy = menu.trigger.disabled = false; }
+    };
+    action(disabled ? 'archive-restore' : 'archive', t(disabled ? 'projectGoals.restore' : 'projectGoals.disable'),
+      handleAsyncAction(() => change(disabled ? 'active' : 'archived')));
+    const remove = action('trash-2', t('projectGoals.remove'), handleAsyncAction(() => change('deleted')));
+    remove.classList.add('is-danger');
+    remove.disabled = !!(count || state.observations.length || d.sourceMode !== 'manual');
+    if (remove.disabled) menu.panel.createDiv({ cls: 'sws-source-impact', text: count ? t('projectGoals.inUse', { n: count }) : t('projectGoals.hasHistory') });
   }
-  function openSplitSetup(trigger: HTMLElement) {
+  function openSplitSetup(trigger: HTMLElement, view = dataView, sourceId?: string) {
     if (!setup) return;
-    if (dataView === 'record') {
-      setup.openSetup('新建数据源', trigger, buildProjectSourceFields, async ({ name, unit, value }) => {
+    if (view === 'record') {
+      setup.openSetup(t('projectGoals.newSource'), trigger, buildProjectSourceFields, async ({ name, unit, value, preset }) => {
         if (!binding?.projectId || !presenter.runtime.createMetric) throw Error('数据源创建入口不可用。');
         const at = nowIso(), day = localDateAt(at, workspaceTimeZone), id = `metric-${metricId()}`;
         const start = projectMetricTerm(project, day).validFrom;
         const definition = newProjectMetric({ metricId: id, projectId: binding.projectId,
-          name, unitCode: unit, preset: 'quantity', target: null, comparator: 'none', baseline: null,
-          sampling: { kind: 'ad-hoc' }, window: { kind: 'all-history' }, aggregate: 'sum', minimumCoverage: 0,
+          name, unitCode: unit, preset, target: null, comparator: 'none', baseline: null,
+          sampling: { kind: 'ad-hoc' }, window: { kind: 'all-history' }, aggregate: preset === 'period' ? 'latest' : 'sum', minimumCoverage: 0,
           validFrom: start < day ? start : day, validUntil: null, workspaceTimeZone, at,
-          projectPolicy: { version: 1, preset: 'quantity', term: 'independent', missing: 'allow', bucket: 'day', state: 'active', statistics: [] },
+          projectPolicy: { version: 1, preset, term: 'independent', missing: 'allow', bucket: 'day', state: 'active', statistics: [] },
         });
         const initial: MetricObservation[] = [];
         if (value !== null) {
@@ -1141,6 +1272,9 @@ export async function renderCanonicalProjectDossier(
         await presenter.runtime.createMetric(metricId(), definition, initial);
         recordMetricId = id;
         recordDate = '';
+        dataView = 'record';
+        blocked = undefined;
+        savePrefs();
         rawDesk.recordPin = undefined;
         rawDesk.recordCalendarScrollLeft = undefined;
         refreshAfterDialog = true;
@@ -1148,20 +1282,14 @@ export async function renderCanonicalProjectDossier(
       return;
     }
     const sources = metricStates().filter(({ definition }) => definition.projectPolicy?.state === 'active');
-    if (!sources.length) {
-      setup.body.replaceChildren();
-      setup.body.createEl('p', { cls: 'sws-project-source-label', text: '先建立数据源，才能从原始记录计算指标。' });
-      const button = setup.body.createEl('button', { cls: 'mod-cta', text: '去记录页', attr: { type: 'button' } });
-      button.onclick = () => { dataView = 'record'; refreshAfterDialog = true; setup.close(); };
-      setup.open('新建指标', trigger, button);
-      return;
-    }
-    setup.openSetup('新建指标', trigger, host => {
-      const chooser = createProjectDataChoice(createProjectProperty(host, '基于数据源'), '数据源', sources.map(({ definition }) => [definition.metricId, definition.name]));
-      chooser.value = sources.some(({ definition }) => definition.metricId === selectedMetricId) ? selectedMetricId! : sources[0].definition.metricId;
+    if (!sources.length) { openSplitSetup(trigger, 'record'); return; }
+    setup.openSetup(t('projectGoals.newGoal'), trigger, host => {
+      const chooser = createProjectDataChoice(createProjectProperty(host, t('projectGoals.basedOn')), t('projectGoals.source'),
+        sources.map(({ definition }) => [definition.metricId, definition.name]));
+      chooser.value = sourceId ?? selectedMetricId ?? sources[0].definition.metricId;
       const source = () => {
         const d = sources.find(({ definition }) => definition.metricId === chooser.value)!.definition;
-        return { name: d.name, unit: projectMetricUnit(d), scale: d.measurement === 'duration' ? 60 : 1 };
+        return { name: d.name, unit: d.measurement === 'duration' ? t('projects.dataDesk.minutes') : d.unitCode ?? '', scale: d.measurement === 'duration' ? 60 : 1 };
       };
       const fields = buildProjectStatisticFields(host, source);
       chooser.addEventListener('change', fields.refresh);
@@ -1175,6 +1303,8 @@ export async function renderCanonicalProjectDossier(
       const base = rule.name;
       for (let i = 2; used.has(rule.name); i++) { const suffix = ` ${i}`; rule.name = base.slice(0, 80 - suffix.length) + suffix; }
       await saveProjectStatistics(current, [...definitions, rule]);
+      dataView = 'progress';
+      blocked = undefined;
       selectedMetricId = sourceId;
       desk.ruleId = rule.id;
       savePrefs();
@@ -1197,8 +1327,7 @@ export async function renderCanonicalProjectDossier(
     }
   });
   resetMetricEditor();
-  renderMetrics();
-  if (splitDataDesk) options.onDataViewReady?.(toggleDataView);
+  if (!focus.confirmedFocusHistory) renderMetrics();
   createForm.addEventListener('submit', event => {
     event.preventDefault();
     if (creatingMetric) return;
@@ -1222,7 +1351,11 @@ export async function renderCanonicalProjectDossier(
     let unsubscribe = () => {};
     const unsubscribeFocus = focus.subscribeFocusHistory?.(() => { void refreshFocus(); }) ?? (() => {});
     const dispose = (): void => { if (disposed) return; disposed = true; unsubscribe(); unsubscribeFocus(); disposeMetricLayout(); root.remove(); };
-    unsubscribe = presenter.subscribe(() => { if (disposed) return; if (root.isConnected) { renderMetrics(); } else dispose(); });
+    unsubscribe = presenter.subscribe(change => {
+      if (disposed || change === 'card-selection') return;
+      if (root.isConnected) renderMetrics();
+      else dispose();
+    });
     return dispose;
   }
   }

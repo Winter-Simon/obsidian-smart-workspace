@@ -1,16 +1,30 @@
-import { setIcon } from "obsidian";
+import { setIcon } from 'obsidian';
+import { t } from '../i18n/messages';
+import { icon as addIcon, statButton } from './statistics-format';
+import { choice, controlPopup } from './shared-popup';
+import { slidingSegments } from './shared-segments';
+import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 
 export function createProjectDataDialog(host: HTMLElement, size?: "wide") {
   const dialog = host.createEl("dialog", { cls: "sws-project-data-dialog" + (size ? " is-" + size : "") });
   const header = dialog.createDiv("sws-project-data-dialog-header");
   const title = header.createEl("h2");
-  const close = header.createEl("button", { cls: "sws-project-data-tool", attr: { type: "button", "aria-label": "关闭", title: "关闭" } });
+  const close = header.createEl("button", { cls: "sws-project-data-tool", attr: { type: "button", "aria-label": t("settings.close"), title: t("settings.close") } });
   setIcon(close, "x");
   const body = dialog.createDiv("sws-project-data-dialog-body");
   let anchor: HTMLElement | null = null;
   let fallback: HTMLElement | undefined;
   const dismiss = () => dialog.close();
   close.addEventListener("click", dismiss);
+  // Consume only this layer. A bubbling Escape can otherwise navigate back
+  // to the Markdown tab that opened a project task.
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.stopPropagation();
+    if (event.isComposing) return;
+    event.preventDefault();
+    if (!close.disabled && !dialog.querySelector(':popover-open')) dismiss();
+  });
   dialog.addEventListener("cancel", event => { if (close.disabled) event.preventDefault(); });
   dialog.addEventListener("close", () => {
     const returnTo = anchor?.isConnected ? anchor : fallback;
@@ -30,64 +44,86 @@ export function createProjectDataDialog(host: HTMLElement, size?: "wide") {
   };
 }
 
-/** A top-layer popover anchored to a quiet action. Opening it never participates in layout. */
 export function createProjectDataPopover(host: HTMLElement, className: string, minWidth = 160) {
-  host.closest('.sws-rule-field-value')?.classList.add('has-choice');
+  const field = host.closest('.sws-rule-field-value');
+  field?.classList.add('has-choice');
   const root = host.createDiv('sws-project-data-choice');
-  const trigger = root.createEl('button', { cls: 'sws-project-choice-trigger', attr: { type: 'button', 'aria-expanded': 'false' } });
+  const trigger = statButton(root, 'sws-sr-trigger sws-project-choice-trigger', '');
   const caption = trigger.createSpan();
-  setIcon(trigger.createSpan('sws-project-choice-chevron'), 'chevron-down');
-  const panel = root.createDiv({ cls: `sws-project-popover ${className}`, attr: { popover: 'auto' } });
-  const open = () => panel.matches(':popover-open');
-  const close = (restoreFocus = false) => {
-    if (open()) panel.hidePopover();
-    if (restoreFocus) trigger.focus({ preventScroll: true });
-  };
-  const position = () => {
-    if (!open()) return;
-    const anchor = trigger.getBoundingClientRect();
-    const { clientWidth: width, clientHeight: height } = host.ownerDocument.documentElement;
-    const gutter = 8, gap = 4;
-    const below = height - anchor.bottom - gap - gutter;
-    const above = anchor.top - gap - gutter;
-    const panelWidth = Math.max(0, Math.min(width - gutter * 2, Math.max(minWidth, anchor.width)));
-    panel.style.width = `${panelWidth}px`;
-    // Short choice lists should show every option when the viewport allows it.
-    // Keep the old cap for richer popovers (e.g. extra rule configuration).
-    panel.style.removeProperty("max-height");
-    panel.classList.add("sws-measure-choice-height");
-    const naturalHeight = panel.getBoundingClientRect().height;
-    panel.classList.remove("sws-measure-choice-height");
-    const preferredHeight = panel.classList.contains('sws-project-choice-options') ? naturalHeight : Math.min(252, naturalHeight);
-    const placeAbove = below < preferredHeight && above > below;
-    const available = Math.max(0, placeAbove ? above : below);
-    panel.style.maxHeight = available >= preferredHeight && preferredHeight === naturalHeight
-      ? 'none' : `${Math.floor(Math.min(preferredHeight, available))}px`;
-    const inlineStart = root.closest('.sws-rule-field-value') && !root.closest('.sws-project-setup-dialog') ? anchor.right - panelWidth : anchor.left;
-    const x = Math.max(gutter, Math.min(inlineStart, width - gutter - panelWidth));
-    const y = placeAbove ? anchor.top - gap - panel.getBoundingClientRect().height : anchor.bottom + gap;
-    panel.style.left = `${x}px`;
-    panel.style.top = `${Math.max(gutter, y)}px`;
-  };
-  // Associate the invoker with the native auto popover: outside clicks dismiss,
-  // clicking the same invoker toggles rather than light-dismissing then reopening.
-  trigger.popoverTargetElement = panel;
-  panel.addEventListener('toggle', () => {
-    if (!open()) return;
-    position();
-    (panel.querySelector<HTMLElement>('[aria-pressed="true"]') ?? panel.querySelector<HTMLElement>('button, input'))?.focus({ preventScroll: true });
+  addIcon(trigger, 'chevron-down').classList.add('sws-project-choice-chevron');
+  const form = className !== 'sws-project-choice-options';
+  const { panel, close } = controlPopup(root, trigger, {
+    className: 'sws-project-popover ' + className, minWidth, form, role: form ? 'dialog' : 'group',
+    alignEnd: !!field && !host.closest('.sws-project-setup-dialog'),
   });
-  panel.addEventListener('toggle', () => trigger.setAttribute('aria-expanded', String(open())));
-  panel.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !open()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    close(true);
+  return { root, trigger, caption, panel, close: (restoreFocus = false) => close(restoreFocus) };
+}
+
+/** Callers own the contents, including any refresh in beforetoggle. */
+export function createProjectActionMenu(host: HTMLElement, label: string, icon = 'ellipsis') {
+  const trigger = statButton(host, 'sws-sr-trigger sws-sr-more', label, icon);
+  const { panel, close } = controlPopup(host, trigger, {
+    className: 'sws-sr-action-menu', role: 'menu', alignEnd: true,
   });
-  const dialog = host.closest('dialog');
-  dialog?.addEventListener('close', () => close());
-  dialog?.addEventListener('scroll', () => close());
-  return { root, trigger, caption, panel, close };
+  return { trigger, panel, close };
+}
+
+export function projectSegments<T extends string>(host: HTMLElement, label: string,
+  items: readonly { id: T; label: string }[], active: T, onChange: (id: T) => void) {
+  const { track, set } = slidingSegments(host, label, items, active, onChange);
+  track.classList.add('sws-project-segments');
+  return { set };
+}
+
+/** A hidden input reflects value and disabled as attributes. Keep programmatic
+ * writes synchronous and silent, and emit change only for a user edit. */
+export function projectDateField(host: HTMLElement, label: string): HTMLInputElement {
+  const input = host.createEl('input', { attr: { type: 'hidden', 'aria-label': label } });
+  const trigger = statButton(host, 'sws-sr-trigger sws-sr-dates', label, 'calendar-days');
+  const caption = trigger.createSpan();
+  addIcon(trigger, 'chevron-down');
+  let picker: SharedDatePickerHandle | undefined;
+  const { panel, close } = controlPopup(host, trigger, {
+    className: 'sws-sr-date-field', role: 'dialog', form: true, alignEnd: true,
+    populate(panel, close) {
+      picker = openSharedDatePicker({
+        anchor: trigger, popupParent: panel, surface: 'embedded', dateInputLabel: label,
+        currentDate: input.value || null, minDate: input.min || undefined, maxDate: input.max || undefined,
+        clearLabel: input.required ? false : undefined,
+        onConfirm(date) {
+          close();
+          const next = date ?? '';
+          if (input.disabled || next === input.value) return;
+          input.value = next;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        },
+      });
+    },
+  });
+  panel.addEventListener('beforetoggle', event => {
+    if (event.newState === 'closed') { picker?.dispose(); picker = undefined; }
+  });
+  function sync() {
+    if (picker) close(false);
+    const text = input.value.replaceAll('-', '/') || t('date.chooseDate');
+    caption.setText(text);
+    trigger.setAttribute('aria-label', label + ' · ' + text);
+    trigger.disabled = input.disabled;
+  }
+  Object.defineProperties(input, {
+    value: {
+      configurable: true,
+      get: () => input.getAttribute('value') ?? '',
+      set(value: string) { input.setAttribute('value', value ?? ''); sync(); },
+    },
+    disabled: {
+      configurable: true,
+      get: () => input.hasAttribute('disabled'),
+      set(disabled: boolean) { input.toggleAttribute('disabled', disabled); sync(); },
+    },
+  });
+  sync();
+  return input;
 }
 
 export const projectJudgmentOptions = [['>=', '大于等于'], ['<=', '小于等于']] as const;
@@ -96,7 +132,6 @@ const legacyJudgmentLabels: Readonly<Record<string, string>> = { '>': '大于（
 /** Legacy values stay readable and survive unrelated edits, but are not new choices. */
 export function createProjectDataChoice(host: HTMLElement, label: string, choices: readonly (readonly [string, string])[], legacyLabels?: Readonly<Record<string, string>>) {
   const { root, trigger, caption, panel, close } = createProjectDataPopover(host, 'sws-project-choice-options');
-  panel.setAttribute('role', 'group');
   panel.setAttribute('aria-label', label);
   const buttons = new Map<string, HTMLButtonElement>();
   let value = choices[0]?.[0] ?? '';
@@ -107,26 +142,14 @@ export function createProjectDataChoice(host: HTMLElement, label: string, choice
     for (const [key, button] of buttons) button.setAttribute('aria-pressed', String(key === value));
   };
   for (const [key, text] of choices) {
-    const button = panel.createEl('button', { text, attr: { type: 'button' } });
-    buttons.set(key, button);
-    setIcon(button.createSpan('sws-project-choice-tick'), 'check');
-    button.addEventListener('click', () => {
+    const button = choice(panel, text, key === value, () => {
       value = key;
       close(true);
       sync();
       root.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    buttons.set(key, button);
   }
-  panel.addEventListener('keydown', event => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const items = [...buttons.values()];
-    if (!items.length) return;
-    event.preventDefault();
-    const index = items.indexOf(event.target as HTMLButtonElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-      : (index + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length;
-    items[next].focus();
-  });
   sync();
   return {
     root,

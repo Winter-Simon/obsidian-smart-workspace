@@ -17,7 +17,7 @@ import { createInspectorDescriptionDraftSession } from './today-inspector-drafts
 import { mountTodayProjectPicker } from './today-project-picker';
 import { openSharedDatePicker, type SharedDatePickerHandle } from './shared-date-picker';
 import { mountTodoReminderPanel, retryTodoReminderUpdate } from './todo-reminder-panel';
-import { projectTodoDateLabel, projectTodoRows, type ProjectTodoRow } from './project-todo-timeline';
+import { projectTodoDateLabel, projectTodoRows, projectTodoTargets, type ProjectTodoRow } from './project-todo-timeline';
 import { mountTodoRecurrenceInspector } from './todo-recurrence-inspector';
 import { createTodayInspectorChildRow, bindTodayInspectorChildRowBehavior, createTodayInspectorSection as section, fillInspectorHeading } from './today-inspector-elements';
 import { createTodayLayout, createTodayCapture, createTodayInspectorPane } from './today-workbench-elements';
@@ -231,6 +231,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   const activeList = element('div', list, 'sws-r1-today-group sws-p3-active');
   const projectGroups = new Map<string, { section: HTMLElement; heading: HTMLElement; list: HTMLElement }>();
   const projectRows = new Map<string, ProjectTodoRow>();
+  let revealedProjectRoots: ReadonlySet<string> | undefined;
   let projectDate = '';
   const projectTimeline = projectScoped ? element('div', list, 'sws-p3-project-timeline') : null;
   if (projectScoped) {
@@ -1415,7 +1416,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       focus.disabled = flag ? ui.isPending(current.todoId) : !options.onFocus;
       focus.hidden = calendarMode || waiting || (displayCompleted && !flag);
       actions.classList.toggle('is-empty', focus.hidden && actions.childElementCount === 1);
-      const expandable = !displayCompleted && current.children.length > 0;
+      const expandable = current.children.length > 0 && (!displayCompleted || !!revealedProjectRoots?.has(current.todoId));
       const expandedHere = expandable && expanded.has(current.todoId);
       if (count) {
         count.disabled = !expandable;
@@ -2076,7 +2077,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       if (projectScoped) {
         projectDate = localToday();
         const rows = projectTodoRows([...previews.map(entry => entry.todo), ...confirmed], projectDate,
-          id => runtime.recurrenceInfo?.(id) ?? null, id => runtime.query.series(id)?.firstTodoId);
+          id => runtime.recurrenceInfo?.(id) ?? null, id => runtime.query.series(id)?.firstTodoId, revealedProjectRoots);
         for (const row of rows) projectRows.set(row.todo.todoId, row);
       }
       const tasks = projectScoped ? [...projectRows.values()].map(row => row.todo)
@@ -2156,6 +2157,48 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   return { presenter: ui, root, layout, calendarSidebar, taskListSurface: main,
     toggleTodo,
     openTodoDetail,
+    revealProjectTodos(ids: readonly string[]): boolean {
+      if (!projectScopeId || disposed || closing || !root.isConnected || !ids.length) return false;
+      const targets = projectTodoTargets(runtime.query.read({ projectId: projectScopeId }), ids);
+      if (!targets.length) return false;
+      const { rootId, id } = targets[0];
+      const childId = id === rootId ? null : id;
+      const expand = new Set<string>();
+      for (const target of targets) if (target.id !== target.rootId) {
+        // Only the root has a disclosure. Nested legacy rows share its visibility.
+        expanded.add(target.rootId);
+        expand.add(target.rootId);
+      }
+      const roots = new Set(targets.map(target => target.rootId));
+      const needsProjection = [...roots].some(key => !cards.has(key) || projectRows.get(key)?.preview);
+      revealedProjectRoots = roots;
+      collapsed = false;
+      outsideTodayDetail = null;
+      options.noteActions?.rememberTask(rootId);
+      if (ui.selectedChildId && ui.selectedId) expand.add(ui.selectedId);
+      ui.select(rootId, childId, 'card-selection');
+      // Ordinary selection only patches the Inspector. Reproject when a
+      // recurring occurrence wasn't one of the series' visible rows.
+      if (needsProjection) render();
+      else for (const key of expand) {
+        const card = cards.get(key);
+        if (card) card.update(card.todo);
+      }
+      if (targets.some(target => projectRows.get(target.rootId)?.group === 'completed')) complete.open = true;
+      const card = cards.get(rootId);
+      if (!card?.host.isConnected) return false;
+      win.requestAnimationFrame(() => {
+        if (disposed || closing || !card.host.isConnected || ui.selectedId !== rootId || ui.selectedChildId !== childId) return;
+        const target = main.inert ? inspector : card.host;
+        const row = childId ? target.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(childId)}"] > .sws-r1-today-detail-child`)
+          : main.inert ? toggleSidebar : card.host.querySelector<HTMLElement>('.sws-r1-card-body');
+        const group = row?.closest('details');
+        if (group) group.open = true;
+        row?.focus({ preventScroll: true });
+        (row ?? card.host).scrollIntoView({ block: 'center', inline: 'nearest' });
+      });
+      return true;
+    },
     // A note link must land on a real row. In particular, a project may
     // show only one occurrence of a repeating task, not the linked occurrence.
     revealTodo(id: string): boolean {

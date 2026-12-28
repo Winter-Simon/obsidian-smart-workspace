@@ -1,3 +1,4 @@
+import { numberText } from './statistics-format';
 import { t } from "../i18n/messages";
 import {
   completionScale,
@@ -46,7 +47,8 @@ export function drawDeskChart(
   // but skip the value scale. An observed zero still gets a visible marker.
   const scale = !values.length ? null : records
     ? computeNiceMetricScale([...values, 0, ...(values.every(v => v === 0) ? [1] : [])], { kind: 'none' }, 4, true)
-    : selection?.integerCounts ? completionScale(values) : computeDeskTrendScale(values, target);
+    : selection?.integerCounts ? completionScale(values)
+    : target !== null ? computeDeskTrendScale([...values, target], target) : computeDeskTrendScale(values, null);
   const ticks = scale?.ticks.map(value => {
     const plain = formatMetricTick(value, scale.precision);
     return { value, text: plain.length <= 7 ? plain : Number(value.toPrecision(3)).toExponential() };
@@ -125,7 +127,7 @@ export function drawDeskChart(
       const text = t('chart.target', { value: Number(target.toPrecision(12)) });
       if (scale.targetOnScale) {
         line(left, y(target), right, y(target), 'goal');
-        label(right, y(target) - 10, text, 'end', 'goal-label');
+        if (selection) label(right, y(target) - 10, text, 'end', 'goal-label');
       } else if (scale.targetDirection) {
         const above = scale.targetDirection === 'above';
         label(right, above ? top - 9 : bottom + font * 1.25, `${above ? '↑' : '↓'} ${text}`, 'end', 'goal-label goal-off-scale');
@@ -191,10 +193,10 @@ export function drawDeskChart(
     const axisY = bottom + font * (scale?.targetDirection === 'below' ? 2.6 : 1.42);
     for (let i = 0; i < span; i += dateStep) {
       if (records && Math.abs(x(i) - x(anchorIndex)) < font * 3.5) continue;
-      if (selection && i !== span - 1 && Math.abs(x(i) - x(span - 1)) < font * 3.5) continue;
+      if (!records && i !== span - 1 && Math.abs(x(i) - x(span - 1)) < font * 3.5) continue;
       label(x(i), axisY, days[i].slice(5), 'middle');
     }
-    if (selection && (span - 1) % dateStep !== 0) label(x(span - 1), axisY, end.slice(5), 'middle');
+    if (!records && (span - 1) % dateStep !== 0) label(x(span - 1), axisY, end.slice(5), 'middle');
     if (records) label(x(anchorIndex), axisY, days[anchorIndex].slice(5), 'middle', 'selected-day-label')
       .setAttribute('data-date', days[anchorIndex]);
     highlight();
@@ -217,7 +219,7 @@ export function drawDeskChart(
     if (readingIndex !== i) {
       readingIndex = i;
       bubble.replaceChildren();
-      bubble.setAttribute('aria-label', `${days[i]} 原始记录`);
+      bubble.setAttribute('aria-label', `${days[i]} · ${t('projects.dataDesk.records')}`);
       bubble.createDiv({ cls: 'sws-desk-bubble-date', text: days[i] });
       startEditing = records.renderReading(bubble, days[i]);
     }
@@ -226,7 +228,7 @@ export function drawDeskChart(
   }
   let current = selectedIndex();
   const info = (i: number) => days[i] + ' · ' + (vals[i] === null
-    ? (records ? t("chart.notRecorded") : t("chart.noResult")) : Number(vals[i].toFixed(2)) + (unit ? ' ' + unit : ''));
+    ? (records ? t("chart.notRecorded") : t("chart.noResult")) : numberText(vals[i], 2) + (unit ? ' ' + unit : ''));
   const restore = () => {
     current = selectedIndex();
     tip.hidden = true;
@@ -356,8 +358,12 @@ export function drawDeskChart(
     };
   }
   svg.onkeydown = e => {
+    if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
     cancelHover();
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      inspect(e.key === 'Home' ? 0 : span - 1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       inspect(Math.max(0, Math.min(span - 1, current + (e.key === 'ArrowRight' ? 1 : -1))));
     } else if (selection && e.key === 'Enter') {

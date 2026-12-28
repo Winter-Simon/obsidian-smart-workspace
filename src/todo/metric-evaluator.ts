@@ -743,7 +743,7 @@ function reason(status: MetricEvaluationStatus): MetricEvaluationReason {
 export function evaluateMetric(
   metric: MetricDefinition,
   observations: readonly MetricObservation[],
-  options: { asOf: string; timeZone: string; knownAt?: string; trend?: boolean }
+  options: { asOf: string; timeZone: string; knownAt?: string; trend?: boolean; includeDailyHistory?: boolean }
 ): MetricEvaluation {
   validateMetricDefinition(metric);
   if (!Array.isArray(observations)) fail("invalid-observations", "Metric observations must be an array");
@@ -781,7 +781,8 @@ export function evaluateMetric(
     const observed = observedByDate.get(periodKey);
     return { periodKey, value: displayValue(observed?.value ?? null), observationCount: observed?.observationCount ?? 0 };
   });
-  const dailyHistory: MetricPeriodValue[] | undefined = options.trend ? [...new Set([
+  // Plans can need the full daily input without recomputing the source trend for every date.
+  const dailyHistory: MetricPeriodValue[] | undefined = options.trend || options.includeDailyHistory ? [...new Set([
     ...expectedPeriods(metric, metric.validFrom, end, true, false),
     ...[...allObservedByDate.keys()].filter(periodKey =>
       metric.valueSemantics === "quantity-ledger" || periodKey >= metric.validFrom),

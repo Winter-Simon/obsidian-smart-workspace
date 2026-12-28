@@ -1,4 +1,5 @@
 import { canonical } from "./model";
+import { parseProjectStatisticMemberId } from "../data/project-statistics";
 import { evaluateProjectProgressPlan } from "./project-progress-plan";
 import { formatDate } from "../utils/date";
 import type { ProjectItem } from "../data/projects";
@@ -38,7 +39,7 @@ export function evaluateProjectMetric(
   sessions: readonly FocusSession[] | null,
   asOf: string,
   knownAt?: string,
-  trend = false,
+  trend: boolean | "history" = false,
 ) {
   const definition = effectiveProjectMetricDefinition(state.definition, project);
   if (definition.projectPolicy?.state === "deleted" || (definition.projectPolicy?.preset === "focus" && sessions === null))
@@ -46,7 +47,7 @@ export function evaluateProjectMetric(
   const focus = focusMetricObservations(definition, (sessions ?? []).filter(session =>
     knownAt === undefined || (session.endedAt !== null && session.endedAt <= Date.parse(knownAt))));
   const evaluation = evaluateMetric(definition, [...state.observations, ...focus], {
-    asOf, knownAt, trend, timeZone: definition.workspaceTimeZone,
+    asOf, knownAt, trend: trend === true, includeDailyHistory: trend === "history", timeZone: definition.workspaceTimeZone,
   });
   return { definition, evaluation };
 }
@@ -128,12 +129,26 @@ export function projectMetricAchievementHistory(
 
 export function evaluatePhaseOneProject(query: TodoQuery, project: ProjectItem, sessions: readonly FocusSession[] | null,
   at: string, asOf = localDateAt(at, PROJECT_METRIC_ZONE), knownAt?: string) {
-  const plan = (project.phaseOnePlan?.version === 1 || project.phaseOnePlan?.version === 2) && project.phaseOnePlan.members.length
+  if (project.phaseOnePlanInvalid) throw new Error("Invalid Project progress plan");
+  // An explicit empty v2 plan does not opt back into the v1 all-Todos rule.
+  const plan = project.phaseOnePlan?.version === 2 || (project.phaseOnePlan?.version === 1 && project.phaseOnePlan.members.length)
     ? project.phaseOnePlan : null;
   const todos = query.read({ projectId: project.stableId });
+  const historySources = new Set<string>();
+  for (const member of plan?.members ?? []) {
+    if (member.kind !== "metric") continue;
+    const ref = parseProjectStatisticMemberId(member.metricId);
+    if (ref) historySources.add(ref.sourceId);
+  }
   const metrics = phaseOneProjectMetrics(query, project.stableId, { includeDeleted: true })
-    .map(state => evaluateProjectMetric(state, project, sessions, asOf, knownAt));
+    .map(state => {
+      const { metricId, window, valueSemantics } = state.definition;
+      const needsHistory = historySources.has(metricId) && (window.kind !== "all-history" || valueSemantics === "quantity-ledger");
+      return evaluateProjectMetric(state, project, sessions, asOf, knownAt, needsHistory ? "history" : false);
+    });
   const evaluation = plan ? evaluateProjectProgressPlan({ plan, projectId: project.stableId, todos, metrics }) : null;
+  // Only the point at close belongs in the snapshot. The full daily input is transient.
+  for (const metric of metrics) if (metric.evaluation?.dailyHistory) delete metric.evaluation.dailyHistory;
   const effectivePlan = plan && evaluation ? { ...plan, members: evaluation.members.map(item => item.member) } : plan;
   const blockers = projectCompletionBlockers(effectivePlan, todos, evaluation?.blockers ?? []);
   const todoFacts = todos.map(todo => ({ todoId: todo.todoId, title: todo.title, completed: todo.completed }));
@@ -152,10 +167,12 @@ export function projectCompletionBlockers(
   todos: readonly { title: string; completed: boolean }[],
   planBlockers: readonly string[],
 ): string[] {
-  return [...new Set([
+  // Different required members can share a label. The legacy fallback only
+  // applies when there are no explicit required Todo members.
+  return [
     ...planBlockers,
     ...(projectPlanUsesLegacyTodoCompletionRule(plan) ? todos.filter(todo => !todo.completed).map(todo => todo.title) : []),
-  ])];
+  ];
 }
 
 export type ProjectEvaluationSnapshot = ReturnType<typeof evaluatePhaseOneProject>;

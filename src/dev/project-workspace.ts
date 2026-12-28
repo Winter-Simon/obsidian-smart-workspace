@@ -1,5 +1,7 @@
 import { t } from "../i18n/messages";
-import { createDetachedEl } from "../ui/create-detached-el";
+import { parseProjectStatisticMemberId } from '../data/project-statistics';
+import { uiLanguage } from "../i18n/language";
+import { createProjectActionMenu } from "../render/project-data-controls";
 import { isRendererRecord } from "../utils/desktop-runtime";
 import { noteOverviewChanges, type OverviewState } from '../render/project-overview';
 import { formatDate, todayDateOnly } from '../utils/date';
@@ -23,13 +25,66 @@ import { patchHeaderContext } from "../render/header";
 import { bindProjectMetadata, projectOverviewProjection } from "../todo/project-metadata-adapter";
 import type { TodoWorkspacePresenter } from "../render/todo-workspace-presenter";
 import { renderProjectWorkspace, type ProjectWorkspaceRenderOptions } from "../render/projects";
-import { evaluatePhaseOneProject, phaseOneProjectMetrics, projectMetricDisplayValue, projectMetricUnit, type ProjectEvaluationSnapshot } from "../todo/project-metric-phase1";
+import { evaluatePhaseOneProject, phaseOneProjectMetrics, projectMetricDisplayValue, projectMetricUnit,
+  projectPlanUsesLegacyTodoCompletionRule, type ProjectEvaluationSnapshot } from "../todo/project-metric-phase1";
 import { renderCanonicalProjectDossier } from "../render/project-canonical-dossier";
 import type { ProjectCanonicalPanel, ProjectExecutionFocusOptions } from '../render/project-canonical-panel';
-import { createButton, createIconButton, createWorkspaceTabs } from "../ui/primitives";
+import { createIconButton, createWorkspaceTabs } from "../ui/primitives";
 import { getWorkspaceDisplayName } from "../utils/display";
 import { ProjectCoverEditorModal, ProjectCreateModal } from "../actions/modals";
 import { ProjectCloseModal } from "../actions/project-close-modal";
+
+function unavailableReason(metric: ProjectEvaluationSnapshot['metrics'][number]): string | undefined {
+  const { definition, evaluation } = metric;
+  if (definition.projectPolicy?.state === 'archived') return t('projects.memberArchived');
+  if (!evaluation) return t(definition.projectPolicy?.preset === 'focus' ? 'taskFocus.unavailableHistory' : 'projects.evaluationUnavailable');
+  if (evaluation.satisfied !== null) return;
+  const en = uiLanguage() === 'en';
+  switch (evaluation.reason) {
+    case 'before-validity': return t('projects.newState');
+    case 'after-validity': return en ? 'Evaluation period ended' : '评价期已结束';
+    case 'recorded-without-target':
+    case 'target-required': return t('projects.setTarget');
+    case 'coverage-below-minimum': return en ? 'Insufficient coverage' : '记录覆盖不足';
+    case 'insufficient-consecutive-history': return en ? 'Insufficient consecutive records' : '连续记录不足';
+    default: return t('projects.noRecords');
+  }
+}
+
+/** Labels are not unique. Only evaluated IDs and legacy root facts identify destinations. */
+export function projectCloseTargets(read: () => ProjectEvaluationSnapshot) {
+  const metricIds: string[] = [], todoIds: string[] = [], reasons: string[] = [];
+  try {
+    const snapshot = read();
+    const labels = new Set<string>();
+    const metrics = new Map(snapshot.metrics.map(item => [item.definition.metricId, item]));
+    for (const { member, label, satisfied, progress, statistic } of snapshot.evaluation?.members ?? []) {
+      if (!member.requiredForCompletion || satisfied) continue;
+      labels.add(label);
+      if (member.kind === 'metric') {
+        metricIds.push(member.metricId);
+        const ref = parseProjectStatisticMemberId(member.metricId);
+        const metric = metrics.get(ref?.sourceId ?? member.metricId);
+        const reason = !metric ? undefined : !ref || !metric.evaluation || metric.definition.projectPolicy?.state !== 'active'
+          ? unavailableReason(metric)
+          : statistic?.provisional ? t('projectGoals.missing')
+          : statistic?.value == null ? t('projects.noRecords') : statistic.achieved == null ? t('projects.setTarget') : undefined;
+        if (reason) reasons.push(label + ' · ' + reason);
+      } else if (progress === null) reasons.push(label + ' · ' + t('projects.missingMember'));
+      else todoIds.push(member.todoId);
+    }
+    if (projectPlanUsesLegacyTodoCompletionRule(snapshot.plan)) {
+      for (const todo of snapshot.todoFacts) if (!todo.completed) {
+        todoIds.push(todo.todoId);
+        labels.add(todo.title);
+      }
+    }
+    for (const reason of snapshot.blockers) if (!labels.has(reason)) reasons.push(reason);
+  } catch (error) {
+    reasons.push(error instanceof Error && error.message ? error.message : t('projects.evaluationUnavailable'));
+  }
+  return { metricIds, todoIds, reasons, blocked: !!(metricIds.length || todoIds.length || reasons.length) };
+}
 
 export interface ProjectWorkspaceController {
   readonly root: HTMLElement;
@@ -82,7 +137,7 @@ export function mountProjectWorkspace(
   let listCleanup: (() => void) | null = null;
   let execution: ProjectCanonicalPanel | undefined;
   let activeDossierCleanup: (() => void) | null = null;
-  let menuEvents: AbortController | null = null;
+  let closeProjectMenu: ((restoreFocus?: boolean) => void) | undefined;
   let detailRequest = 0;
   let disposed = false;
   let refreshCloseNotice = () => {};
@@ -216,14 +271,15 @@ export function mountProjectWorkspace(
   type Visit={project:ProjectItem|null;tab:"执行"|"数据";metric?:string};
   const visits:Visit[]=[{project:null,tab:"执行"}];let cursor=0;
   let scrollMarks:{el:HTMLElement;top:number}[]=[];
-  function visit(project:ProjectItem|null,tab:"执行"|"数据"="执行",metric?:string){
+  function visit(project:ProjectItem|null,tab:"执行"|"数据"="执行",metric?:string, blockedMetricIds?: readonly string[]){
     const prev=visits[cursor];
     if(prev.project!==project || prev.tab!==tab || prev.metric!==metric){
       visits.splice(cursor+1);visits.push({project,tab,metric});cursor++;
     }
-    return displayVisit();
+    // A menu filter is a one-shot navigation intent, never a project preference.
+    return displayVisit(blockedMetricIds);
   }
-  function displayVisit(){
+  function displayVisit(blockedMetricIds?: readonly string[]){
     const v=visits[cursor];
     if(v.project){
       if(!activeProject){
@@ -232,7 +288,7 @@ export function mountProjectWorkspace(
           if(el.scrollTop)scrollMarks.push({el,top:el.scrollTop});
         }
       }
-      return renderDetail(v.project,v.tab,v.metric);
+      return renderDetail(v.project,v.tab,v.metric,blockedMetricIds);
     }else{
       renderList();
       for(const m of scrollMarks){
@@ -254,7 +310,7 @@ export function mountProjectWorkspace(
   for(const type of ['mousedown','mouseup','auxclick'] as const)
     root.ownerDocument.defaultView!.addEventListener(type,navigation,{capture:true,signal:navEvents.signal});
   function renderList(): void {
-    menuEvents?.abort(); menuEvents = null;
+    closeProjectMenu?.(false); closeProjectMenu = undefined;
     clearProjectHeader();
     if (!root.hidden) patchHeaderContext(shell(), t("navigation.projects"), "");
     if (disposed || !root.isConnected) return;
@@ -336,7 +392,8 @@ export function mountProjectWorkspace(
     };
   }
 
-  async function renderDetail(project: ProjectItem, tab: "执行" | "数据", metricId?: string): Promise<void> {
+  async function renderDetail(project: ProjectItem, tab: "执行" | "数据", metricId?: string,
+    blockedMetricIds?: readonly string[]): Promise<void> {
     if (disposed || !root.isConnected) return;
     activeProject = project;
     activeTab = tab;
@@ -344,7 +401,7 @@ export function mountProjectWorkspace(
     detailRequest++;
     const request = detailRequest;
     listCleanup?.(); listCleanup = null;
-    menuEvents?.abort(); menuEvents = null;
+    closeProjectMenu?.(false); closeProjectMenu = undefined;
     activeDossierCleanup?.(); activeDossierCleanup = null;
     root.classList.remove('is-execution-tab');
     root.replaceChildren();
@@ -361,10 +418,15 @@ export function mountProjectWorkspace(
     const heading = projectIdentity.createDiv('sws-project-title-stack');
     const title = heading.createEl('h2', { text: displayName });
     setTooltip(title, displayName);
-    if (project.remainingDays != null) heading.createEl('small',{text:projectRemainingTimeLabel(project.remainingDays)});
+    heading.createEl('small', { text: projectRemainingTimeLabel(project.remainingDays) });
     const binding = bindingByFile.get(project.file);
-    const canChangeProject = Boolean(binding?.projectId && (legacyHost?.focusBridgeOnly || focus.phaseOneWrites) && !presenter.runtime.metricWritesDisabled);
-    const retained = !project.retention || project.retention === 'active';
+    const current = () => request === detailRequest && !disposed && !root.hidden && root.isConnected && activeProject === project;
+    const canChangeProject = () => {
+      const live = bindingByFile.get(project.file);
+      return current() && !!binding?.projectId && live?.metadata === project && live.projectId === binding.projectId &&
+        !!(legacyHost?.focusBridgeOnly || focus.phaseOneWrites) && !presenter.runtime.metricWritesDisabled;
+    };
+    const isActive = () => !project.retention || project.retention === 'active';
 
     const tabRow = header.createDiv("smart-dossier-tab-row sws-project-v4-tabs");
     createWorkspaceTabs(tabRow, {
@@ -372,15 +434,18 @@ export function mountProjectWorkspace(
       className: "smart-dossier-tabs sws-project-segmented-tabs",
       active: tab,
       items: (["执行", "数据"] as const).map(id => ({ id, label: t(id === "执行" ? "projects.execution" : "projects.data") })),
-      onChange: next => { void visit(project, next); },
+      onChange: next => {
+        if (next === tab) return;
+        void visit(project, next);
+        projectContext?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+      },
     });
 
+    const actions = tabRow.createDiv('sws-project-masthead-actions');
     let flushNote: (() => Promise<boolean>) | undefined;
-    const writable = () => binding?.status === 'bound' && bindingByFile.get(project.file)?.metadata === project &&
-      canChangeProject && !presenter.runtime.metricWritesDisabled && retained && !project.completed && !project.abolished &&
-      titleOwnerAvailable(app, project);
-    if (writable()) {
-      const allowed = () => request === detailRequest && !disposed && !root.hidden && writable();
+    let openProgress: (() => void) | undefined;
+    const allowed = () => canChangeProject() && isActive() && !project.completed && !project.abolished && titleOwnerAvailable(app, project);
+    if (allowed()) {
       const reload = async () => {
         markdownCacheFor(app).invalidate(project.file.path);
         const [item] = await loadProjects(app, projectSettings, project.file);
@@ -389,7 +454,7 @@ export function mountProjectWorkspace(
         if (item.completed || item.abolished) throw Error(t('projects.editConflict'));
         return item;
       };
-      const openForm = async () => {
+      const openForm = async (expandProgress = false) => {
           if (edit.disabled) return;
           edit.disabled = true;
           try {
@@ -400,6 +465,7 @@ export function mountProjectWorkspace(
             if (!allowed() || source !== fresh.file.path) throw Error(t('projects.editConflict'));
             new ProjectCreateModal(app, {
               types: data!.projects.map(item => item.type), folders: [], allowRoot: true, coverFolder: settings.projectCoverImageFolder,
+              expandProgress,
               progress: (host, draft) => mountProjectPlanEditor(host, fresh, draft, presenter.runtime.query, () => {
                 const history = focus.confirmedFocusHistory?.();
                 return history?.status === 'ready' ? history.sessions : null;
@@ -432,157 +498,136 @@ export function mountProjectWorkspace(
             new Notice(error instanceof Error ? error.message : String(error));
           } finally { edit.disabled = false; }
       };
-      const edit = createIconButton(tabRow, {
+      openProgress = () => { void openForm(true); };
+      const edit = createIconButton(actions, {
         icon: 'pencil', label: t('projects.edit'), className: 'sws-project-edit-action',
         onClick: () => { void openForm(); },
       });
     }
 
-    function createDataTools(doc: Document) {
-      const actions = createDetachedEl(doc, 'div');
-      actions.className = 'sws-project-v8-source-actions sws-project-v3-actions sws-project-desk-tools';
-      let toggleDataView: (() => void) | undefined;
-      const viewButton = createIconButton(actions, {
-        icon: 'chart-no-axes-combined', label: t("projects.showStats"), className: 'sws-project-data-tool sws-project-view-switch',
-        onClick: () => toggleDataView?.(),
-      });
-      function onDataViewChange(view: 'record' | 'progress') {
-        if (viewButton.dataset.view === view) return;
-        viewButton.dataset.view = view;
-        viewButton.title = view === 'record' ? t("projects.showStats") : t("projects.showRecords");
-        viewButton.setAttribute('aria-label', viewButton.title);
-        viewButton.replaceChildren();
-        setIcon(viewButton, view === 'record' ? 'chart-no-axes-combined' : 'pencil');
+    const menu = createProjectActionMenu(actions, t('projects.moreActions'));
+    menu.trigger.classList.add('sws-project-menu-action');
+    menu.panel.classList.add('sws-project-masthead-menu');
+    closeProjectMenu = menu.close;
+    const canClose = () => canChangeProject() && isActive() && !project.completed && !project.abolished;
+    const targets = () => projectCloseTargets(() => readEvaluation(project));
+    const persist = async (operation: Promise<void>) => {
+      focus.trackProjectWrite?.(operation);
+      await operation;
+      liveNotes.delete(project);
+      focus.onProjectChanged?.();
+    };
+    const confirmClose = async () => {
+      if (!canClose()) throw Error(t('projects.editConflict'));
+      if (flushNote && !await flushNote()) return;
+      if (!canClose()) return;
+      if (targets().blocked) {
+        new Notice(t('projects.reviewProgress'));
+        return;
       }
-      const more = actions.createEl("details", { cls: "sws-project-more" });
-      const moreTrigger = more.createEl("summary", { attr: { "aria-label": t("projects.moreActions"), title: t("projects.moreActions") } });
-      setIcon(moreTrigger, "ellipsis");
-      more.addEventListener('toggle', () => actions.classList.toggle('has-open-menu', more.open));
-      const menu = more.createDiv("sws-project-more-items");
-      menu.setAttribute('popover', 'auto');
-      const win = root.ownerDocument.defaultView;
-      if (win) {
-        const events = menuEvents = new AbortController();
-        const positionMenu = () => {
-          if (!more.isConnected) return;
-          if (!more.open) { if (menu.matches(':popover-open')) menu.hidePopover(); return; }
-          if (!menu.matches(':popover-open')) menu.showPopover();
-          const bounds = moreTrigger.getBoundingClientRect();
-          let top = 0, bottom = root.ownerDocument.documentElement.clientHeight;
-          for (let pane = more.parentElement; pane; pane = pane.parentElement) {
-            if (!/^(auto|clip|hidden|scroll)$/.test(win.getComputedStyle(pane).overflowY)) continue;
-            const frame = pane.getBoundingClientRect();
-            top = Math.max(top, frame.top + pane.clientTop);
-            bottom = Math.min(bottom, frame.top + pane.clientTop + pane.clientHeight);
-          }
-          // Leave the four-pixel trigger gap and a small breathing space at the pane edge.
-          const below = Math.max(0, bottom - bounds.bottom - 8);
-          const above = Math.max(0, bounds.top - top - 8);
-          const naturalHeight = menu.scrollHeight + menu.offsetHeight - menu.clientHeight;
-          const flip = naturalHeight > below && above > below;
-          menu.classList.toggle('opens-above', flip);
-          menu.style.setProperty('--sws-project-menu-room', Math.round(flip ? above : below) + 'px');
-          const x = Math.max(8, bounds.right - menu.offsetWidth);
-          menu.style.left = `${x}px`;
-          menu.style.top = `${flip ? bounds.top - 4 - menu.offsetHeight : bounds.bottom + 4}px`;
+      new ProjectCloseModal(app, project.name, async () => {
+        // The writer re-reads the project and evaluates it with refreshed Todo
+        // facts at the actual close time, independently of this menu's preview.
+        const evaluate = async (fresh: ProjectItem, at: string) => {
+          if (!canClose()) throw Error(t('projects.editConflict'));
+          return readEvaluation(fresh, undefined, at);
         };
-        more.addEventListener('toggle', positionMenu, { signal: events.signal });
-        menu.addEventListener('toggle', () => {
-          if (!menu.matches(':popover-open')) more.open = false;
-        }, { signal: events.signal });
-        win.addEventListener('resize', positionMenu, { signal: events.signal });
-        win.addEventListener('scroll', positionMenu, { capture: true, passive: true, signal: events.signal });
-      }
-      menu.addEventListener("click", event => {
-        const button = (event.target as Element).closest("button");
-        if (button && button.getAttribute("aria-disabled") !== "true") {
-          more.open = false;
-          moreTrigger.focus({ preventScroll: true });
-        }
+        const close = () => {
+          if (!canClose()) throw Error(t('projects.editConflict'));
+          return legacyHost ? legacyHost.closeIsolatedProject(project, evaluate)
+            : closeVerifiedProject(app, projectSettings, project, evaluate);
+        };
+        const operation = presenter.runtime.verifyProjectClose
+          ? presenter.runtime.verifyProjectClose(close)
+          : presenter.runtime.refresh().then(close);
+        await persist(operation.then(closed => { Object.assign(project, closed); }));
+        if (current()) await renderDetail(project, activeTab);
+      }).open();
+    };
+
+    const reopen = async () => {
+      if (!root.ownerDocument.defaultView?.confirm(t('projects.confirmReopen'))) return;
+      if (flushNote && !await flushNote()) return;
+      if (!canChangeProject() || !isActive() || !project.completed || project.lastEvaluationSnapshot?.version !== 1)
+        throw Error(t('projects.editConflict'));
+      await persist(reopenPhaseOneProject(app, project));
+      if (current()) await renderDetail(project, activeTab);
+    };
+    const changeRetention = async (next: 'archived' | 'deleted' | 'active', label: string) => {
+      if (!binding?.projectId || !canChangeProject()) throw Error(t('projects.editConflict'));
+      const previous = project.retention;
+      const todos = presenter.runtime.query.read({ projectId: binding.projectId }).length;
+      const metrics = phaseOneProjectMetrics(presenter.runtime.query, binding.projectId).length;
+      const message = uiLanguage() === 'en'
+        ? `${label} “${project.name}”? Linked tasks: ${todos}. Project metrics: ${metrics}. History is kept.`
+        : `${label}「${project.name}」？关联 ${todos} 个待办、${metrics} 个项目指标。历史会保留。`;
+      if (!root.ownerDocument.defaultView?.confirm(message)) return;
+      if (flushNote && !await flushNote()) return;
+      if (!canChangeProject() || project.retention !== previous) throw Error(t('projects.editConflict'));
+      await persist(setProjectRetention(app, project, next));
+      if (current()) void visit(null);
+    };
+
+    const action = (host: HTMLElement, icon: string, text: string, run: () => void | Promise<void>) => {
+      const button = host.createEl('button', { attr: { type: 'button' } });
+      setIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
+      button.createSpan({ text });
+      button.addEventListener('click', async () => {
+        if (button.disabled || !current()) return;
+        try { await run(); }
+        catch (error) { new Notice(error instanceof Error ? error.message : String(error)); }
       });
-      more.addEventListener("keydown", event => {
-        if (event.key === "Escape" && more.open) {
-          event.preventDefault();
-          event.stopPropagation();
-          more.open = false;
-          moreTrigger.focus({ preventScroll: true });
-        }
-      });
-      const menuAction = (host: HTMLElement, icon: string, text: string, onClick: () => void | Promise<void>, className?: string) => {
-        const button = createButton(host, { text: "", className, onClick });
-        setIcon(button.createSpan(), icon);
-        button.createSpan({ text });
-        return button;
-      };
-      // The guarded close/reopen transition is the only status control. The
-      // completion flag in older Markdown remains an input to the same state.
-      const status = menu.createDiv({cls:'sws-project-status',attr:{role:'group','aria-label':t('projects.statusLabel')}});
-      const currentStatus = project.completed ? t('projects.closedState') : project.abolished ? t('projects.abolished')
+      return button;
+    };
+    menu.panel.addEventListener('beforetoggle', (event: ToggleEvent) => {
+      if (event.newState !== 'open') return;
+      const panel = menu.panel;
+      panel.replaceChildren();
+      const writable = canChangeProject();
+      const pending = isActive() && !project.completed && !project.abolished && binding?.projectId ? targets() : null;
+      const status = project.retention === 'archived' ? t('projects.archived') : project.retention === 'deleted' ? t('projects.deleted')
+        : project.completed ? t('projects.closed') : project.abolished ? t('projects.abolished')
         : project.status === '暂停' ? t('projects.pausedState') : project.status === '未开始' ? t('projects.newState')
-        : project.status === '未知' ? t('projects.unknownState') : t('projects.runningState');
-      status.createSpan({cls:'sws-project-status-value',text:t('projects.statusLabel') + ' · ' + currentStatus});
-      if (canChangeProject && retained && !project.completed && !project.abolished) {
-        const blockers = () => {
-          try { return readEvaluation(project).blockers; }
-          catch { return [t("projects.evaluationUnavailable")]; }
-        };
-        const closeAction = menuAction(status, 'circle-check', t("projects.confirmClose"), () => {
-          if (refreshCloseAction()) return;
-          new ProjectCloseModal(app, project.name, async () => {
-            const evaluate = async (fresh: ProjectItem, at: string) => readEvaluation(fresh, undefined, at);
-            const close = () => legacyHost
-              ? legacyHost.closeIsolatedProject(project, evaluate)
-              : closeVerifiedProject(app, projectSettings, project, evaluate);
-            const closed = presenter.runtime.verifyProjectClose
-              ? await presenter.runtime.verifyProjectClose(close)
-              : await presenter.runtime.refresh().then(close);
-            Object.assign(project, closed);
-            if (!disposed && activeProject === project) await renderDetail(project, activeTab);
-          }).open();
-        });
-        const closeReason = status.createDiv({ cls: 'sws-project-close-reason', attr: { 'aria-live': 'polite' } });
-        const refreshCloseAction = () => {
-          const reasons = blockers();
-          closeAction.setAttribute('aria-disabled', String(reasons.length > 0));
-          closeAction.setAttribute('aria-description', reasons.join('、'));
-          closeReason.hidden = reasons.length === 0;
-          closeReason.setText(reasons.length ? t("projects.closeBlocked") + reasons.join('、') : '');
-          return reasons.length > 0;
-        };
-        moreTrigger.addEventListener('click', refreshCloseAction);
-        more.addEventListener('toggle', () => { if (more.open) refreshCloseAction(); });
-        refreshCloseAction();
-      }
-      if (canChangeProject && retained && project.completed && project.lastEvaluationSnapshot?.version === 1)
-        menuAction(status, 'rotate-ccw', t("projects.reopen"), async () => {
-          if (!actions.ownerDocument.defaultView?.confirm(t("projects.confirmReopen"))) return;
-          try { await reopenPhaseOneProject(app, project); await renderDetail(project, activeTab); }
-          catch (error) { new Notice(String(error)); }
-        });
-      const retentionActions = menu.createDiv('sws-project-retention-actions');
-      if (canChangeProject && binding?.projectId) {
-        const projectId = binding.projectId;
-        const commands = retained ? [[t("projects.archive"), 'archived'], [t("projects.delete"), 'deleted']] as const : [[t("projects.restore"), 'active']] as const;
-        for (const [label, next] of commands) {
-          const icon = next === 'deleted' ? 'trash-2' : next === 'active' ? 'archive-restore' : 'archive';
-          menuAction(retentionActions, icon, label, async () => {
-            const todos = presenter.runtime.query.read({ projectId });
-            const metrics = phaseOneProjectMetrics(presenter.runtime.query, projectId);
-            if (!actions.ownerDocument.defaultView?.confirm(label + '「' + project.name + '」？关联 ' + todos.length + ' 个待办、'
-              + metrics.length + ' 个项目指标。历史会保留，可在项目列表恢复。')) return;
-            try { await setProjectRetention(app, project, next); renderList(); }
-            catch (error) { new Notice(String(error)); }
-          }, next === 'deleted' ? 'is-danger' : undefined);
+        : project.status === '未知' ? t('projects.unknownState') : pending && !pending.blocked ? t('projects.pendingCompletion') : t('projects.runningState');
+      const summary = panel.createDiv('sws-project-masthead-status');
+      summary.createSpan({ text: t('projects.status') });
+      summary.createSpan({ cls: 'sws-project-status-value', text: status });
+      if (pending) {
+        const { metricIds, todoIds, reasons, blocked } = pending;
+        if (writable) {
+          const button = action(panel, 'circle-check', t('projects.confirmClose'), confirmClose);
+          button.disabled = blocked;
+          button.setAttribute('aria-disabled', String(blocked));
+          if (blocked) button.setAttribute('aria-description', t('projects.pendingClose', {
+            count: metricIds.length + todoIds.length || reasons.length,
+          }));
+        }
+        const en = uiLanguage() === 'en';
+        const n = metricIds.length, m = todoIds.length;
+        if (n) action(panel, 'chart-column', en ? `${n} unmet metric${n === 1 ? '' : 's'}` : `${n} 项指标未达标`,
+          () => visit(project, '数据', undefined, metricIds)).classList.add('sws-project-masthead-reason');
+        if (m) action(panel, 'list-checks', en ? `${m} incomplete task${m === 1 ? '' : 's'}` : `${m} 项待办未完成`, async () => {
+          if (activeTab !== '执行' || !execution) await visit(project, '执行');
+          if (!disposed && !root.hidden && activeProject === project && activeTab === '执行' && !execution?.revealTasks?.(todoIds))
+            new Notice(t('planner.missingTask'));
+        }).classList.add('sws-project-masthead-reason');
+        for (const reason of reasons) {
+          if (openProgress) action(panel, 'alert-circle', reason, openProgress).classList.add('sws-project-masthead-reason');
+          else panel.createDiv({ cls: 'sws-project-masthead-reason', text: reason, attr: { tabindex: '0' } });
         }
       }
-      if (retentionActions.childElementCount) menu.append(retentionActions);
-      else retentionActions.remove();
-      menu.querySelectorAll("button[aria-label]").forEach(button => {
-        if (!button.textContent?.trim()) button.append(button.getAttribute("aria-label")!);
-      });
-      return { actionsHost: menu, projectTools: actions, onDataViewChange,
-        onDataViewReady: (toggle: () => void) => { toggleDataView = toggle; } };
-    }
+      if (!writable) return;
+      if (isActive() && project.completed && project.lastEvaluationSnapshot?.version === 1)
+        action(panel, 'rotate-ccw', t('projects.reopen'), reopen);
+      panel.createEl('hr');
+      if (!isActive()) {
+        action(panel, 'archive-restore', t('projects.restore'), () => changeRetention('active', t('projects.restore')));
+        return;
+      }
+      const group = panel.createDiv({ attr: { role: 'group', 'aria-label': t('projects.moreActions') } });
+      action(group, 'archive', t('projects.archive'), () => changeRetention('archived', t('projects.archive')));
+      action(group, 'trash-2', t('projects.delete'), () => changeRetention('deleted', t('projects.delete'))).classList.add('is-danger');
+    });
     patchHeader();
     refreshCloseNotice = () => {};
     const snapshot = project.lastEvaluationSnapshot;
@@ -608,6 +653,21 @@ export function mountProjectWorkspace(
       const deleted = projectDeletedMetricIds(binding.projectId);
       for (const item of snapshot.metrics) if (!deleted.has(item.definition.metricId) && item.definition.projectPolicy?.state !== 'deleted')
         original.createDiv({ text: `${item.definition.name} · ${projectMetricDisplayValue(item.definition, item.evaluation?.value)} ${projectMetricUnit(item.definition)}` });
+      // The frozen points use the source unit at close, even after later edits.
+      const saved = snapshot.evaluation;
+      if (isRendererRecord(saved) && Array.isArray(saved.members)) {
+        for (const row of saved.members) {
+          if (!isRendererRecord(row) || !isRendererRecord(row.member) || !isRendererRecord(row.statistic)
+            || typeof row.member.metricId !== 'string' || typeof row.label !== 'string') continue;
+          const ref = parseProjectStatisticMemberId(row.member.metricId);
+          if (!ref || deleted.has(ref.sourceId)) continue;
+          const source = snapshot.metrics.find(item => item.definition.metricId === ref.sourceId);
+          if (!source) continue;
+          const point = typeof row.statistic.value === 'number' ? row.statistic.value : null;
+          const unit = source.definition.measurement === 'duration' ? t('projects.dataDesk.minutes') : source.definition.unitCode ?? '';
+          original.createDiv({ text: `${row.label} · ${projectMetricDisplayValue(source.definition, point)} ${unit}` });
+        }
+      }
     }
     // Execution already owns a complete Today workbench. A dossier wrapper
     // would add a second inset around the very same task and capture lanes.
@@ -636,7 +696,8 @@ export function mountProjectWorkspace(
         else activeDossierCleanup = () => { execution = undefined; panel?.dispose(); cleanup(); };
       } else if (tab === "数据") {
         const cleanup = await renderCanonicalProjectDossier(facade, main, project, presenter, data!, focus, {
-          metricsOnly: true, readOnly: !retained, initialMetricId: metricId, v3: true, ...createDataTools(root.ownerDocument),
+          metricsOnly: true, readOnly: !isActive(), initialMetricId: metricId, v3: true,
+          openProgress, blockedMetricIds,
         });
         if (request !== detailRequest || disposed || !root.isConnected) cleanup();
         else activeDossierCleanup = cleanup;
@@ -719,15 +780,14 @@ export function mountProjectWorkspace(
         const stack = projectIdentity?.querySelector<HTMLElement>('.sws-project-title-stack');
         if (stack) {
           const small = stack.querySelector('small');
-          if (activeProject.remainingDays == null) small?.remove();
-          else (small ?? stack.createEl('small')).setText(projectRemainingTimeLabel(activeProject.remainingDays));
+          (small ?? stack.createEl('small')).setText(projectRemainingTimeLabel(activeProject.remainingDays));
         }
         return;
       }
       if (activeProject) void renderDetail(activeProject, activeTab);
       else renderList();
     },
-    hide() { root.hidden = true; detailRequest++; menuEvents?.abort(); menuEvents = null; activeDossierCleanup?.(); activeDossierCleanup = null; },
+    hide() { root.hidden = true; detailRequest++; closeProjectMenu?.(false); closeProjectMenu = undefined; activeDossierCleanup?.(); activeDossierCleanup = null; },
     openProjectById, openProjectTask,
     dispose() {
       if (disposed) return;
@@ -737,7 +797,7 @@ export function mountProjectWorkspace(
       app.metadataCache.offref(noteChanges);
       liveNotes.clear();
       listCleanup?.();
-      menuEvents?.abort(); menuEvents = null;
+      closeProjectMenu?.(false); closeProjectMenu = undefined;
       activeDossierCleanup?.();
       if (projectContext?.isConnected) clearProjectHeader();
       if (projectContext?.isConnected) patchHeaderContext(parent.closest<HTMLElement>(".smart-homepage-root") ?? parent, t("navigation.projects"), "");

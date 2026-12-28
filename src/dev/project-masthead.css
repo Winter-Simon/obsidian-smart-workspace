@@ -1,0 +1,148 @@
+/* Keep the page picker's measured identity and tool slots intact on both tabs. */
+.smart-homepage-root .is-project-header .sws-project-title-stack small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.smart-homepage-root .is-project-header .sws-project-v4-tabs {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+/* Leave the page picker at the same horizontal anchor in a narrow split.
+   Only the project name shrinks. The tabs and actions never become inert. */
+.is-project-header.sws-header-secondary-row .sws-header-tool-slot {
+  --sws-tools-gap: 0px;
+  inline-size: 100cqi;
+}
+.smart-homepage-root .is-project-header.sws-header-secondary-row .sws-header-tool-slot > .sws-page-context[data-sw022-project-context] {
+  inline-size: 100%;
+  justify-content: center;
+  overflow: visible;
+}
+.smart-homepage-root .is-project-header.sws-header-secondary-row .sws-project-v3-unified-header {
+  max-inline-size: 100%;
+  justify-content: space-between;
+}
+.smart-homepage-root .is-project-header.sws-header-secondary-row .sws-project-title-stack {
+  overflow: hidden;
+}
+@container smart-homepage-page (max-width: 368px) {
+  .smart-homepage-root .sws-workspace-main > .smart-homepage-header.is-project-header.sws-has-page-picker.sws-header-secondary-row {
+    height: 118px;
+    min-height: 118px;
+    padding-block-end: 72px;
+  }
+  .smart-homepage-root .is-project-header.sws-header-secondary-row .sws-project-v3-unified-header {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    width: 100%;
+  }
+  .is-project-header.sws-header-secondary-row .sws-project-v3-identity { justify-content: start; }
+  .is-project-header.sws-header-secondary-row .sws-project-v4-tabs { grid-column: 1 / -1; justify-self: center; }
+}
+.sws-project-masthead-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--size-2-1);
+}
+.sws-project-masthead-actions::before {
+  content: "";
+  block-size: 1.1em;
+  border-inline-start: 1px solid var(--background-modifier-border);
+  margin-inline-end: var(--size-2-2);
+}
+.smart-homepage-root .sws-project-v4-tabs .sws-project-masthead-actions button:is(.sws-project-edit-action,.sws-project-menu-action) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--input-height);
+  block-size: var(--input-height);
+  min-block-size: 0;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  box-shadow: none;
+}
+.sws-project-masthead-actions :is(.sws-project-edit-action,.sws-project-menu-action) svg {
+  inline-size: var(--icon-s);
+  block-size: var(--icon-s);
+}
+.smart-homepage-root .sws-project-v4-tabs .sws-project-masthead-actions button:is(.sws-project-edit-action,.sws-project-menu-action):is(:hover,:focus-visible,[aria-expanded=true]) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.sws-project-masthead-actions :is(.sws-project-edit-action,.sws-project-menu-action):focus-visible,
+.sws-project-create-modal .sws-project-plan-editor > summary:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.sws-project-masthead-actions :is(.sws-project-edit-action,.sws-project-menu-action):active {
+  opacity: .75;
+}
+@container smart-homepage-page (max-width: 245px) {
+  .smart-homepage-root .is-project-header .sws-header-page-group { --sws-picker-width: 105px; }
+  .smart-homepage-root .is-project-header .sws-project-v4-tabs { gap: var(--size-2-1); }
+  .smart-homepage-root .is-project-header .sws-project-masthead-actions::before { display:none; }
+  .smart-homepage-root .is-project-header .sws-project-segmented-tabs > button.sws-workspace-tab {
+    min-width:0; padding-inline:var(--size-2-1);
+  }
+  .smart-homepage-root .is-project-header .sws-project-masthead-actions button:is(.sws-project-edit-action,.sws-project-menu-action) {
+    inline-size:var(--size-4-6);
+  }
+}
+
+/* The shared action menu owns option spacing, focus movement and positioning. */
+.sws-project-masthead-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.sws-project-masthead-status .sws-project-status-value {
+  text-align: end;
+  color: var(--text-normal);
+  font-weight: var(--font-medium);
+}
+.sws-project-masthead-menu button > span:first-child {
+  display: inline-flex;
+  flex: none;
+}
+.sws-project-masthead-menu button > span:last-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: start;
+}
+.sws-project-masthead-menu button.sws-project-masthead-reason {
+  color: var(--text-accent);
+}
+.sws-project-masthead-menu button.is-danger { color: var(--text-error); }
+.sws-project-masthead-menu button.is-danger:is(:hover,:focus-visible) {
+  background: color-mix(in srgb, var(--text-error) 10%, transparent);
+}
+
+/* Long labels stay within the value column. Free text uses the same column. */
+.sws-project-create-modal .sws-project-create-choice {
+  display: grid;
+  grid-column: 2 / -1;
+  min-inline-size: 0;
+}
+.sws-project-create-modal .sws-project-create-choice .sws-project-choice-trigger > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sws-project-create-modal .sws-project-create-choice > input[type=text] {
+  grid-column: 1;
+}
+.sws-project-create-modal .sws-project-create-choice .sws-project-data-choice {
+  min-inline-size: 0;
+  justify-self: start;
+  max-inline-size: 100%;
+}

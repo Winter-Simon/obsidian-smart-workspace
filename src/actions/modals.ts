@@ -1,5 +1,6 @@
 import { t } from '../i18n/messages';
-import { App, Modal, Notice, Setting, TFile, TextAreaComponent, TextComponent, getIconIds, setIcon } from "obsidian";
+import { createProjectDataChoice, projectDateField } from '../render/project-data-controls';
+import { App, Modal, Notice, Scope, Setting, TFile, TextAreaComponent, TextComponent, getIconIds, setIcon } from "obsidian";
 import { addDays, formatDate, formatTime, parseDateOnly, todayDateOnly } from "../utils/date";
 import type { ProjectCreateOptions, ProjectCreateValue } from "../data/projects";
 import { projectIconCover, validateProjectDateRange } from "../data/project-create";
@@ -1191,6 +1192,7 @@ function normalizeReminderInput(value: string): string | null {
 }
 
 interface ProjectFormOptions extends ProjectCreateOptions {
+  expandProgress?: boolean;
   progress?: (host: HTMLElement, draft: ProjectCreateValue) => { read: () => ProjectProgressPlan | undefined; refresh: () => void };
 }
 
@@ -1208,6 +1210,18 @@ export class ProjectCreateModal extends Modal {
     private onDelete?: () => void,
   ) {
     super(app);
+    // The host's modal scope receives Escape before the focused picker.
+    this.scope = new Scope(this.scope);
+    this.scope.register([], 'Escape', event => {
+      if (event.isComposing) return false;
+      const popup = this.contentEl.querySelector<HTMLElement>('.sws-sr-pop:popover-open');
+      if (popup) {
+        const trigger = Array.from(this.contentEl.querySelectorAll('button')).find(b => b.popoverTargetElement === popup);
+        popup.hidePopover();
+        trigger?.focus({ preventScroll: true });
+      } else this.close();
+      return false;
+    });
     this.value = {
       name: "",
       folder: "",
@@ -1263,53 +1277,43 @@ export class ProjectCreateModal extends Modal {
       caption.createSpan({text});
       return row;
     };
-    const typeRow = propertyRow('tag',t('projects.typeEntry'));
-    const type = typeRow.createEl('input',{attr:{type:'text','aria-label':t('projects.typeEntry'),
-      'data-sw063':'type',list:'sws-project-type-options',placeholder:t('projects.uncategorized')}});
-    const types = this.contentEl.createEl('datalist'); types.id = 'sws-project-type-options';
-    for (const value of new Set(this.options.types)) if (value && value !== '未分类') types.createEl('option',{value});
-    if (this.value.type !== '未分类') type.value = this.value.type;
-    type.oninput = () => { this.value.type = type.value.trim() || '未分类'; };
+    this.projectChoice(propertyRow('tag', t('projects.typeEntry')), 'type', t('projects.typeEntry'),
+      ['未分类', ...this.options.types, this.value.type], value => value === '未分类' ? t('projects.uncategorized') : value);
     const dateField = (key: 'startDate' | 'dueDate', id: 'start' | 'due') => {
       const label = t(key === 'startDate' ? 'projects.startDate' : 'projects.dueDate');
       const row = propertyRow('calendar', label);
-      const button = row.createEl('button',{text:this.value[key] || t('projects.chooseDate'),
-        attr:{type:'button','data-sw063':'choose-' + id}});
-      const input = row.createEl('input',{attr:{type:'date','aria-label':label,'data-sw063':id}});
+      const input = projectDateField(row, label);
+      input.dataset.sw063 = id;
       input.value = this.value[key];
-      input.hidden = true;
-      const close = () => {
-        input.hidden = true;
-        button.hidden = false;
-        button.setText(this.value[key] || t('projects.chooseDate'));
-      };
-      button.addEventListener('click', () => {
-        button.hidden = true;
-        input.hidden = false;
-        input.focus();
-        try { input.showPicker(); } catch { /* The date input remains keyboard accessible. */ }
-      });
-      input.addEventListener('input', () => {
+      const update = () => {
+        if (this.value[key] === input.value) return;
         this.value[key] = input.value;
         this.plan?.refresh();
-      });
-      input.addEventListener('change', () => { this.value[key] = input.value; close(); button.focus(); });
-      input.addEventListener('blur', close);
+      };
+      input.addEventListener('input', update);
+      input.addEventListener('change', update);
     };
     dateField('startDate','start');
     dateField('dueDate','due');
     name.addEventListener('keydown',event=>{
       if(event.key==='Enter' && !event.isComposing){event.preventDefault();void this.submit();}
     });
+    let initialFocus: HTMLElement = name;
     if (this.options.progress) {
       const section = this.contentEl.createEl('details', {cls:'sws-project-plan-editor'});
       const summary = section.createEl('summary');
       setIcon(summary.createSpan(), 'sliders-horizontal');
       summary.createSpan({text:t('projects.plan')});
       setIcon(summary.createSpan(), 'chevron-down');
-      section.addEventListener('toggle', () => {
+      const mountPlan = () => {
         if (section.open && !this.plan) this.plan = this.options.progress?.(section, this.value);
-      });
+      };
+      section.addEventListener('toggle', mountPlan);
+      if (this.options.expandProgress) {
+        section.open = true;
+        mountPlan();
+        initialFocus = summary;
+      }
     } else this.renderLocationAndDescription(propertyRow, name, editing);
     const footer = addModalActions(this.contentEl, [
       ...(this.onDelete ? [{ label: t('projects.delete'), warning: true, onClick: this.onDelete }] : []),
@@ -1317,35 +1321,58 @@ export class ProjectCreateModal extends Modal {
       { label: t(editing ? 'projects.save' : 'projects.createSubmit'), cta: true, onClick: () => this.submit() },
     ]);
     footer.settingEl.addClass("sws-create-footer");
-    name.focus();
+    initialFocus.focus();
     queueMicrotask(() => {
-      const doc = name.ownerDocument;
-      if (!name.isConnected || doc?.activeElement !== icon) return;
+      const doc = initialFocus.ownerDocument;
+      if (!initialFocus.isConnected || !doc) return;
       const stack = doc.querySelectorAll('.modal-container');
-      if (stack[stack.length - 1] === this.containerEl) name.focus({preventScroll:true});
+      if (stack[stack.length - 1] !== this.containerEl) return;
+      if (doc.activeElement === icon) initialFocus.focus({ preventScroll: true });
+      if (initialFocus !== name) initialFocus.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  /** Presets and free text edit the same draft. Option keys never depend on
+   * translated captions or collide with user-defined type and folder names. */
+  private projectChoice(row: HTMLElement, key: 'type' | 'folder', label: string, values: string[],
+    display: (value: string) => string, changed?: () => void) {
+    const folder = key === 'folder';
+    const presets = [...new Set(values.filter(value => folder || value))];
+    const field = row.createDiv('sws-project-create-choice');
+    const choice = createProjectDataChoice(field, label, [
+      ...presets.map((value, index) => [String(index), display(value)] as const),
+      ['custom', t('settings.custom') + '…'],
+    ]);
+    const input = field.createEl('input', { attr: { type: 'text', 'aria-label': folder ? t('projects.relativeFolder') : label,
+      'data-sw063': folder ? 'parent' : 'type', placeholder: t(folder ? 'projects.rootFolderPlaceholder' : 'projects.uncategorized') } });
+    const trigger = choice.root.querySelector('button');
+    if (trigger) trigger.dataset.sw063 = folder ? 'change-parent' : 'choose-type';
+    choice.value = String(presets.indexOf(this.value[key]));
+    input.hidden = true;
+    const set = (value: string) => {
+      this.value[key] = value.trim() || (folder ? '' : '未分类');
+      changed?.();
+    };
+    choice.addEventListener('change', () => {
+      input.hidden = choice.value !== 'custom';
+      if (input.hidden) set(presets[Number(choice.value)]);
+      else {
+        input.value = !folder && this.value.type === '未分类' ? '' : this.value[key];
+        input.focus();
+        input.select();
+      }
+    });
+    input.addEventListener('input', () => set(input.value));
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        trigger?.focus();
+      }
     });
   }
 
   private renderLocationAndDescription(propertyRow: (icon:string, label:string)=>HTMLElement, name: HTMLInputElement, editing: boolean) {
     const parentRow = propertyRow('folder',t('projects.parentFolder'));
-    const label = parentRow.createSpan({text:this.options.rootLabel || t('projects.rootFolder'),attr:{'data-sw063':'parent-path'}});
-    label.title = label.textContent || this.options.rootLabel || t('projects.rootFolder');
-    const change = parentRow.createEl('button',{text:t('projects.changeFolder'),attr:{type:'button','data-sw063':'change-parent'}});
-    const folder = parentRow.createEl('input',{attr:{type:'text','aria-label':t('projects.relativeFolder'),'data-sw063':'parent',list:'sws-project-folder-options',placeholder:t('projects.rootFolderPlaceholder')}});
-    folder.hidden = true;
-    folder.value = this.value.folder;
-    if (folder.value) {
-      label.setText([this.options.rootLabel, folder.value].filter(Boolean).join('/'));
-      label.title = label.textContent ?? '';
-    }
-    change.addEventListener('click', () => { folder.hidden = false; folder.focus(); });
-    folder.addEventListener('input', () => {
-      this.value.folder = folder.value.trim();
-      const path = [this.options.rootLabel || t('projects.rootFolder'),this.value.folder].filter(Boolean).join('/');
-      label.setText(path); label.title = path;
-    });
-    folder.addEventListener('blur', () => { folder.hidden = true; });
-    folder.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); change.focus(); } });
     const description = this.contentEl.createEl('textarea',{attr:{rows:'1','data-sw063':'description',
       'aria-label':t('projects.descriptionLabel'),placeholder:t('projects.descriptionPlaceholder')}});
     description.value = this.value.description;
@@ -1356,11 +1383,10 @@ export class ProjectCreateModal extends Modal {
       const path = [this.options.rootLabel,folder,editing ? '' : name,name+'.md'].filter(Boolean).join('/');
       preview.setText(name ? t('projects.preview',{path}) : t('projectNotes.writeMain'));
     };
-    name.addEventListener('input',updatePreview);
-    folder.addEventListener('input',updatePreview);
+    this.projectChoice(parentRow, 'folder', t('projects.parentFolder'), ['', ...this.options.folders, this.value.folder],
+      value => [this.options.rootLabel || t('projects.rootFolder'), value].filter(Boolean).join('/'), updatePreview);
+    name.addEventListener('input', updatePreview);
     updatePreview();
-    const datalist = this.contentEl.createEl('datalist'); datalist.id = 'sws-project-folder-options';
-    this.options.folders.forEach(folder => datalist.createEl('option',{value:folder}));
   }
 
   private async submit(): Promise<void> {

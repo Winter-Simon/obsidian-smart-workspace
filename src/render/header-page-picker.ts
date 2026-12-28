@@ -125,6 +125,10 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
       return { before, after, fits: Math.max(0, before) <= leftRoom && after <= rightRoom };
     };
 
+    // Measure the full project controls beside the picker. Measuring the
+    // wrapped row would lose the picker gap and oscillate at the breakpoint.
+    const projectTitle = context.querySelector<HTMLElement>('.sws-project-title-stack');
+    if (projectTitle) header.classList.remove('sws-header-secondary-row');
     context.style.removeProperty('--sws-project-title-limit');
     context.classList.remove('is-compact-summary');
     let layout = measure();
@@ -133,7 +137,6 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
       context.classList.add('is-compact-summary');
       layout = measure();
     }
-    const projectTitle = context.querySelector<HTMLElement>('.sws-project-title-stack');
     if (projectTitle && layout.before > leftRoom) {
       const titleWidth = projectTitle.getBoundingClientRect().width / scale;
       const limit = Math.max(80, Math.floor(titleWidth - (layout.before - leftRoom) / scale));
@@ -149,9 +152,11 @@ export function mountHeaderPagePicker(header: HTMLElement, initial: WorkspaceDes
     const separate = habits || stats
       ? flank + gap > Math.min(leftRoom, rightRoom) || (stats && width < 702)
       : calendar ? layout.before > leftRoom || width < 500
+      : projectTitle ? !layout.fits
       : !!overview && layout.after > rightRoom;
     header.classList.toggle('sws-header-secondary-row', separate);
-    const folded = !calendar && !habits && !stats && !overview && !layout.fits && context.getBoundingClientRect().width > 0;
+    if (projectTitle && separate) context.style.removeProperty('--sws-project-title-limit');
+    const folded = !separate && !calendar && !habits && !stats && !overview && !layout.fits && context.getBoundingClientRect().width > 0;
     const rowBefore = folded || separate ? 0 : Math.max(0, layout.before);
     setLength(group, '--sws-tools-offset', (picker.left - layout.before - slot.left) / scale);
     const brandEnd = picker.left - rowBefore - edgeGap;

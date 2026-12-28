@@ -69,6 +69,8 @@ function lastProjectEvaluation(history: unknown): HistoricalProjectEvaluation | 
 export interface ProjectItem {
   retention?: ProjectRetention;
   phaseOnePlan?: ProjectProgressPlan;
+  /** Bad frontmatter must not silently turn a required plan into the legacy fallback. */
+  phaseOnePlanInvalid?: boolean;
   phaseOneReopenedAt?: string;
   file: TFile;
   id: string;
@@ -178,6 +180,7 @@ export async function loadProjects(app: App, settings: SmartHomepageSettings, cr
     // the legacy task list is excluded only from the fresh active projection.
     const projectTodos = legacyTodoRetiredForActiveView(app.vault.adapter) ? [] : parseProjectTodoMarkdown(todoContent);
     const overall = calculateProjectOverallProgress(metricEvaluations, projectTodos, sidecar.weights);
+    const phaseOnePlan = readProgressPlan(frontmatter["项目评价一期"]);
     projects.push({
       file,
       id: normalizePath(file.path),
@@ -185,7 +188,8 @@ export async function loadProjects(app: App, settings: SmartHomepageSettings, cr
       type: text(frontmatter["项目类型"]) || "未分类",
       retention: frontmatter["项目保留状态"] === "archived" || frontmatter["项目保留状态"] === "deleted"
         ? frontmatter["项目保留状态"] : undefined,
-      phaseOnePlan: readProgressPlan(frontmatter["项目评价一期"]),
+      phaseOnePlan,
+      ...(frontmatter["项目评价一期"] !== undefined && !phaseOnePlan ? { phaseOnePlanInvalid: true } : {}),
       phaseOneReopenedAt: typeof frontmatter["项目重新打开时间"] === "string" ? frontmatter["项目重新打开时间"] : undefined,
       startDate,
       dueDate,

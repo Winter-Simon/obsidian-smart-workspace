@@ -1,2 +1,4 @@
-// Use the same display precision in the editor, record calendar and chart labels.
-export const formatProjectReadingNumber = (n: number) => Number(n.toFixed(2)).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+import { numberText } from './statistics-format';
+
+// Share the statistics formatter and retain two decimal places for readings.
+export const formatProjectReadingNumber = (value: number) => numberText(value, 2);

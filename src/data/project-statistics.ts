@@ -14,6 +14,24 @@ export interface ProjectStatistic {
   allowAbsence?: boolean;
   comparator?: '>' | '>=' | '=' | '<=' | '<';
 }
+
+// The separator is outside the source metric ID alphabet. Rule IDs are opaque,
+// including Unicode, percent signs and delimiters from older definitions.
+export function projectStatisticMemberId(sourceId: string, ruleId: string): string {
+  return 'stat:' + encodeURIComponent(sourceId) + ':' + encodeURIComponent(ruleId);
+}
+
+export function parseProjectStatisticMemberId(id: string): { sourceId: string; ruleId: string } | null {
+  if (!id.startsWith('stat:')) return null;
+  const parts = id.split(':');
+  if (parts.length !== 3) return null;
+  try {
+    const sourceId = decodeURIComponent(parts[1]), ruleId = decodeURIComponent(parts[2]);
+    if (sourceId && ruleId.trim() && projectStatisticMemberId(sourceId, ruleId) === id) return { sourceId, ruleId };
+  } catch { /* A malformed reference must still fail ordinary member validation. */ }
+  return null;
+}
+
 /** Definitions predating split creation still project their original statistic. */
 export function projectHasOriginalStatistic(definition: MetricDefinition): boolean {
   const policy = definition.projectPolicy;
