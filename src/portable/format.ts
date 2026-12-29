@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { canonical } from '../todo/model';
 import { todoCommandIdentity } from '../todo/store';
 
-export const PORTABLE_ROOT = 'SW-Sync';
+export const PORTABLE_ROOT = '.smart-workspace/portable';
+export const TRIAL_ROOT = 'SW-Sync';
 // Split on byte boundaries, including for very large legacy snapshots. Decode
 // UTF-8 only after reassembly. Each .sws part is raw data, never executable.
 export const PART_BYTES = 256 * 1024;
@@ -21,8 +22,8 @@ export const reasons = {
     'Writes are paused on this computer. Obsidian can keep syncing. When the other device has stopped editing and the transfer is complete, choose Check again.',
   ],
   waiting: [
-    '尚未收到 SW-Sync。请等待完整目录到达。首次使用可新建工作台。',
-    'Waiting for SW-Sync. Wait for the complete folder, or create a new workspace on first use.',
+    '尚未收到 .smart-workspace/portable。请等待完整目录到达。首次使用可新建工作台。',
+    'Waiting for .smart-workspace/portable. Wait for the complete folder, or create a new workspace on first use.',
   ],
   missing: ['本机已有确认记录，工作台目录尚未到达。', 'This device has a confirmed workspace. Its folder is missing.'],
   incomplete: [
@@ -32,6 +33,10 @@ export const reasons = {
   invalid: [
     '数据或校验记录损坏。请保留原件，核对完整备份。',
     'Invalid data or verification record. Keep both copies and check a complete backup.',
+  ],
+  locations: [
+    '同时发现 SW-Sync 和 .smart-workspace/portable。已暂停写入，请分别备份并核对两个目录，再保留一份完整工作台。',
+    'Found both SW-Sync and .smart-workspace/portable. Writes are paused. Back up each folder separately and verify which complete workspace to keep.',
   ],
   conflict: [
     '目录中有冲突副本或额外文件。请先分开保存各个版本。',
@@ -58,8 +63,8 @@ export const reasons = {
     'Local verification data is missing or damaged. Preserve the folder and check the local backup.',
   ],
   legacy: [
-    '未能验证旧工作台。请在原电脑、原库核验并升级，再传输完整 SW-Sync。',
-    'The older workspace cannot be verified. Upgrade at the original location, then transfer SW-Sync.',
+    '未能验证旧工作台。请在原电脑、原库核验并升级，再传输完整的 .smart-workspace/portable。',
+    'The older workspace cannot be verified. Upgrade at the original location, then transfer .smart-workspace/portable.',
   ],
   busy: [
     '另一个本机写入尚未完成。请保留文件并在写入结束后重试。',

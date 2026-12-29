@@ -28,7 +28,7 @@ export class WorkspaceVerification extends Modal {
   onOpen(): void {
     const el = this.contentEl;
     this.setTitle(local('本机同步文件', 'Local sync files'));
-    el.createEl('p', { text: local('SW-Sync 已通过本机校验。', 'SW-Sync passed local verification.') });
+    el.createEl('p', { text: local('.smart-workspace/portable 已通过本机校验。', '.smart-workspace/portable passed local verification.') });
     el.createEl('p', {
       text:
         local('工作台 ', 'Workspace ') +
@@ -130,8 +130,8 @@ export class WorkspaceRecovery extends Modal {
     if (fresh)
       parent.createEl('p', {
         text: local(
-          '换机时，请先在原机升级并停止编辑。等 SW-Sync、笔记和附件完整到达后，点击“重新检查”。',
-          'Switching computers? Upgrade and stop editing on the other device. When SW-Sync, notes and attachments have arrived, choose Check again.'
+          '换机时，请先在原机升级并停止编辑。等 .smart-workspace/portable、笔记和附件完整到达后，点击“重新检查”。',
+          'Switching computers? Upgrade and stop editing on the other device. When .smart-workspace/portable, notes and attachments have arrived, choose Check again.'
         ),
       });
     else if (!standby)

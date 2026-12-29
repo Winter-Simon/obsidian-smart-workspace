@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as fs from 'node:fs/promises';
 import native from 'node:fs';
 import { join } from 'node:path';
-import { api, pair, open, create, ids, transfer, transport, tree, legacy, habit } from './support/portable.mjs';
+import { api, pair, open, create, ids, transfer, transport, tree, legacyTree, legacy, habit } from './support/portable.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
 const raw = async (v) =>
@@ -36,7 +36,7 @@ test(
     const { a, b } = await pair(t);
     await legacy(a, 'journal-v1');
     const settings = { activeWorkspaceAppearance: { accentColor: '#123456', projectFolder: '材料' } };
-    const original = await tree(a.local('.smart-workspace'));
+    const original = await legacyTree(a);
     const resume = interruptRename(t, (_, dst) => dst === transport(a), true);
     await assert.rejects(open(a, { pluginData: settings }));
     resume();
@@ -44,7 +44,7 @@ test(
     assert.deepEqual(ids(recovered), ['a']);
     assert.equal(recovered.pluginData.activeWorkspaceAppearance.accentColor, '#123456');
     assert.equal((await new api.FocusStore(recovered.adapter).active()).session.id, 'active000');
-    assert.deepEqual(await tree(a.local('.smart-workspace')), original);
+    assert.deepEqual(await legacyTree(a), original);
     await recovered.close();
     await transfer(a, b);
     const other = await open(b);

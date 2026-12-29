@@ -8,6 +8,7 @@ import {
   transfer,
   transport,
   tree,
+  legacyTree,
   open,
   legacy,
   create,
@@ -26,7 +27,7 @@ test('a missing or half delivered workspace is never initialized by startup or r
   const source = await open(a, { create: true });
   await create(source, 'a');
   await source.close();
-  await fs.mkdir(transport(b));
+  await fs.mkdir(transport(b), { recursive: true });
   await fs.copyFile(join(transport(a), 'manifest.json'), join(transport(b), 'manifest.json'));
   const partial = await tree(transport(b));
   await assert.rejects(open(b, { create: true }), { code: 'incomplete' });
@@ -44,7 +45,7 @@ for (const layout of ['loose', 'journal-v1'])
     async (t) => {
       const { a, b } = await pair(t);
       await legacy(a, layout);
-      const original = await tree(a.local('.smart-workspace'));
+      const original = await legacyTree(a);
       const settings = {
         activeWorkspaceAppearance: { projectFolder: 'Reading projects', accentColor: '#336699' },
         sw020Reminders: {
@@ -59,7 +60,7 @@ for (const layout of ['loose', 'journal-v1'])
       assert.deepEqual(await first.workspace.habits.read(), habit);
       await create(first, 'b');
       await first.close();
-      assert.deepEqual(await tree(a.local('.smart-workspace')), original);
+      assert.deepEqual(await legacyTree(a), original);
       const raw = Object.values(await tree(transport(a)))
         .map((b64) => Buffer.from(b64, 'base64').toString())
         .join('');
@@ -111,7 +112,7 @@ for (const layout of ['loose', 'journal-v1'])
       const persisted = await open(b);
       assert.deepEqual(ids(persisted), ['a', 'b', 'c', 'd', 'e']);
       await persisted.close();
-      assert.deepEqual(await tree(a.local('.smart-workspace')), original);
+      assert.deepEqual(await legacyTree(a), original);
     }
   );
 

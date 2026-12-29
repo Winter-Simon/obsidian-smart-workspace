@@ -8,7 +8,7 @@ import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
 import { openPortableEnvironment, portableHistory } from './portable-environment';
 import { portableApp } from '../portable/adapter';
 import { exportVerified, lastVerified } from '../portable/directory';
-import { PORTABLE_ROOT, PortableError } from '../portable/format';
+import { PORTABLE_ROOT, TRIAL_ROOT, PortableError } from '../portable/format';
 import { savePreferences } from '../portable/settings';
 import { isUiLanguage } from '../i18n/language';
 import { readRecoveryHistory } from './recovery-history';
@@ -868,7 +868,8 @@ export default class IsolatedTodoPlugin extends Plugin {
     try {
       // The old plug-in directory may have come from another machine. Once
       // portable, use only this profile's preferences and the shared facts.
-      const prior=await adapter.exists(PORTABLE_ROOT) ? null : await this.loadData();
+      const portable = await adapter.exists(PORTABLE_ROOT) || await adapter.exists(TRIAL_ROOT);
+      const prior = portable ? null : await this.loadData();
       const startup=await desktopStartup(prior,adapter,host.vault.configDir,this.manifest.id,getLanguage());
       if (this.stopping) return;
       setUiLanguage(startup.language);
@@ -894,8 +895,11 @@ export default class IsolatedTodoPlugin extends Plugin {
         this.pauseStartup(error);
       };
       if (environment.upgraded) new Notice(uiLanguage()==='en'
-        ? 'Upgrade verified. Transfer SW-Sync with your notes and attachments. The older data was retained.'
-        : '升级核验完成。请连同笔记和附件一起传输 SW-Sync 目录。旧版数据已保留。',15000);
+        ? 'Upgrade verified. Transfer .smart-workspace/portable with notes and attachments. The older data was retained.'
+        : '升级核验完成。请同步 .smart-workspace/portable、笔记和附件。旧版数据已保留。',15000);
+      if (environment.relocated) new Notice(uiLanguage()==='en'
+        ? 'Moved SW-Sync to .smart-workspace/portable. Update sync filters and use this build on both PCs.'
+        : '已将 SW-Sync 移至 .smart-workspace/portable。请调整同步规则，两端使用同一版插件。',15000);
     } catch (error) {
       if (!this.stopping) this.pauseStartup(error);
       return;

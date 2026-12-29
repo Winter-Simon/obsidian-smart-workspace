@@ -1,4 +1,5 @@
 import type { App, DataAdapter } from 'obsidian';
+import { posix } from 'node:path';
 import {
   BUSINESS_ROOTS,
   businessFile,
@@ -6,6 +7,7 @@ import {
   DIARY,
   JOURNAL,
   PORTABLE_ROOT,
+  TRIAL_ROOT,
   PortableError,
   PROJECTS,
   PROJECTIONS,
@@ -24,6 +26,12 @@ import {
 } from './diary';
 
 const inside = (path: string, root: string) => path === root || path.startsWith(root + '/');
+const trial = TRIAL_ROOT.toLowerCase();
+function reserved(path: string): boolean {
+  // The Windows host accepts case variations, backslashes and trailing separators.
+  const key = posix.resolve('/', path.replaceAll('\\', '/')).slice(1).toLowerCase();
+  return key === posix.dirname(PORTABLE_ROOT) || inside(key, PORTABLE_ROOT) || inside(key, trial);
+}
 const managed = (path: string) => BUSINESS_ROOTS.some((root) => inside(path, root));
 const active = (path: string) => /^\.smart-workspace\/focus\/active-[a-z0-9-]+\.json$/i.test(path);
 const writes = new Set([
@@ -170,7 +178,7 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
   const guard = (name: string, args: unknown[]) => {
     workspace.check();
     for (const path of args.slice(0, name === 'rename' || name === 'copy' ? 2 : 1)) {
-      if (typeof path === 'string' && (managed(path) || inside(path, PORTABLE_ROOT)))
+      if (typeof path === 'string' && (managed(path) || reserved(path)))
         throw new PortableError('changed');
     }
   };

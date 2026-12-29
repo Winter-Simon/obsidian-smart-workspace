@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import * as fs from 'node:fs/promises';
 import { desktopVault, scratchVault, provisionLoose, desktopEntries } from './desktop-vault.mjs';
 import { runtime } from './runtime.mjs';
@@ -82,7 +82,7 @@ export async function pair(t) {
   const b = await desktopVault(dir, 'second/不同路径', 'user-B');
   return { dir, a, b };
 }
-export const transport = (v) => v.local('SW-Sync');
+export const transport = (v) => v.local('.smart-workspace/portable');
 export const transfer = async (a, b) => fs.cp(transport(a), transport(b), { recursive: true, force: true });
 export async function tree(root) {
   const files = (await fs.readdir(root, { recursive: true, withFileTypes: true })).filter((d) => d.isFile());
@@ -94,6 +94,11 @@ export async function tree(root) {
       })
     )
   );
+}
+// Compare every original file, including sync/state. Only the new transfer folder may change.
+export async function legacyTree(v) {
+  const files = await tree(v.local('.smart-workspace'));
+  return Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('portable' + sep)));
 }
 export const open = async (vault, opts = {}) => {
   vault.activate();

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
-import { api, pair, open, create, ids, transfer, transport, tree, legacy, focus, from } from './support/portable.mjs';
+import { api, pair, open, create, ids, transfer, transport, tree, legacyTree, legacy, focus, from } from './support/portable.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
 
@@ -114,7 +114,7 @@ test(
     };
     await write(a, source.sidecarPath, source.sidecar);
     await write(a, source.taskPath, source.todoContent);
-    const originals = await tree(a.local('.smart-workspace'));
+    const originals = await legacyTree(a);
     const asApp = (env) => ({ vault: { adapter: env.adapter, getAbstractFileByPath: () => null }, metadataCache: {} });
     const first = await open(a);
     api.enableLegacyDailyTodoFence(first.adapter);
@@ -151,7 +151,7 @@ test(
     assert.deepEqual(saved.weights, received.weights);
     assert.equal(await api.readProjectTaskContent(asApp(last), item.taskPath), source.todoContent);
     await last.close();
-    assert.deepEqual(await tree(a.local('.smart-workspace')), originals);
+    assert.deepEqual(await legacyTree(a), originals);
   }
 );
 
@@ -188,7 +188,7 @@ test(
       template: '模板/日记',
       unrelated: 'SECRET',
     });
-    const files = await tree(a.local('.smart-workspace'));
+    const files = await legacyTree(a);
     const first = await open(a, { pluginData: { activeWorkspaceAppearance: { diaryLocation: 'obsidian' } } });
     const pending = JSON.stringify(
       { ...snapshot, end: { ...snapshot.end, pending: { before, after, create: false } } },
@@ -198,7 +198,7 @@ test(
     await first.adapter.write(path, pending);
     assert.equal(await first.adapter.read(path), pending);
     assert.doesNotMatch(await shared(a), /敏感正文|SECRET|完整输入仅留在原文/);
-    assert.deepEqual(await tree(a.local('.smart-workspace')), files);
+    assert.deepEqual(await legacyTree(a), files);
     await first.close();
     await transfer(a, b);
     const second = await open(b);
@@ -224,7 +224,7 @@ test(
     assert.equal(back.byId('aaaa1111').path, 'Daily/思论库/摘录2.md');
     assert.equal(back.byId('aaaa1111').projectId, 'P');
     assert.deepEqual(JSON.parse(await last.adapter.read(path)), snapshot);
-    assert.deepEqual(await tree(a.local('.smart-workspace')), files);
+    assert.deepEqual(await legacyTree(a), files);
     assert.doesNotMatch(await shared(a), /敏感正文|SECRET/);
     await last.close();
   }

@@ -296,6 +296,7 @@ export async function openPortableEnvironment(options: Options) {
       adapter,
       pluginData,
       upgraded: upgrading,
+      relocated: pending.relocating,
       async close() {
         try {
           await owner.close();

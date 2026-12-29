@@ -47,7 +47,7 @@ The menu controls chart type, previous-period comparison, average line and year 
 
 **Notes** counts confirmed input in the vault's Markdown editor from the first day tracking starts. Earlier days are marked as untracked. Composing text counts once on commit. Replacements count new input. Deleting text does not reduce the count. Whitespace, undo, redo and unverified or external edits are excluded. Editors or input methods that omit input signals can undercount. **Notes edited** counts unique files across the range and averages daily unique files.
 
-**Data & backups → Include pasted text** records pasted characters only while enabled. Turning it off excludes past paste counts from the display without erasing them. The writing log in `SW-Sync` contains the start date, relative file paths, deletion flags and daily counts, without any typed text. Renames update paths and deleted files retain their totals. This is separate from optional local activity logging.
+**Data & backups → Include pasted text** records pasted characters only while enabled. Turning it off excludes past paste counts from the display without erasing them. The writing log in `.smart-workspace/portable` contains the start date, relative file paths, deletion flags and daily counts, without any typed text. Renames update paths and deleted files retain their totals. This is separate from optional local activity logging.
 
 ## Daily notes
 
@@ -75,12 +75,14 @@ A new project starts with a single Markdown note. Its description goes in the bo
 
 ### Switch between Windows computers
 
-**Edit on only one computer at a time.** Install the same build with `SW-Sync` support on both PCs. Check the build source, as a preview and an older build can share a version number.
+**Edit on only one computer at a time.** Install the same build with `.smart-workspace/portable` support on both PCs. Check the build source, as a preview and an older build can share a version number.
 
-1. On the original PC, close Obsidian and back up the entire vault, including hidden files, settings and the old plugin. Save a matching copy of `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Upgrade under the original Windows account at the original vault path. The first successful verification creates `SW-Sync/` in the vault and preserves the old files.
-2. Save edits, finish timers and open **Settings → Data & backups → Check local sync files**. Note the workspace ID and revision. Close Obsidian for an external sync tool, or choose **Pause writes for sync** to let an in-app sync plugin keep running. The same revision stays paused on this device after restart.
-3. Transfer all of `SW-Sync/`, including `manifest.json` and every `part-*.sws`, along with your project notes, daily notes, templates and attachments at their original relative paths. Check filters and make files available offline. Markdown alone is insufficient. A normal folder copy works too.
+1. On the original PC, close Obsidian and back up the entire vault, including hidden files, settings and the old plugin. Save a matching copy of `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Upgrade under the original Windows account at the original vault path. The first successful verification creates `.smart-workspace/portable/` in the vault and preserves the old files.
+2. Save edits, finish timers and open **Settings → Data & backups → Check local sync files**. Note the workspace ID and revision. Close Obsidian for an external sync tool, or choose **Pause writes for sync** to let an in-app sync plugin keep running. The same revision stays paused on this device after restart. Some tools miss changes to hidden files. Run a manual sync and verify the transfer before switching.
+3. Transfer all of `.smart-workspace/portable/`, including `manifest.json` and every `part-*.sws`, along with your project notes, daily notes, templates and attachments at their original relative paths. Allow traversal of the hidden `.smart-workspace/` folder and sync only its `portable/` subtree. Make files available offline. Markdown alone is insufficient. A normal folder copy works too.
 4. After transfer, open the receiving vault. A complete workspace loads automatically. If the app is already waiting, choose **Check again**. Only choose **Create a new workspace** for a genuinely new vault. Compare the two workspace IDs and handoff revisions and check unresolved files before editing. Reverse the steps to switch back. Local verification cannot tell whether the cloud has newer files.
+
+**If you used a previous trial**, finish transferring the same revision to both devices. Stop editing, pause sync and back up each vault and its local `%LOCALAPPDATA%\SmartWorkSpace\PortableV1` profile. Upgrade both PCs separately. After verification the plugin moves the existing `SW-Sync/` folder to `.smart-workspace/portable/` with the same workspace ID and history. On a paused device, choose **Check again** once the other device has stopped editing. Compare revisions and update filters before resuming sync. If both folders are present, writes stop. Back them up separately for review. Avoid overwriting either folder or writing with the old build.
 
 ### Data and recovery
 

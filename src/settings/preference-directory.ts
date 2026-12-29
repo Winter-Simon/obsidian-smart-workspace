@@ -185,7 +185,7 @@ add('data','writing.group',undefined,[
   ['noteIncludePaste','writing.includePaste','笔记 字数 统计 输入 粘贴 记录 notes writing statistics pasted characters'],
 ]);
 add('data','settings.backupRestore',undefined,[
-  ['workspaceData','settings.workspaceData','本地数据 安全 同步 换机 校验 核验 SW-Sync storage sync transfer verify','info'],['fullBackup','settings.fullBackup','备份 恢复 restore backups','info'],
+  ['workspaceData','settings.workspaceData','本地数据 安全 同步 换机 校验 核验 .smart-workspace/portable SW-Sync storage sync transfer verify','info'],['fullBackup','settings.fullBackup','备份 恢复 restore backups','info'],
 ]);
 add('data','settings.activity','prefs.activity',[
   ['interactionTraceEnabled','settings.localActivity','日志 统计 privacy trace'],['activity','settings.recentActivity','行为分析 统计 history statistics','info'],

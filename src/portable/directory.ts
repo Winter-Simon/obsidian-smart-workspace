@@ -22,6 +22,7 @@ import {
   hash,
   partName,
   PORTABLE_ROOT,
+  TRIAL_ROOT,
   PortableError,
   readManifest,
   replay,
@@ -35,7 +36,8 @@ import {
 
 export type Image = { manifest: Manifest; parts: Buffer[]; state: Projection };
 type Local = { folder: string; deviceId: string; image: Image; receipt: string };
-type Locations = { root: string; live: string; privateRoot: string; index: string };
+type TransferPaths = { root: string; live: string; trial: string };
+type Locations = TransferPaths & { privateRoot: string; index: string };
 type PrivateFile = 'preferences.json' | 'device.json' | 'active.json';
 export type PairedWrite = { name: Exclude<PrivateFile, 'active.json'>; raw: string };
 export type ProfileSeed = Partial<Record<PrivateFile, string>>;
@@ -127,6 +129,26 @@ function sameOrInside(parent: string, path: string): boolean {
   const r = relative(parent, path);
   return !r || (!isAbsolute(r) && r !== '..' && !r.startsWith('..' + sep));
 }
+function transferPaths(root: string): TransferPaths {
+  return { root, live: join(root, PORTABLE_ROOT), trial: join(root, TRIAL_ROOT) };
+}
+
+// Discover without creating a receiving folder. Keep this check separate from
+// local recovery, which must also work when the vault contains invalid links.
+function sourceFolder({ root, live, trial }: TransferPaths): string | undefined {
+  checkDir(root);
+  const parent = dirname(live);
+  if (stat(parent)) checkDir(parent);
+  const current = stat(live);
+  if (stat(trial)) {
+    if (current) throw new PortableError('locations');
+    return trial;
+  }
+  return current ? live : undefined;
+}
+function requireSource(paths: TransferPaths, expected: string | undefined): void {
+  if (sourceFolder(paths) !== expected) throw new PortableError('changed');
+}
 export function locations(vault: string): Locations {
   const root = resolve(vault);
   checkDir(root);
@@ -136,7 +158,7 @@ export function locations(vault: string): Locations {
   if (sameOrInside(root, privateRoot) || sameOrInside(privateRoot, root)) throw new PortableError('local');
   const key = hash(process.platform === 'win32' ? root.toLowerCase() : root);
   for (const dir of [profile, dirname(privateRoot), privateRoot]) if (stat(dir)) checkDir(dir);
-  return { root, live: join(root, PORTABLE_ROOT), privateRoot, index: join(privateRoot, 'vault-' + key + '.json') };
+  return { ...transferPaths(root), privateRoot, index: join(privateRoot, 'vault-' + key + '.json') };
 }
 function preparePrivate(loc: Locations): void {
   const profile = dirname(dirname(loc.privateRoot));
@@ -145,6 +167,7 @@ function preparePrivate(loc: Locations): void {
   mkdir(dirname(loc.privateRoot));
   mkdir(loc.privateRoot);
 }
+// The original profile checksum domain is part of the v1 format, independent of the folder name.
 function indexValue(id: string): string {
   return canonical({ id, version: 1, checksum: hash('SW-Sync/v1/' + id) });
 }
@@ -198,27 +221,32 @@ function assertMembers(folder: string, manifest: Manifest): void {
   }
   if (expected.size) throw new PortableError('incomplete');
 }
-function incoming(loc: Locations): Image {
-  checkDir(loc.live);
-  const file = join(loc.live, MANIFEST);
+function incoming(folder: string): Image {
+  checkDir(folder);
+  const file = join(folder, MANIFEST);
   if (!stat(file)) throw new PortableError('incomplete');
   const raw = read(file),
     manifest = readManifest(text(raw));
-  assertMembers(loc.live, manifest);
-  const parts = manifest.parts.map((_, i) => read(join(loc.live, partName(i))));
+  assertMembers(folder, manifest);
+  const parts = manifest.parts.map((_, i) => read(join(folder, partName(i))));
   const state = replay(manifest, parts);
   if (!read(file).equals(raw)) throw new PortableError('changed');
   return { manifest, parts, state };
 }
-function stageNew(parent: string, image: Image): void {
-  checkDir(parent);
-  const target = join(parent, PORTABLE_ROOT),
-    stage = join(parent, '.sw-stage-' + randomUUID());
+function verifyIncoming(folder: string, candidate: Image): void {
+  if (seal(incoming(folder).manifest) !== seal(candidate.manifest)) throw new PortableError('changed');
+}
+
+function stageNew(paths: TransferPaths, image: Image): void {
+  requireSource(paths, undefined);
+  const folder = dirname(paths.live),
+    stage = join(folder, '.sw-stage-' + randomUUID());
+  mkdir(folder);
   mkdirSync(stage);
   image.parts.forEach((bytes, i) => fresh(join(stage, partName(i)), bytes));
   fresh(join(stage, MANIFEST), seal(image.manifest));
-  if (stat(target)) throw new PortableError('changed');
-  renameSync(stage, target);
+  requireSource(paths, undefined);
+  renameSync(stage, paths.live);
 }
 function retireDeadOwner(lock: string): void {
   checkDir(lock);
@@ -305,12 +333,14 @@ export function inspectDirectory(
   image?: Image;
   deviceId: string;
   known: boolean;
+  relocating: boolean;
   accept: (candidate: Image, seed?: ProfileSeed) => PortableDirectory;
 } {
   const loc = locations(root),
     known = indexId(loc);
-  if (!stat(loc.live) && known) throw new PortableError('missing');
-  const image = stat(loc.live) ? incoming(loc) : undefined;
+  const source = sourceFolder(loc);
+  if (!source && known) throw new PortableError('missing');
+  const image = source ? incoming(source) : undefined;
   if (image && known && known !== image.manifest.id) throw new PortableError('foreign');
   const previous = image && loadLocal(loc, image.manifest.id, !!known);
   if (image && previous) checkLineage(image.state, previous.image.state);
@@ -325,6 +355,7 @@ export function inspectDirectory(
     image,
     deviceId,
     known: !!known,
+    relocating: source === loc.trial,
     accept(candidate, seed) {
       if (image && image !== candidate) throw new PortableError('changed');
       const id = candidate.manifest.id;
@@ -338,6 +369,7 @@ export function inspectDirectory(
         if (current?.receipt !== previous?.receipt) throw new PortableError('changed');
         const flag = join(folder, STANDBY);
         if (parked ? !read(flag).equals(parked) : stat(flag)) throw new PortableError('changed');
+        requireSource(loc, source);
         if (!image) {
           // Finish preserving device state before exposing the new directory.
           // A restart immediately after publication can now use the saved profile.
@@ -345,10 +377,19 @@ export function inspectDirectory(
             const raw = seed?.[name];
             if (raw !== undefined) replace(folder, name, undefined, Buffer.from(raw), true);
           }
-          stageNew(loc.root, candidate);
+          stageNew(loc, candidate);
+        } else if (source === loc.trial) {
+          // A v1 trial differs only in location. Validate the original a
+          // second time after domain replay, then move it as a unit. A stop
+          // on either side of the rename leaves one discoverable directory.
+          verifyIncoming(source, candidate);
+          mkdir(dirname(loc.live));
+          requireSource(loc, source);
+          renameSync(source, loc.live);
         }
-        const checked = incoming(loc);
-        if (seal(checked.manifest) !== seal(candidate.manifest)) throw new PortableError('changed');
+        requireSource(loc, loc.live);
+        verifyIncoming(loc.live, candidate);
+        requireSource(loc, loc.live);
         const local =
           current?.image.manifest.tip === candidate.manifest.tip
             ? current
@@ -373,10 +414,10 @@ export function exportVerified(root: string): string {
   if (!image) throw new PortableError('local');
   const parent = join(loc.privateRoot, 'recovery-' + randomUUID());
   mkdirSync(parent);
-  stageNew(parent, image);
-  const live = join(parent, PORTABLE_ROOT);
-  if (incoming({ ...loc, live }).manifest.tip !== image.manifest.tip) throw new PortableError('local');
-  return live;
+  const paths = transferPaths(parent);
+  stageNew(paths, image);
+  verifyIncoming(paths.live, image);
+  return paths.live;
 }
 
 type Stamp = { dev: bigint; ino: bigint; ctimeNs: bigint; mtimeNs: bigint; size: bigint };
@@ -455,7 +496,6 @@ export class PortableDirectory {
    * cache. They never decide lineage or allow a different file to win. */
   private verify(full: boolean): void {
     const { manifest } = this.image;
-    checkDir(this.loc.root);
     checkDir(this.local.folder);
     if (stat(join(this.local.folder, STANDBY))) throw new PortableError('standby');
     if (indexId(this.loc) !== manifest.id || text(read(join(this.local.folder, RECEIPT))) !== this.local.receipt)
@@ -464,6 +504,7 @@ export class PortableDirectory {
     this.verifyParts(this.local.folder, this.image, full);
   }
   private verifyLive(image: Image, full: boolean): void {
+    requireSource(this.loc, this.loc.live);
     const { manifest } = image;
     assertMembers(this.loc.live, manifest);
     if (text(read(join(this.loc.live, MANIFEST))) !== seal(manifest)) throw new PortableError('changed');
@@ -529,6 +570,7 @@ export class PortableDirectory {
           if (!tail[index].equals(parts[at] ?? Buffer.alloc(0)))
             replace(this.loc.live, partName(at), parts[at], tail[index]);
         }
+        requireSource(this.loc, this.loc.live);
         assertMembers(this.loc.live, next.manifest);
         replace(this.loc.live, MANIFEST, Buffer.from(seal(manifest)), Buffer.from(seal(next.manifest)));
         this.verifyLive(next, false);

@@ -133,13 +133,13 @@ For an email reminder, configure your SMTP account. Choose the time and recipien
 
 ## Back up your tasks
 
-Before upgrading, back up the entire vault and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo` together on the original PC. After verification, transfer the complete `SW-Sync/` folder with your notes and attachments. Use the same compatible build on both Windows PCs. Stop editing on one PC, finish the transfer and verify the workspace ID and revision on the other before editing. [Switch computers and recover backups](README.en.md#backups)
+Before upgrading, back up the entire vault and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo` together on the original PC. After verification, transfer the entire hidden `.smart-workspace/portable/` folder with your notes and attachments. Use the same compatible build on both Windows PCs. Stop editing on one PC, finish the transfer and verify the workspace ID and revision on the other before editing. [Switch computers and recover backups](README.en.md#backups)
 
 <details>
 <summary>What stays on your computer and what is shared</summary>
 
-- Project notes and daily notes are Markdown files in your vault. Task history, project statistics, habits and completed focus sessions travel in `SW-Sync/`. Timers, device settings and mail credentials stay local.
-- Writing statistics start when tracking begins. They count confirmed input in the Markdown editor. You can opt in to counting pasted text. The writing log in `SW-Sync/` stores dates, relative file paths, deletion flags and counts. The text you type is excluded.
+- Project notes and daily notes are Markdown files in your vault. Task history, project statistics, habits and completed focus sessions travel in `.smart-workspace/portable/`. Timers, device settings and mail credentials stay local.
+- Writing statistics start when tracking begins. They count confirmed input in the Markdown editor. You can opt in to counting pasted text. The writing log in `.smart-workspace/portable/` stores dates, relative file paths, deletion flags and counts. The text you type is excluded.
 - Desktop features use Windows PowerShell for shortcuts, notifications, app discovery and foreground app detection. During focus, the paired extension reports the active site's domain to the plugin over a local loopback connection. Email reminders go through your configured SMTP provider.
 
 </details>
