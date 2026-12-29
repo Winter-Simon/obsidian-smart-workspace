@@ -6,6 +6,8 @@ import { migrateThoughtMetadata } from '../thoughts/library';
 import { join, resolve } from 'node:path';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
 import { openDesktopTodoEnvironment } from './desktop-todo-environment';
+import { readRecoveryHistory } from './recovery-history';
+import { WorkspaceRecovery } from './workspace-recovery';
 import { armFocusStartProbe, takeFocusStartProbe, type FocusStartProbe } from '../focus/start-latency-probe';
 import type { TodoWorkspaceRuntime } from '../todo/workspace-runtime';
 import { startTodoRecurrenceClock } from '../todo/recurrence-clock';
@@ -597,6 +599,10 @@ export default class IsolatedTodoPlugin extends Plugin {
   backgroundShutdown: Promise<void> = Promise.resolve();
   private focusConnectionTask: Promise<boolean> | null = null;
   private startupTask: Promise<void> | null = null;
+  private recoveryReason: unknown | null = null;
+  private recoveryRibbon?: HTMLElement;
+  private recoveryModal?: WorkspaceRecovery;
+  private retrying = false;
   private workspaceLauncher?: HTMLElement;
   private navigation = new Map<WorkspaceDestination, HTMLElement>();
 
@@ -711,6 +717,40 @@ export default class IsolatedTodoPlugin extends Plugin {
     return this.startupTask;
   }
 
+  private showRecovery(): void {
+    if (this.stopping || this.recoveryReason === null) return;
+    this.recoveryModal?.close();
+    this.recoveryModal = new WorkspaceRecovery(this.app, this.recoveryReason,
+      () => readRecoveryHistory(this.environmentRoot, this.app.vault.adapter),
+      async () => {
+        if (this.stopping || this.retrying || this.runtime) return this.recoveryReason;
+        this.retrying = true;
+        try {
+          this.startupTask = this.initializeWorkspace();
+          await this.startupTask;
+          if (!this.stopping && this.recoveryReason === null) {
+            this.recoveryRibbon?.remove();
+            await this.openWithFocus();
+          }
+          return this.recoveryReason;
+        } finally { this.retrying = false; }
+      });
+    this.recoveryModal.open();
+  }
+
+  private pauseStartup(error: unknown): void {
+    this.recoveryReason = error ?? Error('Workspace unavailable');
+    const english = uiLanguage() === 'en';
+    const label = english ? 'Workspace recovery and read-only history' : '工作台恢复与只读历史';
+    if (!this.recoveryRibbon) {
+      this.recoveryRibbon = this.addRibbonIcon('shield-alert', label, () => this.showRecovery());
+      this.addCommand({ id:'workspace-recovery', name:label,
+        callback: () => this.recoveryReason === null ? void this.openWithFocus() : this.showRecovery() });
+      this.app.workspace.onLayoutReady(() => this.showRecovery());
+    }
+    new Notice(english ? 'Workspace writes paused. Open recovery to check the files.' : '工作台写入已暂停。请打开“工作台恢复与只读历史”核对文件。', 12000);
+  }
+
   private async initializeWorkspace(): Promise<void> {
     const adapter = this.app.vault.adapter;
     await waitForPreviousBackgroundShutdown(adapter);
@@ -732,11 +772,16 @@ export default class IsolatedTodoPlugin extends Plugin {
         adapter, vaultRoot: this.environmentRoot, configDir: this.app.vault.configDir, pluginId: this.manifest.id,
       });
       this.runtime = environment.runtime;
+      this.recoveryReason = null;
     } catch (error) {
-      new Notice('无法打开待办存储：' + (error instanceof Error ? error.message : String(error)), 12000);
-      throw error;
+      if (!this.stopping) this.pauseStartup(error);
+      return;
     }
     if (this.stopping) return;
+    const uncertain = this.runtime.uncertainProjectOrders();
+    if (uncertain.length) new Notice(uiLanguage() === 'en'
+      ? 'Some older project orders are unknown. Original records are intact. Drag to confirm the order in each project. ' + uncertain.join(', ')
+      : '部分旧项目缺少原始排序依据，已保留全部记录。请在项目内拖动待办确认顺序。' + uncertain.join('、'), 16000);
     // In-memory, adapter-scoped fence: Project metadata can now be read through
     // the legacy compatibility projection without running migration or any old Todo writer.
     enableLegacyDailyTodoFence(adapter);
@@ -1219,6 +1264,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   onunload(): void {
     if (this.stopping) return;
     this.stopping = true;
+    this.recoveryModal?.close();
     this.taskEventDialog?.close();
     this.todoRecurrenceClock?.dispose();
     this.todoRecurrenceClock = null;

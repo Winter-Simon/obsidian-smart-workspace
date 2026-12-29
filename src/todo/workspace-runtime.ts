@@ -63,6 +63,7 @@ export class TodoWorkspaceRuntime {
     const runtime = new TodoWorkspaceRuntime(options.log, options.deviceId, options.metricWritesDisabled, options.recurrenceToday); await runtime.refresh(); return runtime;
   }
   get status(): 'verified' | 'error' { return this.currentStatus; }
+  uncertainProjectOrders(): string[] { return this.store.uncertainProjectOrders(); }
   read(route: TodoWorkspaceRoute): Todo[] {
     if (route.kind === 'project') {
       if (route.projectId === null) return this.query.read({ projectId: null });

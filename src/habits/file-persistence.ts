@@ -78,6 +78,16 @@ export class HabitFilePersistence implements HabitPersistence {
     const directory = await this.directory(false);
     return directory ? this.readSnapshot(directory) : null;
   }
+  /** A failed workspace open must not acquire a lock or migrate either copy. */
+  async inspect(): Promise<HabitSnapshot | null> {
+    if (!await this.checkedDirectory(this.root)) throw new Error('习惯存储环境不存在');
+    const legacy = await this.checkedDirectory(join(this.root, legacyNamespace));
+    const parent = await this.checkedDirectory(join(this.root, '.smart-workspace'));
+    const current = parent && await this.checkedDirectory(join(parent, 'habits'));
+    if (legacy && current) throw new Error('新旧习惯目录同时存在，请核对两份档案后再继续');
+    const directory = current ?? legacy;
+    return directory ? this.readSnapshot(directory) : null;
+  }
   async compareAndWrite(expectedRevision: number, next: HabitSnapshot): Promise<void> {
     const snapshot = validateHabitSnapshot(next);
     if (snapshot.revision !== expectedRevision + 1) throw new Error('习惯版本不连续');

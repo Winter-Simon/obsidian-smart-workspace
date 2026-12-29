@@ -8,6 +8,8 @@ import { TodoConflictError, emptyState, equal, buildEffect, mergeEffect, advance
   effectScopes, scopeParents, requestLocks, type TodoRequest, type TodoEffect, type TodoState, type EntityRequest, type SeriesRequest } from './transactions';
 import { occurrenceKey, todoOccurrenceStatus, validateSeries, TODO_QUANTITY_RECURRENCE_VERSION, type TodoSeries, type TodoSeriesPatch } from './series';
 import { orderKey, orderScopeId, projectOrderScope } from './order';
+import { implicitProjectScopes } from './transactions';
+import { legacyOrderConstraints, LegacyOrderWarnings, PROJECT_MEMBERSHIP_VERSION } from './project-replay';
 import { findTimeBlockConflicts, validateTimeBlock, type TimeBlock, type TimeBlockConflict } from './time-block';
 import { evaluateMetric, validateMetricDefinition, type MetricDefinition, type MetricEvaluation, type MetricObservation } from './metric-evaluator';
 import { buildSmartFocusCleanupEffect, smartFocusCleanupScope, type SmartFocusResourceCleanupRequest } from './transactions';
@@ -55,7 +57,9 @@ export interface TodoMutationPolicy {
 /** Admission guard for membership writes queued alongside UI drops. */
 export type TodoOrderExpectations = Record<string, string[]>;
 interface Command extends TodoEffect {
-  version: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+  version: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
+  /** v13 fences old readers while preserving the intent's original replay rules. */
+  intentVersion?: 4 | 5 | 10 | 12;
   eventId: string;
   deviceId: string;
   commandId: string;
@@ -134,8 +138,14 @@ function validateSmartFocusCleanupRequest(request: SmartFocusResourceCleanupRequ
 }
 function readCommand(raw: string): SealedCommand {
   const parsed = JSON.parse(raw) as SealedCommand;
-  const { sha256, ...body } = parsed;
-  if (sha256 !== digest(body)) throw new TodoConflictError('Todo command checksum mismatch');
+  const { sha256, ...signed } = parsed;
+  if (sha256 !== digest(signed)) throw new TodoConflictError('Todo command checksum mismatch');
+  if (signed.version === PROJECT_MEMBERSHIP_VERSION) {
+    if (!signed.intentVersion || ![4,5,10,12].includes(signed.intentVersion) ||
+        !Array.isArray(signed.orders) || !implicitProjectScopes(signed).length)
+      throw new TodoConflictError('Invalid project membership envelope');
+  } else if (signed.intentVersion !== undefined) throw new TodoConflictError('Unexpected Todo intent protocol');
+  const body = signed.intentVersion ? { ...signed, version: signed.intentVersion } : signed;
   if ((body.version !== 3 && body.version !== 4 && body.version !== 5 && body.version !== 6 && body.version !== 7 && body.version !== 8 && body.version !== 9 && body.version !== 10 && body.version !== TODO_SMART_FOCUS_CLEANUP_COMMAND_VERSION && body.version !== TODO_QUANTITY_RECURRENCE_VERSION) || !Array.isArray(body.parents) || body.parents.some(p => typeof p !== 'string') ||
       new Set(body.parents).size !== body.parents.length || !body.request || !Array.isArray(body.orders))
     throw new TodoConflictError('Invalid or unsupported Todo command');
@@ -326,6 +336,8 @@ export class TodoStore {
   private verifiedCommandSource: readonly string[] | null = null;
   private applied: SealedCommand[] = [];
   private causalVersions = new Map<string, TodoState>();
+  private legacyWarnings = new LegacyOrderWarnings();
+  uncertainProjectOrders(): string[] { return this.legacyWarnings.unresolved(); }
   private index = new TodoQueryIndex();
   private stats: TodoRefreshStats = { sourceCommands: 0, decodedCommands: 0, appliedCommands: 0, historicalCommands: 0, causalSnapshots: 0 };
   readonly log: TodoCommandLog;
@@ -353,11 +365,19 @@ export class TodoStore {
         events.set(event.eventId, event); rawCommands.set(raw, event);
       }
       for (const id of this.commands.keys()) if (!events.has(id)) throw new TodoConflictError(`Previously verified Todo command missing: ${id}`);
-      const waiting = [...events.values()].filter(event => !this.commands.has(event.eventId))
+      const delta = [...events.values()].filter(event => !this.commands.has(event.eventId));
+      // Older files can arrive in batches. If a newly supplied snapshot settles
+      // an unresolved tie, replay the batch privately before publishing anything.
+      const unresolved = delta.some(e => e.orders.some(o => 'project' in o)) ? this.uncertainProjectOrders() : [];
+      const rebuild = unresolved.length > 0 && delta.some(e => e.orders.some(o => 'project' in o && unresolved.includes(o.project)));
+      const waiting = (rebuild ? [...events.values()] : delta)
         .sort((a, b) => a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0);
-      let state = this.state, indexProjection = this.index;
+      const constraints = waiting.length > 1 ? legacyOrderConstraints(events, waiting) : new Map<string, Set<string>>();
+      const warnings = new LegacyOrderWarnings(rebuild ? undefined : this.legacyWarnings);
+      let state = rebuild ? emptyState() : this.state, indexProjection = rebuild ? new TodoQueryIndex() : this.index;
       const changed = this.observers.size ? new Set<string>() : null;
-      const seen = new Set(this.commands.keys()), applied = [...this.applied], versions = new Map(this.causalVersions);
+      const seen = new Set(rebuild ? [] : this.commands.keys()), applied = rebuild ? [] : [...this.applied];
+      const versions = new Map(rebuild ? undefined : this.causalVersions);
       const appliedCommands = waiting.length;
       const ancestorsOf = (parents: string[]): Set<string> => {
         const ancestors = new Set<string>(), pending = [...parents];
@@ -373,7 +393,8 @@ export class TodoStore {
         trimCache(versions, 16);
       };
       while (waiting.length) {
-        const ready = waiting.findIndex(event => event.parents.every(parent => seen.has(parent)));
+        const ready = waiting.findIndex(event => event.parents.every(parent => seen.has(parent)) &&
+          (!constraints.has(event.eventId) || [...constraints.get(event.eventId)!].every(id => seen.has(id))));
         if (ready < 0) throw new TodoConflictError('Missing or cyclic Todo command parents');
         const [event] = waiting.splice(ready, 1);
         const ancestors = ancestorsOf(event.parents);
@@ -416,19 +437,23 @@ export class TodoStore {
             effectState.todos.set(ownerId, births[0].after!);
           }
         }
+        const intent = event.intentVersion ?? event.version;
         const effect = event.request.kind === 'smart-focus-resource-cleanup'
-          ? buildSmartFocusCleanupEffect(effectState, event.request) : buildEffect(effectState, event.request, event.version);
+          ? buildSmartFocusCleanupEffect(effectState, event.request) : buildEffect(effectState, event.request, intent);
         verifyScheduleExpected(causal, effect, event.expectedScheduleHeads ?? {});
         if (event.expectedOrderHeads) verifyOrderExpected(causal, effect, event.expectedOrderHeads);
-        if (!equal(effect, effectOf(event)) || !equal(event.parents, scopeParents(causal, effectScopes(effect), event.version >= 7)))
+        const scopes = effectScopes(effect);
+        if (event.version === PROJECT_MEMBERSHIP_VERSION) scopes.push(...implicitProjectScopes(effect));
+        if (!equal(effect, effectOf(event)) || !equal(event.parents, scopeParents(causal, scopes, intent >= 7)))
           throw new TodoConflictError('Todo command request does not match its causal effects/scopes');
         const version = mergeEffect(causal, effect); advanceHeads(version, effect, event.eventId, event.parents, ancestors);
-        if (event.version === 5 && effect.timeBlock) assertNoTimeBlockConflict(version, effect.todoId);
+        if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(version, effect.todoId);
         remember(event.eventId, version);
         const prior = state;
         if (causal === state) state = version;
         else { state = mergeEffect(state, effect); advanceHeads(state, effect, event.eventId, event.parents, ancestors); }
-        if (event.version === 5 && effect.timeBlock) assertNoTimeBlockConflict(state, effect.todoId);
+        if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(state, effect.todoId);
+        warnings.observe(event, ancestors);
         for (const part of effect.smartFocusCleanup ?? [effect]) {
           const before = part.todoId ? prior.todos.get(part.todoId) ?? null : null;
           const after = part.todoId ? state.todos.get(part.todoId) ?? null : null;
@@ -441,6 +466,7 @@ export class TodoStore {
       // Publish state, indexes and validated caches together only after the whole delta verifies.
       this.state = state; this.commands = events; this.rawCommands = rawCommands; this.verifiedCommandSource = source;
       this.applied = applied; this.causalVersions = versions; this.index = indexProjection;
+      this.legacyWarnings = warnings;
       this.stats = { sourceCommands: events.size, decodedCommands, appliedCommands, historicalCommands, causalSnapshots: versions.size };
       if (changed) for (const id of changed) for (const visit of this.observers) {
         try { visit(overview(state.todos.get(id)!)); }
@@ -647,6 +673,7 @@ export class TodoStore {
       };
       const mutationScopes = (effect: TodoEffect): string[] => [...new Set([
         ...effect.orders.map(orderScopeId),
+        ...implicitProjectScopes(effect),
         ...effectScopes(effect).filter(scope => scope.startsWith('schedule-day:'))
       ])].sort();
       // A dated create already names its only order lock. Acquire it before
@@ -655,15 +682,26 @@ export class TodoStore {
       const datedCreate = draft.kind === 'create' && typeof draft.input.scheduledDate === 'string' &&
         !draft.input.occurrence && !draft.initialQuantityMetric && !draft.input.projectId
         ? orderScopeId({ date: draft.input.scheduledDate }) : undefined;
+      // An already scheduled root stays in its date list when only the
+      // project changes. Lock the predicted scopes before the admission
+      // read. Any stale prediction is retried under the actual scopes below.
+      const knownRoot = draft.kind === 'patch' && draft.patch.projectId !== undefined &&
+        Object.keys(draft.patch).length === 1 ? this.state.todos.get(draft.todoId) : undefined;
+      const assignment = draft.kind === 'patch' && knownRoot?.scheduledDate &&
+        knownRoot.projectId !== draft.patch.projectId
+        ? [knownRoot.projectId, draft.patch.projectId].filter((id): id is string => typeof id === 'string')
+          .map(id => orderScopeId(projectOrderScope(id))).sort() : undefined;
       for (let attempt = 0; attempt < 4; attempt++) {
         let initialEffect: TodoEffect | undefined, scopes: string[];
-        if (datedCreate && attempt === 0) scopes = [datedCreate];
+        if (draft.kind === 'project-reorder') scopes = [primaryScope(draft)];
+        else if (datedCreate && attempt === 0) scopes = [datedCreate];
+        else if (assignment?.length && attempt === 0) scopes = assignment;
         else {
           if (!preparedSeries || attempt > 0) await this.refresh();
           const known = await existingReceipt(); if (known) return known;
           initialEffect = buildEffect(this.state, draft, commandVersion);
           assertNewQuantityTopology(this.state, draft, initialEffect);
-          scopes = draft.kind === 'reorder' || draft.kind === 'reorder-unscheduled' || draft.kind === 'project-reorder' ? [primaryScope(draft)] : mutationScopes(initialEffect);
+          scopes = draft.kind === 'reorder' || draft.kind === 'reorder-unscheduled' ? [primaryScope(draft)] : mutationScopes(initialEffect);
         }
         const write = async (): Promise<Receipt | null> => {
           let effect = initialEffect;
@@ -683,8 +721,14 @@ export class TodoStore {
           for (const date of touchedDates) if (date && this.policy.isDateLocked(date)) throw new TodoConflictError(`Todo date is locked: ${date}`);
           const preview = mergeEffect(this.state, effect); // Validate global IDs and date membership before writing.
           if (draft.kind !== 'restore') assertNoTimeBlockConflict(preview, effect.timeBlock?.todoId ?? null);
-          const body: Command = { version: commandVersion, deviceId, commandId, eventId,
-            parents: scopeParents(this.state, effectScopes(effect), commandVersion >= 7), expectedHeads: expected, expectedScheduleHeads: scheduleGuard,
+          const membership = implicitProjectScopes(effect);
+          if (membership.length && commandVersion === TODO_ROOT_QUANTITY_COMMAND_VERSION)
+            throw new TodoConflictError('Child topology cannot change project membership');
+          const protocol = membership.length && commandVersion !== TODO_ROOT_QUANTITY_COMMAND_VERSION
+            ? { version: PROJECT_MEMBERSHIP_VERSION, intentVersion: commandVersion } as const
+            : { version: commandVersion } as const;
+          const body: Command = { ...protocol, deviceId, commandId, eventId,
+            parents: scopeParents(this.state, [...effectScopes(effect), ...membership], commandVersion >= 7), expectedHeads: expected, expectedScheduleHeads: scheduleGuard,
             ...(atomic ? { expectedOrderHeads: orderGuard } : {}), request: draft, ...effect };
           return receipt(await this.appendVerified({ ...body, sha256: digest(body) }));
         };

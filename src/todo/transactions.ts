@@ -95,6 +95,18 @@ export const emptyState = (): TodoState => ({ todos: new Map(), series: new Map(
   orders: new Map(), deletedOrders: new Map(), timeBlocks: new Map(), metrics: new Map(), deletedTimeBlocks: new Map(), deletedChildren: new Map(),
   heads: new Map(), ownership: new Map(), writes: new Map() });
 export const equal = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
+export const activeProject = (todo: Todo | null | undefined): string | null =>
+  todo && !todo.deleted && !todo.occurrence?.skippedAt ? todo.projectId : null;
+
+/** A regular Todo edit can change a cross-date project sequence without
+ * carrying an explicit reorder. Both the departing and receiving scope matter. */
+export function implicitProjectScopes(effect: TodoEffect): string[] {
+  const from = activeProject(effect.before), to = activeProject(effect.after);
+  if (from === to) return [];
+  return [from, to].filter((id): id is string => id !== null &&
+    !effect.orders.some(order => 'project' in order && order.project === id))
+    .map(id => orderScopeId(projectOrderScope(id)));
+}
 export const rootId = (request: EntityRequest): string => request.kind === 'create' || request.kind === 'project-create' ? request.input.todoId : request.kind === 'materialize' ? request.firstTodoId ?? occurrenceTodoId(request.seriesId, request.date) : request.todoId;
 export const primaryScope = (request: TodoRequest): string => request.kind === 'reorder' ? `date:${request.date}`
   : request.kind === 'reorder-unscheduled' ? orderScopeId({ date: null, projectId: request.projectId })
@@ -783,9 +795,7 @@ export function mergeEffect(state: TodoState, effect: TodoEffect): TodoState {
   if (effect.todoId && effect.after && !duplicateBirth) {
     const current = state.todos.get(effect.todoId);
     const merged = next.todos.get(effect.todoId);
-    const member = (todo: Todo | undefined): string | null =>
-      todo && !todo.deleted && !todo.occurrence?.skippedAt ? todo.projectId : null;
-    const oldProject = member(current), newProject = member(merged);
+    const oldProject = activeProject(current), newProject = activeProject(merged);
     if (oldProject !== newProject) for (const projectId of [oldProject, newProject]) {
       if (projectId === null || effect.orders.some(order => 'project' in order && order.project === projectId)) continue;
       const key = orderKey(projectOrderScope(projectId));
@@ -919,12 +929,7 @@ export function advanceHeads(state: TodoState, effect: TodoEffect, eventId: stri
   // Stamp only fresh replay-derived deletion evidence with the event ID.
   for (const [id, evidence] of state.deletedChildren)
     if (!evidence.removedBy) state.deletedChildren.set(id, { ...evidence, removedBy: eventId });
-  const projectMember = (todo: Todo | null): string | null =>
-    todo && !todo.deleted && !todo.occurrence?.skippedAt ? todo.projectId : null;
-  const beforeProject = projectMember(effect.before), afterProject = projectMember(effect.after);
-  const inheritedProjectScopes = beforeProject === afterProject ? [] :
-    [beforeProject, afterProject].filter((id): id is string => id !== null).map(id => orderScopeId(projectOrderScope(id)));
-  for (const scope of new Set([...effectScopes(effect), ...inheritedProjectScopes])) state.heads.set(scope,
+  for (const scope of new Set([...effectScopes(effect), ...implicitProjectScopes(effect)])) state.heads.set(scope,
     [...(state.heads.get(scope) ?? []).filter(id => !parents.includes(id)), eventId].sort());
 }
 /** Include new child IDs in local locks so cross-root concurrent creates cannot reuse one. */
