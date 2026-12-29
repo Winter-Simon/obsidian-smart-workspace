@@ -6,6 +6,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   renameSync,
@@ -123,6 +124,28 @@ function fresh(path: string, value: string | Buffer): void {
   if (!read(path).equals(Buffer.from(value))) throw new PortableError('changed');
 }
 
+// Read a staged replacement back through its exclusive handle after the
+// flush. Each final pathname is still opened and verified after the rename.
+function prepareReplacement(path: string, value: Buffer): Stamp {
+  const fd = openSync(path, 'wx+');
+  try {
+    writeFileSync(fd, value);
+    fsyncSync(fd);
+    const stamp = fstatSync(fd, { bigint: true });
+    if (!stamp.isFile() || stamp.nlink !== 1n || stamp.size !== BigInt(value.length)) throw new PortableError('changed');
+    const bytes = Buffer.allocUnsafe(Math.min(value.length, 64 * 1024));
+    for (let offset = 0; offset < value.length;) {
+      const count = readSync(fd, bytes, 0, Math.min(bytes.length, value.length - offset), offset);
+      if (!count || !bytes.subarray(0, count).equals(value.subarray(offset, offset + count)))
+        throw new PortableError('changed');
+      offset += count;
+    }
+    return stamp;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Keep temporary files outside the transfer directory. Never replace a
  * known file unless it still has the exact bytes admitted by this session. */
 function replace(folder: string, name: string, previous: Buffer | undefined, next: Buffer, privateFile = false, staging = dirname(folder)): void {
@@ -134,8 +157,14 @@ function replace(folder: string, name: string, previous: Buffer | undefined, nex
   }
   checkDir(staging);
   const stage = join(staging, '.sw-write-' + randomUUID() + '.tmp');
-  fresh(stage, next);
+  const written = prepareReplacement(stage, next);
   try {
+    checkDir(staging);
+    const current = realFile(stage);
+    // Some file systems finalize timestamps at close. Verify the bytes again
+    // if the stamp changed, and never install a substituted file.
+    if (written.dev !== current.dev || written.ino !== current.ino ||
+        (!sameFile(written, current) && !read(stage).equals(next))) throw new PortableError('changed');
     checkDir(folder);
     if (previous === undefined ? stat(path) : !read(path).equals(previous)) throw new PortableError('changed');
     renameSync(stage, path);

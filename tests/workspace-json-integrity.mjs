@@ -355,3 +355,122 @@ test('the admission lock rechecks old private files after asynchronous business 
   assert.throws(() => candidate.accept(candidate.image), { code: 'local' });
   assert.deepEqual(await tree(transport(a)), before);
 });
+
+test('a confirmed document write flushes and reads each stage without reopening it and verifies each published file', windows, async t => {
+  const { a } = await pair(t);
+  const env = await open(a, {create:true});
+  await env.workspace.writing.write(count(1));
+  const stages = new Map(), published = new Map();
+  const { openSync, fsyncSync, readSync, closeSync, renameSync } = native;
+  let opened = 0, flushed = 0, bytesRead = 0, repeated = 0;
+  t.mock.method(native, 'openSync', (path, flags, ...rest) => {
+    const fd = openSync(path, flags, ...rest);
+    if (path.includes('.sw-write-')) {
+      if (flags === 'r') repeated++;
+      else { opened++; stages.set(fd, false); }
+    }
+    if (published.has(path) && flags === 'r') published.set(path, true);
+    return fd;
+  });
+  t.mock.method(native, 'fsyncSync', fd => {
+    fsyncSync(fd);
+    if (stages.has(fd)) { flushed++; stages.set(fd, true); }
+  });
+  t.mock.method(native, 'readSync', (fd, buf, offset, length, pos) => {
+    if (!stages.has(fd)) return readSync(fd, buf, offset, length, pos);
+    assert.equal(stages.get(fd), true);
+    // A successful read need not fill the buffer.
+    const n = readSync(fd, buf, offset, Math.min(length, 37), pos);
+    bytesRead += n;
+    return n;
+  });
+  t.mock.method(native, 'closeSync', fd => { stages.delete(fd); return closeSync(fd); });
+  t.mock.method(native, 'renameSync', (src, dst) => {
+    renameSync(src, dst);
+    if (src.includes('.sw-write-')) published.set(dst, false);
+  });
+  await env.workspace.writing.write(count(2));
+  assert.equal(opened, 4);
+  assert.equal(flushed, opened);
+  assert.equal(stages.size, 0);
+  assert.equal(published.size, opened);
+  assert.ok([...published.values()].every(Boolean));
+  assert.equal(repeated, 0);
+  assert.equal(bytesRead, [...published.keys()].reduce((n, name) => n + native.statSync(name).size, 0));
+  t.mock.restoreAll();
+  await env.close();
+  const again = await open(a);
+  assert.deepEqual(JSON.parse(again.workspace.get(api.WRITING)), JSON.parse(count(2)));
+  await again.close();
+});
+
+for (const fault of ['flush', 'early EOF', 'altered', 'substituted', 'truncated']) {
+  test('staged replacement keeps the accepted document on fault: ' + fault, windows, async t => {
+    const { a } = await pair(t);
+    const env = await open(a, {create:true});
+    await env.workspace.writing.write(count(1));
+    const original = await tree(transport(a));
+    const { openSync, fsyncSync, readSync, closeSync } = native;
+    let stage, file, injected = false;
+    t.mock.method(native, 'openSync', (path, flags, ...rest) => {
+      const fd = openSync(path, flags, ...rest);
+      if (!file && path.includes('.sw-write-')) { stage = fd; file = path; }
+      return fd;
+    });
+    t.mock.method(native, 'fsyncSync', fd => {
+      if (fd === stage && fault === 'flush') { injected = true; throw Error('simulated flush failure'); }
+      return fsyncSync(fd);
+    });
+    t.mock.method(native, 'readSync', (fd, buf, ...rest) => {
+      if (fd === stage && fault === 'early EOF') { injected = true; return 0; }
+      const n = readSync(fd, buf, ...rest);
+      if (fd === stage && fault === 'altered' && n && !injected) { injected = true; buf[0] ^= 1; }
+      return n;
+    });
+    t.mock.method(native, 'closeSync', fd => {
+      closeSync(fd);
+      if (fd === stage) {
+        stage = undefined;
+        if (fault === 'truncated' && !injected) {
+          injected = true;
+          native.truncateSync(file, 1);
+        }
+        if (fault === 'substituted' && !injected) {
+          injected = true;
+          native.renameSync(file, file + '.old');
+          native.writeFileSync(file, Buffer.alloc(native.statSync(file + '.old').size, 65), {flag:'wx'});
+        }
+      }
+    });
+    await assert.rejects(env.workspace.writing.write(count(2)));
+    t.mock.restoreAll();
+    assert.equal(injected, true);
+    assert.deepEqual(await tree(transport(a)), original);
+    await env.close();
+    const again = await open(a);
+    assert.deepEqual(JSON.parse(again.workspace.get(api.WRITING)), JSON.parse(count(1)));
+    await again.close();
+  });
+}
+
+test('readback after publication still detects a changed destination and keeps the local recovery copy', windows, async t => {
+  const { a } = await pair(t);
+  const env = await open(a, {create:true});
+  await env.workspace.writing.write(count(1));
+  const original = await tree(transport(a));
+  const { renameSync } = native;
+  let changed = false;
+  const handle = t.mock.method(native, 'renameSync', (src, dst) => {
+    renameSync(src, dst);
+    if (dst === join(transport(a), 'writing.json') && !changed) {
+      changed = true;
+      native.writeFileSync(dst, count(3));
+    }
+  });
+  await assert.rejects(env.workspace.writing.write(count(2)));
+  handle.mock.restore();
+  assert.equal(changed, true);
+  assert.equal((await tree(transport(a)))['manifest.json'], original['manifest.json']);
+  assert.deepEqual(await tree(env.workspace.exportVerified()), original);
+  await env.close();
+});

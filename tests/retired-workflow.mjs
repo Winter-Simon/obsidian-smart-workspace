@@ -100,13 +100,16 @@ async function projectEditor() {
 }
 
 function parsed(editor, state) {
-  assert.ok(editor.ensureSyntaxTree(state, state.doc.length, 2000));
+  // Test the completed parse independently of how many scheduling slices
+  // the host gave this worker. The production editor stays incremental.
+  const tree = editor.ensureSyntaxTree(state, state.doc.length, Number.POSITIVE_INFINITY);
+  assert.equal(tree?.length, state.doc.length);
   return state.update({}).state;
 }
 
 test('project Markdown leaves the unparsed tail plain until code blocks are known', async () => {
   const editor = await projectEditor();
-  const prefix = '前文\n\n'.repeat(1200);
+  const prefix = ('前文'.repeat(60) + '\n\n').repeat(40);
   const doc = prefix + '~~~\n- [x] [[代码]] ==示例==\n~~~\n\n- [ ] [[原文]]';
   const first = editor.EditorState.create({ doc, extensions: editor.projectMarkdownExtensions('line', false) });
   assert.ok(editor.syntaxTree(first).length < prefix.length);
