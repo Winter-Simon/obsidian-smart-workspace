@@ -83,10 +83,11 @@ test('no shipped screen, default, command, help or editor label exposes the reti
   assert.deepEqual(hits, []);
 });
 
-test('project Markdown keeps lists, aliases and working checkboxes in both languages', async () => {
+async function projectEditor() {
   const result = await build({
     stdin: { resolveDir: process.cwd(), contents: [
       "export { EditorState } from '@codemirror/state';",
+      "export { syntaxTree, ensureSyntaxTree } from '@codemirror/language';",
       "export * from './src/render/project-markdown/live-markdown';",
       "export * from './src/render/project-markdown/blocks';",
       "export { setUiLanguage } from './src/i18n/language';",
@@ -95,7 +96,33 @@ test('project Markdown keeps lists, aliases and working checkboxes in both langu
   });
   const module = { exports: {} };
   new Function('require', 'module', 'exports', result.outputFiles[0].text)(createRequire(import.meta.url), module, module.exports);
-  const editor = module.exports;
+  return module.exports;
+}
+
+function parsed(editor, state) {
+  assert.ok(editor.ensureSyntaxTree(state, state.doc.length, 2000));
+  return state.update({}).state;
+}
+
+test('project Markdown leaves the unparsed tail plain until code blocks are known', async () => {
+  const editor = await projectEditor();
+  const prefix = '前文\n\n'.repeat(1200);
+  const doc = prefix + '~~~\n- [x] [[代码]] ==示例==\n~~~\n\n- [ ] [[原文]]';
+  const first = editor.EditorState.create({ doc, extensions: editor.projectMarkdownExtensions('line', false) });
+  assert.ok(editor.syntaxTree(first).length < prefix.length);
+  function tailWidgets(state) {
+    const widgets = [];
+    editor.projectSyntaxDecorations(state, 'line', false).between(prefix.length, doc.length, (from, _, value) => {
+      if (value.spec.widget || value.spec.class === 'cm-project-note-highlight') widgets.push(from);
+    });
+    return widgets;
+  }
+  assert.deepEqual(tailWidgets(first), []);
+  assert.deepEqual(tailWidgets(parsed(editor, first)), [doc.indexOf('[ ]'), doc.indexOf('[[原文]]')]);
+});
+
+test('project Markdown keeps lists, aliases and working checkboxes in both languages', async () => {
+  const editor = await projectEditor();
   const doc = '# 标题\n\n- [ ] 阅读 [[项目原文|第三章]]\n- 第二项\n\n' + '\x60\x60\x60\n- [x] [[代码]]\n\x60\x60\x60';
   const blocks = editor.projectMarkdownBlocks(doc);
   assert.equal(blocks.length, 3);
@@ -109,7 +136,7 @@ test('project Markdown keeps lists, aliases and working checkboxes in both langu
     editor.setUiLanguage(lang);
     const view = {
       dom: { ownerDocument },
-      state: editor.EditorState.create({ doc, extensions: editor.projectMarkdownExtensions('line', false) }),
+      state: parsed(editor, editor.EditorState.create({ doc, extensions: editor.projectMarkdownExtensions('line', false) })),
       dispatch(tr) { this.state = this.state.update(tr).state; },
     };
     const widgets = [];

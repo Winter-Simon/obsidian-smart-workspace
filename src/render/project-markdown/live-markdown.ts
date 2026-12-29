@@ -165,7 +165,11 @@ export function projectSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
   // Obsidian extensions outside CommonMark: wikilinks and ==highlight==.
   // Preview only well-formed spans, never within Markdown code.
   for(let number=1;number<=state.doc.lines;number++){
-    const line=state.doc.line(number),source=line.text;
+    const line=state.doc.line(number);
+    // CodeMirror parses in slices. An unknown position may still be inside a
+    // fence. Leave it plain until the next syntax-tree update.
+    if(line.to>tree.length)break;
+    const source=line.text;
     for(const match of source.matchAll(/\[\[([^\]\n]+)\]\]/g)){
       if(match.index>0 && source[match.index-1]==="!")continue;
       const from=line.from+match.index,to=from+match[0].length;
