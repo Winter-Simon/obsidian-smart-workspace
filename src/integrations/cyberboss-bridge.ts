@@ -6,9 +6,8 @@ import { countFlashnoteEntryInstances } from "../data/diary";
 import { addDailyTodoInstance, dailyTodoFromDetails, readDailyTodoInstances } from "../data/daily-todo-store";
 import { formatDate } from "../utils/date";
 import type { SmartHomepageSettings } from "../settings";
-import type { ThoughtWorkspace } from "../thoughts/workspace";
 
-export type BridgeOperation = "flashnote.create" | "todo.create" | "thought.create";
+export type BridgeOperation = "flashnote.create" | "todo.create";
 export interface BridgeRequest {
   version: 1;
   requestId: string;
@@ -34,7 +33,7 @@ interface Files {
   readdir(path: string): Promise<string[]>;
   unlink(path: string): Promise<void>;
 }
-const OP_NAMES: BridgeOperation[] = ["flashnote.create", "todo.create", "thought.create"];
+const OP_NAMES: BridgeOperation[] = ["flashnote.create", "todo.create"];
 const asText = (value: unknown, max = 2000): string => typeof value === "string" && value.trim().length <= max ? value.trim() : "";
 const validDate = (value: string): boolean => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -60,11 +59,6 @@ export function validateBridgeRequest(value: unknown): BridgeRequest {
     if (payload.description !== undefined && typeof payload.description !== "string") throw new Error("Invalid description");
     if (payload.important !== undefined && typeof payload.important !== "boolean") throw new Error("Invalid important flag");
     if (payload.description && !asText(payload.description, 3000)) throw new Error("Description too long");
-  } else {
-    if (!asText(payload.title, 120) || /[\r\n/\\]/.test(String(payload.title))) throw new Error("Invalid thought title");
-    if (typeof payload.date !== "string" || !validDate(payload.date)) throw new Error("Invalid thought date");
-    if (payload.content !== undefined && typeof payload.content !== "string") throw new Error("Invalid thought content");
-    if (payload.content && !asText(payload.content, 30000)) throw new Error("Thought content too long");
   }
   return value as BridgeRequest;
 }
@@ -154,7 +148,7 @@ export class CyberbossBridgeInbox {
   }
 }
 
-export function createBridgeExecutor(app: App, settings: () => SmartHomepageSettings, thoughts: () => ThoughtWorkspace | null) {
+export function createBridgeExecutor(app: App, settings: () => SmartHomepageSettings) {
   return async (request: BridgeRequest): Promise<{ id?: string; path?: string; date?: string }> => {
     const payload = request.payload;
     if (request.operation === "flashnote.create") {
@@ -175,20 +169,7 @@ export function createBridgeExecutor(app: App, settings: () => SmartHomepageSett
       }));
       return { id, date };
     }
-    const workspace = thoughts();
-    if (!workspace) throw new Error("Thought editor is unavailable; no note was created");
-    const id = await workspace.create(String(payload.date), String(payload.title), null, "", request.requestId);
-    const content = typeof payload.content === "string" ? payload.content : "";
-    if (content) {
-      const existing = await workspace.open(id);
-      if (existing.content && existing.content !== content) throw new Error("Thought already has different content; refusing overwrite");
-      if (existing.content !== content) {
-        workspace.edit(id, content);
-        await workspace.flush([id]);
-      }
-    }
-    const record = workspace.list().find(item => item.thoughtId === id);
-    return { id, path: record?.path, date: String(payload.date) };
+    throw new Error("Unsupported bridge operation");
   };
 }
 

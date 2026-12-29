@@ -26,7 +26,7 @@ export async function desktopStartup(raw: unknown, adapter: { exists(path: strin
   const paths = [
     `${configDir}/plugins/${pluginId}/environment.json`, `${configDir}/plugins/smart-workspace/data.json`,
     '.smart-workspace/todos', '.smart-workspace/focus', '.smart-workspace/habits', '.smart-workspace/device-state',
-    '.smart-workspace/projects', '.smart-workspace/thoughts', '.smart-workspace/sync',
+    '.smart-workspace/projects', '.smart-workspace/sync',
   ];
   if ((await Promise.all(paths.map(path => adapter.exists(path)))).some(Boolean))
     return { fresh: false, data, language };
@@ -47,7 +47,7 @@ export function desktopDefaults(language: UiLanguage) {
     focusSettingsFallback: { settings: {
       // Older readers see "off". Newer versions use the explicit rule.
       focusJournalMode: 'off', focusJournalRule: { ...journalRule({}), heading: language === 'en' ? '## Focus' : '## 专注' },
-      globalFocusShortcutEnabled: false, globalFlashnoteShortcutEnabled: false, globalThoughtShortcutEnabled: false,
+      globalFocusShortcutEnabled: false, globalFlashnoteShortcutEnabled: false,
     } },
   };
 }

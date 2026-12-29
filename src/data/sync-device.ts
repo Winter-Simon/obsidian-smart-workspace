@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { homedir, hostname } from "node:os";
 
 /** Stable per-device namespace; never persisted in synchronized Vault settings.
- * Matches the existing ThoughtWindow machine namespace on desktop. */
+ * Keep the existing desktop machine namespace stable. */
 let cachedDeviceKey: string | null = null;
 export function localDeviceKey(): string {
   if (cachedDeviceKey) return cachedDeviceKey;

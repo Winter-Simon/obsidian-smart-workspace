@@ -73,27 +73,25 @@ test('Renderer reload only releases shortcuts owned by that SW window, including
     unregister(key){assert.ok(held.delete(key),'unexpected release of '+key);},
     isRegistered(key){return held.has(key);},
   };
-  function loadWindow(full){
+  function loadWindow(){
     const target=new EventTarget();
     const host={registerDomEvent(el,type,fn){el.addEventListener(type,fn);}};
     const flashnote=new GlobalFlashnoteShortcutController(api);
     const focus=new GlobalFlashnoteShortcutController(api);
-    const thought=new GlobalFlashnoteShortcutController(full?api:null);
-    releaseShortcutsOnPageHide(host,target,{flashnote,focus,thought});
+    releaseShortcutsOnPageHide(host,target,{flashnote,focus});
     assert.ok(flashnote.enable('Ctrl+Alt+F9',()=>{}).ok);
     assert.ok(focus.enable('Alt+L',()=>{}).ok);
-    if(full)assert.ok(thought.enable('Ctrl+Alt+F11',()=>{}).ok);
-    return {hide(){target.dispatchEvent(new Event('pagehide'));},flashnote,focus,thought};
+    return {hide(){target.dispatchEvent(new Event('pagehide'));},flashnote,focus};
   }
-  const embedded=loadWindow(false);
+  const embedded=loadWindow();
   assert.equal(embedded.focus.replace('Ctrl+Alt+F12',()=>{}).reason,'unavailable');
   assert.ok(embedded.focus.replace('Ctrl+Alt+F10',()=>{}).ok);
   embedded.hide();
   assert.deepEqual([...held],['Ctrl+Alt+F12']);
-  const full=loadWindow(true);
+  const full=loadWindow();
   embedded.hide();
   embedded.flashnote.dispose();
-  assert.ok(full.flashnote.registered && full.focus.registered && full.thought.registered);
+  assert.ok(full.flashnote.registered && full.focus.registered);
   full.hide();
   assert.deepEqual([...held],['Ctrl+Alt+F12']);
   assert.ok(full.focus.enable('Alt+L',()=>{}).ok);

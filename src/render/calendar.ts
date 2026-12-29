@@ -553,11 +553,6 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
       plugin.calendarDayInspectorSection = "record";
       void patchDayInspector(plugin, workspace, state);
     });
-    const reflectionTab = tabs.createEl("button", { text: t("calendar.reflections"), attr: { type: "button", "data-inspector-reflection": "true" } });
-    reflectionTab.addEventListener("click", () => {
-      plugin.calendarDayInspectorSection = "reflection";
-      void patchDayInspector(plugin, workspace, state);
-    });
     const more = tabs.createEl("button", { text: "…", cls: "sws-calendar-inspector-overflow", attr: { type: "button", "aria-label": t("calendar.moreCategories"), "data-inspector-overflow": "true" } });
     more.addEventListener("click", (event) => {
       const menu = new Menu();
@@ -629,12 +624,10 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
   inspector.querySelector<HTMLElement>("[data-inspector-place-right]")?.setAttribute("aria-pressed", String(!plugin.calendarDayInspectorPinned && plugin.calendarDayInspectorLastFloatingPlacement === "right"));
   inspector.querySelector<HTMLElement>("[data-inspector-items]")?.setAttribute("aria-pressed", String(section === "items"));
   inspector.querySelector<HTMLElement>("[data-inspector-record]")?.setAttribute("aria-pressed", String(section === "record"));
-  inspector.querySelector<HTMLElement>("[data-inspector-reflection]")?.setAttribute("aria-pressed", String(section === "reflection"));
   const overflow = inspector.querySelector<HTMLElement>("[data-inspector-overflow]");
   if (overflow) {
     const label = section === "items" && plugin.calendarFilter !== "all" ? INSPECTOR_FILTERS.find(([filter]) => filter === plugin.calendarFilter)?.[1] : undefined;
-    // Keep the category description in the menu and accessible label. Long
-    // captions here pushed the 思论 tab outside the pinned Inspector at narrow widths.
+    // Keep long category descriptions in the menu and accessible label.
     overflow.setText("…");
     overflow.setAttribute("aria-label", label ? t("calendar.currentCategory", { category: t(label) }) : t("calendar.moreCategories"));
     overflow.setAttribute("aria-pressed", String(Boolean(label)));
@@ -669,7 +662,7 @@ async function patchDayInspector(plugin: SmartHomepagePlugin, workspace: HTMLEle
       );
     } else {
       const day = await loadDiaryOverviewDate(plugin.app, plugin.settings, new Date(`${date}T12:00:00`));
-      renderCalendarHistory(staging, day, section, plugin.settings.calendarThoughtDefaultExpansion);
+      renderCalendarHistory(staging, day);
     }
   } catch {
     staging.replaceChildren();

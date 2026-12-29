@@ -181,7 +181,7 @@ function renderRecentDossiers(plugin: SmartHomepagePlugin, parent: HTMLElement):
 }
 
 function dossierTabs(data: DossierData): string[] {
-  if (data.type === "project") return ["总览", "思论", "数据"];
+  if (data.type === "project") return ["总览", "数据"];
   if (data.type === "diary") return ["正卷", "执行", "关联"];
   return ["正卷", "执行", "审议", "关联"];
 }
@@ -190,7 +190,6 @@ async function renderDossierTab(plugin: SmartHomepagePlugin, parent: HTMLElement
   if (tab === "关联") return renderRelations(plugin, parent, data.related);
   if (data.type === "project") {
     if (tab === "总览") return renderProjectOverviewV2(plugin, parent, data);
-    if (tab === "思论") return renderProjectThoughts(plugin, parent, data);
     if (tab === "数据") return renderProjectData(plugin, parent, data);
   }
   if (data.type === "decision") {
@@ -1208,173 +1207,6 @@ export async function renderProjectOverviewV2(plugin: SmartHomepagePlugin, paren
   createButton(shortcuts, { text: "查看数据 →", className: "sws-project-v4-quiet-link", onClick: () => void plugin.setDossierTab(data.project.file, "数据") });
 }
 
-/** A project-filtered view of the canonical thought library. */
-export async function renderProjectThoughts(plugin: SmartHomepagePlugin, parent: HTMLElement, data: ProjectDossierData): Promise<void> {
-  const root = parent.createDiv("sws-project-v4-grid sws-project-v4-thoughts");
-  const primary = root.createDiv("sws-project-v4-primary");
-  const head = primary.createDiv("sws-project-v4-group-head sws-project-v4-thought-header");
-  head.createEl("h3", { text: "项目思论" });
-  const thoughtCount = head.createSpan({ text: "0", cls: "sws-project-v4-count" });
-  const actions = head.createDiv("sws-project-v4-thought-actions");
-  const attach = createButton(actions, { text: "关联已有", className: "sws-project-v4-quiet-link" });
-  attach.addEventListener("click", (event) => {
-    void (async () => {
-      const available = await plugin.listUnlinkedThoughts(data.project.stableId);
-      if (!available.length) { new Notice("暂无其他可关联思论。"); return; }
-      const menu = new Menu();
-      available.slice(0, 60).forEach((record) => menu.addItem((item) =>
-        item.setTitle(record.title).setIcon("file-text").onClick(() => {
-          void plugin.linkExistingThought(record.thoughtId, data.project.stableId, data.project.name);
-        })));
-      menu.showAtMouseEvent(event);
-    })().catch((error) => new Notice(error instanceof Error ? error.message : "思论列表暂不可用"));
-  });
-  createButton(actions, { text: "+ 新建思论", className: "sws-project-v4-create", onClick: () => {
-    new TextInputModal(plugin.app, "新建项目思论", "思论标题", false,
-      (title) => plugin.createProjectThought(data.project.stableId, data.project.name, title)).open();
-  } });
-
-  // This tab is always navigable. Window/metadata initialization runs after
-  // the tab shell is committed, not inside the atomic dossier render.
-  const loading = primary.createDiv({ text: "正在读取思论索引…", cls: "sws-project-quiet-empty sws-project-thought-loading" });
-  const load = async (): Promise<void> => {
-  loading.setText("正在读取思论索引…");
-  const related = await plugin.listProjectThoughts(data.project.stableId);
-  // Fast responses may resolve while this page is still in the off-DOM
-  // staging tree; it is safe to populate that tree before atomic commit.
-  loading.remove();
-  thoughtCount.setText(String(related.length));
-  const conflicts = plugin.getThoughtMetadataConflictCount?.() ?? 0;
-  if (conflicts) primary.createDiv({
-    text: `发现 ${conflicts} 处思论索引重复记录。正文和原始关联均已保留；冲突记录的项目关联暂不能修改。`,
-    cls: "sws-project-quiet-empty sws-project-v4-thought-conflict"
-  });
-  if (!related.length) {
-    root.addClass("is-empty");
-    primary.createDiv({ text: "尚无项目思论。可新建一篇，或关联已有思论。", cls: "sws-project-v4-thought-empty" });
-    return;
-  }
-  const search = primary.createEl("input", {
-    cls: "sws-project-v4-thought-search", type: "search", placeholder: "搜索本项目的思论…",
-    attr: { "aria-label": "搜索本项目思论" }
-  });
-  const filters = primary.createDiv("sws-project-v4-filters");
-  const list = primary.createDiv("sws-project-v4-thought-list");
-  const preview = root.createEl("aside", { cls: "sws-project-v4-secondary sws-project-v4-preview", attr: { "aria-label": "思论预览" } });
-  // A daily journal snapshot carries a readable link to the canonical
-  // thought. Consult Obsidian's link index instead of introducing a second
-  // copy of the archived state.
-  const diaryLinkedThoughts = new Set<string>();
-  for (const [source, targets] of Object.entries(plugin.app.metadataCache?.resolvedLinks ?? {})) {
-    const basename = source.slice(source.lastIndexOf("/") + 1);
-    if (!/^\d{4}-\d{2}-\d{2}(?:\s|\.md|$)/.test(basename)) continue;
-    Object.keys(targets).forEach((path) => diaryLinkedThoughts.add(path));
-  }
-  let filter: "all" | "recent" | "archived" = "all";
-  let selection: string | null = null;
-  let request = 0;
-  const renderPreview = async (id: string | null): Promise<void> => {
-    const current = ++request;
-    preview.empty();
-    const bar = preview.createDiv("sws-project-v4-group-head");
-    bar.createEl("h3", { text: "思论预览" });
-    if (!id) {
-      preview.createDiv({ text: "选择左侧思论，预览其当前内容。", cls: "sws-project-quiet-empty" });
-      return;
-    }
-    const record = related.find((r) => r.thoughtId === id);
-    if (!record) return;
-    const file = plugin.app.vault.getAbstractFileByPath(record.path);
-    bar.createSpan({ text: "当前正文", cls: "sws-project-v4-muted" });
-    preview.createEl("h2", { text: record.title, cls: "sws-project-v4-preview-title" });
-    if (file instanceof TFile) {
-      preview.createDiv({ text: "最后修改 · " + new Date(file.stat.mtime).toLocaleDateString(), cls: "sws-project-v4-muted" });
-      const body = preview.createDiv("sws-project-v4-preview-body");
-      body.setText("正在读取正文…");
-      try {
-        const content = await plugin.app.vault.cachedRead(file);
-        if (current !== request || !body.isConnected) return;
-        body.setText(content.trim().slice(0, 1600) || "这篇思论目前没有正文。");
-      } catch {
-        if (current === request && body.isConnected) body.setText("正文暂时无法读取，请从编辑器打开。");
-      }
-    } else preview.createDiv({ text: "正文已被移动，暂无法预览。", cls: "sws-project-quiet-empty" });
-    const controls = preview.createDiv("sws-project-v4-preview-actions");
-    createButton(controls, { text: "打开思论窗 ↗", className: "sws-project-v4-create", onClick: () => void plugin.openProjectThought(id, record.path) });
-    createButton(controls, { text: "在 Obsidian 打开", className: "sws-project-v4-quiet-link", onClick: () => void plugin.openFile(record.path) });
-    createButton(controls, { text: "取消关联", className: "sws-project-v4-quiet-link", onClick: () => void plugin.unlinkProjectThought(id) });
-  };
-  const updateList = () => {
-    list.empty();
-    const needle = search.value.trim().toLocaleLowerCase();
-    const now = Date.now();
-    const matches = related.filter((record) => {
-      const file = plugin.app.vault.getAbstractFileByPath(record.path);
-      const updatedAt = file instanceof TFile ? file.stat.mtime : record.createdAt;
-      return (!needle || (record.title + " " + (record.projectName ?? "")).toLocaleLowerCase().includes(needle))
-        && (filter !== "recent" || now - updatedAt < 30 * 86400000)
-        && (filter !== "archived" || diaryLinkedThoughts.has(record.path));
-    });
-    if (selection && !matches.some((r) => r.thoughtId === selection)) selection = null;
-    if (!selection) selection = matches[0]?.thoughtId ?? null;
-    if (!matches.length) list.createDiv({ text: needle ? "没有匹配的思论。" : filter === "recent" ? "最近 30 天没有编辑过的思论。" : filter === "archived" ? "日记链接索引中尚未发现收卷快照。" : "此项目还没有关联思论，可以从这里开始写。", cls: "sws-project-quiet-empty" });
-    matches.forEach((record) => {
-      const file = plugin.app.vault.getAbstractFileByPath(record.path);
-      const row = list.createEl("button", { cls: "sws-project-v4-thought-item" + (record.thoughtId === selection ? " is-selected" : ""), attr: { type: "button", "aria-pressed": record.thoughtId === selection ? "true" : "false" } });
-      const glyph = row.createSpan({ cls: "sws-project-v4-thought-glyph", attr: { "aria-hidden": "true" } });
-      setIcon(glyph, "file-text");
-      const copy = row.createSpan({ cls: "sws-project-v4-thought-copy" });
-      copy.createEl("strong", { text: record.title });
-      copy.createSpan({ text: file instanceof TFile ? new Date(file.stat.mtime).toLocaleDateString() : "文件待定位", cls: "sws-project-v4-muted" });
-      const arrow = row.createSpan({ cls: "sws-project-v4-thought-arrow", attr: { "aria-hidden": "true" } });
-      setIcon(arrow, "chevron-right");
-      row.setAttr("title", `打开思论：${record.title}`);
-      row.setAttr("aria-label", `打开思论：${record.title}`);
-      row.addEventListener("click", () => {
-        // A Thought row is an open action, not an ambiguous two-click toggle.
-        // Preserve preview selection while opening the actual editor.
-        if (selection !== record.thoughtId) {
-          selection = record.thoughtId;
-          list.querySelectorAll<HTMLButtonElement>(".sws-project-v4-thought-item").forEach((item) => {
-            const active = item === row;
-            item.toggleClass("is-selected", active);
-            item.setAttr("aria-pressed", String(active));
-          });
-          void renderPreview(selection);
-        }
-        void plugin.openProjectThought(record.thoughtId, record.path);
-      });
-    });
-    void renderPreview(selection);
-  };
-  const filterButtons: HTMLButtonElement[] = [];
-  ([["all", "全部"], ["recent", "最近"], ["archived", "已收卷"]] as const).forEach(([key, label]) => {
-    const button = createButton(filters, { text: label, className: key === filter ? "is-active" : "", pressed: key === filter, onClick: () => {
-      filter = key;
-      filterButtons.forEach((item) => {
-        const active = item === button;
-        item.toggleClass("is-active", active);
-        item.setAttr("aria-pressed", String(active));
-      });
-      updateList();
-    } });
-    filterButtons.push(button);
-  });
-  search.addEventListener("input", updateList);
-  updateList();
-  };
-  const retry = (): void => {
-    void load().catch((error: unknown) => {
-      // Also render errors into the staging tree when they settle immediately.
-      console.error("[Smart WorkSpace] project Thought index loading failed", error);
-      loading.setText(`思论索引读取失败：${error instanceof Error ? error.message : String(error)}`);
-      if (!loading.isConnected) primary.appendChild(loading);
-      createButton(loading, { text: "重试读取", className: "sws-project-v4-quiet-link", onClick: retry });
-    });
-  };
-  retry();
-}
-
 type ProjectTodoReorderHandler = (
   siblings: ProjectTodoItem[],
   item: ProjectTodoItem,
@@ -1647,10 +1479,6 @@ async function renderDiaryOverview(plugin: SmartHomepagePlugin, parent: HTMLElem
   const flash = parent.createDiv("smart-dossier-diary-section");
   flash.createEl("h3", { text: `浮记 · ${day.flashnotes.length} 则` });
   await renderMarkdownPane(plugin, flash, day.flashnotes.join("\n\n"), plugin.dossierTarget!.file, "smart-dossier-flashnote");
-  const thought = parent.createDiv("smart-dossier-diary-section");
-  thought.createEl("h3", { text: `思论 · ${day.thoughts.filter((item) => item.content.length).length} 篇` });
-  const thoughtMarkdown = day.thoughts.map((item) => `### ${item.title}\n\n${item.content.join("\n")}`).join("\n\n");
-  await renderMarkdownPane(plugin, thought, thoughtMarkdown, plugin.dossierTarget!.file, "smart-dossier-thought");
 }
 
 function renderDiaryExecution(parent: HTMLElement, day: Extract<DossierData, { type: "diary" }>["day"]): void {

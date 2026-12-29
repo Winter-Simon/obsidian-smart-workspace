@@ -19,8 +19,6 @@ export function closeoutSentence(material: CloseoutMaterial): string | null {
       const count = /^(\d+)\s*次专注/.exec(material.status ?? "")?.[1];
       return `今天围绕「${name}」进行了${count ? `${count} 次` : ""}专注。`;
     }
-    case "thought":
-      return `今天围绕「${name}」留下了思考。`;
     case "flashnote":
       return `今天记下了「${name}」。`;
   }
@@ -28,7 +26,7 @@ export function closeoutSentence(material: CloseoutMaterial): string | null {
 
 /** Source order favors completed actions. Cap the starting manuscript, not the available material drawer. */
 export function buildCloseoutAutodraft(groups: readonly CloseoutMaterialGroup[], limit = 6): CloseoutAutodraft {
-  const priority = ["project", "todo", "focus", "thought", "flashnote"] as const;
+  const priority = ["project", "todo", "focus", "flashnote"] as const;
   const candidates = priority.flatMap((kind) => groups.filter((group) => group.kind === kind).flatMap((group) => group.items));
   const sentences: string[] = [];
   const materialIds: string[] = [];

@@ -1288,7 +1288,6 @@
 .sws-p3-isolated .sws-project-v4-overview-detail { display:flex; align-items:baseline; justify-content:space-between; gap:12px; font-size:11px; }
 .sws-p3-isolated .sws-project-v4-overview-detail > :last-child { text-align:right; overflow-wrap:anywhere; }
 .sws-p3-isolated .sws-project-v4-overview-description { margin-top:12px; color:var(--text-muted); font-size:12px; line-height:1.65; white-space:pre-wrap; }
-.sws-p3-isolated .sws-project-v4-thought-conflict { margin-bottom:10px; }
 .sws-p3-isolated .sws-project-v4-preview-actions { display:flex; gap:8px; margin-top:12px; }
 .sws-p3-isolated .sws-p3-project-inspector-project-select {
   box-sizing:border-box; min-width:0; max-width:190px; height:29px; padding:3px 7px;

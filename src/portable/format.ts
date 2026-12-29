@@ -132,11 +132,10 @@ export const DIARY = 'workspace/diary.json';
 export const JOURNAL = '.smart-workspace/sync/state';
 export const SESSIONS = '.smart-workspace/focus/sessions';
 export const PROJECTIONS = '.smart-workspace/focus/journal';
-export const THOUGHTS = '.smart-workspace/thought-library';
 export const PROJECTS = '.smart-workspace/projects';
 export const PROJECT_TASKS = '.smart-workspace/project-tasks';
 export const DAILY = '.smart-workspace/daily';
-export const BUSINESS_ROOTS = [SESSIONS, PROJECTS, PROJECT_TASKS, DAILY, JOURNAL, PROJECTIONS, THOUGHTS];
+export const BUSINESS_ROOTS = [SESSIONS, PROJECTS, PROJECT_TASKS, DAILY, JOURNAL, PROJECTIONS];
 /** Private profiles, active clocks, locks, plug-in data, backups, attachments
  * and Markdown bodies never enter the transferable record stream. */
 export function businessFile(path: string): boolean {
@@ -144,7 +143,6 @@ export function businessFile(path: string): boolean {
     return false;
   if ([HABITS, WRITING, SETTINGS, CATALOG, DIARY].includes(path)) return true;
   if (path.startsWith(PROJECTIONS + '/')) return /^[a-z0-9_-]{1,120}\.json$/i.test(path.slice(PROJECTIONS.length + 1));
-  if (path.startsWith(THOUGHTS + '/')) return /^[a-f0-9-]{8,80}\.json$/i.test(path.slice(THOUGHTS.length + 1));
   if (path.startsWith(SESSIONS + '/'))
     return /^\d{4}-\d{2}(\/[a-z0-9_-]{6,120})?\.json$/i.test(path.slice(SESSIONS.length + 1));
   if (path.startsWith(JOURNAL + '/'))
@@ -197,6 +195,14 @@ export function change(path: string, before: string | undefined, next: string): 
 /** Prepare without mutating the verified projection. Publish only after both
  * the local confirmation and the actual transport bytes have been read back. */
 export function prepare(state: Projection, op: Operation) {
+  return prepareRecord(state, op);
+}
+
+// Earlier v1 trials published metadata for a retired feature. Only replay can
+// consume those frames. Verify their splices and lineage without exposing the
+// payload as workspace data or admitting new writes to the old namespace.
+const retiredFrame = /^\.smart-workspace\/thought-library\/[a-fA-F0-9-]{8,80}\.json$/;
+function prepareRecord(state: Projection, op: Operation, retired?: Map<string, string>) {
   const invalid = () => new PortableError('invalid');
   if (!Array.isArray(op) || (op[0] === 'workspace') !== !state.tip) throw invalid();
   let apply: () => void;
@@ -219,10 +225,13 @@ export function prepare(state: Projection, op: Operation) {
     };
   } else if (op[0] === 'file') {
     const [, path, expected, left, right, insert] = op;
-    const before = state.files.get(path);
+    const files = businessFile(path)
+      ? state.files
+      : retired && typeof path === 'string' && retiredFrame.test(path) ? retired : undefined;
+    if (!files) throw invalid();
+    const before = files.get(path);
     if (
       op.length !== 6 ||
-      !businessFile(path) ||
       expected !== (before === undefined ? null : hash(before)) ||
       !Number.isSafeInteger(left) ||
       left < 0 ||
@@ -235,7 +244,7 @@ export function prepare(state: Projection, op: Operation) {
     const next = (before ?? '').slice(0, left) + insert + (right ? before!.slice(-right) : '');
     if (next === before) throw invalid();
     apply = () => {
-      state.files.set(path, next);
+      files.set(path, next);
     };
   } else throw invalid();
   const line = JSON.stringify([state.tip, op]) + '\n';
@@ -282,10 +291,11 @@ export function replay(manifest: Manifest, parts: readonly Buffer[]): Projection
     const raw = text(Buffer.concat(parts));
     if (!raw.endsWith('\n')) throw new PortableError('incomplete');
     const state = empty();
+    const retired = new Map<string, string>();
     for (const line of raw.slice(0, -1).split('\n')) {
       const frame = JSON.parse(line);
       if (!Array.isArray(frame) || frame[0] !== state.tip) throw new PortableError('invalid');
-      const record = prepare(state, frame[1]);
+      const record = prepareRecord(state, frame[1], retired);
       if (record.line !== line + '\n') throw new PortableError('invalid');
       record.publish();
     }

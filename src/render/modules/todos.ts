@@ -493,11 +493,6 @@ export function renderDiaryStatusBar(plugin: SmartHomepagePlugin, parent: HTMLEl
       record.setAttr("aria-label", diaryStatus.recordWritten ? "打开今日实录" : "补写今日实录");
       record.addEventListener("click", () => void plugin.openRecordTempDraft());
     }
-    const thought = primary.createEl("button", { cls: `sws-diary-entry sws-diary-primary ${diaryStatus.thoughtCount > 0 ? "is-complete" : "is-quiet"}` });
-    thought.createSpan({ text: "思论", cls: "sws-diary-primary-label" });
-    thought.createSpan({ text: String(diaryStatus.thoughtCount), cls: "sws-diary-primary-state" });
-    thought.setAttr("aria-label", `今日思论 ${diaryStatus.thoughtCount} 条`);
-    thought.addEventListener("click", handleAsyncAction(() => plugin.openThoughtTitleModal()));
   }
   if (diaryStatus && showLegacyDailySummaryEntry) {
     const backfill = diagnostics.createEl("button", {

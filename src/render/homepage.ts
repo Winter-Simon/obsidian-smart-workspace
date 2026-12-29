@@ -22,7 +22,6 @@ import { todayExecutionTodos } from "../data/todo-visibility";
 import { calculateR1TaskProgress } from "../data/r1-task-progress";
 import { routeLoaderPlan } from "../data/route-loader-plan";
 import { loadOpinions } from "../data/opinions";
-import type { ThoughtMaterialItem } from "../data/thought-materials";
 import type { ProposalItem } from "../data/proposals";
 
 export type TodoMotionPolicy = "none" | "surface" | "queue-y" | "xy";
@@ -79,7 +78,6 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   let projectWorkspace: ProjectWorkspaceData | null = null;
   let allDecisions: Awaited<ReturnType<typeof loadDecisions>> = [];
   let opinions: Awaited<ReturnType<typeof loadOpinions>> = [];
-  let materials: ThoughtMaterialItem[] = [];
   let proposals: ProposalItem[] = [];
   let reviews: Awaited<ReturnType<typeof loadReviews>> | null = null;
   let dossier: Awaited<ReturnType<typeof loadDossierData>> | null = null;
@@ -114,9 +112,6 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   const opinionsLoad: Promise<Awaited<ReturnType<typeof loadOpinions>>> = reviewRouteLoad
     ? reviewRouteLoad.then((data) => data.opinions)
     : Promise.resolve([]);
-  const materialsLoad: Promise<ThoughtMaterialItem[]> = reviewRouteLoad
-    ? reviewRouteLoad.then((data) => data.materials)
-    : Promise.resolve([]);
   const proposalsLoad: Promise<ProposalItem[]> = reviewRouteLoad
     ? reviewRouteLoad.then((data) => data.proposals)
     : Promise.resolve([]);
@@ -124,12 +119,11 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
     ? loadReviews(plugin.app, plugin.settings)
     : Promise.resolve(null);
 
-  [dispatch, projectWorkspace, allDecisions, opinions, materials, proposals, reviews] = await Promise.all([
+  [dispatch, projectWorkspace, allDecisions, opinions, proposals, reviews] = await Promise.all([
     dispatchLoad,
     projectLoad,
     decisionsLoad,
     opinionsLoad,
-    materialsLoad,
     proposalsLoad,
     reviewsLoad
   ]);
@@ -176,7 +170,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
     pageContextLabel = "今日";
     pageContextText = `${finished}/${todayTasks.length} · ${calculateR1TaskProgress(todayTasks).percentage}%`;
   }
-  if (level === "review" && projectWorkspace) renderReviewWorkspace(plugin, content, projectWorkspace, allDecisions, opinions, materials, proposals);
+  if (level === "review" && projectWorkspace) renderReviewWorkspace(plugin, content, projectWorkspace, allDecisions, opinions, proposals);
   if (level === "week") {
     plugin.renderInstrumentation.increment("week-load");
     const weeklyContext = await renderPlanningWorkspace(plugin, content);
@@ -245,7 +239,7 @@ export async function renderHomepage(plugin: SmartHomepagePlugin, el: HTMLElemen
   if (level !== "closeout") plugin.scheduleWorkspacePrefetch();
   } finally {
     if (staged) disposeMarkdownPanes(staged);
-    // If loading, including the Thought registry, fails before atomic commit,
+    // If loading fails before atomic commit,
     // restore interaction on the still-visible page. A superseded render must
     // not unlock the surface owned by the newer request.
     if (isCurrentRequest() && liveContent?.isConnected && liveContent === el.querySelector('.smart-workspace-content')) {
@@ -290,7 +284,7 @@ export async function refreshReviewWorkspace(plugin: SmartHomepagePlugin, root: 
   if (plugin.workspaceLevel !== "review") return;
   plugin.lastProjectWorkspaceData = projects;
   const staging = createDiv();
-  renderReviewWorkspace(plugin, staging, projects, reviewData.decisions, reviewData.opinions, reviewData.materials, reviewData.proposals);
+  renderReviewWorkspace(plugin, staging, projects, reviewData.decisions, reviewData.opinions, reviewData.proposals);
   current.replaceWith(staging.firstElementChild!);
   if (scroller) scroller.scrollTop = scrollTop;
 }

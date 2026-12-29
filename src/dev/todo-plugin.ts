@@ -2,7 +2,6 @@ import type { CalendarDisplayPatch } from '../render/todo-calendar';
 import { InteractionTraceService, readRecentInteractionTrace, type InteractionTraceInput } from '../data/interaction-trace';
 import { renameFocusedTask } from '../render/task-title-editor';
 import { Component, Scope, FileSystemAdapter, getLanguage, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type App, type WorkspaceLeaf } from 'obsidian';
-import { migrateThoughtMetadata } from '../thoughts/library';
 import { join, resolve } from 'node:path';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
 import { openPortableEnvironment, portableHistory } from './portable-environment';
@@ -912,9 +911,6 @@ export default class IsolatedTodoPlugin extends Plugin {
     // In-memory, adapter-scoped fence: Project metadata can now be read through
     // the legacy compatibility projection without running migration or any old Todo writer.
     enableLegacyDailyTodoFence(this.app.vault.adapter);
-    await migrateThoughtMetadata(this.app).catch(error => {
-      console.warn('[Smart WorkSpace] 思论目录迁移尚未完成', error);
-    });
     this.habits = new HabitStore(this.portable.workspace.habits, todayDateOnly, undefined, () => this.workspaceSettings().habitAllowBackfill === true);
     this.presenter = new TodoWorkspacePresenter(this.runtime);
     this.removeSmartFocusReferenceProvider = this.legacyProjectHost?.registerWorkspaceSmartFocusReferenceProvider({

@@ -314,11 +314,11 @@ export class DailyCloseModal extends Modal {
     this.sourceFilters.empty();
     const choices: { key: "all" | CloseoutMaterial["kind"]; name: string }[] = [
       { key: "all", name: "精选" }, { key: "flashnote", name: "浮记" },
-      { key: "thought", name: "思论" }, { key: "todo", name: "待办" },
+      { key: "todo", name: "待办" },
       { key: "project", name: "项目" }, { key: "focus", name: "专注" }
     ];
     const icons: Record<string, string> = {
-      all: "sparkles", flashnote: "notebook-pen", thought: "brain",
+      all: "sparkles", flashnote: "notebook-pen",
       todo: "check-check", project: "folder-kanban", focus: "timer"
     };
     for (const choice of choices) {
@@ -347,7 +347,7 @@ export class DailyCloseModal extends Modal {
     let shown: CloseoutMaterial[];
     let remaining = 0;
     if (this.sourceFilter === "all") {
-      const kinds: CloseoutMaterial["kind"][] = ["flashnote", "thought", "project", "focus", "todo"];
+      const kinds: CloseoutMaterial["kind"][] = ["flashnote", "project", "focus", "todo"];
       const featured = kinds.map((kind) => available.find((item) => item.kind === kind))
         .filter((item): item is CloseoutMaterial => !!item);
       shown = [...featured, ...available.filter((item) => !featured.includes(item))].slice(0, 3);
@@ -416,10 +416,6 @@ export class DailyCloseModal extends Modal {
       cls: "sws-closeout-subtle"
     });
     if (material.body) {
-      if (material.kind === "thought") info.createDiv({
-        text: material.body.replace(/\s+/g, " ").slice(0, 48),
-        cls: "sws-closeout-v12-excerpt"
-      });
       this.renderSourceExcerpt(info, material.body);
     }
     const actions = row.createDiv("sws-closeout-v2-source-actions");
@@ -745,14 +741,12 @@ export class DailyCloseModal extends Modal {
     const examples = closeoutExampleMaterials();
     const groupNames = {
       flashnote: "浮记",
-      thought: "思论",
       todo: "待办",
       project: "项目",
       focus: "专注 / 番茄钟"
     } as const;
     const groupIcons = {
       flashnote: "notebook-pen",
-      thought: "brain",
       todo: "check-check",
       project: "folder-kanban",
       focus: "timer"

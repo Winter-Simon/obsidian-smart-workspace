@@ -19,7 +19,6 @@ import { diaryIndexFor } from "./diary-index";
 import { readRetainedDailyHistory, type RetainedDailyDay } from './retained-daily-history';
 import { extractFrontmatterValues, missingRequiredDiaryProperties, normalizeDiaryTime } from "./diary-editor";
 import { loadTemporaryDrafts } from "./temporary-drafts";
-import { countWrittenThoughts } from "./thought-count";
 import { applyProjectLifecycle, projectOwnMetricProgress } from "./project-lifecycle";
 import { isDeprecatedProjectPercentageEvent } from "../feedback/achievements/legacy-project-stage";
 import { shouldOfferPreviousClose, shouldOfferPreviousGraceCorrection } from "./close-day";
@@ -37,7 +36,6 @@ import type { DailyGapSnapshot } from "./daily-sidecar";
 export interface TodayReport {
   recordWritten: boolean;
   flashnoteCount: number;
-  thoughtCount: number;
   todoCompleted: number;
   todoTotal: number;
   lastSevenDays: Array<{ date: string; complete: boolean }>;
@@ -111,8 +109,6 @@ export interface TodayDiaryStatus {
   missingRequiredProperties: Array<"睡觉时间" | "起床时间">;
   recordDraft: boolean;
   recordWritten: boolean;
-  thoughtDraftCount: number;
-  thoughtCount: number;
   previousDate: string;
   previousNeedsClose: boolean;
   previousGraceCorrectionAvailable: boolean;
@@ -169,7 +165,6 @@ async function loadTodayDiaryStatus(app: App, settings: SmartHomepageSettings, d
   const drafts = await loadTemporaryDrafts(app, date);
   const closed = frontmatter["日终收卷"] === true || String(frontmatter["日终收卷"]).toLowerCase() === "true";
   const recordDraft = drafts.find((draft) => draft.kind === "record");
-  const thoughtDrafts = drafts.filter((draft) => draft.kind === "thought");
   const previousDate = formatDate(addDays(new Date(`${date}T12:00:00`), -1));
   const previousPath = normalizePath(`${settings.diaryFolder.replace(/\/$/, "")}/${previousDate}.md`);
   const previousFile = app.vault.getAbstractFileByPath(previousPath);
@@ -189,8 +184,6 @@ async function loadTodayDiaryStatus(app: App, settings: SmartHomepageSettings, d
     missingRequiredProperties: missingRequiredDiaryProperties(frontmatter),
     recordDraft: Boolean(recordDraft),
     recordWritten: recordCharacterCount(content, settings.recordHeadings) > 0 || Boolean(recordDraft?.content.trim()),
-    thoughtDraftCount: thoughtDrafts.length,
-    thoughtCount: countWrittenThoughts(content, settings.thoughtHeadings, thoughtDrafts),
     previousDate,
     previousNeedsClose: shouldOfferPreviousClose(previousFile instanceof TFile, previousDrafts.length, previousClosed),
     previousGraceCorrectionAvailable: shouldOfferPreviousGraceCorrection(previousFile instanceof TFile, previousClosed, Boolean(previousSidecar?.closeSnapshot))
@@ -351,12 +344,11 @@ function buildTodayReport(
   return {
     recordWritten: Boolean(today && hasMeaningfulText(today.record)),
     flashnoteCount: today?.flashnotes.length ?? 0,
-    thoughtCount: today?.thoughts.filter((thought) => thought.content.some((line) => line.trim())).length ?? 0,
     todoCompleted: todos.filter((todo) => todo.completed).length,
     todoTotal: todos.length,
     lastSevenDays: week.map((day) => ({
       date: day.date,
-      complete: hasMeaningfulText(day.record) && day.flashnotes.length > 0 && day.thoughts.some((thought) => hasMeaningfulText(thought.content))
+      complete: hasMeaningfulText(day.record) && day.flashnotes.length > 0
     })),
     habits: [],
     outcome,

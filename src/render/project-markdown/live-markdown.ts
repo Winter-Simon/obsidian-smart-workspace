@@ -1,4 +1,5 @@
-import { createDetachedEl } from "../ui/create-detached-el";
+import { createDetachedEl } from "../../ui/create-detached-el";
+import { t } from "../../i18n/messages";
 import { Autolink } from "@lezer/markdown";
 import { markdown } from "@codemirror/lang-markdown";
 import { syntaxTree } from "@codemirror/language";
@@ -13,7 +14,7 @@ class BulletMarkerWidget extends WidgetType {
   eq(other:BulletMarkerWidget){return this.level===other.level;}
   toDOM(view:EditorView):HTMLElement {
     const el=createDetachedEl(view.dom.ownerDocument, "span");
-    el.className="cm-thought-bullet cm-thought-bullet-"+String(Math.min(this.level,3));
+    el.className="cm-project-note-bullet cm-project-note-bullet-"+String(Math.min(this.level,3));
     el.textContent=["•","◦","▪"][(this.level-1)%3];
     el.setAttribute("aria-hidden","true");
     return el;
@@ -27,7 +28,7 @@ class WikiLinkWidget extends WidgetType {
   eq(other:WikiLinkWidget){return this.label===other.label && this.target===other.target;}
   toDOM(view:EditorView):HTMLElement {
     const element=createDetachedEl(view.dom.ownerDocument, "span");
-    element.className="cm-thought-wikilink";
+    element.className="cm-project-note-wikilink";
     element.dataset.target=this.target;
     element.textContent=this.label;
     return element;
@@ -41,8 +42,8 @@ class TaskCheckboxWidget extends WidgetType {
   eq(other:TaskCheckboxWidget){return this.from===other.from && this.checked===other.checked;}
   toDOM(view:EditorView):HTMLElement {
     const input=createDetachedEl(view.dom.ownerDocument, "input");
-    input.type="checkbox";input.className="cm-thought-task-checkbox";
-    input.checked=this.checked;input.setAttribute("aria-label","切换思论待办完成状态");
+    input.type="checkbox";input.className="cm-project-note-task-checkbox";
+    input.checked=this.checked;input.setAttribute("aria-label",t("projectNotes.toggleTask"));
     input.addEventListener("mousedown",event=>event.stopPropagation());
     input.addEventListener("change",()=>{
       const source=view.state.sliceDoc(this.from,this.from+3);
@@ -58,7 +59,7 @@ class TaskCheckboxWidget extends WidgetType {
  * caret coordinates. Unlike a rendered HTML block, these do not swap a
  * paragraph or entire list between two incompatible layout trees.
  */
-export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'line' = 'span', focused=true): DecorationSet {
+export function projectSyntaxDecorations(state: EditorState, reveal: 'span'|'line' = 'span', focused=true): DecorationSet {
   const spans: Range<Decoration>[] = [];
   const lines = new Map<number, Set<string>>();
   const decorateLine = (position: number, className: string) => {
@@ -88,20 +89,20 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
     enter(node) {
       const { name, from, to } = node;
       if (to <= from) return;
-      if (/^ATXHeading[1-6]$/.test(name)) decorateLine(from, "cm-thought-" + name.toLowerCase());
-      else if (name === "SetextHeading1") decorateLine(from, "cm-thought-atxheading1");
-      else if (name === "SetextHeading2" && !isProvisionalSetextList(state,from,to)) decorateLine(from, "cm-thought-atxheading2");
-      else if (name === "ListItem") decorateLine(from, "cm-thought-list");
+      if (/^ATXHeading[1-6]$/.test(name)) decorateLine(from, "cm-project-note-" + name.toLowerCase());
+      else if (name === "SetextHeading1") decorateLine(from, "cm-project-note-atxheading1");
+      else if (name === "SetextHeading2" && !isProvisionalSetextList(state,from,to)) decorateLine(from, "cm-project-note-atxheading2");
+      else if (name === "ListItem") decorateLine(from, "cm-project-note-list");
       else if (name === "Blockquote") {
         for (let pos = from; pos < to;) {
           const line = state.doc.lineAt(pos);
-          decorateLine(pos, "cm-thought-quote");
+          decorateLine(pos, "cm-project-note-quote");
           pos = line.to + 1;
         }
       } else if (name === "FencedCode" || name === "IndentedCode") {
         for (let pos = from; pos < to;) {
           const line = state.doc.lineAt(pos);
-          decorateLine(pos, "cm-thought-codeblock");
+          decorateLine(pos, "cm-project-note-codeblock");
           pos = line.to + 1;
         }
       }
@@ -137,19 +138,19 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
         }
       }
       const mark = ({
-        StrongEmphasis: "cm-thought-strong",
-        Emphasis: "cm-thought-emphasis",
-        InlineCode: "cm-thought-inlinecode",
-        Strikethrough: "cm-thought-strike",
-        Link: "cm-thought-link",
-        URL: "cm-thought-link",
-        HeaderMark: "cm-thought-marker",
-        ListMark: "cm-thought-marker",
-        QuoteMark: "cm-thought-marker",
-        EmphasisMark: "cm-thought-marker",
-        CodeMark: "cm-thought-marker",
-        LinkMark: "cm-thought-marker",
-        ProcessingInstruction: "cm-thought-marker"
+        StrongEmphasis: "cm-project-note-strong",
+        Emphasis: "cm-project-note-emphasis",
+        InlineCode: "cm-project-note-inlinecode",
+        Strikethrough: "cm-project-note-strike",
+        Link: "cm-project-note-link",
+        URL: "cm-project-note-link",
+        HeaderMark: "cm-project-note-marker",
+        ListMark: "cm-project-note-marker",
+        QuoteMark: "cm-project-note-marker",
+        EmphasisMark: "cm-project-note-marker",
+        CodeMark: "cm-project-note-marker",
+        LinkMark: "cm-project-note-marker",
+        ProcessingInstruction: "cm-project-note-marker"
       } as Record<string, string>)[name];
       if (mark) {
         // Keep the parsed destination with its displayed alias. Reading the
@@ -172,7 +173,7 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
       const [target,alias]=match[1].split("|",2);
       if(!target.trim())continue;
       if(!active(from,to))spans.push(Decoration.replace({widget:new WikiLinkWidget(alias?.trim()||target.trim(),target.trim())}).range(from,to));
-      else spans.push(Decoration.mark({class:"cm-thought-wikilink",
+      else spans.push(Decoration.mark({class:"cm-project-note-wikilink",
         ...(reveal==='line' ? { attributes: { 'data-project-link': target.trim() } } : {})}).range(from,to));
     }
     const task=/^\s*[-+*]\s+(\[[ xX]\])(?=\s|$)/.exec(source);
@@ -185,7 +186,7 @@ export function thoughtSyntaxDecorations(state: EditorState, reveal: 'span'|'lin
     for(const match of source.matchAll(/==([^=\n]+)==/g)){
       const from=line.from+match.index,to=from+match[0].length;
       if(isCode(from))continue;
-      spans.push(Decoration.mark({class:"cm-thought-highlight"}).range(from+2,to-2));
+      spans.push(Decoration.mark({class:"cm-project-note-highlight"}).range(from+2,to-2));
       if(!active(from,to)){
         spans.push(Decoration.replace({}).range(from,from+2));
         spans.push(Decoration.replace({}).range(to-2,to));
@@ -203,7 +204,7 @@ const visualStyle = (reveal: 'span'|'line', initiallyFocused=true) => ViewPlugin
   constructor(view: EditorView) {
     // The inline view receives focus immediately after construction. Reveal its
     // initial caret before focus(), or a link widget can snap DOM selection to its edge.
-    this.decorations = thoughtSyntaxDecorations(view.state,reveal,initiallyFocused);
+    this.decorations = projectSyntaxDecorations(view.state,reveal,initiallyFocused);
   }
   update(update: ViewUpdate) {
     // A caret step within the same line doesn't change which source is shown.
@@ -214,12 +215,12 @@ const visualStyle = (reveal: 'span'|'line', initiallyFocused=true) => ViewPlugin
       if(before.length===after.length && before.every((r,i)=>line(r.from)===line(after[i].from) && line(r.to)===line(after[i].to)))return;
     }
     if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged || syntaxTree(update.startState)!==syntaxTree(update.state) || update.transactions.some(tr => tr.reconfigured)) {
-      this.decorations = thoughtSyntaxDecorations(update.state,reveal,update.view.hasFocus);
+      this.decorations = projectSyntaxDecorations(update.state,reveal,update.view.hasFocus);
     }
   }
 }, { decorations: plugin => plugin.decorations });
 
 const spanStyle=visualStyle('span'), lineStyle=visualStyle('line'), idleLineStyle=visualStyle('line',false);
-export function thoughtMarkdownExtensions(reveal:'span'|'line'='span', initiallyFocused=true) {
+export function projectMarkdownExtensions(reveal:'span'|'line'='span', initiallyFocused=true) {
   return [markdown(reveal==='line' ? { extensions: [Autolink] } : {}), reveal==='line'?(initiallyFocused?lineStyle:idleLineStyle):spanStyle];
 }

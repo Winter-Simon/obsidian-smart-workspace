@@ -1,8 +1,8 @@
-export interface ThoughtBlock { from: number; to: number; source: string }
+export interface ProjectMarkdownBlock { from: number; to: number; source: string }
 /** Offsets into the unchanged Markdown string, including fences / display math as indivisible blocks. */
-export function thoughtBlocks(source: string): ThoughtBlock[] {
+export function projectMarkdownBlocks(source: string): ProjectMarkdownBlock[] {
   const lines = Array.from(source.matchAll(/[^\n]*(?:\n|$)/g)).filter(m => m[0].length);
-  const blocks: ThoughtBlock[] = [];
+  const blocks: ProjectMarkdownBlock[] = [];
   let start = -1, end = 0, fence = "", fenceSize = 0, math = false, kind = "";
   const finish = () => { if (start >= 0 && end > start) blocks.push({from:start,to:end,source:source.slice(start,end)}); start=-1; kind=""; };
   for (const match of lines) {

@@ -86,7 +86,7 @@ A new project starts with a single Markdown note. Its description goes in the bo
 
 ### Data and recovery
 
-The folder contains task history, order and recurrence, project data and statistics, habits, completed focus sessions and corrections, writing counts, thought links, reminder overrides and delivery receipts. Treat it as private. It may contain task text and recipient addresses. Notes and attachments stay in the vault. Restore missing originals at their relative paths. Timers, shortcuts, display preferences, mail settings and credentials stay local. Configure email separately on each device. The receiving PC needs no copied device identity, confirmation records or `.obsidian` folder.
+The folder contains task history, order and recurrence, project data and statistics, habits, completed focus sessions and corrections, writing counts, reminder overrides and delivery receipts. Treat it as private. It may contain task text and recipient addresses. Notes and attachments stay in the vault. Restore missing originals at their relative paths. Timers, shortcuts, display preferences, mail settings and credentials stay local. Configure email separately on each device. The receiving PC needs no copied device identity, confirmation records or `.obsidian` folder.
 
 If files are missing, mixed, damaged, older, conflicting or from different histories, stop editing and preserve both copies. **Workspace recovery and read-only history** shows available history. **Save verified local copy** exports the last verified business folder when available. Back up notes and attachments separately. Retry after the complete matching revision or a verified successor arrives. Review divergent versions manually. Never splice segments or pick a winner by file date.
 

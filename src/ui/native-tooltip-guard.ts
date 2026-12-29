@@ -2,7 +2,7 @@ import { createDetachedEl } from "./create-detached-el";
 import type { Plugin } from 'obsidian';
 
 /** Suppress redundant native and Obsidian action hints on SW-owned surfaces. */
-const SW_CLASS_PREFIXES = ["smart-homepage-", "smart-workspace-", "sws-", "cm-thought-"] as const;
+const SW_CLASS_PREFIXES = ["smart-homepage-", "smart-workspace-", "sws-", "cm-project-note-"] as const;
 const SW_ROOT_CLASSES = new Set(["smart-homepage-root", "smart-homepage-settings"]);
 const ICON_HINT_SELECTOR = [
   '.sws-ribbon-nav',

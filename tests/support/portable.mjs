@@ -19,7 +19,6 @@ export const api = await runtime(
     'todo/reminder-service',
     'todo/quantity-metric',
     'todo/project-metric-phase1',
-    'thoughts/library',
     'settings/obsidian-diary-folder',
     'data/daily-sidecar-journal',
     'data/machine-journal-replay',

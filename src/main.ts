@@ -11,7 +11,7 @@ import { OptimisticSave } from "./utils/optimistic-save";
 import { syncCompletedTodoVisibility } from "./render/modules/todos";
 import { normalizeCalendarReviewLayers } from "./data/calendar-review";
 import { patchTodayFocus, patchTodayMainlineProjection, refreshTodayFocusHistory } from "./render/workspace";
-import { FileSystemAdapter, ItemView, MarkdownRenderChild, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, View, WorkspaceLeaf, normalizePath, getIcon } from "obsidian";
+import { FileSystemAdapter, ItemView, MarkdownRenderChild, MarkdownPostProcessorContext, Modal, Notice, Platform, Plugin, TFile, View, WorkspaceLeaf, normalizePath } from "obsidian";
 import {
   cloneDefaultSettings,
   isProjectOverviewLayout,
@@ -45,10 +45,6 @@ import { DiaryRelayModal } from "./actions/diary-capture-modal";
 import { DailyGapHistoryModal, type DailyGapResponseAction, type DailyGapProjectResponseAction } from "./actions/daily-gap-history-modal";
 import { DailySyncReviewModal } from "./actions/daily-sync-review-modal";
 import { NumericMetricRecordModal, ProjectMetricEditModal, ProjectReviewModal } from "./actions/project-review-modal";
-import { ThoughtDraftPickerModal, ThoughtTitleModal } from "./actions/thought-title-modal";
-import { ThoughtDesktopWindows, resolveThoughtDesktopRuntime } from "./thoughts/desktop";
-import { readThoughtTheme } from "./thoughts/theme";
-import { ThoughtMarkdownRenderer } from "./thoughts/markdown";
 import { WeeklyFocusModal } from "./actions/weekly-focus-modal";
 import { WeeklyNoteModal } from "./actions/weekly-note-modal";
 import { WeeklyCarryModal, type WeeklyCarryItem } from "./actions/weekly-carry-modal";
@@ -67,8 +63,7 @@ import { mutateDailyTodoInstance } from "./data/daily-todo-store";
 import { DecisionItem, loadDecisions } from "./data/decisions";
 import { decisionStatusForReviewConclusion } from "./data/decision-review";
 import { loadOpinions } from "./data/opinions";
-import { loadThoughtMaterials, setThoughtMaterialCategory, setThoughtMaterialStatus, THOUGHT_MATERIAL_STORE_PATH, type ThoughtMaterialCategory, type ThoughtMaterialItem } from "./data/thought-materials";
-import { createProposalFromMaterial, loadProposals } from "./data/proposals";
+import { loadProposals } from "./data/proposals";
 import { refreshCalendarSelection, refreshCalendarWorkspace, refreshHomepageModules as refreshRenderedHomepageModules, refreshReviewWorkspace, refreshStatisticsWorkspace, renderHomepage, type TodoRefreshOptions } from "./render/homepage";
 import { refreshPlanningWorkspace } from "./render/planning";
 import { forgetRecentlyConfirmedTodayTodo } from "./render/today-r1";
@@ -156,8 +151,7 @@ import { type MetricSeriesRange, type NumericMetricDefinition } from "./data/pro
 import { eligibleFocusMetric, focusMetricForProjectAction, uniqueFocusMetricId } from "./data/project-focus-time";
 import { focusMetricUnitSeconds } from "./data/project-focus-time";
 import type { FocusMetricSnapshot } from "./focus/metric-preview";
-import { archiveTemporaryDrafts, ensureRecordTempDraft, loadTemporaryDrafts, loadThoughtLibrarySnapshots, mergeTemporaryDraftsIntoDiary, safeDraftTitle, type RecordMergeConflict } from "./data/temporary-drafts";
-import { createThoughtLibraryFile, isThoughtLibraryPath } from "./thoughts/library";
+import { archiveTemporaryDrafts, ensureRecordTempDraft, loadTemporaryDrafts, mergeTemporaryDraftsIntoDiary, type RecordMergeConflict } from "./data/temporary-drafts";
 import { CyberbossBridgeInbox, createBridgeExecutor, createFlashnoteInspector, resolveLocalBridgeFolder } from "./integrations/cyberboss-bridge";
 import { CyberbossFocusSnapshotPublisher, focusBridgeSnapshot } from "./integrations/cyberboss-focus-snapshot";
 import { trashProjectStorage, updateProjectStoragePaths, upsertProjectMachineEvent } from "./data/project-storage";
@@ -178,7 +172,7 @@ import { createFlashnoteShortcutBridge, type FlashnoteShortcutPort } from './foc
 import { clearTodayProjectActionReferences, commitTodayProjectDispatch, currentProjectDispatchSnapshot, setChecklistProjectActionCompleted, setMetricQuotaActionAcknowledged, setPersistedProjectActionCompleted, type TodayProjectAction } from "./data/project-review";
 import { mainlineTargetForProjectAction, mainlineTargetForTodo, matchesMainlineProjectAction, matchesMainlineTodo, type TodayMainlineProjection } from "./data/mainline";
 import { buildDailyClosePreview, buildDailyCloseSnapshotContext, isValidHistoricalCloseoutDate, type DailyCloseInput } from "./data/close-day";
-import { appendCloseoutThoughtSnapshots, buildCloseoutMaterials } from "./data/closeout-materials";
+import { buildCloseoutMaterials } from "./data/closeout-materials";
 import { persistCompletedDailyTodoFlashnotes, saveCloseoutDiary } from "./data/closeout-save";
 import { parseKeyEvents } from "./data/key-events";
 import { normalizeRecurrenceDraft, reviseRecurrence } from "./data/recurrence";
@@ -235,13 +229,13 @@ interface NavigationSnapshot {
   calendarMonthPresentation: CalendarMonthPresentation;
   calendarDayInspectorOpen: boolean;
   calendarDayInspectorPinned: boolean;
-  calendarDayInspectorSection: "items" | "record" | "reflection";
+  calendarDayInspectorSection: "items" | "record";
   calendarWeekDays: 7;
   calendarSelectedDate: string;
   calendarAnchorDate: string;
   calendarFilter: CalendarFilter;
   calendarListSection: CalendarListSection;
-  reviewTab: "due" | "materials" | "proposals" | "decisions";
+  reviewTab: "due" | "proposals" | "decisions";
   scrollTop: number;
 }
 
@@ -401,10 +395,10 @@ export default class SmartHomepagePlugin extends Plugin {
   private projectWorkspaceDirty = true;
   private projectWorkspaceRevision = 0;
   private projectWorkspacePromise: Promise<ProjectWorkspaceData> | null = null;
-  private reviewRouteData: { decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; materials: Awaited<ReturnType<typeof loadThoughtMaterials>>; proposals: Awaited<ReturnType<typeof loadProposals>> } | null = null;
+  private reviewRouteData: { decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; proposals: Awaited<ReturnType<typeof loadProposals>> } | null = null;
   private reviewRouteDirty = true;
   private reviewRouteRevision = 0;
-  private reviewRoutePromise: Promise<{ decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; materials: Awaited<ReturnType<typeof loadThoughtMaterials>>; proposals: Awaited<ReturnType<typeof loadProposals>> }> | null = null;
+  private reviewRoutePromise: Promise<{ decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; proposals: Awaited<ReturnType<typeof loadProposals>> }> | null = null;
   lastAchievementWorkspace: AchievementWorkspace | null = null;
   private achievementWorkspaceDirty = true;
   private achievementWorkspaceRevision = 0;
@@ -437,18 +431,15 @@ export default class SmartHomepagePlugin extends Plugin {
   calendarDayInspectorPinned = false;
   calendarDayInspectorPlacementPreference: "auto" | "left" | "right" = "auto";
   calendarDayInspectorLastFloatingPlacement: "left" | "right" = "right";
-  calendarDayInspectorSection: "items" | "record" | "reflection" = "items";
+  calendarDayInspectorSection: "items" | "record" = "items";
   calendarWeekDays = 7 as const;
   calendarSelectedDate = todayDateOnly();
   calendarAnchorDate = todayDateOnly();
   calendarFilter: CalendarFilter = "all";
   calendarListSection: CalendarListSection = "inbox";
-  reviewTab: "due" | "materials" | "proposals" | "decisions" = "due";
-  reviewCurrentMaterialKey = "";
+  reviewTab: "due" | "proposals" | "decisions" = "due";
   reviewDueSelectionKey = "";
-  reviewDueFilter: "all" | "materials" | "proposals" | "decisions" = "all";
-  reviewMaterialSearch = "";
-  reviewMaterialCategoryFilter: "all" | "uncategorized" | ThoughtMaterialCategory = "all";
+  reviewDueFilter: "all" | "proposals" | "decisions" = "all";
   calendarSelectionSequence = 0;
   homepageRequestSequence = 0;
   statisticsRequestSequence = 0;
@@ -484,7 +475,6 @@ export default class SmartHomepagePlugin extends Plugin {
   projectDataSidebarExpanded = true;
   weekEditingDate: string | null = null;
   weekFocusDate: string | null = null;
-  private thoughtExpansion = new Map<string, boolean>();
   private dossierLogExpansion = new Map<string, boolean>();
   private dossierTabs = new Map<string, string>();
   private dossierMetricSelection = new Map<string, string>();
@@ -508,8 +498,6 @@ export default class SmartHomepagePlugin extends Plugin {
   private brandingResourceVersion = 0;
   private globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(null);
   private globalFocusShortcut = new GlobalFlashnoteShortcutController(null);
-  private globalThoughtShortcut = new GlobalFlashnoteShortcutController(null);
-  private thoughtDesktop: ThoughtDesktopWindows | null = null;
   private flashnotePendingStore = new FlashnotePendingStore();
   private flashnoteCaptureWindow!: FlashnoteCaptureWindowController;
   private readonly completedQuickCaptureTokens = new Set<string>();
@@ -721,32 +709,6 @@ export default class SmartHomepagePlugin extends Plugin {
     });
     await Promise.all([interactionTraceInitialization, this.focusCoordinator.initialize()]);
     if (!this.backgroundTasks.active) return;
-    const thoughtRuntime = resolveThoughtDesktopRuntime(this.app, this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`);
-    if (thoughtRuntime) {
-      const thoughtDocument = this.app.workspace.containerEl.ownerDocument;
-      const thoughtMarkdown = new ThoughtMarkdownRenderer(this.app, thoughtDocument, this);
-      this.thoughtDesktop = new ThoughtDesktopWindows(this.app, thoughtRuntime, {
-        today: () => formatDate(new Date()),
-        accelerator: () => this.settings.globalThoughtShortcut,
-        projects: async () => (await loadProjectDispatchData(this.app, this.settings)).projects
-          .map((project) => ({ id: project.stableId, name: project.name })),
-        ready: () => new Promise<void>((resolve) => this.app.workspace.onLayoutReady(resolve)),
-        theme: () => readThoughtTheme(thoughtDocument, this.settings),
-        pinGlyph: () => getIcon("pin")?.outerHTML ?? "",
-        render: (source, path) => thoughtMarkdown.render(source, path),
-        dispose: () => thoughtMarkdown.dispose(),
-        openLink: async (href, path) => {
-          if (/^https?:\/\//i.test(href)) {
-            const host = window as Window & { require?: (name: "electron") => Pick<typeof import("electron"), "shell"> };
-            await host.require?.("electron")?.shell?.openExternal(href);
-          } else if (!/^[a-z][a-z\d+.-]*:/i.test(href)) await this.app.workspace.openLinkText(href, path);
-        },
-        openInPlugin: async (path) => { bringObsidianToFront(); await this.openFile(path); }
-      });
-      this.runBackground("thought-registry-initialize", async (active) => {
-        if (active()) await this.thoughtDesktop?.initialize();
-      });
-    }
     // Local-only request mailbox: Cyberboss queues writes while Obsidian is
     // closed; the plugin performs all canonical Vault/Sidecar transactions.
     // Never expose this mailbox on a network interface or sync it between PCs.
@@ -760,7 +722,7 @@ export default class SmartHomepagePlugin extends Plugin {
       const inboxPath = nodeCrypto && nodeProcess ? resolveLocalBridgeFolder(vaultRoot, nodeProcess.env ?? {}, nodeCrypto) : null;
       if (nodeFs && inboxPath) {
         const bridge = new CyberbossBridgeInbox(nodeFs, inboxPath,
-          createBridgeExecutor(this.app, () => this.settings, () => this.thoughtDesktop?.workspace ?? null),
+          createBridgeExecutor(this.app, () => this.settings),
           createFlashnoteInspector(this.app, () => this.settings));
         const consume = () => this.runBackground("cyberboss-bridge-poll", async (active) => {
           if (active()) await bridge.poll();
@@ -928,30 +890,18 @@ export default class SmartHomepagePlugin extends Plugin {
     // each issued async continuation gets its own identity and drains on unload.
     this.registerEvent(this.app.vault.on("create", (file) => {
       if (!this.backgroundTasks.active) return;
-      if (file instanceof TFile) this.runBackground(`vault-create:${++this.backgroundEventSequence}`, async (active) => {
-        if (active()) await this.thoughtDesktop?.created(file);
-      });
       if (!this.patchBrandingForVaultChange(file.path)) this.scheduleDataRefresh(file.path);
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
       if (!this.backgroundTasks.active) return;
-      this.runBackground(`vault-delete:${++this.backgroundEventSequence}`, async (active) => {
-        if (active()) await this.thoughtDesktop?.deleted(file.path);
-      });
       if (!this.patchBrandingForVaultChange(file.path)) this.scheduleDataRefresh(file.path);
     }));
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (!this.backgroundTasks.active) return;
-      if (file instanceof TFile) this.runBackground(`vault-modify:${++this.backgroundEventSequence}`, async (active) => {
-        if (active()) await this.thoughtDesktop?.modified(file);
-      });
       if (!this.patchBrandingForVaultChange(file.path)) this.scheduleDataRefresh(file.path);
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       if (!this.backgroundTasks.active) return;
-      this.runBackground(`vault-rename:${++this.backgroundEventSequence}`, async (active) => {
-        if (active()) await this.thoughtDesktop?.renamed(oldPath, file.path);
-      });
       const brandingChanged = this.patchBrandingForVaultChange(file.path, oldPath);
       const oldProjectKey = normalizePath(oldPath);
       if (this.feedbackState.projectProgress[oldProjectKey] !== undefined && this.feedbackState.projectProgress[normalizePath(file.path)] === undefined) {
@@ -994,11 +944,6 @@ export default class SmartHomepagePlugin extends Plugin {
         try { await this.cutoverGatePromise; }
         catch (error) { failed.push({ path: "todo-cutover", status: "rejected", error }); }
       }
-      try {
-        await this.thoughtDesktop?.dispose();
-      } catch (error) {
-        failed.push({ path: "thought-desktop-dispose", status: "rejected", error });
-      }
       if (failed.length) throw new AggregateError(failed.map((outcome) => outcome.status === "rejected" ? outcome.error : null), "Background shutdown contains failed operations");
     })().finally(() => {
       this.releaseDailyJournal();
@@ -1028,7 +973,6 @@ export default class SmartHomepagePlugin extends Plugin {
     this.smartReturnCleanup?.();
     this.globalFlashnoteShortcut.dispose();
     this.globalFocusShortcut.dispose();
-    this.globalThoughtShortcut.dispose();
     this.workspaceFocusBridge?.dispose();
     this.workspaceFocusBridge = null;
     this.focusCoordinator?.dispose();
@@ -1100,7 +1044,6 @@ export default class SmartHomepagePlugin extends Plugin {
       return;
     }
     this.applyModalOpacity();
-    this.thoughtDesktop?.refreshTheme();
     const defaults = cloneDefaultSettings();
     const settings = Object.fromEntries(Object.keys(defaults).map((key) => [key, this.settings[key as keyof SmartHomepageSettings]])) as unknown as SmartHomepageSettings & { dailyTodoTemplate?: string };
     settings.schemaVersion = SETTINGS_SCHEMA_VERSION;
@@ -1283,19 +1226,18 @@ export default class SmartHomepagePlugin extends Plugin {
     }
   }
 
-  async ensureReviewRouteData(): Promise<{ decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; materials: Awaited<ReturnType<typeof loadThoughtMaterials>>; proposals: Awaited<ReturnType<typeof loadProposals>> }> {
+  async ensureReviewRouteData(): Promise<{ decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; proposals: Awaited<ReturnType<typeof loadProposals>> }> {
     if (this.reviewRouteData && !this.reviewRouteDirty) return this.reviewRouteData;
     if (this.reviewRoutePromise) return this.reviewRoutePromise;
     const revision = this.reviewRouteRevision;
-    let promise!: Promise<{ decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; materials: Awaited<ReturnType<typeof loadThoughtMaterials>>; proposals: Awaited<ReturnType<typeof loadProposals>> }>;
+    let promise!: Promise<{ decisions: Awaited<ReturnType<typeof loadDecisions>>; opinions: Awaited<ReturnType<typeof loadOpinions>>; proposals: Awaited<ReturnType<typeof loadProposals>> }>;
     promise = (async () => {
-      const [decisions, opinions, materials, proposals] = await Promise.all([
+      const [decisions, opinions, proposals] = await Promise.all([
         loadDecisions(this.app, this.settings),
         loadOpinions(this.app, this.settings),
-        loadThoughtMaterials(this.app, this.settings),
         loadProposals(this.app, this.settings)
       ]);
-      const data = { decisions, opinions, materials, proposals };
+      const data = { decisions, opinions, proposals };
       if (revision !== this.reviewRouteRevision) {
         if (this.reviewRoutePromise === promise) this.reviewRoutePromise = null;
         return this.ensureReviewRouteData();
@@ -2303,66 +2245,6 @@ export default class SmartHomepagePlugin extends Plugin {
     await this.refreshHomepage();
   }
 
-  async listProjectThoughts(projectId: string) {
-    if (!this.thoughtDesktop) return [];
-    await this.thoughtDesktop.initialize();
-    return this.thoughtDesktop.workspace.projectThoughts(projectId);
-  }
-
-  getThoughtMetadataConflictCount(): number {
-    return this.thoughtDesktop?.workspace.library?.conflictCount ?? 0;
-  }
-
-  async listUnlinkedThoughts(projectId: string) {
-    if (!this.thoughtDesktop) return [];
-    await this.thoughtDesktop.initialize();
-    return this.thoughtDesktop.workspace.list().filter((record) => record.projectId !== projectId);
-  }
-
-  async linkExistingThought(id: string, projectId: string, projectName: string): Promise<void> {
-    if (!this.thoughtDesktop) return;
-    await this.thoughtDesktop.workspace.assignProject(id, projectId, projectName);
-    await this.refreshHomepage();
-  }
-
-  async createProjectThought(projectId: string, projectName: string, title: string): Promise<void> {
-    if (!this.thoughtDesktop) { new Notice("当前平台暂不支持独立思论编辑器。"); return; }
-    await this.thoughtDesktop.initialize();
-    const id = await this.thoughtDesktop.workspace.create(formatDate(new Date()), title, projectId, projectName);
-    await this.openProjectThought(id);
-    await this.refreshHomepage();
-  }
-
-  /** Open the native Thought editor, with an explicit Obsidian-file fallback.
-   * A failed native window must never leave a project Thought button inert. */
-  async openProjectThought(id: string, pathHint = ""): Promise<void> {
-    const record = this.thoughtDesktop?.workspace.list().find((item) => item.thoughtId === id);
-    const path = record?.path || pathHint;
-    if (this.thoughtDesktop) {
-      try {
-        await this.thoughtDesktop.open(id);
-        return;
-      } catch (error) {
-        console.error("[Smart WorkSpace] project Thought native editor failed", error);
-        if (!path) {
-          new Notice(`思论窗口打开失败：${error instanceof Error ? error.message : String(error)}`, 7000);
-          return;
-        }
-        new Notice("独立思论窗口打开失败，已改用 Obsidian 编辑器。", 5000);
-      }
-    } else if (!path) {
-      new Notice("思论窗口不可用，且未能定位思论文件。", 7000);
-      return;
-    }
-    await this.openFile(path);
-  }
-
-  async unlinkProjectThought(id: string): Promise<void> {
-    if (!this.thoughtDesktop) return;
-    await this.thoughtDesktop.workspace.assignProject(id, null);
-    await this.refreshHomepage();
-  }
-
   async navigateBack(): Promise<void> {
     const previous = this.navigationHistory.pop();
     if (!previous) return;
@@ -2484,14 +2366,6 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   setProjectGridDensity(value: 2 | 3 | 4 | 5 | 6): void { this.setProjectGridColumns(false, value); }
-
-  isThoughtExpanded(key: string): boolean {
-    return this.thoughtExpansion.get(key) ?? this.settings.thoughtTitlesExpanded;
-  }
-
-  setThoughtExpanded(key: string, value: boolean): void {
-    this.thoughtExpansion.set(key, value);
-  }
 
   isDossierLogExpanded(key: string): boolean {
     return this.dossierLogExpansion.get(key) ?? false;
@@ -2617,11 +2491,10 @@ export default class SmartHomepagePlugin extends Plugin {
     const started = performance.now();
     try {
       const existingDiary = this.app.vault.getAbstractFileByPath(this.diaryPath(date));
-      const [content, sidecar, drafts, thoughtSnapshots, data, day] = await Promise.all([
+      const [content, sidecar, drafts, data, day] = await Promise.all([
         existingDiary instanceof TFile ? this.app.vault.cachedRead(existingDiary) : Promise.resolve(""),
         readDailySidecar(this.app, date),
         loadTemporaryDrafts(this.app, date),
-        loadThoughtLibrarySnapshots(this.app, date),
         loadProjectDispatchData(this.app, this.settings, new Date(`${date}T12:00:00`)),
         loadDiaryOverviewDate(this.app, this.settings, new Date(`${date}T12:00:00`))
       ]);
@@ -2635,8 +2508,7 @@ export default class SmartHomepagePlugin extends Plugin {
         await this.exitCloseoutPage();
         return;
       }
-      const materials = buildCloseoutMaterials(date, content, day, data, this.settings.flashnoteHeadings, this.settings.thoughtHeadings);
-      appendCloseoutThoughtSnapshots(materials, content, [...drafts, ...thoughtSnapshots]);
+      const materials = buildCloseoutMaterials(date, content, day, data, this.settings.flashnoteHeadings);
       const recordDraft = drafts.find((draft) => draft.kind === "record" && draft.content.trim());
       await showing;
       if (token !== this.dailyCloseLoadToken || this.dailyCloseEditor !== editor) return;
@@ -2876,19 +2748,16 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private async mergeTemporaryDraftsForDate(date: string, recordConflictChoice: "keep-official" | "use-draft" | "merge" | null): Promise<RecordMergeConflict | null> {
-    const releaseThoughts = await this.thoughtDesktop?.prepareArchive(date);
-    try {
     this.flushOpenMarkdownEditors();
     const diaryFile = await ensureDiaryForDate(this.app, this.settings, date);
-    const legacyDrafts = await loadTemporaryDrafts(this.app, date);
-    const drafts = [...legacyDrafts, ...await loadThoughtLibrarySnapshots(this.app, date)];
+    const drafts = await loadTemporaryDrafts(this.app, date);
     if (!drafts.length) return null;
     const sidecar = await readDailySidecar(this.app, date) ?? createDailySidecar(date, diaryFile.path);
     let mergedDrafts: Awaited<ReturnType<typeof loadTemporaryDrafts>> = [];
     let conflict: RecordMergeConflict | null = null;
     this.beginManagedWrite(diaryFile.path, ...drafts.map((draft) => draft.file.path));
     await this.app.vault.process(diaryFile, (content) => {
-      const result = mergeTemporaryDraftsIntoDiary(content, drafts, this.settings.recordHeadings, this.settings.thoughtHeadings, recordConflictChoice, sidecar.mergeLedger);
+      const result = mergeTemporaryDraftsIntoDiary(content, drafts, this.settings.recordHeadings, recordConflictChoice, sidecar.mergeLedger);
       conflict = result.conflict;
       if (conflict) return content;
       mergedDrafts = result.merged;
@@ -2900,14 +2769,11 @@ export default class SmartHomepagePlugin extends Plugin {
     const verified = await this.app.vault.cachedRead(diaryFile);
     const persistedSidecar = await readDailySidecar(this.app, date);
     if (!persistedSidecar) throw new Error("临时稿合并账本写后校验失败，已保留临时稿。");
-    const verification = mergeTemporaryDraftsIntoDiary(verified, mergedDrafts, this.settings.recordHeadings, this.settings.thoughtHeadings, recordConflictChoice, persistedSidecar.mergeLedger);
+    const verification = mergeTemporaryDraftsIntoDiary(verified, mergedDrafts, this.settings.recordHeadings, recordConflictChoice, persistedSidecar.mergeLedger);
     if (verification.content !== verified) throw new Error("临时稿合并未通过幂等验证，已停止收卷。");
-    // A canonical thought is always editable: only the diary holds its snapshot.
-    await archiveTemporaryDrafts(this.app, mergedDrafts.filter((draft) =>
-      draft.file.path.startsWith("Daily/临时稿/")));
+    await archiveTemporaryDrafts(this.app, mergedDrafts);
     diaryIndexFor(this.app).invalidate(diaryFile.path);
     return null;
-    } finally { releaseThoughts?.(); }
   }
 
   private flushOpenMarkdownEditors(): void {
@@ -3117,14 +2983,14 @@ export default class SmartHomepagePlugin extends Plugin {
     this.calendarMonthPresentation = "overview";
     this.calendarDayInspectorOpen = snapshot.calendarDayInspectorOpen;
     this.calendarDayInspectorPinned = snapshot.calendarDayInspectorPinned;
-    this.calendarDayInspectorSection = snapshot.calendarDayInspectorSection;
+    this.calendarDayInspectorSection = snapshot.calendarDayInspectorSection === "record" ? "record" : "items";
     // 0.19.7 Week is fixed to one natural week; old 14-day snapshots degrade safely.
     this.calendarWeekDays = 7;
     this.calendarSelectedDate = snapshot.calendarSelectedDate;
     this.calendarAnchorDate = snapshot.calendarAnchorDate;
     this.calendarFilter = snapshot.calendarFilter;
     this.calendarListSection = snapshot.calendarListSection;
-    this.reviewTab = snapshot.reviewTab === "materials" || snapshot.reviewTab === "proposals" || snapshot.reviewTab === "decisions" ? snapshot.reviewTab : "due";
+    this.reviewTab = snapshot.reviewTab === "proposals" || snapshot.reviewTab === "decisions" ? snapshot.reviewTab : "due";
     await this.refreshHomepage();
     window.requestAnimationFrame(() => this.restoreWorkspaceScroll(snapshot.scrollTop));
   }
@@ -3340,7 +3206,7 @@ export default class SmartHomepagePlugin extends Plugin {
       if (normalized.startsWith(`${normalizePath(this.settings.diaryFolder).replace(/\/$/, "")}/`)) domains.add("diary");
       if (normalized.startsWith(`${normalizePath(this.settings.projectFolder).replace(/\/$/, "")}/`)) domains.add("projects");
       if (normalized.startsWith(`${normalizePath(this.settings.decisionFolder).replace(/\/$/, "")}/`)) domains.add("decisions");
-      if (normalized.startsWith(`${normalizePath(this.settings.opinionFolder).replace(/\/$/, "")}/`) || normalized === normalizePath(THOUGHT_MATERIAL_STORE_PATH)) domains.add("decisions");
+      if (normalized.startsWith(`${normalizePath(this.settings.opinionFolder).replace(/\/$/, "")}/`)) domains.add("decisions");
       if (normalized === normalizePath(this.settings.journeyFilePath) || normalized === normalizePath(this.settings.achievementDefinitionPath)) domains.add("journey");
       if (normalized === normalizePath(habitRegistryPath(this.settings)) || normalized === normalizePath(this.settings.dailyTaskTemplatePath)) domains.add("habits");
     });
@@ -3624,18 +3490,15 @@ export default class SmartHomepagePlugin extends Plugin {
   }
 
   private initializeGlobalShortcuts(): void {
-    const runtime = Platform.isWin || this.thoughtDesktop ? resolveElectronGlobalShortcut() : null;
+    const runtime = Platform.isWin ? resolveElectronGlobalShortcut() : null;
     this.globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(Platform.isWin ? runtime : null);
     this.globalFocusShortcut = new GlobalFlashnoteShortcutController(Platform.isWin ? runtime : null);
-    this.globalThoughtShortcut = new GlobalFlashnoteShortcutController(this.thoughtDesktop ? runtime : null);
     releaseShortcutsOnPageHide(this, window, {
       flashnote: this.globalFlashnoteShortcut,
       focus: this.globalFocusShortcut,
-      thought: this.globalThoughtShortcut,
     });
     this.registerGlobalFlashnoteShortcut();
     this.registerGlobalFocusShortcut();
-    if (this.thoughtDesktop) this.registerGlobalThoughtShortcut();
   }
 
   globalFlashnoteShortcutStatus(): { supported: boolean; registered: boolean; accelerator: string } {
@@ -3849,69 +3712,6 @@ export default class SmartHomepagePlugin extends Plugin {
     this.beginManagedWrite(`Daily/临时稿/${today} 实录.md`);
     await this.openFile(await ensureRecordTempDraft(this.app, today));
     await this.refreshHomepageModules(["today-todos"]);
-  }
-
-  globalThoughtShortcutStatus(): { supported: boolean; registered: boolean; accelerator: string } {
-    return { supported: this.globalThoughtShortcut.supported, registered: this.globalThoughtShortcut.registered,
-      accelerator: this.globalThoughtShortcut.accelerator || this.settings.globalThoughtShortcut };
-  }
-
-  async setGlobalThoughtShortcutEnabled(enabled: boolean): Promise<boolean> {
-    if (!enabled) { this.globalThoughtShortcut.disable(); this.settings.globalThoughtShortcutEnabled = false; await this.saveSettings(); return true; }
-    const result = this.globalThoughtShortcut.enable(this.settings.globalThoughtShortcut, () => void this.openThoughtDesktop());
-    if (!result.ok) { new Notice("思论全局快捷键无法注册，请检查系统占用或桌面支持。", 5000); return false; }
-    this.settings.globalThoughtShortcutEnabled = true;
-    this.settings.globalThoughtShortcut = result.accelerator;
-    await this.saveSettings(); return true;
-  }
-
-  async updateGlobalThoughtShortcut(raw: string): Promise<boolean> {
-    const accelerator = normalizeGlobalShortcut(raw);
-    if (!accelerator) { new Notice("快捷键格式无效，请使用 Alt+Shift+W 这样的组合。", 5000); return false; }
-    if (this.settings.globalThoughtShortcutEnabled) {
-      const result = this.globalThoughtShortcut.replace(accelerator, () => void this.openThoughtDesktop());
-      if (!result.ok) { new Notice("思论快捷键已被占用，原快捷键仍保留。", 5000); return false; }
-    }
-    this.settings.globalThoughtShortcut = accelerator;
-    await this.saveSettings(); return true;
-  }
-
-  private registerGlobalThoughtShortcut(): void {
-    if (!this.settings.globalThoughtShortcutEnabled) return;
-    const result = this.globalThoughtShortcut.enable(this.settings.globalThoughtShortcut, () => void this.openThoughtDesktop());
-    if (!result.ok && this.thoughtDesktop) new Notice("思论全局快捷键未注册，可在设置中修改。", 5000);
-  }
-
-  async openThoughtDesktop(): Promise<void> {
-    if (!this.thoughtDesktop) { new Notice("当前平台暂不支持思论独立桌面窗口。"); return; }
-    try { await this.thoughtDesktop.showLauncher(); }
-    catch (error) { new Notice(`思论窗口未打开：${error instanceof Error ? error.message : String(error)}`, 6000); }
-  }
-
-  async openThoughtTitleModal(): Promise<void> {
-    if (this.thoughtDesktop) { await this.openThoughtDesktop(); return; }
-    const today = formatDate(new Date());
-    const thoughtDrafts = this.app.vault.getMarkdownFiles()
-      .filter((file) => isThoughtLibraryPath(file.path) && file.basename.startsWith(`${today} 思论-`))
-      .sort((a, b) => b.stat.mtime - a.stat.mtime || a.path.localeCompare(b.path, "zh-Hans-CN"));
-    const createDraft = () => {
-      new ThoughtTitleModal(this.app, async (title) => {
-        const file = await createThoughtLibraryFile(this.app, today, safeDraftTitle(title));
-        this.beginManagedWrite(file.path);
-        await this.openFile(file);
-        await this.refreshHomepageModules(["today-todos"]);
-      }).open();
-    };
-    if (thoughtDrafts.length === 0) {
-      createDraft();
-      return;
-    }
-    new ThoughtDraftPickerModal(
-      this.app,
-      thoughtDrafts.map((file) => ({ title: file.basename.replace(/^\d{4}-\d{2}-\d{2} 思论-/, ""), file })),
-      async (draft) => { await this.openFile(draft.file); },
-      createDraft
-    ).open();
   }
 
   openTodoModal(): void {
@@ -4649,11 +4449,11 @@ export default class SmartHomepagePlugin extends Plugin {
     new Notice("旧习惯档案只读；请使用独立习惯系统");
   }
 
-  async updateWeekDiarySection(file: TFile, kind: "record" | "thought", value: string): Promise<void> {
+  async updateWeekDiarySection(file: TFile, value: string): Promise<void> {
     if (await this.isPathClosed(file.path)) return;
     this.beginManagedWrite(file.path);
-    const headings = kind === "record" ? this.settings.recordHeadings : this.settings.thoughtHeadings;
-    const fallback = headings[0] ?? (kind === "record" ? "# 1 实录" : "# 3 思论");
+    const headings = this.settings.recordHeadings;
+    const fallback = headings[0] ?? "# 1 实录";
     await updateDiarySection(this.app, file, headings, fallback, value, this.settings.todoHeading);
     this.invalidateCalendarData(file.path);
   }
@@ -4955,7 +4755,7 @@ export default class SmartHomepagePlugin extends Plugin {
     await this.setWorkspaceLevel("review");
   }
 
-  async setReviewTab(tab: "due" | "materials" | "proposals" | "decisions"): Promise<void> {
+  async setReviewTab(tab: "due" | "proposals" | "decisions"): Promise<void> {
     if (this.reviewTab === tab) return;
     this.reviewTab = tab;
     this.pushNavigationSnapshot();
@@ -4968,58 +4768,10 @@ export default class SmartHomepagePlugin extends Plugin {
     await this.refreshReviewView();
   }
 
-  async setReviewDueFilter(filter: "all" | "materials" | "proposals" | "decisions"): Promise<void> {
+  async setReviewDueFilter(filter: "all" | "proposals" | "decisions"): Promise<void> {
     if (this.reviewDueFilter === filter) return;
     this.reviewDueFilter = filter;
     this.reviewDueSelectionKey = "";
-    await this.refreshReviewView();
-  }
-
-  async selectReviewThoughtMaterial(material: ThoughtMaterialItem): Promise<void> {
-    if (this.reviewCurrentMaterialKey === material.sourceKey) return;
-    this.reviewCurrentMaterialKey = material.sourceKey;
-    await this.refreshReviewView();
-  }
-
-  async retainThoughtMaterial(material: ThoughtMaterialItem): Promise<void> {
-    if (this.reviewCurrentMaterialKey === material.sourceKey) this.reviewCurrentMaterialKey = "";
-    if (this.reviewDueSelectionKey === `material:${material.sourceKey}`) this.reviewDueSelectionKey = "";
-    this.beginManagedWrite(THOUGHT_MATERIAL_STORE_PATH);
-    await setThoughtMaterialStatus(this.app, material.sourceKey, "留存");
-    new Notice("已收入留存素材。", 1800);
-    await this.refreshReviewView();
-  }
-
-  async discardThoughtMaterial(material: ThoughtMaterialItem): Promise<void> {
-    if (this.reviewCurrentMaterialKey === material.sourceKey) this.reviewCurrentMaterialKey = "";
-    if (this.reviewDueSelectionKey === `material:${material.sourceKey}`) this.reviewDueSelectionKey = "";
-    this.beginManagedWrite(THOUGHT_MATERIAL_STORE_PATH);
-    await setThoughtMaterialStatus(this.app, material.sourceKey, "舍弃");
-    new Notice("素材已舍弃，不再进入待甄别。", 1800);
-    await this.refreshReviewView();
-  }
-
-  async reopenThoughtMaterial(material: ThoughtMaterialItem): Promise<void> {
-    this.beginManagedWrite(THOUGHT_MATERIAL_STORE_PATH);
-    await setThoughtMaterialStatus(this.app, material.sourceKey, "待甄别");
-    new Notice("素材已放回待甄别。", 1800);
-    await this.refreshReviewView();
-  }
-
-  async updateThoughtMaterialCategory(material: ThoughtMaterialItem, category: ThoughtMaterialCategory | ""): Promise<void> {
-    this.beginManagedWrite(THOUGHT_MATERIAL_STORE_PATH);
-    await setThoughtMaterialCategory(this.app, material.sourceKey, category);
-    new Notice(category ? `已归类为${category}。` : "已取消素材分类。", 1800);
-    await this.refreshReviewView();
-  }
-
-  async promoteThoughtMaterial(material: ThoughtMaterialItem): Promise<void> {
-    if (this.reviewCurrentMaterialKey === material.sourceKey) this.reviewCurrentMaterialKey = "";
-    if (this.reviewDueSelectionKey === `material:${material.sourceKey}`) this.reviewDueSelectionKey = "";
-    const proposal = await createProposalFromMaterial(this.app, this.settings, material, (path) => this.beginManagedWrite(path));
-    this.beginManagedWrite(THOUGHT_MATERIAL_STORE_PATH);
-    await setThoughtMaterialStatus(this.app, material.sourceKey, "已立案", proposal.path);
-    new Notice(`已形成议案：${proposal.basename}`, 2400);
     await this.refreshReviewView();
   }
 
@@ -5874,7 +5626,6 @@ export default class SmartHomepagePlugin extends Plugin {
   private addCommands(): void {
     this.addCommand({id:"start-focus",name:t("focus.launch"),callback:()=>this.openGenericFocusLauncher()});
     this.addCommand({id:"start-free-focus",name:t("focus.startFree"),callback:()=>this.openFocusLauncher()});
-    this.addCommand({id:"open-thought-desktop",name:"打开思论桌面草稿本",callback:()=>void this.openThoughtTitleModal()});
     this.addCommand({id:"end-focus",name:t("focus.endFocus"),callback:()=>void this.endFocusSession()});
     this.addCommand({
       id: "refresh-smart-homepage",
@@ -6357,8 +6108,6 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.mailSmtpUsername = String(settings.mailSmtpUsername ?? "").trim();
     settings.globalFlashnoteShortcut = normalizeGlobalShortcut(String(settings.globalFlashnoteShortcut ?? "")) ?? "";
     settings.globalFlashnoteShortcutEnabled = settings.globalFlashnoteShortcutEnabled === true && !!settings.globalFlashnoteShortcut;
-    settings.globalThoughtShortcutEnabled = settings.globalThoughtShortcutEnabled !== false;
-    settings.globalThoughtShortcut = normalizeGlobalShortcut(String(settings.globalThoughtShortcut ?? "")) ?? DEFAULT_SETTINGS.globalThoughtShortcut;
     settings.focusDefaultMode = (["classic", "pomodoro", "stopwatch", "last"].includes(String(settings.focusDefaultMode)) ? settings.focusDefaultMode : DEFAULT_SETTINGS.focusDefaultMode);
     const focusMinutes = (value: unknown, fallback: number) => Number.isFinite(Number(value)) ? Math.max(1, Math.min(360, Math.round(Number(value)))) : fallback;
     settings.focusClassicMinutes = focusMinutes(settings.focusClassicMinutes, DEFAULT_SETTINGS.focusClassicMinutes);
@@ -6475,7 +6224,6 @@ export default class SmartHomepagePlugin extends Plugin {
     settings.overviewSplit = this.clampSetting(settings.overviewSplit, 0.45, 0.82, DEFAULT_SETTINGS.overviewSplit);
     settings.departmentSidebarWidth = this.clampSetting(settings.departmentSidebarWidth, 150, 320, DEFAULT_SETTINGS.departmentSidebarWidth);
     settings.departmentSidebarExpanded = settings.departmentSidebarExpanded !== false;
-    settings.thoughtTitlesExpanded = Boolean(settings.thoughtTitlesExpanded);
     settings.dossierSplit = this.clampSetting(settings.dossierSplit, 0.55, 0.88, DEFAULT_SETTINGS.dossierSplit);
     settings.dossierSidebarExpanded = settings.dossierSidebarExpanded === true;
     settings.projectDataSidebarExpanded = settings.projectDataSidebarExpanded !== false;

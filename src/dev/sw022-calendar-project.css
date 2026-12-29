@@ -535,30 +535,30 @@
 .sws-context-markdown :is(p,li,.cm-editor,.cm-content,.cm-line):not(.internal-embed *) {font-family:inherit; font-size:inherit; line-height:inherit;}
 .sws-context-rail .sws-context-markdown :is(ul,ol) > li:not(.internal-embed *) {margin-inline-start:0;}
 .sws-context-markdown :is(ul,ol):not(.internal-embed *) {padding-inline-start:var(--list-indent,1.6em);}
-.sws-context-markdown [data-sw065=context-editor] .cm-line.cm-thought-list {padding-inline-start:var(--list-indent,1.6em);}
-.sws-context-markdown :is(h1,.cm-line.cm-thought-atxheading1):not(.internal-embed *) {--sws-heading-size:var(--h1-size,1.8em); --sws-heading-weight:var(--h1-weight,650); --sws-heading-line:var(--h1-line-height,1.35);}
-.sws-context-markdown :is(h2,.cm-line.cm-thought-atxheading2):not(.internal-embed *) {--sws-heading-size:var(--h2-size,1.45em); --sws-heading-weight:var(--h2-weight,650); --sws-heading-line:var(--h2-line-height,1.35);}
-.sws-context-markdown :is(h3,.cm-line.cm-thought-atxheading3):not(.internal-embed *) {--sws-heading-size:var(--h3-size,1.25em); --sws-heading-weight:var(--h3-weight,650); --sws-heading-line:var(--h3-line-height,1.35);}
-.sws-context-markdown :is(h4,.cm-line.cm-thought-atxheading4):not(.internal-embed *) {--sws-heading-size:var(--h4-size,1.15em); --sws-heading-weight:var(--h4-weight,650); --sws-heading-line:var(--h4-line-height,1.35);}
-.sws-context-markdown :is(h5,.cm-line.cm-thought-atxheading5):not(.internal-embed *) {--sws-heading-size:var(--h5-size,1.08em); --sws-heading-weight:var(--h5-weight,650); --sws-heading-line:var(--h5-line-height,1.35);}
-.sws-context-markdown :is(h6,.cm-line.cm-thought-atxheading6):not(.internal-embed *) {--sws-heading-size:var(--h6-size,1em); --sws-heading-weight:var(--h6-weight,650); --sws-heading-line:var(--h6-line-height,1.35);}
-.sws-context-markdown :is(h1,h2,h3,h4,h5,h6,.cm-line[class*="cm-thought-atxheading"]):not(.internal-embed *) {
+.sws-context-markdown [data-sw065=context-editor] .cm-line.cm-project-note-list {padding-inline-start:var(--list-indent,1.6em);}
+.sws-context-markdown :is(h1,.cm-line.cm-project-note-atxheading1):not(.internal-embed *) {--sws-heading-size:var(--h1-size,1.8em); --sws-heading-weight:var(--h1-weight,650); --sws-heading-line:var(--h1-line-height,1.35);}
+.sws-context-markdown :is(h2,.cm-line.cm-project-note-atxheading2):not(.internal-embed *) {--sws-heading-size:var(--h2-size,1.45em); --sws-heading-weight:var(--h2-weight,650); --sws-heading-line:var(--h2-line-height,1.35);}
+.sws-context-markdown :is(h3,.cm-line.cm-project-note-atxheading3):not(.internal-embed *) {--sws-heading-size:var(--h3-size,1.25em); --sws-heading-weight:var(--h3-weight,650); --sws-heading-line:var(--h3-line-height,1.35);}
+.sws-context-markdown :is(h4,.cm-line.cm-project-note-atxheading4):not(.internal-embed *) {--sws-heading-size:var(--h4-size,1.15em); --sws-heading-weight:var(--h4-weight,650); --sws-heading-line:var(--h4-line-height,1.35);}
+.sws-context-markdown :is(h5,.cm-line.cm-project-note-atxheading5):not(.internal-embed *) {--sws-heading-size:var(--h5-size,1.08em); --sws-heading-weight:var(--h5-weight,650); --sws-heading-line:var(--h5-line-height,1.35);}
+.sws-context-markdown :is(h6,.cm-line.cm-project-note-atxheading6):not(.internal-embed *) {--sws-heading-size:var(--h6-size,1em); --sws-heading-weight:var(--h6-weight,650); --sws-heading-line:var(--h6-line-height,1.35);}
+.sws-context-markdown :is(h1,h2,h3,h4,h5,h6,.cm-line[class*="cm-project-note-atxheading"]):not(.internal-embed *) {
   font-family:var(--sws-font-display,inherit); font-size:var(--sws-heading-size); line-height:var(--sws-heading-line);
   font-weight:var(--sws-heading-weight);
 }
-.sws-context-markdown :is(strong,.cm-thought-strong):not(.internal-embed *) {font-weight:var(--bold-weight,650);}
-.sws-context-markdown :is(code,.cm-thought-inlinecode):not(.internal-embed *,pre *) {font-family:var(--font-monospace,monospace); font-size:var(--code-size,.92em);}
-.sws-context-markdown .cm-thought-list .cm-thought-bullet {display:inline-block; width:1em; margin-inline-start:-1em;}
-.sws-context-markdown .cm-thought-highlight {background:var(--text-highlight-bg);}
-.sws-context-markdown .cm-thought-emphasis {font-style:italic;}
-.sws-context-markdown :is(.cm-thought-wikilink,.cm-thought-link) {color:var(--link-color); cursor:text;}
-.sws-context-markdown .cm-line:not(.sws-context-source-line) :is(.cm-thought-wikilink[data-target],[data-project-link]) {
+.sws-context-markdown :is(strong,.cm-project-note-strong):not(.internal-embed *) {font-weight:var(--bold-weight,650);}
+.sws-context-markdown :is(code,.cm-project-note-inlinecode):not(.internal-embed *,pre *) {font-family:var(--font-monospace,monospace); font-size:var(--code-size,.92em);}
+.sws-context-markdown .cm-project-note-list .cm-project-note-bullet {display:inline-block; width:1em; margin-inline-start:-1em;}
+.sws-context-markdown .cm-project-note-highlight {background:var(--text-highlight-bg);}
+.sws-context-markdown .cm-project-note-emphasis {font-style:italic;}
+.sws-context-markdown :is(.cm-project-note-wikilink,.cm-project-note-link) {color:var(--link-color); cursor:text;}
+.sws-context-markdown .cm-line:not(.sws-context-source-line) :is(.cm-project-note-wikilink[data-target],[data-project-link]) {
   cursor:pointer; text-decoration:var(--link-decoration,underline);
 }
-.sws-context-markdown .cm-line:not(.sws-context-source-line) :is(.cm-thought-wikilink[data-target],[data-project-link]):hover {
+.sws-context-markdown .cm-line:not(.sws-context-source-line) :is(.cm-project-note-wikilink[data-target],[data-project-link]):hover {
   color:var(--link-color-hover); text-decoration:underline;
 }
-.sws-context-markdown .cm-thought-marker {color:var(--text-muted);}
+.sws-context-markdown .cm-project-note-marker {color:var(--text-muted);}
 .sws-context-markdown [data-sw065=context-empty] {color:var(--text-muted); background:transparent; box-shadow:none; padding:0; white-space:normal; text-align:start;}
 .sws-context-recovery:empty {display:none;}
 .sws-context-recovery {max-height:35%; overflow:auto; color:var(--text-muted);}

@@ -49,3 +49,14 @@ test('Startup and replace-all count every main tab when the host stops on a trut
   tabs.splice(1);
   assert.deepEqual(mainWorkspaceLeaves(host),[tabs[0]]);
 });
+
+test('retired metadata alone does not change first use or enable an old shortcut', async () => {
+  const checked = [];
+  const result = await desktopStartup(null, { exists: async path => {
+    checked.push(path);
+    return path.includes('thought');
+  } }, '.obsidian', 'smart-workspace-desktop', 'zh-CN');
+  assert.equal(result.fresh, true);
+  assert.deepEqual(checked.filter(p => p.includes('thought')), []);
+  assert.equal('globalThoughtShortcutEnabled' in result.data.focusSettingsFallback.settings, false);
+});

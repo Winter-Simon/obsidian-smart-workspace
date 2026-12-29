@@ -389,7 +389,7 @@ function capture(panel: PreferencePanel,host: PreferenceHost) {
     if(!panel.expanded('settings.journalCapture'))return;
     const date=new Date();
     const path=journalPath(host,date);
-    const text=path?[path,current().flashnoteHeadings[0],flashnoteEntry(current(),t('settings.captureExampleThought'),date)].join('\n')
+    const text=path?[path,current().flashnoteHeadings[0],flashnoteEntry(current(),t('settings.captureExampleNote'),date)].join('\n')
       :t('settings.journalNotSet');
     if(preview.descEl.textContent!==text) preview.setDesc(text);
   };

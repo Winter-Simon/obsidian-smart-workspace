@@ -3,7 +3,6 @@ import { App, TFile, normalizePath, parseYaml } from "obsidian";
 import type { SmartHomepageSettings } from "../settings";
 import { createDecisionStableId } from "./decision-identity";
 import { todayDateOnly } from "../utils/date";
-import type { ThoughtMaterialItem } from "./thought-materials";
 
 export type ProposalStatus = "待议" | "修订中" | "搁置" | "已通过" | "不通过";
 
@@ -54,8 +53,14 @@ export function parseProposalFrontmatter(frontmatter: Record<string, unknown>, f
   };
 }
 
+interface ProposalSource {
+  title: string;
+  body: string;
+  sourceLink: string;
+}
+
 export function buildProposalMarkdown(
-  material: Pick<ThoughtMaterialItem, "title" | "body" | "sourceLink">,
+  material: ProposalSource,
   date = todayDateOnly(),
   id = createProposalStableId()
 ): string {
@@ -89,7 +94,7 @@ export function buildProposalMarkdown(
 export async function createProposalFromMaterial(
   app: App,
   settings: Pick<SmartHomepageSettings, "opinionFolder">,
-  material: ThoughtMaterialItem,
+  material: ProposalSource,
   beforeCreate?: (path: string) => void,
   idFactory: () => string = createProposalStableId
 ): Promise<TFile> {

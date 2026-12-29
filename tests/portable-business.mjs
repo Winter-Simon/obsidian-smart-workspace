@@ -156,7 +156,7 @@ test(
 );
 
 test(
-  'relative diary fallback, thought associations and focus projection metadata outlive legacy settings, without a second diary',
+  'relative diary fallback and focus projection metadata outlive legacy settings, without a second diary',
   windows,
   async (t) => {
     const { a, b } = await pair(t);
@@ -169,19 +169,10 @@ test(
       schemaVersion: 1,
       end: { filePath: file, renderedLine: '阅读 5 分钟', writtenAt: focus.startedAt },
     };
-    const thought = {
-      schemaVersion: 1,
-      thoughtId: 'aaaa1111',
-      createdDate: from,
-      projectId: 'P',
-      projectName: '阅读',
-      path: 'Daily/思论库/摘录.md',
-    };
     await write(a, '自定义/' + from + '.md', '完整输入仅留在原文');
     await write(a, file, before);
     await write(a, path, snapshot);
     await write(a, '.smart-workspace/focus/journal/legacy-backups/old.json', { before, after });
-    await write(a, '.smart-workspace/thought-library/records/aaaa1111.json', thought);
     await write(a, '.obsidian/daily-notes.json', {
       folder: '日记',
       format: 'YYYY-MM-DD',
@@ -212,17 +203,9 @@ test(
     await write(b, file, after);
     assert.equal(await second.adapter.read(path), pending);
     await second.adapter.write(path, JSON.stringify(snapshot, null, 2));
-    const library = new api.ThoughtLibrary({ vault: { adapter: second.adapter } });
-    await library.load();
-    assert.deepEqual(library.byPath(thought.path), thought);
-    await library.followRename(thought.path, 'Daily/思论库/摘录2.md');
     await second.close();
     await transfer(b, a);
     const last = await open(a);
-    const back = new api.ThoughtLibrary({ vault: { adapter: last.adapter } });
-    await back.load();
-    assert.equal(back.byId('aaaa1111').path, 'Daily/思论库/摘录2.md');
-    assert.equal(back.byId('aaaa1111').projectId, 'P');
     assert.deepEqual(JSON.parse(await last.adapter.read(path)), snapshot);
     assert.deepEqual(await legacyTree(a), files);
     assert.doesNotMatch(await shared(a), /敏感正文|SECRET/);

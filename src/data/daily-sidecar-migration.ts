@@ -14,7 +14,7 @@ import {
   updateDailySidecar
 } from "./daily-sidecar";
 
-const MERGE_MARKER = /^\s*<!--\s*sws-temp-merge:(record|thought):([^\s>]+)\s*-->\s*$/;
+const MERGE_MARKER = /^\s*<!--\s*sws-temp-merge:record:([^\s>]+)\s*-->\s*$/;
 const MACHINE_KEYS = [
   /^今日战果(?:等级|说明|分数|锁定时间|(?:keyTasks|projects|todos|habits|discipline)(?:完成|总数))$/,
   /^今日总进度$/,
@@ -84,7 +84,7 @@ export const migrateDailyFile = trackVaultOperation('daily-sidecar-migration:mig
 
   const written = await updateDailySidecar(app, date, file.path, (sidecar) => {
     assertLegacyTodoWriteAllowed(app.vault.adapter);
-    addMergeLedgerHashes(sidecar, markers.map((marker) => ({ kind: marker.kind, hash: marker.hash })));
+    addMergeLedgerHashes(sidecar, markers);
     if (!sidecar.closeSnapshot && canMoveClose && legacyOutcome && legacyStatistics) {
       const progress = legacyOutcome.progress ?? legacyOutcome.score;
       const weights = legacyOutcome.weights ?? { keyTasks: 40, projectPlans: 25, normalTodos: 20, habits: 15 };
@@ -135,10 +135,10 @@ export function cleanupLegacyDailyMachineState(source: string, removeCloseMachin
   }).join("");
 }
 
-function readMergeMarkers(source: string): Array<{ kind: "record" | "thought"; hash: string }> {
+function readMergeMarkers(source: string): Array<{ kind: "record"; hash: string }> {
   return source.split(/\r?\n/).flatMap((line) => {
     const match = MERGE_MARKER.exec(line);
-    return match ? [{ kind: match[1] as "record" | "thought", hash: match[2] }] : [];
+    return match ? [{ kind: "record" as const, hash: match[1] }] : [];
   });
 }
 

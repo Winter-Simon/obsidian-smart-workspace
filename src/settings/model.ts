@@ -15,7 +15,6 @@ export type SmartFeedbackAnimation = "off" | "subtle" | "moderate";
 export type SmartDailyFlowTheme = "classic" | "mist" | "dusk" | "ice" | "silver";
 export type SmartCalendarDefaultView = "month" | "week" | "list";
 export type SmartCalendarWeekPastMode = "schedule" | "record" | "future";
-export type SmartCalendarThoughtExpansion = "collapsed" | "first" | "all";
 export type SmartStreakRuleVersion = "legacy-guard" | "grade-v2";
 export interface SmartStreakRuleState {
   version: "grade-v2";
@@ -176,7 +175,6 @@ export interface SmartHomepageSettings extends StatisticsAppearance {
   calendarShowIsoWeek: boolean;
   calendarInboxPath: string;
   calendarShowRoutinePreview: boolean;
-  calendarThoughtDefaultExpansion: SmartCalendarThoughtExpansion;
   calendarWeekendEmphasis: number;
   calendarSplitRatio: number;
   calendarMonthShowKeyEvents: boolean;
@@ -201,7 +199,6 @@ export interface SmartHomepageSettings extends StatisticsAppearance {
   calendarHidePastTaskMarkers: boolean;
   flashnoteHeadings: string[];
   recordHeadings: string[];
-  thoughtHeadings: string[];
   defaultExpandedProjectTypes: string[];
   defaultReviewDays: number;
   defaultProjectReviewDays: number;
@@ -224,8 +221,6 @@ export interface SmartHomepageSettings extends StatisticsAppearance {
   quickCaptureOrganizationLabel: string;
   globalFlashnoteShortcutEnabled: boolean;
   globalFlashnoteShortcut: string;
-  globalThoughtShortcutEnabled: boolean;
-  globalThoughtShortcut: string;
   focusDefaultMode: SmartFocusDefaultMode;
   focusClassicMinutes: number;
   focusPomodoroMinutes: number;
@@ -327,7 +322,6 @@ export interface SmartHomepageSettings extends StatisticsAppearance {
   overviewSplit: number;
   departmentSidebarWidth: number;
   departmentSidebarExpanded: boolean;
-  thoughtTitlesExpanded: boolean;
   dossierSplit: number;
   dossierSidebarExpanded: boolean;
   projectDataSidebarExpanded: boolean;
@@ -464,7 +458,6 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   calendarShowIsoWeek: false,
   calendarInboxPath: "Smart WorkSpace/待办箱.md",
   calendarShowRoutinePreview: false,
-  calendarThoughtDefaultExpansion: "collapsed",
   calendarWeekendEmphasis: 10,
   calendarSplitRatio: 0.45,
   calendarMonthShowKeyEvents: true,
@@ -484,7 +477,6 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   ...normalizeLegacyCalendarSettings(),
   flashnoteHeadings: ["# 闪念", "# 3 浮记", "# 2 浮记", "# 4 浮记"],
   recordHeadings: ["# 1 实录"],
-  thoughtHeadings: ["# 4 思论", "# 3 思论"],
   defaultExpandedProjectTypes: ["阅读"],
   defaultReviewDays: 30,
   defaultProjectReviewDays: 7,
@@ -507,8 +499,6 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   quickCaptureOrganizationLabel: "",
   globalFlashnoteShortcutEnabled: false,
   globalFlashnoteShortcut: "",
-  globalThoughtShortcutEnabled: true,
-  globalThoughtShortcut: "Alt+Shift+W",
   focusDefaultMode: "last",
   focusClassicMinutes: 25,
   focusPomodoroMinutes: 25,
@@ -609,7 +599,6 @@ export const DEFAULT_SETTINGS: SmartHomepageSettings = {
   overviewSplit: 0.64,
   departmentSidebarWidth: 210,
   departmentSidebarExpanded: true,
-  thoughtTitlesExpanded: false,
   dossierSplit: 0.74,
   dossierSidebarExpanded: false,
   projectDataSidebarExpanded: true,
@@ -724,7 +713,6 @@ export function cloneDefaultSettings(): SmartHomepageSettings {
     moduleLayout: DEFAULT_MODULE_LAYOUT.map((item) => ({ ...item })),
     flashnoteHeadings: [...DEFAULT_SETTINGS.flashnoteHeadings],
     recordHeadings: [...DEFAULT_SETTINGS.recordHeadings],
-    thoughtHeadings: [...DEFAULT_SETTINGS.thoughtHeadings],
     defaultExpandedProjectTypes: [...DEFAULT_SETTINGS.defaultExpandedProjectTypes],
     flashnoteReportPhrases: [...DEFAULT_SETTINGS.flashnoteReportPhrases],
     reviewReportPhrases: [...DEFAULT_SETTINGS.reviewReportPhrases],
@@ -838,7 +826,6 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
     if (migrated.todoHeading === undefined || migrated.todoHeading === "# 待办") migrated.todoHeading = DEFAULT_SETTINGS.todoHeading;
     if (isSameStringList(migrated.recordHeadings, ["# 实录"])) migrated.recordHeadings = DEFAULT_SETTINGS.recordHeadings;
     if (isSameStringList(migrated.flashnoteHeadings, ["# 2 浮记", "# 3 浮记", "# 4 浮记"])) migrated.flashnoteHeadings = DEFAULT_SETTINGS.flashnoteHeadings;
-    if (isSameStringList(migrated.thoughtHeadings, ["# 3 思论"])) migrated.thoughtHeadings = DEFAULT_SETTINGS.thoughtHeadings;
     if (migrated.todayTaskSplit === undefined || migrated.todayTaskSplit === 0.5 || migrated.todayTaskSplit === 0.68) migrated.todayTaskSplit = DEFAULT_SETTINGS.todayTaskSplit;
     if (migrated.calendarHidePastTaskMarkers === undefined) migrated.calendarHidePastTaskMarkers = true;
     version = 10;
@@ -1007,7 +994,6 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
     version = 38;
   }
   if (version < 39) {
-    if (migrated.calendarThoughtDefaultExpansion === undefined) migrated.calendarThoughtDefaultExpansion = DEFAULT_SETTINGS.calendarThoughtDefaultExpansion;
     version = 39;
   }
   if (version < 40) {
@@ -1082,9 +1068,6 @@ export function migrateSettingsData(raw: Record<string, unknown> | null | undefi
   if (migrated.projectStaleThresholdDays === undefined) migrated.projectStaleThresholdDays = DEFAULT_SETTINGS.projectStaleThresholdDays;
   if (!Array.isArray(migrated.projectSituationOrder)) migrated.projectSituationOrder = [];
   migrated.calendarMonthShowKeyEvents = migrated.calendarMonthShowKeyEvents !== false;
-  migrated.calendarThoughtDefaultExpansion = (["collapsed", "first", "all"].includes(String(migrated.calendarThoughtDefaultExpansion))
-    ? String(migrated.calendarThoughtDefaultExpansion)
-    : DEFAULT_SETTINGS.calendarThoughtDefaultExpansion);
   migrated.calendarReviewDisplayLayers = normalizeCalendarReviewLayers(migrated.calendarReviewDisplayLayers);
   migrated.calendarProjectDeadlinesEnabled = migrated.calendarProjectDeadlinesEnabled !== false;
   if (!Array.isArray(migrated.calendarProjectDeadlineIds)) migrated.calendarProjectDeadlineIds = [];

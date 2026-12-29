@@ -6,7 +6,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Notice, type App, type TFile } from 'obsidian';
 import type { ContextChange, ContextSnapshot } from '../data/project-context-store';
 import { recordContextDraft, exposeContextDraft, forgetContextDraft } from '../data/project-context-drafts';
-import { thoughtMarkdownExtensions } from '../thoughts/live-markdown';
+import { projectMarkdownExtensions } from './project-markdown/live-markdown';
 import { contextBlankHit } from './project-context-blank';
 import { editableBlocks, characterMap, pointRange, type SourceBlock } from './project-context-source';
 
@@ -92,7 +92,7 @@ export function bindContextEditor(o:Options){
     block.el.before(mount);block.el.hidden=true;
     const view=new EditorView({parent:mount,state:EditorState.create({doc:block.source.replace(/\r\n/g,'\n'),selection:{anchor,head},
       extensions:[...(focus?[]:[placeholder(t('projectNotes.startWriting'))]),history(),keymap.of([...defaultKeymap,...historyKeymap]),EditorView.lineWrapping,
-        EditorView.contentAttributes.of({'aria-label':t('projectNotes.editBody')}),thoughtMarkdownExtensions('line',focus),
+        EditorView.contentAttributes.of({'aria-label':t('projectNotes.editBody')}),projectMarkdownExtensions('line',focus),
         EditorView.updateListener.of(update=>{
           const s=sessions.get(block);
           if(s && update.docChanged)s.edits=s.edits.compose(update.changes);
@@ -109,7 +109,7 @@ export function bindContextEditor(o:Options){
             return false;
           },
           mousedown:(ev,v)=>{
-            const widget=(ev.target as Element).closest<HTMLElement>('.cm-thought-wikilink[data-target]');
+            const widget=(ev.target as Element).closest<HTMLElement>('.cm-project-note-wikilink[data-target]');
             if(widget){
               // A replacement widget has two CM boundaries. Recover the character
               // within its displayed alias before revealing the source brackets.

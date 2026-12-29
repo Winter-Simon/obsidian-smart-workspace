@@ -1,7 +1,7 @@
 import type { App } from 'obsidian';
 import type { ProjectWorkspaceData } from '../data/workspace';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
-import { PROJECTS, PROJECT_TASKS, PROJECTIONS, THOUGHTS, WRITING } from './format';
+import { PROJECTS, PROJECT_TASKS, PROJECTIONS, WRITING } from './format';
 import { relativePath } from './diary';
 import type { PortableWorkspace } from './workspace';
 import type { WritingHistory } from '../notes/writing-history';
@@ -28,13 +28,7 @@ export function missingSources(
   };
   for (const id of projects) project(id);
   for (const path of workspace.paths()) {
-    if (path.startsWith(THOUGHTS + '/')) {
-      const thought = JSON.parse(workspace.get(path)!);
-      if (!thought.deleted) {
-        note(thought.path);
-        project(thought.projectId);
-      }
-    } else if (path.startsWith(PROJECTIONS + '/')) {
+    if (path.startsWith(PROJECTIONS + '/')) {
       const journal = JSON.parse(workspace.get(path)!);
       for (const target of [journal.start, journal.end]) if (target && !target.removed) note(target.filePath);
     } else if (path.startsWith(PROJECTS + '/')) {

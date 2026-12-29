@@ -42,7 +42,7 @@ export function bindProjectLinks(content: HTMLElement, open: (target: string, so
   function find(event: MouseEvent) {
     if (event.button !== 0) return;
     const el = event.target as HTMLElement | null;
-    const link = el?.closest<HTMLElement>('a[data-href],a[href],.cm-thought-wikilink[data-target],[data-project-link]');
+    const link = el?.closest<HTMLElement>('a[data-href],a[href],.cm-project-note-wikilink[data-target],[data-project-link]');
     if (!link || !content.contains(link) || !link.closest('.sws-context-markdown') ||
         link.closest('.internal-embed,pre,code')) return;
     if ((event.altKey || event.shiftKey) && link.closest('.cm-editor')) return;

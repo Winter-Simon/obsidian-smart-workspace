@@ -194,7 +194,7 @@ export interface DailySidecar {
   todoProjectionLedger: string[];
   projectTodoRefs: DailyProjectTodoRef[];
   todoDispositions: DailyTodoDisposition[];
-  mergeLedger: { recordHashes: string[]; thoughtHashes: string[] };
+  mergeLedger: { recordHashes: string[] };
   closeSnapshot?: DailyCloseSnapshot;
   gapSnapshot?: DailyGapSnapshot;
   closeCorrections?: DailyCloseCorrection[];
@@ -236,7 +236,7 @@ export function createDailySidecar(date: string, diaryPath: string): DailySideca
     todoProjectionLedger: [],
     projectTodoRefs: [],
     todoDispositions: [],
-    mergeLedger: { recordHashes: [], thoughtHashes: [] },
+    mergeLedger: { recordHashes: [] },
     projectActions: [],
     projectDispatchHandledIds: []
   };
@@ -345,17 +345,12 @@ export function setDailyStreakCredit(
   sidecar.streakCredit = { progress, journalComplete, creditedAt, source };
 }
 
-export function ledgerContains(sidecar: DailySidecar, kind: "record" | "thought", hash: string): boolean {
-  return (kind === "record" ? sidecar.mergeLedger.recordHashes : sidecar.mergeLedger.thoughtHashes).includes(hash);
-}
-
-export function addMergeLedgerHashes(sidecar: DailySidecar, drafts: Array<{ kind: "record" | "thought"; hash: string }>): void {
+export function addMergeLedgerHashes(sidecar: DailySidecar, drafts: Array<{ kind: "record"; hash: string }>): void {
+  const target = sidecar.mergeLedger.recordHashes;
   for (const draft of drafts) {
-    const target = draft.kind === "record" ? sidecar.mergeLedger.recordHashes : sidecar.mergeLedger.thoughtHashes;
     if (!target.includes(draft.hash)) target.push(draft.hash);
   }
   sidecar.mergeLedger.recordHashes.sort();
-  sidecar.mergeLedger.thoughtHashes.sort();
 }
 
 export function upsertDailyTodoDisposition(sidecar: DailySidecar, disposition: DailyTodoDisposition): void {
@@ -379,8 +374,9 @@ export function normalizeDailySidecar(source: DailySidecar): DailySidecar {
     projectTodoRefs: Array.isArray(source.projectTodoRefs) ? source.projectTodoRefs : [],
     todoDispositions: Array.isArray(source.todoDispositions) ? source.todoDispositions : [],
     mergeLedger: {
-      recordHashes: uniqueStrings(source.mergeLedger?.recordHashes),
-      thoughtHashes: uniqueStrings(source.mergeLedger?.thoughtHashes)
+      // Pass through unknown legacy fields without interpreting or generating them.
+      ...source.mergeLedger,
+      recordHashes: uniqueStrings(source.mergeLedger?.recordHashes)
     },
     projectActions: Array.isArray(source.projectActions) ? source.projectActions : [],
     projectDispatchHandledIds: uniqueStrings(source.projectDispatchHandledIds),

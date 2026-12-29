@@ -34,7 +34,6 @@ import {
   SESSIONS,
   SETTINGS,
   text,
-  THOUGHTS,
   WRITING,
 } from '../portable/format';
 import {
@@ -122,11 +121,6 @@ async function readLegacyFiles(options: Options): Promise<Map<string, string>> {
     if (info.isDirectory()) {
       for (const name of await readdir(absolute)) await collect(path + '/' + name);
     } else {
-      if (path.startsWith(THOUGHTS + '/')) {
-        path = path.replace(THOUGHTS + '/records/', THOUGHTS + '/');
-        if (path.endsWith('.json.bak') && businessFile(path.slice(0, -4)) && (await exists(absolute.slice(0, -4))))
-          return;
-      }
       if (!businessFile(path) || files.has(path)) throw new PortableError('conflict');
       const raw = text(await readFile(absolute));
       if (path.startsWith(JOURNAL + '/')) {

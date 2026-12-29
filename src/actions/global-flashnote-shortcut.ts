@@ -99,7 +99,7 @@ export class GlobalFlashnoteShortcutController {
 export function releaseShortcutsOnPageHide(
   owner: Pick<Component, "registerDomEvent">,
   target: Window,
-  shortcuts: Record<"flashnote" | "focus" | "thought", GlobalFlashnoteShortcutController>,
+  shortcuts: Record<"flashnote" | "focus", GlobalFlashnoteShortcutController>,
 ): void {
   owner.registerDomEvent(target, "pagehide", () => {
     for (const controller of Object.values(shortcuts)) {

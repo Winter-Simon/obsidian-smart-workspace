@@ -48,14 +48,6 @@ export interface WeekStat {
   reviewCount: number;
 }
 
-export interface ThoughtSection {
-  title: string;
-  preview: string[];
-  content: string[];
-  subtitles: string[];
-  sourceHeading?: string;
-}
-
 export interface WeekDiaryDay {
   date: string;
   weekday: string;
@@ -72,8 +64,6 @@ export interface WeekDiaryDay {
   streakProgress?: number;
   streakJournalComplete?: boolean;
   flashnotes: string[];
-  thoughts: ThoughtSection[];
-  thoughtRaw: string;
   keyEvents: KeyEvent[];
   todoCompletedCount: number;
   todoTotalCount: number;
@@ -892,8 +882,6 @@ async function loadDiaryOverviewDates(app: App, settings: SmartHomepageSettings,
         recordQualified: false,
         journalComplete: sidecar?.streakCredit?.journalComplete ?? false,
         flashnotes: [],
-        thoughts: [],
-        thoughtRaw: "",
         keyEvents: [],
         todoCompletedCount: lockedSnapshot?.statistics.todoCompleted ?? countTodoTasks(sidecarTodos).completed,
         todoTotalCount: lockedSnapshot?.statistics.todoTotal ?? countTodoTasks(sidecarTodos).total,
@@ -927,7 +915,6 @@ async function loadDiaryOverviewDates(app: App, settings: SmartHomepageSettings,
     const projectTodos = todayTodos.filter((todo) => todo.sourcePath && todo.scheduleDate === dateText);
 
     const recordLines = extractSectionLines(content, settings.recordHeadings);
-    const thoughtLines = extractSectionLines(content, settings.thoughtHeadings);
     const keyEvents = parseKeyEvents(content);
     const rawFrontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)?.[1];
     let parsedFrontmatter: Record<string, unknown> = {};
@@ -984,8 +971,6 @@ async function loadDiaryOverviewDates(app: App, settings: SmartHomepageSettings,
       streakProgress: sidecar?.streakCredit?.progress ?? progress,
       streakJournalComplete: sidecar?.streakCredit?.journalComplete ?? journalComplete,
       flashnotes: cleanLines(readFlashnoteLines(content, settings.flashnoteHeadings)),
-      thoughts: parseThoughtSections(content, settings.thoughtHeadings),
-      thoughtRaw: normalizeEditableSection(thoughtLines),
       keyEvents,
       todoCompletedCount: lockedStatistics?.todoCompleted ?? todoTasks.completed,
       todoTotalCount: lockedStatistics?.todoTotal ?? todoTasks.total,
@@ -1260,59 +1245,6 @@ export async function loadDiaryHistoryForDate(app: App, settings: SmartHomepageS
     keyEvents: parseKeyEvents(content).map(event => event.title)
   };
 }
-
-export function parseThoughtSections(content: string, headings: string[]): ThoughtSection[] {
-  const thoughtSection = findFirstSection(content, headings);
-  if (!thoughtSection) return [];
-
-  const lines = content.split(/\r?\n/);
-  const bodyStart = thoughtSection.startLine + 1;
-  const bodyEnd = thoughtSection.endLine;
-  const sections: ThoughtSection[] = [];
-  let currentTitle = "思论";
-  let currentLines: string[] = [];
-  let currentSubtitles: string[] = [];
-  let currentSourceHeading: string | undefined;
-
-  const flush = () => {
-    const cleaned = cleanLines(currentLines);
-    if (cleaned.length === 0 && currentTitle === "思论" && currentSubtitles.length === 0) return;
-    sections.push({
-      title: currentTitle,
-      preview: cleaned.filter((line) => !/^#{2,6}\s/.test(line)).slice(0, 2),
-      content: cleaned,
-      subtitles: currentSubtitles,
-      ...(currentSourceHeading ? { sourceHeading: currentSourceHeading } : {})
-    });
-  };
-
-  for (let index = bodyStart; index < bodyEnd; index++) {
-    const line = lines[index];
-    const match = /^(#{2,6})\s+(.*)$/.exec(line);
-    if (match && match[1].length === 2) {
-      flush();
-      currentTitle = cleanMarkdownLine(match[2]) || match[2].trim();
-      currentLines = [];
-      currentSubtitles = [];
-      currentSourceHeading = match[2].trim();
-      continue;
-    }
-    if (match) currentSubtitles.push(cleanMarkdownLine(match[2]) || match[2].trim());
-    currentLines.push(line);
-  }
-
-  flush();
-  return sections;
-}
-
-function findFirstSection(content: string, headings: string[]) {
-  for (const heading of headings) {
-    const section = findHeadingSection(content, heading);
-    if (section) return section;
-  }
-  return null;
-}
-
 
 export function tomorrow(): Date {
   return addDays(new Date(), 1);

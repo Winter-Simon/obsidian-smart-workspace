@@ -2,7 +2,7 @@ import { workspaceReviewLayers } from '../data/calendar-review';
 
 const retiredCalendarKeys = [
   'calendarDefaultView', 'calendarShowIsoWeek', 'calendarInboxPath', 'calendarShowRoutinePreview',
-  'calendarThoughtDefaultExpansion', 'calendarWeekendEmphasis', 'calendarSplitRatio', 'calendarMonthShowPastEvents',
+  'calendarWeekendEmphasis', 'calendarSplitRatio', 'calendarMonthShowPastEvents',
   'calendarMonthShowCompletedPastEvents', 'calendarMonthRecordPreviewLines', 'calendarWeekPastMode',
   'calendarWeekCardWidth', 'calendarProjectDeadlineIds', 'calendarHidePastTaskMarkers',
 ] as const;

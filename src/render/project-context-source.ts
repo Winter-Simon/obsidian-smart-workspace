@@ -1,6 +1,6 @@
 import { commonmarkLanguage } from '@codemirror/lang-markdown';
 import type { CachedMetadata } from 'obsidian';
-import { thoughtBlocks } from '../thoughts/blocks';
+import { projectMarkdownBlocks } from './project-markdown/blocks';
 
 export interface SourceBlock { el:HTMLElement; from:number; to:number; source:string }
 // The native renderer owns the entire preview (including embeds, footnotes and
@@ -9,7 +9,7 @@ export function editableBlocks(host:HTMLElement, raw:string, start:number, cache
   const roots=Array.from(host.children,child=>child as HTMLElement);
   const sections=cache?.sections?.filter(s=>s.type!=='yaml' && s.position.start.offset>=start && s.position.end.offset<=raw.length);
   const ranges=sections?.length ? sections.map(s=>({from:s.position.start.offset,to:s.position.end.offset})) :
-    thoughtBlocks(raw.slice(start)).map(s=>({from:start+s.from,to:start+s.to}));
+    projectMarkdownBlocks(raw.slice(start)).map(s=>({from:start+s.from,to:start+s.to}));
   const result=new Map<HTMLElement,SourceBlock>();
   if(roots.length!==ranges.length)return result; // ambiguous renderer/metadata: read natively
   roots.forEach((root,i)=>{

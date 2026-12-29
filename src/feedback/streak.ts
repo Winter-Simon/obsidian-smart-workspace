@@ -64,7 +64,7 @@ export interface StreakStatus {
 }
 
 /** The existing diary contract: required properties plus a qualified record.
- * Optional sections (including Thought) deliberately do not affect this. */
+ * Optional sections deliberately do not affect this. */
 export function isJournalComplete(fact: {
   missingRequiredProperties?: readonly string[];
   recordComplete?: boolean;

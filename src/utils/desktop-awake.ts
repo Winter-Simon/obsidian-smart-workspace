@@ -7,7 +7,7 @@ interface DesktopWebContents {
 interface AwakeLease { count: number; original: boolean; contents: DesktopWebContents }
 const leaseKey = Symbol.for("smart-workspace.desktop-awake");
 
-/** Focus and thought windows share the same renderer owner; only the final release restores it. */
+/** Only the last focus window to release the renderer restores its state. */
 export function keepDesktopOwnerAwake(contents?: DesktopWebContents | null): () => void {
   if (!contents?.getBackgroundThrottling) return () => {};
   // The renderer that owns the web contents stays fixed as popout focus changes.

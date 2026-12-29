@@ -37,7 +37,7 @@ type PresentationCategoryId = SettingsCategoryId
   | "workspace" | "data";
 
 function presentationCategory(category: PresentationCategoryId, section: string): SettingsCategoryId {
-  if (["opening", "shortcuts", "help-rules", "global-flashnote-shortcut", "global-focus-shortcut", "global-thought-shortcut"].includes(section)) return "common";
+  if (["opening", "shortcuts", "help-rules", "global-flashnote-shortcut", "global-focus-shortcut"].includes(section)) return "common";
   if (section === "focus") return "focus";
   if (["heading", "typography", "navigation-layout", "surface-colors", "progress-style", "branding", "popup-style", "calendar-colors"].includes(section)) return "appearance";
   if (["calendar-data", "today-paths", "project-paths", "review-paths", "diary-structure", "flashnote-capture-window", "flashnote-reminders", "review-reminders", "todo-reminders", "email-reminders", "notification-tone", "system-notifications", "maintenance", "compatibility"].includes(section)) return "system";
@@ -80,7 +80,6 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   calendarShowIsoWeek: tab("data", "calendar", "calendar"),
   calendarInboxPath: tab("data", "calendar", "calendar-data"),
   calendarShowRoutinePreview: managed("workspace", "calendar", "calendar", "legacy", "日历不再展示每日模板/习惯型重复待办；该键仅保留旧 data.json 兼容。"),
-  calendarThoughtDefaultExpansion: tab("data", "calendar", "calendar"),
   calendarWeekendEmphasis: tab("data", "calendar", "calendar"),
   calendarSplitRatio: managed("appearance", "calendar", "calendar", "workspace-control", "兼容保留旧分隔比例；日详情固定栏使用约 70/30 布局。"),
   calendarHideOtherRecipients: managed("workspace", "calendar", "calendar", "workspace-control", "在日历显示菜单中过滤提醒他人的待办。"),
@@ -101,7 +100,6 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   calendarHidePastTaskMarkers: managed("workspace", "calendar", "calendar", "workspace-control", "由日历工具栏直接切换。"),
   flashnoteHeadings: tab("data", "data", "diary-structure"),
   recordHeadings: tab("data", "data", "diary-structure"),
-  thoughtHeadings: tab("data", "data", "diary-structure"),
   defaultExpandedProjectTypes: managed("data", "projects", "project-defaults", "legacy", "旧项目类型展开偏好已无对应运行时对象，仅保留历史设置兼容。"),
   defaultReviewDays: tab("data", "review", "review-defaults"),
   defaultProjectReviewDays: tab("data", "projects", "project-defaults"),
@@ -128,8 +126,6 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   quickCaptureOrganizationLabel: tab("reports", "notifications", "flashnote-capture-window"),
   globalFlashnoteShortcutEnabled: tab("reports", "shortcuts", "global-flashnote-shortcut"),
   globalFlashnoteShortcut: tab("reports", "shortcuts", "global-flashnote-shortcut"),
-  globalThoughtShortcutEnabled: tab("reports", "shortcuts", "global-thought-shortcut"),
-  globalThoughtShortcut: tab("reports", "shortcuts", "global-thought-shortcut"),
   focusDefaultMode: tab("reports", "focus", "focus"),
   focusClassicMinutes: tab("reports", "focus", "focus"),
   focusPomodoroMinutes: tab("reports", "focus", "focus"),
@@ -239,7 +235,6 @@ export const SETTING_PLACEMENTS: Record<keyof SmartHomepageSettings, SettingPlac
   overviewSplit: managed("appearance", "advanced", "compatibility", "legacy", "旧概览分栏值仍可读取，当前统计概览由容器自适应。"),
   departmentSidebarWidth: managed("internal", "advanced", "compatibility", "automatic", "Department shell 已退役。"),
   departmentSidebarExpanded: managed("internal", "advanced", "compatibility", "automatic", "Department shell 已退役。"),
-  thoughtTitlesExpanded: managed("internal", "advanced", "compatibility", "automatic", "旧 Department 展开状态；0.13.0 不再呈现。"),
   dossierSplit: tab("appearance", "workspace", "dossier-layout"),
   dossierSidebarExpanded: tab("appearance", "workspace", "dossier-layout"),
   projectDataSidebarExpanded: tab("appearance", "workspace", "dossier-layout"),

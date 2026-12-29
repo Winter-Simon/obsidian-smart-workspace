@@ -81,7 +81,7 @@ const SETTINGS_SUBPAGES: Record<SettingsCategoryId, readonly SettingsSubpageDefi
 };
 
 function settingsCategoryForSection(section: string): SettingsCategoryId | null {
-  if (["opening", "global-flashnote-shortcut", "global-thought-shortcut", "global-focus-shortcut"].includes(section)) return "common";
+  if (["opening", "global-flashnote-shortcut", "global-focus-shortcut"].includes(section)) return "common";
   if (["behavior", "dispatch-layout", "progress-rules", "guard-rules", "habits", "calendar", "planner-capacity", "dossier-layout", "project-defaults", "project-data-chart", "review-layout", "review-defaults", "statistics-display", "feedback"].includes(section)) return "workflow";
   if (section === "focus") return "focus";
   if (["heading", "typography", "navigation-layout", "surface-colors", "progress-style", "branding", "popup-style", "calendar-colors"].includes(section)) return "appearance";
@@ -90,7 +90,7 @@ function settingsCategoryForSection(section: string): SettingsCategoryId | null 
 }
 
 function settingsSubpageForSection(section: string): string {
-  if (["global-flashnote-shortcut", "global-thought-shortcut", "global-focus-shortcut"].includes(section)) return "shortcuts";
+  if (["global-flashnote-shortcut", "global-focus-shortcut"].includes(section)) return "shortcuts";
   if (section === "opening") return "general";
   if (["behavior", "dispatch-layout", "progress-rules", "guard-rules", "habits"].includes(section)) return "today";
   if (section === "calendar") return "calendar";
@@ -608,11 +608,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     });
     this.section(parent, "calendar", "日历显示", "控制月历的信息层级；周执行由一级“本周”页面承接。", (section) => {
       this.addToggle(section, "显示 ISO 周号", "在月视图左侧显示每周的 ISO 周号。", "calendarShowIsoWeek", true);
-      this.addDropdown(section, "思论默认展开", "打开日详情时，控制思论专题卡的初始展开方式；之后仍可逐条手动展开或收起。", "calendarThoughtDefaultExpansion", {
-        collapsed: "默认收起",
-        first: "展开首则",
-        all: "全部展开"
-      }, true);
       this.addNumber(section, "周末背景强度", "0 为关闭，10 为默认，20 为强调。", "calendarWeekendEmphasis", 0, 20, 1, true);
       this.addToggle(section, "显示项目截止", "默认显示所有有截止日期的运行中项目；日历顶部“显示”菜单可总开关。", "calendarProjectDeadlinesEnabled", true);
       section.createDiv({
@@ -684,7 +679,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       this.addText(section, "待办标题", "今日待办写入位置。", "todoHeading");
       this.addTagList(section, "浮记标题候选", "flashnoteHeadings", this.plugin.settings.flashnoteHeadings, (value) => this.plugin.settings.flashnoteHeadings = value);
       this.addTagList(section, "实录标题候选", "recordHeadings", this.plugin.settings.recordHeadings, (value) => this.plugin.settings.recordHeadings = value);
-      this.addTagList(section, "思论标题候选", "thoughtHeadings", this.plugin.settings.thoughtHeadings, (value) => this.plugin.settings.thoughtHeadings = value);
     });
     this.section(parent, "project-defaults", "项目默认行为", "控制项目自身的默认审议周期。", (section) => {
       this.addNumber(section, "项目默认审议周期", "新项目和旧项目首次迁移时使用，单位为天。", "defaultProjectReviewDays", 1, 365, 1);
@@ -830,28 +824,6 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
       const renderStatus = () => {
         const current = this.plugin.globalFlashnoteShortcutStatus();
         status.setText(!current.supported ? "当前平台暂不支持" : current.registered ? `✓ 已注册 · ${current.accelerator}` : "未注册");
-      };
-      renderStatus();
-    });
-    this.section(parent, "global-thought-shortcut", "全局思论快捷键", "在其他程序前台时唤出思论启动器，搜索、新建或恢复驻留思论。", (section) => {
-      const shortcut = this.createSetting(section, "快捷键组合", "默认 Alt+Shift+W，可修改为其他未占用的组合。", "globalThoughtShortcut");
-      shortcut.addText((input) => {
-        input.setValue(this.plugin.settings.globalThoughtShortcut);
-        shortcut.addButton((button) => button.setButtonText("修改").onClick(async () => {
-          await this.plugin.updateGlobalThoughtShortcut(input.getValue());
-          input.setValue(this.plugin.settings.globalThoughtShortcut);
-          renderStatus();
-        }));
-      });
-      this.createSetting(section, "启用全局思论快捷键", "关闭后仍可通过工作台的思论入口打开桌面草稿本。", "globalThoughtShortcutEnabled")
-        .addToggle((toggle) => toggle.setValue(this.plugin.settings.globalThoughtShortcutEnabled).onChange(async (value) => {
-          toggle.setValue(await this.plugin.setGlobalThoughtShortcutEnabled(value) ? value : false);
-          renderStatus();
-        }));
-      const status = section.createDiv("smart-homepage-muted");
-      const renderStatus = () => {
-        const current = this.plugin.globalThoughtShortcutStatus();
-        status.setText(!current.supported ? "当前平台暂不支持独立桌面窗" : current.registered ? `✓ 已注册 · ${current.accelerator}` : "未注册");
       };
       renderStatus();
     });
@@ -1953,7 +1925,7 @@ export class SmartHomepageSettingTab extends PluginSettingTab {
     status.setText(valid ? (kind === "output" ? "可写入" : "有效") : (kind === "output" ? "目录缺失" : "缺失"));
   }
 
-  private addTagList<K extends "flashnoteHeadings" | "recordHeadings" | "thoughtHeadings">(parent: HTMLElement, name: string, key: K, values: string[], assign: (value: string[]) => void): void {
+  private addTagList<K extends "flashnoteHeadings" | "recordHeadings">(parent: HTMLElement, name: string, key: K, values: string[], assign: (value: string[]) => void): void {
     const setting = this.createSetting(parent, name, "可排序；排在首位的内容优先用于新写入。", key);
     const editor = setting.controlEl.createDiv("smart-homepage-tag-editor");
     const render = () => {

@@ -12,11 +12,9 @@ import {
   PROJECTS,
   PROJECTIONS,
   SESSIONS,
-  THOUGHTS,
 } from './format';
 import type { PortableWorkspace } from './workspace';
 import { machineJournalFolder } from '../data/machine-journal-replay';
-import { bindThoughtMetadata, validThoughtEntry } from '../thoughts/library';
 import {
   decodeProjection,
   encodeProjection,
@@ -27,12 +25,16 @@ import {
 
 const inside = (path: string, root: string) => path === root || path.startsWith(root + '/');
 const trial = TRIAL_ROOT.toLowerCase();
+// Compare private names using the same separator and case rules as the Windows host.
+const storageKey = (path: string) => posix.resolve('/', path.replaceAll('\\', '/')).slice(1).toLowerCase();
+// Keep former metadata inert, including when an older caller uses a native path.
+const retired = (path: string) => /thought/i.test(path) &&
+  /^\.smart-workspace\/(?:(?:thought-library|thought-windows|thoughts)(?:\/|$)|review\/thought-materials\.json$)/.test(storageKey(path));
 function reserved(path: string): boolean {
-  // The Windows host accepts case variations, backslashes and trailing separators.
-  const key = posix.resolve('/', path.replaceAll('\\', '/')).slice(1).toLowerCase();
+  const key = storageKey(path);
   return key === posix.dirname(PORTABLE_ROOT) || inside(key, PORTABLE_ROOT) || inside(key, trial);
 }
-const managed = (path: string) => BUSINESS_ROOTS.some((root) => inside(path, root));
+const managed = (path: string) => retired(path) || BUSINESS_ROOTS.some((root) => inside(path, root));
 const active = (path: string) => /^\.smart-workspace\/focus\/active-[a-z0-9-]+\.json$/i.test(path);
 const writes = new Set([
   'write',
@@ -67,11 +69,6 @@ export function validateBusinessEntry(path: string, raw: string, workspace: Port
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new PortableError('invalid');
   if (path === DIARY) validateDiaryFallback(raw);
   if (inside(path, PROJECTIONS)) validateProjectionRecord(raw);
-  if (
-    inside(path, THOUGHTS) &&
-    (!validThoughtEntry(data) || !relativePath(data.path) || path !== THOUGHTS + '/' + data.thoughtId + '.json')
-  )
-    throw new PortableError('invalid');
   if (inside(path, PROJECTS)) {
     if (
       ![1, 2].includes(data.schemaVersion) ||
@@ -217,6 +214,7 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
             };
       },
       async mkdir(path: string) {
+        if (retired(path)) throw new PortableError('invalid');
         if (!managed(path)) {
           guard('mkdir', [path]);
           return host.mkdir(path);
@@ -250,11 +248,6 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
     },
     guard
   );
-  bindThoughtMetadata(adapter, (path, raw, expected) => {
-    validateBusinessEntry(path, raw, workspace);
-    workspace.put(path, raw, expected);
-    remember(path);
-  });
   return adapter;
 }
 
