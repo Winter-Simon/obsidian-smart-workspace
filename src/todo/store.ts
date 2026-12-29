@@ -8,6 +8,7 @@ import { TodoConflictError, emptyState, equal, buildEffect, mergeEffect, advance
   effectScopes, scopeParents, requestLocks, type TodoRequest, type TodoEffect, type TodoState, type EntityRequest, type SeriesRequest } from './transactions';
 import { occurrenceKey, todoOccurrenceStatus, validateSeries, TODO_QUANTITY_RECURRENCE_VERSION, type TodoSeries, type TodoSeriesPatch } from './series';
 import { orderKey, orderScopeId, projectOrderScope } from './order';
+import { replayOrder } from './replay-order';
 import { implicitProjectScopes } from './transactions';
 import { legacyOrderConstraints, LegacyOrderWarnings, PROJECT_MEMBERSHIP_VERSION } from './project-replay';
 import { findTimeBlockConflicts, validateTimeBlock, type TimeBlock, type TimeBlockConflict } from './time-block';
@@ -49,7 +50,7 @@ export interface TodoCommandLog {
   /** Finish durable acknowledgement after an append whose result was lost. No new business command. */
   confirmAppend?(eventId: string, content: string): Promise<void>;
 }
-export interface TodoRefreshStats { sourceCommands: number; decodedCommands: number; appliedCommands: number; historicalCommands: number; causalSnapshots: number; }
+export interface TodoRefreshStats { sourceCommands: number; decodedCommands: number; appliedCommands: number; historicalCommands: number; ancestorVisits: number; causalSnapshots: number; }
 export interface TodoMutationPolicy {
   isDateLocked(date: string): boolean;
   /** Explicit isolated/test capability. Production requires a separate multi-client write fence. */
@@ -421,7 +422,7 @@ export class TodoStore {
   private legacyWarnings = new LegacyOrderWarnings();
   uncertainProjectOrders(): string[] { return this.legacyWarnings.unresolved(); }
   private index = new TodoQueryIndex();
-  private stats: TodoRefreshStats = { sourceCommands: 0, decodedCommands: 0, appliedCommands: 0, historicalCommands: 0, causalSnapshots: 0 };
+  private stats: TodoRefreshStats = { sourceCommands: 0, decodedCommands: 0, appliedCommands: 0, historicalCommands: 0, ancestorVisits: 0, causalSnapshots: 0 };
   readonly log: TodoCommandLog;
   private policy: TodoMutationPolicy;
   constructor(log: TodoCommandLog, policy: TodoMutationPolicy = { isDateLocked: () => false }) { this.log = log; this.policy = policy; }
@@ -437,10 +438,10 @@ export class TodoStore {
   private refreshFrom(verified?: readonly string[], handoff?: { proposal: TodoCommandLog; install: () => void }): Promise<void> {
     const work = this.refreshQueue.then(async () => {
       const events = new Map<string, SealedCommand>(), rawCommands = new Map<string, SealedCommand>();
-      let decodedCommands = 0, historicalCommands = 0;
+      let decodedCommands = 0, historicalCommands = 0, ancestorVisits = 0;
       let source = verified ?? await (handoff?.proposal ?? this.log).readAll();
       if (!handoff && source === this.verifiedCommandSource && Object.isFrozen(source)) {
-        this.stats = { ...this.stats, decodedCommands: 0, appliedCommands: 0, historicalCommands: 0 };
+        this.stats = { ...this.stats, decodedCommands: 0, appliedCommands: 0, historicalCommands: 0, ancestorVisits: 0 };
         return;
       }
       for (const raw of source) {
@@ -478,7 +479,7 @@ export class TodoStore {
         const ancestors = new Set<string>(), pending = [...parents];
         while (pending.length) {
           const id = pending.pop()!;
-          if (!ancestors.has(id)) { ancestors.add(id); pending.push(...events.get(id)!.parents); }
+          if (!ancestors.has(id)) { ancestorVisits++; ancestors.add(id); pending.push(...events.get(id)!.parents); }
         }
         return ancestors;
       };
@@ -487,12 +488,17 @@ export class TodoStore {
         // Bounded in-memory acceleration only; evicted historical states are reconstructible.
         trimCache(versions, 16);
       };
-      while (waiting.length) {
-        const ready = waiting.findIndex(event => event.parents.every(parent => seen.has(parent)) &&
-          (!constraints.has(event.eventId) || [...constraints.get(event.eventId)!].every(id => seen.has(id))));
-        if (ready < 0) throw new TodoConflictError('Missing or cyclic Todo command parents');
-        const [event] = waiting.splice(ready, 1);
-        const ancestors = ancestorsOf(event.parents);
+      // Both head validation and legacy order checks consume their ancestor
+      // set synchronously. Only a sole, immediately preceding parent allows
+      // this private set to grow in place. A branch or a merge starts fresh.
+      let previousAncestry: Set<string> | undefined;
+      for (const event of replayOrder(waiting, seen, constraints)) {
+        let ancestors: Set<string>;
+        if (previousAncestry && event.parents.length === 1 && event.parents[0] === applied.at(-1)?.eventId) {
+          ancestorVisits++;
+          ancestors = previousAncestry.add(event.parents[0]);
+        } else ancestors = ancestorsOf(event.parents);
+        previousAncestry = ancestors;
         let causal = emptyState();
         // Every ancestor is already in seen. Equal cardinality proves that
         // the verified global state is exactly this command's causal state.
@@ -586,7 +592,7 @@ export class TodoStore {
       this.state = state; this.commands = events; this.rawCommands = rawCommands; this.verifiedCommandSource = source;
       this.applied = applied; this.causalVersions = versions; this.index = indexProjection;
       this.legacyWarnings = warnings;
-      this.stats = { sourceCommands: events.size, decodedCommands, appliedCommands, historicalCommands, causalSnapshots: versions.size };
+      this.stats = { sourceCommands: events.size, decodedCommands, appliedCommands, historicalCommands, ancestorVisits, causalSnapshots: versions.size };
       if (changed) for (const id of changed) for (const visit of this.observers) {
         try { visit(overview(state.todos.get(id)!)); }
         catch (error) { console.error('[Todo] Secondary projection failed', error); }
@@ -807,25 +813,30 @@ export class TodoStore {
         ...implicitProjectScopes(effect),
         ...effectScopes(effect).filter(scope => scope.startsWith('schedule-day:'))
       ])].sort();
-      // A dated create already names its only order lock. Acquire it before
-      // the admission read, keeping the same lock order as other mutations.
-      // Still verify the actual scopes, guards and receipt under that lock.
-      const datedCreate = draft.kind === 'create' && typeof draft.input.scheduledDate === 'string' &&
-        !draft.input.occurrence && !draft.initialQuantityMetric && !draft.input.projectId
-        ? orderScopeId({ date: draft.input.scheduledDate }) : undefined;
-      // An already scheduled root stays in its date list when only the
-      // project changes. Lock the predicted scopes before the admission
-      // read. Any stale prediction is retried under the actual scopes below.
-      const knownRoot = draft.kind === 'patch' && draft.patch.projectId !== undefined &&
-        Object.keys(draft.patch).length === 1 ? this.state.todos.get(draft.todoId) : undefined;
-      const assignment = draft.kind === 'patch' && knownRoot?.scheduledDate &&
-        knownRoot.projectId !== draft.patch.projectId
-        ? [knownRoot.projectId, draft.patch.projectId].filter((id): id is string => typeof id === 'string')
-          .map(id => orderScopeId(projectOrderScope(id))).sort() : undefined;
+      // Ordinary captures already name their only order lock. A project
+      // assignment leaves a dated list unchanged but moves an unscheduled
+      // task between two lists. Predict their locks before reading the log.
+      // The locked read still verifies every scope, guard and receipt below.
+      const capture = draft.kind === 'create' && !draft.input.occurrence &&
+        !draft.initialQuantityMetric && !draft.input.projectId
+        ? orderScopeId(typeof draft.input.scheduledDate === 'string'
+          ? { date: draft.input.scheduledDate } : { date: null, projectId: null })
+        : undefined;
+      let assignment: string[] | undefined;
+      if (draft.kind === 'patch' && draft.patch.projectId !== undefined && Object.keys(draft.patch).length === 1) {
+        const root = this.state.todos.get(draft.todoId);
+        if (root && !root.deleted && !root.occurrence?.skippedAt && root.projectId !== draft.patch.projectId) {
+          const projects = [root.projectId, draft.patch.projectId];
+          assignment = projects.filter((id): id is string => id !== null).map(id => orderScopeId(projectOrderScope(id)));
+          if (root.scheduledDate === null)
+            for (const projectId of projects) assignment.push(orderScopeId({ date: null, projectId }));
+          assignment.sort();
+        }
+      }
       for (let attempt = 0; attempt < 4; attempt++) {
         let initialEffect: TodoEffect | undefined, scopes: string[];
         if (draft.kind === 'project-reorder') scopes = [primaryScope(draft)];
-        else if (datedCreate && attempt === 0) scopes = [datedCreate];
+        else if (capture && attempt === 0) scopes = [capture];
         else if (assignment?.length && attempt === 0) scopes = assignment;
         else {
           if (!preparedSeries || attempt > 0) await this.refresh();

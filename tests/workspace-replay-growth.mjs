@@ -107,3 +107,27 @@ test('bulk replay builds one final query index with the same results as incremen
   assert.notDeepEqual(reader.select({}), verified);
   assert.deepEqual(reader.select({}), writer.select({}));
 });
+
+test('reopening two independent histories visits each preceding command once per unbroken chain', async () => {
+  const events = log(), writer = new TodoStore(events);
+  for (const [todoId, scheduledDate] of [['a', '2026-12-27'], ['b', '2026-12-28']]) {
+    await writer.execute('writer', todoId + '999', {
+      kind: 'create', input: { todoId, title: 'Initial', projectId: null, scheduledDate },
+    }, null);
+    for (let i = 1; i <= 64; i++) {
+      await writer.execute('writer', todoId + (999 - i), {
+        kind: 'patch', todoId, patch: { title: 'Revision ' + i },
+      }, writer.revision(todoId));
+    }
+  }
+  const replica = log(), reader = new TodoStore(replica);
+  replica.lines.push(...events.lines.slice().reverse());
+  await reader.refresh();
+  assert.deepEqual(reader.select({}), writer.select({}));
+  for (const id of ['a', 'b']) assert.deepEqual(reader.revision(id), writer.revision(id));
+  const stats = reader.refreshStats();
+  assert.equal(stats.appliedCommands, 130);
+  assert.ok(stats.ancestorVisits <= stats.appliedCommands, 'revisited earlier history ' + stats.ancestorVisits + ' times');
+  await reader.refresh();
+  assert.equal(reader.refreshStats().ancestorVisits, 0);
+});

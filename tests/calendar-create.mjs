@@ -89,3 +89,54 @@ test('Competing dated captures on two stores cannot both consume the same order 
   await other.refresh();
   assert.equal(new TodoQuery(other).read().length, 1);
 });
+
+const inbox = todoId => ({ kind: 'create', input: { todoId, title: todoId, scheduledDate: null, projectId: null } });
+
+test('Inbox captures take one admission read and honor competing order revisions', async () => {
+  const { store, log, events, reads } = fixture();
+  const expected = { 'unscheduled:null': [] };
+  await store.execute('local', 'first', inbox('first'), null, expected);
+  assert.equal(reads(), 1);
+  await assert.rejects(store.execute('local', 'second', inbox('second'), null, expected), /order/i);
+  await store.execute('local', 'first', inbox('first'), null, expected);
+  assert.equal(events.length, 1);
+  const other = new TodoStore(log);
+  const guard = { 'unscheduled:null': store.unscheduledRevision(null) };
+  const writes = await Promise.allSettled([
+    store.execute('local', 'second', inbox('second'), null, guard),
+    other.execute('peer', 'third', inbox('third'), null, guard),
+  ]);
+  assert.equal(writes.filter(w => w.status === 'fulfilled').length, 1);
+  assert.equal(events.length, 2);
+  await other.refresh();
+  assert.equal(other.unscheduledOrder(null).length, 2);
+});
+
+test('an unscheduled assignment reads once and rechecks both lists when another writer moved the task', async () => {
+  const { store, log, events, reads } = fixture();
+  const assign = projectId => ({ kind: 'patch', todoId: 'task', patch: { projectId } });
+  await store.execute('local', 'create', inbox('task'), null);
+  const before = reads();
+  await store.execute('local', 'assign', assign('books'), store.revision('task'));
+  assert.equal(reads() - before, 1);
+  assert.deepEqual(store.unscheduledOrder('books'), ['task']);
+  const other = new TodoStore(log), waiting = new TodoStore(log);
+  await other.refresh();
+  await waiting.refresh();
+  const stale = other.revision('task');
+  await store.execute('local', 'move', assign('papers'), store.revision('task'));
+  await assert.rejects(other.execute('peer', 'stale', assign(null), stale), /stale/i);
+  assert.equal(events.length, 3);
+  // This store has the old project cached, but the caller supplies the
+  // current heads. Its first predicted lock set must be discarded.
+  await waiting.execute('peer', 'return', assign(null), store.revision('task'), {
+    'unscheduled:null': store.unscheduledRevision(null),
+    'unscheduled:"papers"': store.unscheduledRevision('papers'),
+  });
+  await store.refresh();
+  assert.deepEqual(store.unscheduledOrder(null), ['task']);
+  for (const id of ['books', 'papers']) {
+    assert.deepEqual(store.unscheduledOrder(id), []);
+    assert.deepEqual(store.projectOrder(id), []);
+  }
+});
