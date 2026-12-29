@@ -33,6 +33,7 @@ export interface SmartNotificationIdentity {
   appName: string;
   imagePath?: string;
   fallbackImagePath?: string;
+  cacheRoot?: string;
   launchUri?: string;
   action: SmartNotificationAction;
   persistent?: boolean;
@@ -176,7 +177,7 @@ export async function sendSmartNotification(
     };
   }
   const cachedImage = identity
-    ? cacheNotificationImage(identity.imagePath, identity.fallbackImagePath)
+    ? cacheNotificationImage(identity.imagePath, identity.fallbackImagePath, identity.cacheRoot)
     : {};
   if (cachedImage.reason) {
     console.warn(`[Smart WorkSpace] notification image fallback: ${cachedImage.reason}`);
@@ -265,7 +266,8 @@ async function sendWindowsToast(
       "$key='HKCU\\Software\\Classes\\AppUserModelId\\'+$env:SMART_TOAST_AUMID",
       "$shortcutPath=Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Smart WorkSpace\\Notification.lnk'",
       "if(!(Test-Path -LiteralPath $shortcutPath)){Add-Type -TypeDefinition $env:SMART_TOAST_SHORTCUT_CODE -Language CSharp;[SmartWorkspaceToastShortcut]::Create($shortcutPath,$env:SMART_TOAST_ICON_SOURCE,$env:SMART_TOAST_AUMID);(Get-Item -LiteralPath $shortcutPath -Force).Attributes=[System.IO.FileAttributes]::Hidden}",
-      "$iconDir=Join-Path $env:LOCALAPPDATA 'Smart WorkSpace\\Notifications'",
+      "$iconDir=$env:SMART_TOAST_CACHE_DIR",
+      "if(!$iconDir){$iconDir=Join-Path $env:TEMP 'smart-workspace-notifications'}",
       "New-Item -ItemType Directory -Force -Path $iconDir | Out-Null",
       "$iconPath=Join-Path $iconDir 'obsidian.png'",
       "$refreshIcon=!(Test-Path -LiteralPath $iconPath)",
@@ -291,6 +293,7 @@ async function sendWindowsToast(
       ...(processModule?.env ?? {}),
       SMART_TOAST_AUMID: identity.appUserModelId,
       SMART_TOAST_APP_NAME: identity.appName,
+      SMART_TOAST_CACHE_DIR: identity.cacheRoot ?? "",
       SMART_TOAST_ICON_SOURCE: processModule?.execPath ?? "",
       SMART_TOAST_SHORTCUT_CODE: WINDOWS_TOAST_SHORTCUT_CODE,
       SMART_TOAST_XML: toastXml,

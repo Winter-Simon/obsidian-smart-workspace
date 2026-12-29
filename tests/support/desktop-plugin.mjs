@@ -41,7 +41,7 @@ export async function pluginHarness(vault) {
     id=>id==='obsidian'?obsidian:id==='electron'?{}:require(id), module,module.exports);
   const adapter = Object.assign(new FileSystemAdapter(),vault.adapter);
   const app = {
-    plugins: { enabledPlugins:new Set(), plugins:{} }, vault:{ adapter, configDir },
+    plugins: { enabledPlugins:new Set(), plugins:{} }, vault:{ adapter, configDir, on() {} },
     workspace: { onLayoutReady:fn=>ready.push(fn), getLeavesOfType:()=>[] },
   };
   const plugin = new module.exports.default(app,{ id:pluginId });

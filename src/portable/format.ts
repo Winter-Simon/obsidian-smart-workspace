@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { canonical } from '../todo/model';
 import { todoCommandIdentity } from '../todo/store';
 
-export const PORTABLE_ROOT = '.smart-workspace/portable';
+export const PORTABLE_ROOT = '.smart-workspace';
+export const PREVIEW_ROOT = PORTABLE_ROOT + '/portable';
 export const TRIAL_ROOT = 'SW-Sync';
 // Split on byte boundaries, including for very large legacy snapshots. Decode
 // UTF-8 only after reassembly. Each .sws part is raw data, never executable.
@@ -17,17 +18,10 @@ export function workspaceId(value: unknown): asserts value is string {
 }
 
 export const reasons = {
-  standby: [
-    '本机已暂停写入，Obsidian 可以继续同步。确认另一端已停止编辑、文件已收齐后，点击“重新检查”继续。',
-    'Writes are paused on this computer. Obsidian can keep syncing. When the other device has stopped editing and the transfer is complete, choose Check again.',
-  ],
-  waiting: [
-    '尚未收到 .smart-workspace/portable。请等待完整目录到达。首次使用可新建工作台。',
-    'Waiting for .smart-workspace/portable. Wait for the complete folder, or create a new workspace on first use.',
-  ],
+  waiting: ['还没有工作台数据。', 'No workspace data yet.'],
   missing: ['本机已有确认记录，工作台目录尚未到达。', 'This device has a confirmed workspace. Its folder is missing.'],
   incomplete: [
-    '目录未收齐，或文件来自不同版本。请等同步完成后再检查。',
+    '文件还未收齐，收齐后会自动更新。',
     'The folder is incomplete or contains mixed versions. Wait until transfer finishes.',
   ],
   invalid: [
@@ -35,8 +29,8 @@ export const reasons = {
     'Invalid data or verification record. Keep both copies and check a complete backup.',
   ],
   locations: [
-    '同时发现 SW-Sync 和 .smart-workspace/portable。已暂停写入，请分别备份并核对两个目录，再保留一份完整工作台。',
-    'Found both SW-Sync and .smart-workspace/portable. Writes are paused. Back up each folder separately and verify which complete workspace to keep.',
+    '发现多套工作台数据，已保留原件。请分别备份并核对。',
+    'Multiple workspaces found. Keep and back up both copies before resolving the issue.',
   ],
   conflict: [
     '目录中有冲突副本或额外文件。请先分开保存各个版本。',
@@ -55,16 +49,16 @@ export const reasons = {
     'The histories diverged. Back up both versions for review. Automatic merge is disabled.',
   ],
   changed: [
-    '工作台文件已经变化。已暂停写入，请保留草稿，等文件收齐后重新打开。',
-    'Workspace files changed. Keep your drafts, wait for the transfer and reopen.',
+    '工作台数据正在更新。请保留草稿，收齐后会自动检查。',
+    'Workspace files changed. Keep your drafts while the files are checked automatically.',
   ],
   local: [
     '本机确认记录缺失或损坏。请保留目录，核对本机备份。',
     'Local verification data is missing or damaged. Preserve the folder and check the local backup.',
   ],
   legacy: [
-    '未能验证旧工作台。请在原电脑、原库核验并升级，再传输完整的 .smart-workspace/portable。',
-    'The older workspace cannot be verified. Upgrade at the original location, then transfer .smart-workspace/portable.',
+    '未能验证旧工作台。请在原电脑、原库核验并升级，再传输完整的 .smart-workspace。',
+    'The older workspace cannot be verified. Upgrade at the original location, then transfer .smart-workspace.',
   ],
   busy: [
     '另一个本机写入尚未完成。请保留文件并在写入结束后重试。',
@@ -281,7 +275,9 @@ export function split(raw: Buffer): Buffer[] {
   return parts;
 }
 
-export function replay(manifest: Manifest, parts: readonly Buffer[]): Projection {
+export function replay(
+  manifest: Manifest, parts: readonly Buffer[], onFile?: (path: string, value: string) => void
+): Projection {
   try {
     if (
       parts.length !== manifest.parts.length ||
@@ -298,6 +294,11 @@ export function replay(manifest: Manifest, parts: readonly Buffer[]): Projection
       const record = prepareRecord(state, frame[1], retired);
       if (record.line !== line + '\n') throw new PortableError('invalid');
       record.publish();
+      if (onFile && frame[1][0] === 'file') {
+        const path = frame[1][1];
+        const value = state.files.get(path);
+        if (value !== undefined) onFile(path, value);
+      }
     }
     if (state.id !== manifest.id || state.tip !== manifest.tip) throw new PortableError('invalid');
     return state;

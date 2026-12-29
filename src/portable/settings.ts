@@ -1,17 +1,18 @@
 import { canonical } from '../todo/model';
 import { normalizeReminderData } from '../todo/reminder-config';
 import { normalizeSmartFocusCatalog } from '../focus/smart-focus-catalog';
-import { CATALOG, PortableError, SETTINGS } from './format';
+import { CATALOG, PortableError, SETTINGS, TRIAL_ROOT } from './format';
 import type { PortableWorkspace } from './workspace';
 import type { DataAdapter } from 'obsidian';
 import { bindLocalDeviceStorage } from '../data/device-settings';
 import { normalizeDiaryFolder } from '../settings/diary-folder';
+import { isBrandingImagePath } from '../data/branding';
 
 type Data = Record<string, unknown>;
 const plain = (value: unknown): Data =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Data) : {};
 const inheritedPaths = ['projectFolder', 'projectCoverImageFolder', 'diaryTemplatePath', 'flashnoteFilename'] as const;
-const fields = [...inheritedPaths, 'diaryLocation', 'diaryFolder'] as const;
+const fields = [...inheritedPaths, 'diaryLocation', 'diaryFolder', 'quickCaptureIdentityImagePath', 'quickCaptureIdentityMode'] as const;
 
 /** Older installations sometimes resolved project paths from the embedded
  * host. Respect explicit workspace choices, then per-device and host defaults.
@@ -24,6 +25,11 @@ export function withInheritedPaths(data: Data, device: unknown): Data {
     const value = normalizeDiaryFolder(settings[key]);
     if (value) appearance[key] = value;
   }
+  const identity = normalizeDiaryFolder(settings.quickCaptureIdentityImagePath);
+  if (identity && isBrandingImagePath(identity)) {
+    appearance.quickCaptureIdentityImagePath ??= identity;
+    appearance.quickCaptureIdentityMode ??= settings.quickCaptureIdentityMode;
+  }
   return { ...data, activeWorkspaceAppearance: appearance };
 }
 function paths(appearance: Data): Data {
@@ -35,7 +41,13 @@ function paths(appearance: Data): Data {
       typeof value !== 'string' ||
       /[\\:\0]/.test(value) ||
       (value && value.split('/').some((p) => !p || p === '..' || p === '.')) ||
-      (key === 'diaryLocation' && !['root', 'custom', 'obsidian'].includes(value))
+      (key === 'diaryLocation' && !['root', 'custom', 'obsidian'].includes(value)) ||
+      (key === 'quickCaptureIdentityMode' && !['default', 'custom', 'hidden'].includes(value)) ||
+      (key === 'quickCaptureIdentityImagePath' && !!value && (
+        !isBrandingImagePath(value) || normalizeDiaryFolder(value) !== value ||
+        value.split('/').some(segment => segment.startsWith('.') || /[ .]$/.test(segment)) ||
+        value.split('/')[0].toLowerCase() === TRIAL_ROOT.toLowerCase()
+      ))
     )
       throw new PortableError('invalid');
     result[key] = value;

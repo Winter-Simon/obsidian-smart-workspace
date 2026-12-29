@@ -6,13 +6,16 @@ import { join, resolve } from 'node:path';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
 import { openPortableEnvironment, portableHistory } from './portable-environment';
 import { portableApp } from '../portable/adapter';
-import { exportVerified, lastVerified } from '../portable/directory';
-import { PORTABLE_ROOT, TRIAL_ROOT, PortableError } from '../portable/format';
-import { savePreferences } from '../portable/settings';
+import { exportVerified, lastVerified, type LocalAnchor } from '../portable/directory';
+import { observeWorkspace } from '../portable/observe';
+import { isProjectBodyPath } from '../data/project-path';
+import { markdownCacheFor } from '../data/markdown-cache';
+import { refreshProjectImages } from '../render/project-cover-image';
+import { PORTABLE_ROOT, PREVIEW_ROOT, TRIAL_ROOT, PortableError } from '../portable/format';
+import { readCatalog, savePreferences } from '../portable/settings';
 import { isUiLanguage } from '../i18n/language';
 import { readRecoveryHistory } from './recovery-history';
-import { WorkspaceRecovery, WorkspaceVerification } from './workspace-recovery';
-import { missingSources } from '../portable/references';
+import { renderReadOnlyHistory } from './workspace-unavailable';
 import { hasProjectDescriptionDrafts } from '../render/project-canonical-panel';
 import { armFocusStartProbe, takeFocusStartProbe, type FocusStartProbe } from '../focus/start-latency-probe';
 import type { TodoWorkspaceRuntime } from '../todo/workspace-runtime';
@@ -99,6 +102,23 @@ class IsolatedTodoView extends ItemView {
     this.waiting = false;
     this.mounting = this.mountWorkspace();
     return this.mounting;
+  }
+  refreshReceivedData(): void {
+    this.mounted?.refreshHabits();
+    this.mounted?.refreshDiarySources();
+  }
+  private problem?: HTMLElement;
+  showProblem(): void {
+    if (this.waiting) { this.host.renderWaitingView(this.contentEl); return; }
+    this.clearProblem();
+    const el = this.contentEl.createEl('aside', {cls:'sws-local-recovery', attr:{role:'status'}});
+    this.problem = el;
+    this.contentEl.prepend(el);
+    this.host.renderProblem(el);
+  }
+  clearProblem(): void {
+    this.problem?.remove();
+    this.problem = undefined;
   }
   async resumeWaitingView(): Promise<void> {
     if (this.waiting) await this.onOpen();
@@ -367,7 +387,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   private todoRecurrenceClock: ReturnType<typeof startTodoRecurrenceClock> | null = null;
   private todoRecurrenceOpened = false;
   wakeTodoRecurrence(): Promise<void> {
-    if (this.stopping) return Promise.resolve();
+    if (this.stopping || this.recoveryReason) return Promise.resolve();
     this.todoRecurrenceOpened = true;
     return this.armTodoRecurrence().wake();
   }
@@ -376,7 +396,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     const armedDay = todayDateOnly();
     const clock = startTodoRecurrenceClock({
       checkOnStart: false,
-      runToday: () => this.runtime.materializeTodayRecurrences(),
+      runToday: () => this.backgroundAllowed() ? this.runtime.materializeTodayRecurrences() : Promise.resolve(false),
       onError: error => {
         console.error('[Todo V1] Could not check today’s recurring Todos', error);
         new Notice('未能检查今天的重复待办。重新打开工作台或返回窗口后会重试。');
@@ -618,13 +638,18 @@ export default class IsolatedTodoPlugin extends Plugin {
   private startupTask: Promise<void> | null = null;
   private recoveryReason: unknown | null = null;
   private viewRegistered = false;
-  private recoveryRibbon?: HTMLElement;
-  private recoveryModal?: WorkspaceRecovery;
-  private recoveryNotice?: Notice;
-  private verificationModal?: WorkspaceVerification;
-  private retrying = false;
   private hostApp?: App;
-  private recoveryCommand = false;
+  private observer?: ReturnType<typeof observeWorkspace>;
+  private checking?: Promise<void>;
+  private projectFilesChanged = false;
+  private problemLater?: ReturnType<typeof setTimeout>;
+  private problemShown = false;
+  private firstEntry?: HTMLElement;
+  private openRegistered = false;
+  private anchor?: LocalAnchor;
+  private receiving = false;
+  private backgroundEnabled = true;
+  private sharedDevice = false;
   protected portable?: Awaited<ReturnType<typeof openPortableEnvironment>>;
   private workspaceLauncher?: HTMLElement;
   private navigation = new Map<WorkspaceDestination, HTMLElement>();
@@ -728,13 +753,6 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.projectSettings = settings;
     const promise = loadProjectWorkspaceData(this.app, settings, { readOnlyHistory: true }).then(data => {
       this.projectWorkspaceData = data;
-      this.app.workspace.onLayoutReady(() => {
-        if (this.stopping || !this.portable || this.recoveryReason) return;
-        const missing = this.linkedSources(data);
-        if (missing.length) new Notice(uiLanguage()==='en'
-          ? 'Some linked files or projects are missing. References were kept. Run “Check local sync files” for details.'
-          : '部分项目、笔记或附件尚未找到，关联已保留。可运行“核验本机同步文件”查看详情。', 11000);
-      });
       return data;
     });
     this.projectWorkspacePromise = promise;
@@ -744,116 +762,234 @@ export default class IsolatedTodoPlugin extends Plugin {
 
   onload(): Promise<void> {
     this.hostApp = this.app;
-    this.startupTask = this.initializeWorkspace();
+    const app = this.app;
+    // A tiny device-local watermark survives plug-in reinstallation and an
+    // accidental rollback of both synchronized files and local recovery files.
+    if (app.loadLocalStorage && app.saveLocalStorage) {
+      const key = 'smart-workspace-desktop:last-accepted';
+      this.anchor = {
+        read() {
+          const value = app.loadLocalStorage(key) as {id?: unknown;tip?: unknown} | null;
+          if (value == null) return;
+          if (typeof value.id!=='string' || typeof value.tip!=='string') throw new PortableError('local');
+          return { id:value.id, tip:value.tip };
+        },
+        save(value) { app.saveLocalStorage(key, value); },
+      };
+    }
+    this.startupTask = this.initializeWorkspace().then(() => {
+      if (this.stopping) return;
+      this.observer = observeWorkspace(this.environmentRoot, () => this.recheckFiles(),
+        () => this.recoveryReason !== null);
+      this.watchProjectFiles();
+      this.observer.request();
+      const doc = app.workspace.containerEl?.ownerDocument;
+      if (doc) {
+        const active = (event: Event) => {
+          if (this.recoveryReason || this.receiving || !this.portable) {
+            this.observer?.request();
+            return;
+          }
+          if (this.backgroundEnabled) return;
+          if (this.sharedDevice && !(event.target as Element | null)?.closest?.('.sws-workspace-main, .sws-p3-isolated, .sws-workspace-settings')) return;
+          if (!this.portable.workspace.disk.isCurrent()) { this.observer?.request(); return; }
+          this.backgroundEnabled = true;
+          if (this.todoRecurrenceOpened) void this.todoRecurrenceClock?.wake();
+        };
+        this.registerDomEvent(doc,'pointerdown',active,true);
+        this.registerDomEvent(doc,'keydown',active,true);
+        this.registerDomEvent(doc,'visibilitychange',()=>{
+          if (!doc.hidden) this.observer?.request();
+        });
+        if (doc.defaultView) {
+          this.registerDomEvent(doc.defaultView,'focus',()=>this.observer?.request());
+          this.registerDomEvent(doc.defaultView,'blur',()=>{
+            if (this.sharedDevice) this.backgroundEnabled=false;
+          });
+        }
+      }
+    });
     return this.startupTask;
   }
 
-  private showRecovery(): void {
-    if (this.stopping || this.recoveryReason === null) return;
-    this.recoveryModal?.close();
-    const source = this.hostApp!.vault.adapter;
-    let canExport=false;
-    try { canExport=!!lastVerified(this.environmentRoot); } catch { /* Preserve the damaged private copy. */ }
-    this.recoveryModal = new WorkspaceRecovery(this.app, this.recoveryReason,
-      async () => await portableHistory(this.environmentRoot,source) ?? readRecoveryHistory(this.environmentRoot,source),
-      async create => {
-        if (this.stopping || this.retrying) return this.recoveryReason;
-        this.retrying = true;
-        try {
-          if (this.portable) return await this.retryRunningWorkspace();
-          this.startupTask = this.initializeWorkspace(create,true);
-          await this.startupTask;
-          if (!this.stopping && this.recoveryReason === null) {
-            this.recoveryRibbon?.remove();
-            this.recoveryRibbon=undefined;
-            await this.openWithFocus();
-          }
-          return this.recoveryReason;
-        } finally { this.retrying = false; }
-      }, canExport ? () => exportVerified(this.environmentRoot) : undefined);
-    this.recoveryModal.open();
+  private watchProjectFiles(): void {
+    const vault = this.hostApp!.vault;
+    const changed = (path: string) => {
+      if (this.stopping || !this.portable) return;
+      if (isBrandingImagePath(path)) {
+        for (const doc of this.modalDocuments) refreshProjectImages(doc, vault, path);
+        if (path === this.visualProfile.appearance.quickCaptureIdentityImagePath)
+          this.activeSettingsTab?.refreshProjectPreferences();
+      }
+      if (!this.projectWorkspaceData || !path.toLowerCase().endsWith('.md') ||
+          !isProjectBodyPath(this.projectSettings.projectFolder, path)) return;
+      markdownCacheFor(this.app).invalidate(path);
+      this.projectFilesChanged = true;
+      this.observer?.request(550);
+    };
+    this.registerEvent(vault.on('create', file => changed(file.path)));
+    this.registerEvent(vault.on('delete', file => changed(file.path)));
+    this.registerEvent(vault.on('rename', (file, oldPath) => { changed(oldPath); changed(file.path); }));
+    this.registerEvent(vault.on('modify', file => {
+      if (this.sharedDevice || isBrandingImagePath(file.path)) changed(file.path);
+    }));
   }
-
-  private linkedSources(data: ProjectWorkspaceData): string[] {
-    return missingSources(this.app, data, this.portable!.workspace, this.runtime.query.store.referencedProjectIds());
+  private backgroundAllowed(): boolean {
+    return !this.stopping && !this.receiving && !this.recoveryReason && this.backgroundEnabled;
+  }
+  private get pluginFolder() {
+    return join(this.hostApp!.vault.configDir,'plugins',this.manifest.id);
+  }
+  private canReceive(): boolean {
+    if (this.stopping || this.hasUnconfirmedWork() || this.reminderService?.busy ||
+        this.activeSettingsTab?.isSaving || this.pendingReminderCount) return false;
+    // Project inputs and native dialogs have drafts outside the Todo presenter.
+    // Include Obsidian pop-outs without blocking search, selection or scrolling.
+    for (const doc of this.modalDocuments) {
+      if (doc.querySelector('.modal-container .modal, dialog[open], .sws-desk-day-editor[data-editing], ' +
+          '.sws-desk-day-editor[data-writing], .sws-desk-title-field:not([readonly]), .sws-desk-title-field[aria-busy=true]'))
+        return false;
+    }
+    return true;
+  }
+  private recheckFiles(create=false): Promise<void> {
+    if (this.stopping) return Promise.resolve();
+    if (this.checking) return this.checking;
+    this.checking = this.acceptChanges(create).catch(error => {
+      if (!this.stopping) this.pauseStartup(error);
+    }).finally(() => { this.checking = undefined; });
+    return this.checking;
+  }
+  private async acceptChanges(create: boolean): Promise<void> {
+    const env = this.portable;
+    if (!env) {
+      await this.initializeWorkspace(create);
+      return;
+    }
+    if (env.workspace.disk.isCurrent() && !this.recoveryReason) {
+      if (this.projectFilesChanged) {
+        if (this.canReceive()) await this.reloadProjectSources();
+        else this.observer?.request(1250);
+      }
+      return;
+    }
+    this.receiving = true;
+    try {
+      await this.pluginDataQueue;
+      if (!this.canReceive()) {
+        this.observer?.request(1250);
+        return;
+      }
+      const pendingCounts = this.writingStore?.pendingCounts;
+      if (pendingCounts) env.workspace.preserveCounts(pendingCounts);
+      const data = await env.receive(()=>this.canReceive() && this.writingStore?.pendingCounts === pendingCounts);
+      if (this.stopping) return;
+      this.reminderPluginData = data;
+      this.reminderService?.receive(data.sw020Reminders);
+      this.writingStore?.receive(env.workspace.resumeCounts(),pendingCounts);
+      this.reportRecoveredCounts();
+      const appearance = normalizeActiveWorkspaceSettings(data.activeWorkspaceAppearance);
+      this.visualProfile.appearance = { ...WORKSPACE_FONT_DEFAULTS, ...appearance };
+      this.activeProjectFolder = appearance.projectFolder ?? DEFAULT_SETTINGS.projectFolder;
+      const catalog = readCatalog(env.workspace);
+      if (catalog && this.legacyProjectHost) this.legacyProjectHost.settings.smartFocusCatalog = catalog;
+      this.onWorkspaceSettingsChanged();
+      this.clearProblem();
+      this.sharedDevice = env.workspace.disk.shared;
+      this.backgroundEnabled = !this.sharedDevice;
+      await this.loadObsidianDiaryFolder();
+      if (this.stopping) return;
+      await this.reloadProjectSources();
+      if (this.focusBindings) await this.focusBindings.initialize(true);
+      for (const {view} of this.app.workspace.getLeavesOfType(viewType))
+        if (view instanceof IsolatedTodoView) view.refreshReceivedData();
+      this.activeSettingsTab?.refreshProjectPreferences();
+    } finally { this.receiving = false; }
+  }
+  private reportRecoveredCounts() {
+    const path = this.portable?.workspace.writingRecovery;
+    if (path) new Notice(uiLanguage() === 'en'
+      ? 'Writing counts changed on both devices. The local counts were saved separately in ' + path
+      : '两端的字数统计都有变化，本机计数已单独保留在 ' + path, 14000);
+  }
+  private async reloadProjectSources() {
+    if (this.projectWorkspacePromise) await this.projectWorkspacePromise;
+    const previous = this.projectWorkspaceData;
+    if (!previous || this.stopping) return;
+    this.projectFilesChanged = false;
+    const settings = this.projectReadSettings();
+    const data = await loadProjectWorkspaceData(this.app, settings, { readOnlyHistory: true });
+    if (this.stopping) return;
+    if (!this.canReceive() || this.projectFilesChanged) {
+      this.projectFilesChanged = true;
+      this.observer?.request(1250);
+      return;
+    }
+    // Editor callbacks retain the project object. Reuse it for a matching
+    // file and ID so unrelated remote edits cannot invalidate those callbacks.
+    const originals = new Map(previous.projects.map(project => [project.file, project]));
+    data.projects = data.projects.map(project => {
+      const old = originals.get(project.file);
+      if (!old || old.stableId !== project.stableId || old.retention !== project.retention ||
+          old.completed !== project.completed || old.abolished !== project.abolished ||
+          JSON.stringify(old.cover) !== JSON.stringify(project.cover)) return project;
+      return Object.assign(old, { phaseOnePlanInvalid: undefined }, project);
+    });
+    Object.assign(previous, data);
+    Object.assign(this.projectSettings, settings);
+    this.notifyProjectViews();
   }
 
   private hasUnconfirmedWork(): boolean {
     const views = this.app.workspace.getLeavesOfType(viewType).map(leaf => leaf.view)
       .filter((view): view is IsolatedTodoView => view instanceof IsolatedTodoView);
-    return !!(this.presenter?.pendingCount || this.presenter?.failures.length || this.presenter?.projectCaptures.size ||
-      this.writingStore?.hasPendingChanges || hasProjectDescriptionDrafts(this.presenter) ||
+    // Keep failed commands in the existing presenter for explicit retry.
+    // They cannot succeed until the complete incoming data is admitted.
+    const capturing = this.presenter && [...this.presenter.projectCaptures.values()].some(entry => !entry.failed);
+    return !!(this.presenter?.pendingCount || capturing ||
+      this.writingStore?.isSaving || hasProjectDescriptionDrafts(this.presenter) ||
       (views.length ? views.some(view => view.hasUnconfirmedDrafts()) :
-        this.drafts.some(([,draft]) => draft.dirty || draft.error)) || this.legacyProjectHost?.focusController?.active);
+        this.drafts.some(([,draft]) => draft.dirty || draft.error)) ||
+      (this.portable?.workspace.disk.provisional && this.legacyProjectHost?.focusController?.active?.session.endedAt === null));
   }
 
-  private async showLocalVerification(): Promise<void> {
-    if (!this.checkWorkspace(true)) return;
-    let missing: string[] | null = null;
-    try {
-      const data = await loadProjectWorkspaceData(this.app,this.projectReadSettings(),{readOnlyHistory:true});
-      missing = this.linkedSources(data);
-    } catch { /* Report unavailable links separately from the file integrity result. */ }
-    if (this.stopping || !this.checkWorkspace(true)) return;
-    const {id,revision} = this.portable!.workspace;
-    this.verificationModal?.close();
-    this.verificationModal = new WorkspaceVerification(this.app,id,revision,missing,this.hasUnconfirmedWork(),async () => {
-      if (this.stopping || this.retrying || !this.checkWorkspace(true)) throw new PortableError('changed');
-      if (revision !== this.portable!.workspace.revision)
-        throw Error(uiLanguage()==='en'?'Another change was saved. Check again.':'刚刚有新的修改已保存，请重新核验。');
-      this.retrying=true;
-      try { await this.retryRunningWorkspace(true); }
-      finally { this.retrying=false; }
-    });
-    this.verificationModal.open();
+  private clearProblem(): void {
+    this.recoveryReason = null;
+    clearTimeout(this.problemLater);
+    this.problemLater = undefined;
+    if (this.problemShown) {
+      for (const {view} of this.app.workspace.getLeavesOfType(viewType))
+        if (view instanceof IsolatedTodoView) view.clearProblem();
+    }
+    this.problemShown = false;
+    this.firstEntry?.remove();
+    this.firstEntry = undefined;
   }
-
-  private async retryRunningWorkspace(standby=false): Promise<null> {
-    await this.pluginDataQueue;
-    if (this.hasUnconfirmedWork())
-      throw Error(uiLanguage()==='en' ? 'Keep pending drafts and the current timer. Reopen the vault after checking them.' :
-        '仍有待保存的草稿或专注计时，请先保留草稿并核对计时，再重新打开库。');
-    const manager=(this.hostApp as unknown as {plugins?:{
-      unloadPlugin(id:string):Promise<void>; loadPlugin(id:string):Promise<void>;
-      plugins: Record<string, IsolatedTodoPlugin | undefined>;
-    }}).plugins;
-    if (!manager?.unloadPlugin || !manager.loadPlugin)
-      throw Error(uiLanguage()==='en'?'Reopen the vault to verify the files again.':'请重新打开库以再次核对文件。');
-    // Do not reuse a presenter or timer that observed an older revision.
-    const directory = standby ? this.portable!.workspace.disk : undefined;
-    await manager.unloadPlugin(this.manifest.id);
-    try {
-      await this.backgroundShutdown;
-      directory?.standby();
-    } finally { await manager.loadPlugin(this.manifest.id); }
-    const reopened = manager.plugins[this.manifest.id];
-    if (reopened?.portable && !reopened.recoveryReason) await reopened.openWithFocus();
-    return null;
-  }
-
   private pauseStartup(error: unknown): void {
-    this.recoveryReason = error ?? Error('Workspace unavailable');
-    const english = uiLanguage() === 'en';
-    const label = english ? 'Workspace recovery and read-only history' : '工作台恢复与只读历史';
-    if (!this.recoveryRibbon) {
-      this.recoveryRibbon = this.addRibbonIcon('shield-alert', label, () => this.showRecovery());
-      if (!this.recoveryCommand) {
-        this.addCommand({ id:'workspace-recovery', name:label,
-          callback: () => this.recoveryReason === null ? void this.openWithFocus() : this.showRecovery() });
-        this.recoveryCommand=true;
-      }
+    this.recoveryReason = error ?? new PortableError('invalid');
+    this.backgroundEnabled = false;
+    if (!this.portable && !this.openRegistered) {
+      this.registerOpenCommand();
+      this.firstEntry = this.addRibbonIcon('sun', t('navigation.openWorkspace'), () => void this.openEntry());
       this.app.workspace.onLayoutReady(() => {
-        if (this.stopping || this.recoveryReason === null) return;
-        this.ensureWorkspaceView();
-        this.showRecovery();
+        if (!this.stopping) this.ensureWorkspaceView();
       });
     }
-    this.recoveryNotice?.hide();
-    if (!(error instanceof PortableError && (error.code==='waiting'||error.code==='standby')))
-      this.recoveryNotice = new Notice(english ? 'Workspace writes paused. Open recovery to check the files.' : '工作台写入已暂停。请打开“工作台恢复与只读历史”核对文件。', 12000);
+    if (error instanceof PortableError && error.code === 'waiting') return;
+    if (!this.problemShown && !this.problemLater) {
+      this.problemLater = setTimeout(() => {
+        this.problemLater = undefined;
+        if (this.stopping || !this.recoveryReason) return;
+        this.problemShown = true;
+        for (const {view} of this.app.workspace.getLeavesOfType(viewType))
+          if (view instanceof IsolatedTodoView) view.showProblem();
+      }, 8000);
+    }
+    if (error instanceof PortableError && (error.code==='busy' || error.code==='changed'))
+      this.observer?.request(1300);
   }
 
-  private async initializeWorkspace(create=false,resume=false): Promise<void> {
+  private async initializeWorkspace(create=false): Promise<void> {
     const host=this.hostApp!;
     const adapter = host.vault.adapter;
     await waitForPreviousBackgroundShutdown(adapter);
@@ -867,14 +1003,16 @@ export default class IsolatedTodoPlugin extends Plugin {
     try {
       // The old plug-in directory may have come from another machine. Once
       // portable, use only this profile's preferences and the shared facts.
-      const portable = await adapter.exists(PORTABLE_ROOT) || await adapter.exists(TRIAL_ROOT);
-      const prior = portable ? null : await this.loadData();
+      const portable = await adapter.exists(PORTABLE_ROOT + '/manifest.json') ||
+        await adapter.exists(PREVIEW_ROOT) || await adapter.exists(TRIAL_ROOT);
+      const data = portable ? null : await this.loadData();
+      const prior = data?.swLocalDevice ? null : data;
       const startup=await desktopStartup(prior,adapter,host.vault.configDir,this.manifest.id,getLanguage());
       if (this.stopping) return;
       setUiLanguage(startup.language);
       const environment = await openPortableEnvironment({
         adapter, vaultRoot: this.environmentRoot, configDir:host.vault.configDir, pluginId:this.manifest.id,
-        pluginData:startup.data,language:startup.language,create,resume,
+        pluginData:startup.data,language:startup.language,create,deferCreation:true,anchor:this.anchor,
       });
       if (this.stopping) { await environment.close(); return; }
       this.portable=environment;
@@ -883,22 +1021,15 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.reminderPluginData = environment.pluginData;
       const language=(environment.pluginData.activeWorkspaceAppearance as {uiLanguage?:unknown})?.uiLanguage;
       if (isUiLanguage(language)) setUiLanguage(language);
-      this.recoveryReason = null;
-      this.recoveryNotice?.hide();
-      this.recoveryNotice = undefined;
+      this.clearProblem();
+      this.sharedDevice = environment.workspace.disk.shared;
+      this.backgroundEnabled = !this.sharedDevice;
       environment.workspace.disk.onPause=error=>{
         if (this.stopping) return;
-        this.todoRecurrenceClock?.dispose();
-        void this.reminderService?.stop();
         this.runtime.pauseWrites();
         this.pauseStartup(error);
+        this.observer?.request();
       };
-      if (environment.upgraded) new Notice(uiLanguage()==='en'
-        ? 'Upgrade verified. Transfer .smart-workspace/portable with notes and attachments. The older data was retained.'
-        : '升级核验完成。请同步 .smart-workspace/portable、笔记和附件。旧版数据已保留。',15000);
-      if (environment.relocated) new Notice(uiLanguage()==='en'
-        ? 'Moved SW-Sync to .smart-workspace/portable. Update sync filters and use this build on both PCs.'
-        : '已将 SW-Sync 移至 .smart-workspace/portable。请调整同步规则，两端使用同一版插件。',15000);
     } catch (error) {
       if (!this.stopping) this.pauseStartup(error);
       return;
@@ -936,6 +1067,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     }
     if (this.stopping) return;
     const service = new TodoReminderService({
+      canScan: () => this.backgroundAllowed(),
       assertAllowed: () => this.portable!.workspace.check(),
       readTodos: () => this.runtime.query.read(),
       readTodo: id => this.runtime.query.get(id),
@@ -1025,7 +1157,6 @@ export default class IsolatedTodoPlugin extends Plugin {
       () => this.hasFlashnoteDiary(),
       date => this.diaryPath(formatDate(date)),
       async () => (await this.ensureProjectWorkspaceData()).projects,
-      () => this.showLocalVerification(),
     );
       this.addSettingTab(this.activeSettingsTab);
       const warn = () => { new Notice(t('writing.failure')); };
@@ -1033,6 +1164,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (this.stopping) { await store?.close(); return; }
       if (store) {
         this.writingStore = store;
+        this.reportRecoveredCounts();
         this.writing = installWriting(this, store, () => this.visualProfile.appearance.noteIncludePaste === true);
       }
     }
@@ -1042,8 +1174,6 @@ export default class IsolatedTodoPlugin extends Plugin {
     for (const { view } of this.app.workspace.getLeavesOfType(viewType)) {
       if (view instanceof IsolatedTodoView) await view.resumeWaitingView();
     }
-    this.addCommand({id:'check-workspace-sync',name:t('settings.verifySync'),
-      callback:()=>this.showLocalVerification()});
     this.syncNavigationVisibility();
     this.registerEvent(this.app.workspace.on('active-leaf-change', leaf => {
       this.syncNavigation(leaf?.view instanceof IsolatedTodoView ? leaf.view.activeDestination() : null);
@@ -1089,16 +1219,47 @@ export default class IsolatedTodoPlugin extends Plugin {
     });
   }
 
-  // Restored tabs stay usable while waiting, without constructing a presenter,
-  // starting a recurrence tick or reading a partially transferred workspace.
   renderWaitingView(parent: HTMLElement): boolean {
-    if (this.recoveryReason === null && this.presenter) return false;
+    if (this.presenter) return false;
     parent.empty();
-    parent.createEl('h2', { text: this.manifest.name });
-    const label = uiLanguage() === 'en' ? 'Workspace recovery and read-only history' : '工作台恢复与只读历史';
-    const button = parent.createEl('button', { text: label });
-    button.onclick = () => this.showRecovery();
+    if (this.problemShown) this.renderProblem(parent);
+    else if (this.recoveryReason instanceof PortableError && this.recoveryReason.code === 'waiting') {
+      // A restored tab can mount the normal provisional editor, too.
+      void Promise.resolve(this.checking).then(() => this.recheckFiles(true));
+    } else parent.createEl('progress');
     return true;
+  }
+
+  renderProblem(parent: HTMLElement): void {
+    let hasCopy = false;
+    try { hasCopy = !!lastVerified(this.environmentRoot, this.pluginFolder); } catch { /* Preserve damaged files. */ }
+    const source = this.hostApp!.vault.adapter;
+    renderReadOnlyHistory(parent, this.recoveryReason,
+      async () => await portableHistory(this.environmentRoot,source,this.pluginFolder) ??
+        readRecoveryHistory(this.environmentRoot,source),
+      hasCopy ? ()=>exportVerified(this.environmentRoot,this.pluginFolder) : undefined);
+  }
+
+  private registerOpenCommand() {
+    if (this.openRegistered) return;
+    this.openRegistered = true;
+    this.addCommand({ id:commandId, name:t('navigation.openWorkspace'), callback:()=>void this.openEntry() });
+  }
+  private async openEntry() {
+    if (!this.portable || this.recoveryReason) {
+      // An empty editor is provisional until the first business change.
+      const fresh = this.recoveryReason instanceof PortableError && this.recoveryReason.code==='waiting';
+      if (this.checking) await this.checking;
+      if (!this.portable || this.recoveryReason) await this.recheckFiles(fresh);
+      if (!this.portable || this.recoveryReason) {
+        const leaf = this.app.workspace.getLeavesOfType(viewType)[0] ?? this.app.workspace.getLeaf('tab');
+        if (!(leaf.view instanceof IsolatedTodoView)) await leaf.setViewState({ type:viewType,active:true });
+        await this.app.workspace.revealLeaf(leaf);
+        if (this.problemShown && leaf.view instanceof IsolatedTodoView) leaf.view.showProblem();
+        return;
+      }
+    }
+    await this.openWithFocus();
   }
 
   private ensureWorkspaceView(): void {
@@ -1109,7 +1270,7 @@ export default class IsolatedTodoPlugin extends Plugin {
 
   private registerWorkspaceEntries(): void {
     this.ensureWorkspaceView();
-    this.addCommand({ id: commandId, name: t('navigation.openWorkspace'), callback: () => { void this.openWithFocus(); } });
+    this.registerOpenCommand();
     if (this.openProjectCreation) this.addCommand({ id: 'new-project', name: t('projects.create'), callback: this.openProjectCreation });
   }
 
@@ -1371,7 +1532,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   private openingWorkspace: Promise<IsolatedTodoView | null> | null = null;
 
   private checkWorkspace(full=false): boolean {
-    if (this.recoveryReason!==null) { this.showRecovery(); return false; }
+    if (this.recoveryReason!==null) { this.observer?.request(); return false; }
     try { this.portable!.workspace.check(full); return true; }
     catch(error) {
       if (!(error instanceof PortableError)) this.pauseStartup(error);
@@ -1418,9 +1579,8 @@ export default class IsolatedTodoPlugin extends Plugin {
   onunload(): void {
     if (this.stopping) return;
     this.stopping = true;
-    this.recoveryModal?.close();
-    this.recoveryNotice?.hide();
-    this.verificationModal?.close();
+    this.observer?.close();
+    clearTimeout(this.problemLater);
     this.taskEventDialog?.close();
     this.todoRecurrenceClock?.dispose();
     this.todoRecurrenceClock = null;
@@ -1446,6 +1606,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       // storage still participates in the shutdown barrier.
       if (this.runtime) throw error;
     }));
+    if (this.checking) flushes.push(this.checking);
     if (reminderDrain) flushes.push(reminderDrain);
     if (writingDrain) flushes.push(writingDrain);
     if (habitDrain) flushes.push(habitDrain.then(() => undefined));

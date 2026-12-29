@@ -7,10 +7,10 @@ import { pluginHarness } from './support/desktop-plugin.mjs';
 import { api, pair, open, create, ids, tree, transfer } from './support/portable.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
-const hidden = (v) => v.local('.smart-workspace/portable');
+const hidden = (v) => v.local('.smart-workspace');
 const trial = (v) => v.local('SW-Sync');
 
-test('new and exported workspaces use only the hidden portable folder and leave siblings intact', windows, async (t) => {
+test('new and exported workspaces occupy only the root, preserving prior unrelated files locally', windows, async (t) => {
   const { a, b } = await pair(t);
   await assert.rejects(open(b), { code: 'waiting' });
   assert.equal(await b.adapter.exists('.smart-workspace'), false);
@@ -21,10 +21,10 @@ test('new and exported workspaces use only the hidden portable folder and leave 
   await create(first, 'a');
   assert.equal(await a.adapter.exists('SW-Sync'), false);
   assert.deepEqual((await fs.readdir(hidden(a))).sort(), ['manifest.json', 'part-000001.sws']);
-  assert.deepEqual((await fs.readdir(a.local('.smart-workspace'))).sort(), ['portable', 'sync']);
-  assert.equal(await fs.readFile(sibling, 'utf8'), 'unrelated');
+  const preserved = join(api.locations(a.options.vaultRoot).privateRoot,'previous','.smart-workspace/sync/history.txt');
+  assert.equal(await fs.readFile(preserved, 'utf8'), 'unrelated');
   const copy = first.workspace.exportVerified();
-  assert.ok(copy.endsWith(join('.smart-workspace', 'portable')));
+  assert.ok(copy.endsWith('.smart-workspace'));
   assert.deepEqual(await tree(copy), await tree(hidden(a)));
   await first.close();
   await transfer(a, b);
@@ -94,19 +94,22 @@ test('the earlier trial moves in one rename after replay, preserving profile, fi
   await back.close();
 });
 
-test('standby survives the trial move and does not publish until explicitly resumed', windows, async (t) => {
+test('an existing portable subfolder upgrades without changing its history or leaking unrelated files', windows, async t => {
   const { a } = await pair(t);
-  const env = await open(a, { create: true });
-  const disk = env.workspace.disk;
+  const original = await trialWorkspace(a);
+  const before = await tree(trial(a));
+  await fs.mkdir(hidden(a));
+  await fs.rename(trial(a), a.local('.smart-workspace/portable'));
+  await fs.writeFile(a.local('.smart-workspace/weekly-focus.json'),'old');
+  const env = await open(a);
+  assert.equal(env.relocated,true);
+  assert.equal(env.workspace.deviceId,original.deviceId);
+  assert.equal(env.workspace.revision,original.revision);
+  assert.deepEqual(await tree(hidden(a)),before);
+  const previous = join(api.locations(a.options.vaultRoot).privateRoot,'previous','.smart-workspace');
+  assert.equal(await fs.readFile(join(previous,'weekly-focus.json'),'utf8'),'old');
+  assert.deepEqual(await tree(join(previous,'portable')),before);
   await env.close();
-  disk.standby();
-  await fs.rename(hidden(a), trial(a));
-  await assert.rejects(open(a), { code: 'standby' });
-  assert.equal(await a.adapter.exists('.smart-workspace/portable'), false);
-  const resumed = await open(a, { resume: true });
-  await create(resumed, 'resumed');
-  await resumed.close();
-  assert.equal(await a.adapter.exists('SW-Sync'), false);
 });
 
 test('neither a half transfer nor a sealed but unusable trial is promoted', windows, async (t) => {
@@ -190,7 +193,7 @@ test('a trial arriving just before first publication stops creation of a competi
   const pending = api.inspectDirectory(b.options.vaultRoot);
   await fs.cp(trial(a), trial(b), { recursive: true });
   assert.throws(() => pending.accept(api.firstVersion([], new Map(), null)), { code: 'changed' });
-  assert.equal(await b.adapter.exists('.smart-workspace/portable'), false);
+  assert.equal(await b.adapter.exists('.smart-workspace/manifest.json'), false);
   const received = await open(b);
   assert.deepEqual(ids(received), ['a']);
   await received.close();
@@ -207,7 +210,7 @@ test('the workspace adapter cannot move its parent or write to either transfer l
   for (const name of ['SW-Sync/file', '.smart-workspace/portable/manifest.json', '.smart-workspace\\portable\\file'])
     await assert.rejects(env.adapter.write(name, 'unexpected'), { code: 'changed' });
   assert.deepEqual(await tree(hidden(a)), before);
-  await env.adapter.write('.smart-workspace/other.json', '{}');
+  await assert.rejects(env.adapter.write('.smart-workspace/other.json', '{}'), {code:'changed'});
   await env.close();
 });
 
@@ -243,7 +246,7 @@ test('a returning trial copy must extend the original profile history before rel
   await fs.rename(hidden(a), a.local('saved'));
   await fs.cp(trial(b), trial(a), { recursive: true });
   await assert.rejects(open(a, { resume: true }), { code: 'rollback' });
-  assert.equal(await a.adapter.exists('.smart-workspace/portable'), false);
+  assert.equal(await a.adapter.exists('.smart-workspace/manifest.json'), false);
   assert.deepEqual(await tree(trial(a)), await tree(trial(b)));
   assert.deepEqual(await tree(api.exportVerified(a.options.vaultRoot)), verified);
 });

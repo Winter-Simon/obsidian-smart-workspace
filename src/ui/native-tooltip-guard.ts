@@ -12,6 +12,7 @@ const ICON_HINT_SELECTOR = [
   '.sws-p3-calendar-inspector-tab',
   '.sws-calendar-overview-more',
   '.sws-today-metric',
+  '[data-sws-missing-image]',
 ].join(', ');
 const CONTROL_SELECTOR = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="link"], [role="checkbox"], [tabindex]:not([tabindex="-1"])';
 
@@ -138,7 +139,7 @@ export function installNativeTooltipGuard(doc: Document): () => void {
     if (target.textContent?.trim() && !target.matches('.sws-calendar-overview-more,.sws-today-metric')) return;
     hintTarget = target;
     hintTimer = win.setTimeout(() => {
-      const name = target.getAttribute('aria-label');
+      const name = target.getAttribute(target.hasAttribute('data-sws-missing-image') ? 'aria-description' : 'aria-label');
       if (!target.isConnected || !name || !target.getClientRects().length) return;
       const box = target.getBoundingClientRect();
       hint = createDetachedEl(doc, 'div');

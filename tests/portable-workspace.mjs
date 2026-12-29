@@ -250,27 +250,33 @@ for (const [layout, folder] of [
       await fs.mkdir(join(a.local(folder), '..'), { recursive: true });
       await fs.rename(saved, a.local(folder));
       const before = await tree(a.local(folder));
+      const preserved = folder.startsWith('.smart-workspace/')
+        ? join(api.locations(a.options.vaultRoot).privateRoot, 'previous', folder) : a.local(folder);
       const env = await open(a);
       assert.deepEqual(ids(env), ['a']);
-      assert.deepEqual(await tree(a.local(folder)), before);
+      assert.deepEqual(await tree(preserved), before);
       await create(env, 'b');
       await env.close();
       const moved = await desktopVault(dir, 'renamed/原工作台', 'user-A');
       await transfer(a, moved);
       await fs.cp(a.plugin, moved.plugin, { recursive: true });
       const same = await open(moved);
-      assert.equal(same.workspace.deviceId, env.workspace.deviceId);
+      assert.notEqual(same.workspace.deviceId, env.workspace.deviceId);
       await create(same, 'c');
       await same.close();
       await transfer(moved, b);
       const peer = await open(b);
       assert.deepEqual(ids(peer), ['a', 'b', 'c']);
       await peer.close();
-      await assert.rejects(open(a), { code: 'rollback' });
+      // A copy under a new absolute path is a separate device. Its observed
+      // tip protects the returning host even if the entire local folder is replaced.
+      const seen = {id:same.workspace.id, tip:same.workspace.revision};
+      const anchor = {read:()=>seen, save:()=>assert.fail('unexpected confirmation')};
+      await assert.rejects(open(a,{anchor}), {code:'rollback'});
       await transfer(b, a);
       const back = await open(a);
       assert.deepEqual(ids(back), ['a', 'b', 'c']);
-      assert.deepEqual(await tree(a.local(folder)), before);
+      assert.deepEqual(await tree(preserved), before);
       await back.close();
     }
   );

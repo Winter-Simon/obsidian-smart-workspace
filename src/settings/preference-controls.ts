@@ -345,13 +345,7 @@ function data(panel: PreferencePanel,host: PreferenceHost) {
     },t('settings.journalTemplateValidation'));
   panel.row('noteIncludePaste').setDesc(t('writing.privacy'))
     .addToggle(field=>field.setValue(current().noteIncludePaste).onChange(value=>save({noteIncludePaste:value})));
-  const workspaceData = panel.row('workspaceData').setDesc(t('settings.workspaceStorageHelp'));
-  if (host.verifySync) workspaceData.addButton(button => button.setButtonText(t('settings.verifySync'))
-    .onClick(async () => {
-      button.setDisabled(true);
-      try { await host.verifySync!(); }
-      finally { button.setDisabled(false); }
-    }));
+  panel.row('workspaceData').setDesc(t('settings.workspaceStorageHelp'));
   panel.row('fullBackup').setDesc(t('settings.fullBackupHelp'));
   panel.row('interactionTraceEnabled').setDesc(t('settings.telemetryStorageHelp'))
     .addToggle(field=>field.setValue(current().interactionTraceEnabled).onChange(value=>save({interactionTraceEnabled:value})));
@@ -412,7 +406,9 @@ function capture(panel: PreferencePanel,host: PreferenceHost) {
     }))
     .addButton(button=>button.setButtonText(t('settings.useDefaultIcon')).onClick(()=>panel.reset(identity.settingEl,'quickCaptureIdentityMode')));
   panel.onRefresh(()=>{
-    const text=current().quickCaptureIdentityMode==='custom'?current().quickCaptureIdentityImagePath:t('settings.captureDefaultIconHelp');
+    const path = current().quickCaptureIdentityMode === 'custom' && current().quickCaptureIdentityImagePath;
+    const text = !path ? t('settings.captureDefaultIconHelp') :
+      app.vault.getAbstractFileByPath(path) ? path : t('notes.missing') + ' · ' + path;
     if(identity.descEl.textContent!==text)identity.setDesc(text);
   });
 }

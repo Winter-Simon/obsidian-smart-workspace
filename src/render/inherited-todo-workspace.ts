@@ -502,7 +502,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
   });
   context();
   const current = mounted;
-  return { ...current, headerHost: host, openInbox, openHabits() { if (!habitPage) toggleHabitPage(); },
+  return { ...current, headerHost: host, openInbox, refreshHabits() { habitPage?.refresh(); }, openHabits() { if (!habitPage) toggleHabitPage(); },
     openScheduledDate: (date: string) => openCalendarDate(date, true),
     activeDestination() { return habitPage ? 'habits' as const : isInbox() ? 'inbox' as const : host.workspaceLevel; },
     applyCalendarDisplay(patch: CalendarDisplayPatch) {

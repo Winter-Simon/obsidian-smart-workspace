@@ -15818,17 +15818,6 @@ details[open] > summary .smart-homepage-toggle-mark::before {
   }
 }
 
-/* Multi-device conflict review: compact, readable and visually integrated. */
-.sws-sync-review-modal .modal-content { max-width: min(760px, 92vw); }
-.sws-sync-review-day { padding: 14px 0; border-top: 1px solid var(--background-modifier-border); }
-.sws-sync-review-day h3 { font-size: 15px; font-weight: 600; margin: 0 0 12px; }
-.sws-sync-review-row { padding: 12px; margin-bottom: 10px; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: 9px; }
-.sws-sync-review-path { font-family: var(--font-monospace); font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; margin-bottom: 8px; }
-.sws-sync-review-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.sws-sync-review-compare pre { background: var(--background-primary); padding: 10px; margin: 0; max-height: 170px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 5px; font-size: 12px; line-height: 1.5; }
-.sws-sync-review-error { font-size: 13px; color: var(--text-error); }
-@media (max-width: 560px) { .sws-sync-review-compare { grid-template-columns: 1fr; } }
-
 /* Project dossier: a quiet editing surface rather than a dashboard. */
 .smart-dossier-split.is-project-fullwidth .smart-dossier-main { max-width: 1100px; width: 100%; margin-inline: auto; }
 .smart-dossier-title-row.has-project-cover .sws-project-dossier-cover { width: 30px; height: 30px; min-width: 30px; border: none; background: transparent; box-shadow: none; }

@@ -64,7 +64,7 @@ test('an abandoned folder does not block explicit creation or become a live data
   await assert.rejects(env.adapter.write(file, serialized));
   await assert.rejects(async () => env.adapter.remove(file), { code: 'changed' });
   assert.throws(() => env.workspace.put(file, serialized), { code: 'invalid' });
-  assert.equal(await a.adapter.read(file), serialized);
+  assert.equal(Buffer.from((await legacyTree(a))[file.slice('.smart-workspace/'.length).replaceAll('/', '\\')], 'base64').toString(), serialized);
   await create(env, 'active');
   await env.close();
   assert.doesNotMatch((await payload(a)).toString(), /thought-library|retired-only-marker/);

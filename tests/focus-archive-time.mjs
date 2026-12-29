@@ -110,3 +110,19 @@ test('linked project time still requires a binding and merges overlapping device
     window: {kind: 'all-history'}, comparator: '>=', sustain: 1 };
   assert.deepEqual(api.linkedFocusMetricRecords('P', [legacy], [span, overlap]).map(r => r.value), [6]);
 });
+
+test('newly received focus history replaces a populated view cache without resetting the engine', async t => {
+  let sessions = [sample];
+  const bridge = new api.FocusWorkspaceBridge({
+    controller: { lifecycle: 'idle', active: null, clock: '', seconds: 0 },
+    subscribe: () => () => {}, history: async () => sessions,
+  });
+  t.after(() => bridge.dispose());
+  await bridge.initialize();
+  assert.equal(bridge.confirmedProjectFocusSeconds('P'), 300);
+  sessions = [];
+  await bridge.initialize(true);
+  // Existing views use null to distinguish a project with no history.
+  assert.equal(bridge.confirmedProjectFocusSeconds('P'), null);
+  assert.deepEqual(await bridge.readHistory(), []);
+});

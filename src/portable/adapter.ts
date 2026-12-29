@@ -32,9 +32,16 @@ const retired = (path: string) => /thought/i.test(path) &&
   /^\.smart-workspace\/(?:(?:thought-library|thought-windows|thoughts)(?:\/|$)|review\/thought-materials\.json$)/.test(storageKey(path));
 function reserved(path: string): boolean {
   const key = storageKey(path);
-  return key === posix.dirname(PORTABLE_ROOT) || inside(key, PORTABLE_ROOT) || inside(key, trial);
+  return inside(key, PORTABLE_ROOT) || inside(key, trial);
 }
-const managed = (path: string) => retired(path) || BUSINESS_ROOTS.some((root) => inside(path, root));
+const managed = (path: string) => retired(path) || path === '.smart-workspace/focus' ||
+  path === '.smart-workspace/sync' || BUSINESS_ROOTS.some((root) => inside(path, root));
+// These old API paths describe one device's caches, never a business event.
+function privatePath(path: string, workspace: PortableWorkspace): string | undefined {
+  if (!/^\.smart-workspace\/(?:(?:device-state|telemetry)(?:\/[a-z0-9.-]+)?|project-progress-snapshots\.json)$/i.test(path) ||
+      storageKey(path) !== path.toLowerCase()) return;
+  return workspace.disk.localVaultPath + '/' + path.slice(PORTABLE_ROOT.length + 1);
+}
 const active = (path: string) => /^\.smart-workspace\/focus\/active-[a-z0-9-]+\.json$/i.test(path);
 const writes = new Set([
   'write',
@@ -167,11 +174,21 @@ function scoped<T extends object>(
 
 export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace, configDir = '.obsidian'): DataAdapter {
   const diaryPath = configDir + '/daily-notes.json';
-  const directories = new Set<string>();
+  const directories = new Set<string>(['.smart-workspace/focus', '.smart-workspace/sync']);
   const remember = (path: string) => {
     for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) directories.add(path.slice(0, at));
   };
-  for (const path of workspace.paths()) remember(path);
+  let lastFiles: object | undefined;
+  const refreshDirectories = () => {
+    const files = workspace.filesIdentity;
+    if (lastFiles === files) return;
+    lastFiles = files;
+    directories.clear();
+    directories.add('.smart-workspace/focus');
+    directories.add('.smart-workspace/sync');
+    for (const path of workspace.paths()) remember(path);
+  };
+  refreshDirectories();
   const guard = (name: string, args: unknown[]) => {
     workspace.check();
     for (const path of args.slice(0, name === 'rename' || name === 'copy' ? 2 : 1)) {
@@ -183,12 +200,23 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
     host,
     {
       async exists(path: string) {
+        if (path === PORTABLE_ROOT) return true;
         if (path === diaryPath && workspace.get(DIARY) !== undefined) return true;
+        const local = privatePath(path, workspace);
+        if (local) return host.exists(local);
         if (active(path)) return workspace.disk.readPrivate('active.json') !== undefined;
+        if (managed(path)) refreshDirectories();
         return managed(path) ? workspace.get(path) !== undefined || directories.has(path) : host.exists(path);
       },
       async list(path: string) {
+        const local = privatePath(path, workspace);
+        if (local) {
+          const listing = await host.list(local);
+          const restore = (name: string) => path + '/' + posix.basename(name);
+          return { files: listing.files.map(restore), folders: listing.folders.map(restore) };
+        }
         if (!managed(path)) return host.list(path);
+        refreshDirectories();
         const direct = (name: string) => name.startsWith(path + '/') && !name.slice(path.length + 1).includes('/');
         return { files: [...workspace.paths()].filter(direct).sort(), folders: [...directories].filter(direct).sort() };
       },
@@ -196,13 +224,14 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
         if (path === diaryPath && workspace.get(DIARY) !== undefined && !(await host.exists(path)))
           return workspace.get(DIARY)!;
         if (active(path)) return workspace.disk.readPrivate('active.json') ?? 'null';
-        if (!managed(path)) return host.read(path);
+        if (!managed(path)) return host.read(privatePath(path, workspace) ?? path);
         const value = workspace.get(path);
         if (value === undefined) throw new PortableError('incomplete');
         return inside(path, PROJECTIONS) ? decodeProjection(value, host) : value;
       },
       async stat(path: string) {
-        if (!managed(path)) return host.stat(path);
+        if (!managed(path)) return host.stat(privatePath(path, workspace) ?? path);
+        refreshDirectories();
         const value = workspace.get(path);
         return value === undefined && !directories.has(path)
           ? null
@@ -215,6 +244,8 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
       },
       async mkdir(path: string) {
         if (retired(path)) throw new PortableError('invalid');
+        const local = privatePath(path, workspace);
+        if (local) { workspace.check(); return host.mkdir(local); }
         if (!managed(path)) {
           guard('mkdir', [path]);
           return host.mkdir(path);
@@ -223,7 +254,21 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
         directories.add(path);
         remember(path);
       },
+      async append(path: string, raw: string, options?: Parameters<DataAdapter['append']>[2]) {
+        const local = privatePath(path, workspace);
+        if (!local) guard('append', [path]);
+        else workspace.check();
+        return host.append(local ?? path, raw, options);
+      },
+      async remove(path: string) {
+        const local = privatePath(path, workspace);
+        if (!local) guard('remove', [path]);
+        else workspace.check();
+        return host.remove(local ?? path);
+      },
       async write(path: string, raw: string, options?: unknown) {
+        const local = privatePath(path, workspace);
+        if (local) { workspace.check(); return host.write(local, raw, options as Parameters<DataAdapter['write']>[2]); }
         if (active(path)) {
           workspace.disk.savePrivate('active.json', raw);
           return;

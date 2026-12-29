@@ -24,6 +24,7 @@ interface PendingFileSystem {
 interface PendingRuntime {
   fs: PendingFileSystem;
   directory: string;
+  legacy?: string;
 }
 
 const PENDING_FOLDER = "Smart WorkSpace\\PendingFlashnotes";
@@ -46,14 +47,16 @@ export function createFlashnotePendingToken(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function resolvePendingRuntime(): PendingRuntime | null {
+function resolvePendingRuntime(directory?: string, recoverLegacy = false): PendingRuntime | null {
   try {
     const runtimeWindow = window as unknown as { require?: (id: string) => unknown };
     const fs = runtimeWindow.require?.("fs") as { promises?: PendingFileSystem } | undefined;
     const processModule = runtimeWindow.require?.("process") as { env?: Record<string, string | undefined> } | undefined;
     const localAppData = processModule?.env?.LOCALAPPDATA?.trim();
-    if (!fs?.promises || !localAppData) return null;
-    return { fs: fs.promises, directory: `${localAppData.replace(/[\\/]+$/, "")}\\${PENDING_FOLDER}` };
+    if (!fs?.promises) return null;
+    const legacy = localAppData ? `${localAppData.replace(/[\\/]+$/, "")}\\${PENDING_FOLDER}` : undefined;
+    if (directory) return { fs: fs.promises, directory, legacy: recoverLegacy ? legacy : undefined };
+    return legacy ? { fs: fs.promises, directory: legacy } : null;
   } catch {
     return null;
   }
@@ -79,6 +82,11 @@ export class FlashnotePendingStore {
   private readonly memory = new Map<string, PendingFlashnoteDraft>();
   private readonly writes = new Map<string, Promise<void>>();
   private readonly runtime: PendingRuntime | null;
+  private readonly oldDrafts = new Map<string, string>();
+
+  static forWorkspace(directory: string, recoverLegacy: boolean): FlashnotePendingStore {
+    return new FlashnotePendingStore(resolvePendingRuntime(directory, recoverLegacy));
+  }
 
   constructor(runtime: PendingRuntime | null = resolvePendingRuntime()) { this.runtime = runtime; }
 
@@ -119,7 +127,7 @@ export class FlashnotePendingStore {
         const target = this.path(normalizedToken);
         const temporary = `${target}.${Date.now().toString(36)}.tmp`;
         await runtime.fs.writeFile(temporary, JSON.stringify(draft), "utf8");
-        try { await runtime.fs.unlink(target); } catch { /* The target normally does not exist. */ }
+        // Do not unlink a confirmed draft before its replacement is durable.
         await runtime.fs.rename(temporary, target);
       } catch (error) {
         console.error("[Smart WorkSpace] failed to persist pending flashnote draft", error);
@@ -134,6 +142,12 @@ export class FlashnotePendingStore {
     if (!this.runtime) return;
     const runtime = this.runtime;
     await this.enqueue(normalizedToken, async () => {
+      const createdAt = this.oldDrafts.get(normalizedToken);
+      if (createdAt) {
+        const receipts = runtime.directory + "\\recovered";
+        await runtime.fs.mkdir(receipts, { recursive: true });
+        await runtime.fs.writeFile(receipts + "\\" + normalizedToken + ".txt", createdAt, "utf8");
+      }
       try { await runtime.fs.unlink(this.path(normalizedToken)); }
       catch { /* Missing pending files are already clean. */ }
     });
@@ -142,15 +156,26 @@ export class FlashnotePendingStore {
   async list(): Promise<PendingFlashnoteDraft[]> {
     await Promise.all(this.writes.values());
     const drafts = new Map(this.memory);
-    if (this.runtime) {
-      try {
-        const names = await this.runtime.fs.readdir(this.runtime.directory);
-        for (const name of names.filter((item) => /^[a-z0-9-]+\.json$/i.test(item))) {
-          const parsed = parseDraft(await this.runtime.fs.readFile(`${this.runtime.directory}\\${name}`, "utf8"));
-          if (parsed && parsed.value.trim()) drafts.set(parsed.token, parsed);
+    const runtime = this.runtime;
+    if (runtime) {
+      for (const folder of [runtime.directory, runtime.legacy]) {
+        if (!folder) continue;
+        const legacy = folder === runtime.legacy;
+        const names = await runtime.fs.readdir(folder).catch(() => [] as string[]);
+        for (const name of names.filter(item => /^[a-z0-9-]+\.json$/i.test(item))) {
+          const raw = await runtime.fs.readFile(folder + "\\" + name, "utf8").catch(() => "");
+          const draft = parseDraft(raw);
+          if (!draft || draft.token + ".json" !== name.toLowerCase() || !draft.value.trim()) continue;
+          if (legacy) {
+            // Older drafts had no vault ID. Read them only during a local
+            // upgrade, preserve their original bytes and remember recovery.
+            if (draft.target !== "flashnote") continue;
+            const receipt = runtime.directory + "\\recovered\\" + draft.token + ".txt";
+            if (await runtime.fs.readFile(receipt, "utf8").catch(() => "") === draft.createdAt) continue;
+            this.oldDrafts.set(draft.token, draft.createdAt);
+          }
+          if (!drafts.has(draft.token)) drafts.set(draft.token, draft);
         }
-      } catch {
-        // The directory is absent before the first pending draft.
       }
     }
     return [...drafts.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt));

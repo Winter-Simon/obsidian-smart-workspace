@@ -34,7 +34,7 @@ export interface FocusProjectLookup {
 }
 
 export interface TodoWorkspaceFocusBindings {
-  initialize(): Promise<void>;
+  initialize(received?: boolean): Promise<void>;
   onFocus(todoId: string, probe?: FocusStartProbe): void;
   onFocusProject(projectId: string, metricId?: string): void;
   openGlobalLauncher(preferredProjectId?: string): void;
@@ -95,7 +95,7 @@ export function createTodoWorkspaceFocusBindings(
 ): TodoWorkspaceFocusBindings {
   let starting = false;
   return {
-    initialize: () => focus.initialize(),
+    initialize: (received) => focus.initialize(received),
     onFocus(todoId, probe) {
       const todo = resolveTodo(todoId);
       if (!todo || todo.todoId !== todoId) {

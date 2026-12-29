@@ -1,4 +1,5 @@
 import { t } from "../i18n/messages";
+import { renderProjectImage } from '../render/project-cover-image';
 import { projectRailProgressLabel } from '../data/project-rail-progress';
 import { parseProjectStatisticMemberId } from '../data/project-statistics';
 import { uiLanguage } from "../i18n/language";
@@ -416,7 +417,7 @@ export function mountProjectWorkspace(
     projectIdentity = header.createDiv("sws-project-v3-identity sws-project-masthead-identity");
     const cover = projectIdentity.createDiv(`sws-project-dossier-cover is-${project.cover.tone ?? "theme"}`);
     if (project.cover.kind === "image" && project.cover.path)
-      cover.createEl("img", { attr: { src: app.vault.adapter.getResourcePath(project.cover.path), alt: "" } });
+      renderProjectImage(cover, app.vault, project.cover.path);
     else setIcon(cover, project.cover.icon || "folder-kanban");
     const displayName = getWorkspaceDisplayName(project.name);
     const heading = projectIdentity.createDiv('sws-project-title-stack');
@@ -778,6 +779,26 @@ export function mountProjectWorkspace(
     },
     refreshProjects() {
       bindingByFile = bindings();
+      projectSettings.projectFolder = settings.projectFolder;
+      projectSettings.projectCoverImageFolder = settings.projectCoverImageFolder;
+      // A moved project can be the same stable ID with a new TFile. Rebind
+      // history and the open dossier without opening an unrelated project.
+      for (const entry of visits) {
+        if (entry.project?.hasPersistentId)
+          entry.project = projectBinding(entry.project.stableId)?.metadata ?? entry.project;
+      }
+      if (activeProject && !data.projects.includes(activeProject)) {
+        const fresh = projectBinding(activeProject.stableId)?.metadata;
+        if (fresh) {
+          activeProject = fresh;
+          if (!root.hidden) void renderDetail(fresh, activeTab, visits[cursor].metric);
+        } else if (!root.hidden) {
+          const path = activeProject.file.path;
+          renderList();
+          root.prepend(root.createDiv({ cls: 'sws-project-quiet-empty', text: t('notes.missing') + ' · ' + path }));
+        } else activeProject = null;
+        return;
+      }
       if (activeProject && projectIdentity) {
         const title = projectIdentity.querySelector('h2');
         if (title) {

@@ -212,46 +212,33 @@ test(
     };
     await assert.rejects(open(a), { code: 'changed' });
     assert.ok(changed);
-    assert.equal(await a.adapter.exists(api.PORTABLE_ROOT), false);
+    assert.equal(await a.adapter.exists(api.PORTABLE_ROOT + '/manifest.json'), false);
     const next = await open(a);
     assert.deepEqual((await next.workspace.habits.read()).records, []);
     await next.close();
   }
 );
 
-test(
-  'a sending computer can remain in standby until a verified successor arrives or the user explicitly resumes',
-  windows,
-  async (t) => {
-    const { a, b } = await pair(t);
-    const original = await open(a, { create: true });
-    await create(original, 'a');
-    const ready = await tree(transport(a));
-    const disk = original.workspace.disk;
-    await original.close();
-    disk.standby();
-    assert.deepEqual(await tree(transport(a)), ready);
-    await assert.rejects(open(a), { code: 'standby' });
-    await assert.rejects(open(a, { create: true }), { code: 'standby' });
-    await transfer(a, b);
-    const second = await open(b);
-    await create(second, 'b');
-    await second.close();
-    await transfer(b, a);
-    const back = await open(a);
-    assert.deepEqual(ids(back), ['a', 'b']);
-    const confirmed = await tree(transport(a));
-    back.workspace.disk.standby();
-    await assert.rejects(create(back, 'blocked'), { code: 'standby' });
-    await back.close();
-    const resumed = await open(a, { resume: true });
-    assert.deepEqual(await tree(transport(a)), confirmed);
-    await resumed.close();
-    const reopened = await open(a);
-    await create(reopened, 'c');
-    await reopened.close();
-  }
-);
+test('previous pause flags cannot stop an otherwise valid handoff', windows, async t => {
+  const { a, b } = await pair(t);
+  const first = await open(a, { create: true });
+  await create(first,'a');
+  const ready = await tree(transport(a));
+  await fs.writeFile(join(first.workspace.disk.localFolder, 'standby.json'), first.workspace.revision);
+  await first.close();
+  const same = await open(a);
+  assert.deepEqual(ids(same), ['a']);
+  assert.deepEqual(await tree(transport(a)), ready);
+  await same.close();
+  await transfer(a, b);
+  const second = await open(b);
+  await create(second,'b');
+  await second.close();
+  await transfer(b,a);
+  const back = await open(a);
+  assert.deepEqual(ids(back), ['a','b']);
+  await back.close();
+});
 
 test('visible changes during publication cannot advance the local confirmation', windows, async (t) => {
   const { a } = await pair(t);
@@ -270,3 +257,24 @@ test('visible changes during publication cannot advance the local confirmation',
   assert.ok((await fs.readFile(join(transport(a), 'part-000001.sws'), 'utf8')).endsWith('unexpected-transfer'));
   await env.close();
 });
+
+for(const point of ['archive','old moved','publish']){
+  test('2.2 • recovering upgrade after interruption at '+point+' preserves IDs and old bytes',windows,async t=>{
+    const {a}=await pair(t);
+    await legacy(a,'journal-v1');
+    const old=await legacyTree(a);
+    const archive=join(api.locations(a.options.vaultRoot).privateRoot,'previous');
+    const restore=interruptRename(t,(_,dst)=>dst===(point==='archive'?archive:point==='old moved'?join(archive,'.smart-workspace'):transport(a)),true);
+    await assert.rejects(open(a));
+    restore();
+    const pending=api.readManifest(await fs.readFile(join(archive,'pending.json'),'utf8'));
+    const ready=await open(a);
+    assert.equal(ready.workspace.id,pending.id);
+    assert.equal(ready.workspace.revision,pending.tip);
+    assert.deepEqual(ids(ready),['a']);
+    assert.deepEqual(await legacyTree(a),old);
+    assert.equal(await a.adapter.exists('SW-Sync'),false);
+    await assert.rejects(fs.stat(join(archive,'pending.json')),{code:'ENOENT'});
+    await ready.close();
+  });
+}

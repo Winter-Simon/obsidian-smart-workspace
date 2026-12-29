@@ -38,7 +38,11 @@ export function startTodoRecurrenceClock(options: TodoRecurrenceClockOptions) {
       while (!closed) {
         const day = todayDateOnly(now());
         if (day === verifiedDay) break;
-        try { await options.runToday(); verifiedDay = day; }
+        try {
+          // A passive receiving device has not checked the day yet.
+          if (await options.runToday() === false) break;
+          verifiedDay = day;
+        }
         catch (error) { if (!closed) options.onError(error); }
         // Don't loop on a same-day failure; the next foreground wake can retry.
         if (todayDateOnly(now()) === day) break;

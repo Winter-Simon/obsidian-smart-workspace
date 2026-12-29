@@ -58,7 +58,7 @@ export type FocusWorkspaceListener = (event: FocusWorkspaceEventKind, snapshot: 
 export interface FocusWorkspacePort {
   getSnapshot(): FocusWorkspaceSnapshot;
   subscribe(listener: FocusWorkspaceListener): () => void;
-  initialize(): Promise<void>;
+  initialize(received?: boolean): Promise<void>;
   startGlobal(subject?: string, plan?: FocusPlan): Promise<boolean>;
   startForTodo(todo: FocusWorkspaceTodo, plan?: FocusPlan, probe?: FocusStartProbe): Promise<boolean>;
   startForProject(project: FocusWorkspaceProject, plan?: FocusPlan): Promise<boolean>;
@@ -129,7 +129,15 @@ export class FocusWorkspaceBridge implements FocusWorkspacePort {
     return () => this.listeners.delete(listener);
   }
 
-  async initialize(): Promise<void> {
+  async initialize(received = false): Promise<void> {
+    if (received) {
+      // A transferred history bypasses the controller's local archive events.
+      // Retire any in-flight read without disturbing the active timer.
+      this.historyCache = null;
+      this.historyError = null;
+      this.historyRevision++;
+      this.historyTask = null;
+    }
     if (this.historyCache) return;
     await this.refreshHistory();
     this.emit("history");

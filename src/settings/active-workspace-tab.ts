@@ -196,13 +196,14 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     private readonly readActivity?: () => Promise<InteractionTraceEvent[]>,
     private readonly hasDiaryBinding?: () => boolean,
     private readonly resolveDiaryPath?: (at: Date) => string,
-    private readonly readProjects?: () => Promise<ProjectItem[]>,
-    private readonly verifySync?: () => Promise<void>) {
+    private readonly readProjects?: () => Promise<ProjectItem[]>) {
     super(app, plugin);
     this.read = read;
     this.save = save;
     this.flashnoteShortcutHost = flashnoteShortcutHost;
   }
+  // Failed inline drafts stay in draftValues across a surface refresh.
+  get isSaving(): boolean { return this.pendingSaves > 0; }
   refreshProjectPreferences(): void { this.surface?.refresh(true); }
   selectCategory(page: PreferencePage, id?: string): void {
     if (this.surface && this.containerEl.isConnected) this.surface.open(page,id);
@@ -332,18 +333,6 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       build: panel => buildPreferencePanel(panel, {
         app:this.app, current, normalize:normalizeActiveWorkspaceSettings, save, focus, shortcuts, readActivity:this.readActivity,
         hasDiaryBinding:this.hasDiaryBinding, resolveDiaryPath:this.resolveDiaryPath, readProjects:this.readProjects,
-        verifySync: this.verifySync && (async () => {
-          await this.saveQueue;
-          if (this.failedKeys.size || this.pendingSaves) {
-            this.surface?.notify(t('settings.inputKept'), 0);
-            return;
-          }
-          // Desktop settings can live in their own native window. Return to
-          // the vault before opening verification or its recovery dialog.
-          const settings = (this.app as App & { setting?: { close?(): void } }).setting;
-          settings?.close?.();
-          await this.verifySync!();
-        }),
       }),
     },destination?.page,destination?.id);
     if(this.failedKeys.size)surface.notify(t('settings.saveFailed'),0);

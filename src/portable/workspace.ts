@@ -2,7 +2,7 @@ import type { HabitPersistence } from '../habits/store';
 import { validateHabitSnapshot } from '../habits/model';
 import { decodeWritingHistory } from '../notes/writing-history';
 import { todoCommandIdentity, type TodoAppendOptions, type TodoCommandLog } from '../todo/store';
-import { change, HABITS, PortableError, prepare, WRITING, type Projection } from './format';
+import { change, checkLineage, HABITS, PortableError, prepare, WRITING, type Projection } from './format';
 import type { PairedWrite, PortableDirectory } from './directory';
 
 /** One business owner, shared by the Todo, file, habit and counter ports.
@@ -20,6 +20,19 @@ export class PortableWorkspace {
   attach(directory: PortableDirectory): void {
     if (this.directory || this.closed || directory.deviceId !== this.deviceId) throw new PortableError('local');
     this.directory = directory;
+  }
+  /** Keep the live log, presenters and stores bound to the same object.
+   * The incoming projection was validated in isolation, including Todo replay. */
+  receive(next: Projection, accept: () => PortableDirectory): void {
+    const prior = this.disk;
+    if (!prior.provisional) checkLineage(next, this.state);
+    const disk = accept();
+    if (disk.deviceId !== this.deviceId) throw new PortableError('local');
+    disk.onPause = prior.onPause;
+    prior.onPause = undefined;
+    this.state = next;
+    this.directory = disk;
+    this.log.refreshSnapshot(next);
   }
   get id() {
     return this.state.id;
@@ -47,6 +60,7 @@ export class PortableWorkspace {
   get(path: string): string | undefined {
     return this.state.files.get(path);
   }
+  get filesIdentity(): object { return this.state.files; }
   paths(): IterableIterator<string> {
     return this.state.files.keys();
   }
@@ -75,13 +89,29 @@ export class PortableWorkspace {
       this.put(HABITS, JSON.stringify(snapshot), before ?? null);
     },
   };
+  writingRecovery?: string;
+  preserveCounts(next: string): void {
+    decodeWritingHistory(next);
+    this.disk.savePendingCounts(this.get(WRITING), next);
+  }
+  resumeCounts(): string | undefined {
+    this.writingRecovery = this.disk.restoreCounts(this.get(WRITING), content => {
+      decodeWritingHistory(content);
+      this.put(WRITING, content);
+    });
+    return this.get(WRITING);
+  }
   private writeCounts(next: string): void {
     decodeWritingHistory(next);
-    this.put(WRITING, next);
+    try { this.put(WRITING, next); }
+    catch (error) {
+      this.preserveCounts(next);
+      throw error;
+    }
   }
   readonly writing = {
     // No empty publication just because the editor opened on a receiving device.
-    loadOrCreate: async (initial: string) => this.get(WRITING) ?? initial,
+    loadOrCreate: async (initial: string) => this.resumeCounts() ?? initial,
     write: async (next: string) => this.writeCounts(next),
     writeOnPageHide: (next: string) => this.writeCounts(next),
   };
@@ -96,6 +126,10 @@ export class PortableTodoLog implements TodoCommandLog {
     private state: Projection
   ) {
     this.snapshot = Object.freeze(state.commands.slice());
+  }
+  refreshSnapshot(state: Projection): void {
+    this.state = state;
+    this.snapshot = Object.freeze(this.state.commands.slice());
   }
   confirmationPolicy() {
     return 'portable' as const;

@@ -2962,3 +2962,21 @@ dialog.sws-p3-reminder-dialog {
 .sws-project-execution-mount .sws-p3-isolated[data-route="project"] > .sws-r1-today-layout > :is(.sws-r1-today-main, .sws-r1-today-side) {
   min-height:0; overflow-y:auto; overscroll-behavior:contain;
 }
+
+/* Keep the accepted view visible during a persistent data problem. */
+.view-content:has(> .sws-local-recovery) { display:flex; flex-direction:column; min-height:0; }
+.sws-local-recovery {
+  flex:none;
+  max-height:38%;
+  overflow:auto;
+  padding:var(--size-4-3);
+  background:var(--background-secondary);
+  border-bottom:1px solid var(--background-modifier-border);
+  color:var(--text-normal);
+  font-size:var(--font-ui-small);
+  overflow-wrap:anywhere;
+  user-select:text;
+}
+.sws-local-recovery p { margin:0 0 var(--size-4-2); }
+.sws-local-recovery summary { cursor:pointer; padding:var(--size-4-1) 0; }
+.sws-local-recovery + .sws-p3-isolated { flex:1; min-height:0; }

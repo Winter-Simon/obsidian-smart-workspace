@@ -43,7 +43,6 @@ import { ConfirmActionModal, DateInputModal, DiaryMergeConflictModal, HealthChec
 import { OpinionCreateModal, OpinionReviewModal } from "./actions/opinion-modals";
 import { DiaryRelayModal } from "./actions/diary-capture-modal";
 import { DailyGapHistoryModal, type DailyGapResponseAction, type DailyGapProjectResponseAction } from "./actions/daily-gap-history-modal";
-import { DailySyncReviewModal } from "./actions/daily-sync-review-modal";
 import { NumericMetricRecordModal, ProjectMetricEditModal, ProjectReviewModal } from "./actions/project-review-modal";
 import { WeeklyFocusModal } from "./actions/weekly-focus-modal";
 import { WeeklyNoteModal } from "./actions/weekly-note-modal";
@@ -499,6 +498,12 @@ export default class SmartHomepagePlugin extends Plugin {
   private globalFlashnoteShortcut = new GlobalFlashnoteShortcutController(null);
   private globalFocusShortcut = new GlobalFlashnoteShortcutController(null);
   private flashnotePendingStore = new FlashnotePendingStore();
+  private notificationCacheRoot?: string;
+
+  protected attachDesktopStorage(folder: string, previous: boolean): void {
+    this.flashnotePendingStore = FlashnotePendingStore.forWorkspace(folder + "\\pending", previous);
+    this.notificationCacheRoot = folder + "\\notifications";
+  }
   private flashnoteCaptureWindow!: FlashnoteCaptureWindowController;
   private readonly completedQuickCaptureTokens = new Set<string>();
   private readonly inFlightQuickCaptureTokens = new Set<string>();
@@ -575,7 +580,7 @@ export default class SmartHomepagePlugin extends Plugin {
     // that shared store layer; no legacy Todo/Project or daily-sidecar writer starts.
     this.releaseSharedJournal = enableSharedMachineJournal(this.app.vault.adapter, (error) => {
       console.error("[Smart WorkSpace Focus] shared Focus history conflict", error);
-      new Notice(`专注历史同步存在分歧（${error.field}），已停止危险写入。请保留记录并复核同步记录。`, 12000);
+      new Notice("专注历史存在分歧，已暂停写入。请保留两份记录并核对备份。", 12000);
     });
     this.focusCoordinator = new FocusCoordinator({
       app: this.app,
@@ -660,7 +665,7 @@ export default class SmartHomepagePlugin extends Plugin {
       if (signature === lastSyncWarning) return;
       lastSyncWarning = signature;
       console.error("[Smart WorkSpace] shared multi-device conflict", error);
-      new Notice("Smart WorkSpace：共享项目或工作记录存在同步分歧，已停止危险写入。请运行「复核多设备同步冲突」。", 12000);
+      new Notice("项目或工作记录存在分歧，已暂停写入。请保留两份记录并核对备份。", 12000);
     });
     this.releaseDailyJournal = enableDailySidecarJournal(this.app, (error) => {
       // Conflicts remain untouched on disk. Surface one warning per conflict
@@ -669,7 +674,7 @@ export default class SmartHomepagePlugin extends Plugin {
       if (signature === lastSyncWarning) return;
       lastSyncWarning = signature;
       console.error("[Smart WorkSpace] daily multi-device conflict", error);
-      new Notice("Smart WorkSpace：检测到每日数据同步冲突，已停止危险写入。请在命令面板选择「复核多设备同步冲突」。", 12000);
+      new Notice("每日记录存在分歧，已暂停写入。请保留两份记录并核对备份。", 12000);
     });
     this.interactionTrace = new InteractionTraceService(this.app.vault.adapter, () => this.settings.interactionTraceEnabled);
     const interactionTraceInitialization = this.interactionTrace.initialize();
@@ -809,15 +814,6 @@ export default class SmartHomepagePlugin extends Plugin {
           new Notice("CyberBoss 本地专注快照已导出：" + snapshot.status + " / " + snapshot.phaseKind);
         })().catch(() => new Notice("CyberBoss 快照导出失败：请检查桌面桥接环境"));
       }
-    });
-    this.addCommand({
-      id: "review-multidevice-conflicts",
-      name: "复核多设备同步冲突",
-      callback: () => new DailySyncReviewModal(this.app, async () => {
-        this.markWorkspaceCachesDirty(new Set(["diary", "calendar", "focus"]));
-        invalidateWeekWorkspaceData(this);
-        await this.refreshHomepage();
-      }).open()
     });
     this.initializeGlobalShortcuts();
     this.runBackground("flashnote-prewarm", async (active) => {
@@ -5972,6 +5968,7 @@ export default class SmartHomepagePlugin extends Plugin {
     const images = this.notificationImagePaths();
     return {
       appUserModelId: SMART_NOTIFICATION_AUMID,
+      cacheRoot: this.notificationCacheRoot,
       appName: normalizeNotificationAppName(this.settings.notificationAppName),
       action,
       ...images,

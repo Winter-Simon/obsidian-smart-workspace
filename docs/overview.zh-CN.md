@@ -133,13 +133,13 @@
 
 ## 备份待办
 
-升级前请在原机关闭 Obsidian，配套备份整个库和 `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`。升级核验后，两台 Windows 电脑使用同一份支持 `.smart-workspace/portable` 的插件。先在一端保存停写，传完整个隐藏目录 `.smart-workspace/portable/`、笔记和附件，再在另一端核对工作台标识与版本后开始编辑。[换机、备份与恢复](../README.zh-CN.md#数据与备份)
+2.2.0 支持离线使用和两台 Windows 电脑轮流编辑。先在原机完整备份并升级，两端安装同一版本。同步整个隐藏目录 `.smart-workspace/`、笔记和附件，排除插件目录。一端保存并停止编辑，等同步工具在两端传完，再到另一端继续。已打开的工作台会自动更新。[升级、同步范围与恢复](../README.zh-CN.md#数据与备份)
 
 <details>
 <summary>本机数据和统计存储说明</summary>
 
-- 项目笔记与日记是库内 Markdown 文件。待办、项目统计、习惯和已结束专注随 `.smart-workspace/portable/` 传输。计时、设备偏好和邮件凭据保留在本机。
-- 笔记统计从启用采集时开始，计算 Markdown 编辑器内可确认的输入，也可以选择计算粘贴文字。`.smart-workspace/portable/` 中的输入统计只保存日期、相对文件路径、删除标记和字数，不保存输入正文。
+- 项目笔记与日记是库内 Markdown 文件。待办、项目统计、习惯和已结束专注随 `.smart-workspace/` 传输。计时、设备偏好和邮件凭据保留在本机。
+- 笔记统计从启用采集时开始，计算 Markdown 编辑器内可确认的输入，也可以选择计算粘贴文字。`.smart-workspace/` 中的输入统计只保存日期、相对文件路径、删除标记和字数，不保存输入正文。
 - 桌面功能通过 Windows PowerShell 支持快捷键、通知、应用发现和前台应用识别。专注期间，配对扩展通过本机回环连接向插件报告活动网站的域名。邮件提醒由你配置的 SMTP 服务发送。
 
 </details>

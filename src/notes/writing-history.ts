@@ -103,7 +103,8 @@ export class WritingStore {
   private chain = Promise.resolve();
   private dirty = false;
   private saving = false;
-  get hasPendingChanges(): boolean { return this.dirty || this.saving; }
+  get isSaving(): boolean { return this.saving; }
+  get pendingCounts(): string | undefined { return this.dirty ? JSON.stringify(this.history) : undefined; }
   private closed = false;
   private warned = false;
 
@@ -112,6 +113,20 @@ export class WritingStore {
     private warn: () => void, private clock: Window,
   ) {
     for (const file of history.files) if (!file.removed) this.live.set(file.path, file);
+  }
+
+  receive(raw: string | undefined, preserved?: string): void {
+    if (this.closed || this.saving || this.pendingCounts !== preserved) throw Error('Writing history is busy');
+    if (!raw && !preserved) return;
+    const next = raw ? decodeWritingHistory(raw) : { version: 1 as const, from: this.history.from, files: [] };
+    this.clock.clearTimeout(this.timer);
+    this.timer = undefined;
+    this.dirty = false;
+    this.warned = false;
+    this.live.clear();
+    Object.assign(this.history,next);
+    for (const file of next.files) if (!file.removed) this.live.set(file.path,file);
+    this.notify();
   }
 
   static async open(file: WritingPersistence, today: string, warn: () => void, clock: Window = window) {

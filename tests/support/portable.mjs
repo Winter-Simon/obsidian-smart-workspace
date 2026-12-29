@@ -8,6 +8,7 @@ export const api = await runtime(
     ...desktopEntries,
     'dev/portable-environment',
     'portable/format',
+    'portable/observe',
     'portable/directory',
     'habits/model',
     'focus/store',
@@ -83,7 +84,7 @@ export async function pair(t) {
   const b = await desktopVault(dir, 'second/不同路径', 'user-B');
   return { dir, a, b };
 }
-export const transport = (v) => v.local('.smart-workspace/portable');
+export const transport = (v) => v.local('.smart-workspace');
 export const transfer = async (a, b) => fs.cp(transport(a), transport(b), { recursive: true, force: true });
 export async function tree(root) {
   const files = (await fs.readdir(root, { recursive: true, withFileTypes: true })).filter((d) => d.isFile());
@@ -96,10 +97,14 @@ export async function tree(root) {
     )
   );
 }
-// Compare every original file, including sync/state. Only the new transfer folder may change.
+// Compare original bytes both before upgrade and in the exact local archive.
 export async function legacyTree(v) {
-  const files = await tree(v.local('.smart-workspace'));
-  return Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('portable' + sep)));
+  v.activate();
+  const archive = join(api.locations(v.options.vaultRoot).privateRoot, 'previous', '.smart-workspace');
+  return tree(await fs.stat(archive).then(()=>archive, err=>{
+    if(err.code==='ENOENT') return transport(v);
+    throw err;
+  }));
 }
 export const open = async (vault, opts = {}) => {
   vault.activate();

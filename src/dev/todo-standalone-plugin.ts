@@ -20,8 +20,9 @@ function applyFocusAppearance(target: SmartHomepageSettings, source: Partial<Sma
  * lifecycle and keeps using the Vault's existing Focus and diary stores. */
 class EmbeddedFocusRuntime extends SmartHomepagePlugin {
   ready: Promise<void> = Promise.resolve();
-  constructor(private readonly workspace: StandaloneTodoPlugin) {
+  constructor(private readonly workspace: StandaloneTodoPlugin, folder: string, previous: boolean) {
     super(workspace.app, workspace.manifest);
+    this.attachDesktopStorage(folder, previous);
   }
 
   override onload(): Promise<void> {
@@ -138,7 +139,8 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
         await adapter.writeBinary(path, bytes.buffer);
       }
     }
-    const host = new EmbeddedFocusRuntime(this);
+    const storage = this.portable!.workspace.disk;
+    const host = new EmbeddedFocusRuntime(this, storage.localRoot, storage.hasPrevious);
     this.embeddedFocus = host;
     this.addChild(host);
     host.load();
@@ -162,8 +164,8 @@ export default class StandaloneTodoPlugin extends IsolatedTodoPlugin {
 
   protected override onWorkspaceSettingsChanged(): void {
     if (this.embeddedFocus) {
-      const { diaryFolder, diaryLocation, diaryConfirmation, accentColor } = this.workspaceSettings();
-      Object.assign(this.embeddedFocus.settings, { diaryFolder, diaryLocation, diaryConfirmation, accentColor });
+      const { diaryFolder, diaryLocation, diaryConfirmation, projectFolder, accentColor } = this.workspaceSettings();
+      Object.assign(this.embeddedFocus.settings, { diaryFolder, diaryLocation, diaryConfirmation, projectFolder, accentColor });
       const wasEnabled = this.embeddedFocus.settings.flashnoteEnabled;
       applyFocusAppearance(this.embeddedFocus.settings, this.visualProfile.appearance);
       if (wasEnabled !== this.embeddedFocus.settings.flashnoteEnabled) this.embeddedFocus.syncFlashnoteShortcut();

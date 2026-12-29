@@ -260,6 +260,14 @@ export class TodoWorkspaceRuntime {
     });
   }
   refresh(): Promise<void> { return this.enqueue(() => this.store.refresh()); }
+  /** Queue the handoff behind admitted writes. A later write must observe the
+   * refreshed heads and cannot reuse an old selection's optimistic revision. */
+  receiveVerified(commit: () => void): Promise<void> {
+    return this.enqueue(async () => {
+      commit();
+      await this.store.refresh();
+    });
+  }
   close(): Promise<void> {
     this.stopped = true;
     if (!this.closing) this.closing = Promise.all([this.tail, this.recurrenceTail]).then(() => { this.listeners.clear(); });

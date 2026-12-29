@@ -9,6 +9,7 @@ import { matchesFilter, overviewGroups, overviewRows, progressRing, projectAutoC
   type OverviewRow, type OverviewState } from './project-overview';
 export { projectAutoColumns } from './project-overview';
 import { t } from "../i18n/messages";
+import { renderProjectImage } from './project-cover-image';
 import { displayCardTitle } from "./project-card-title";
 import { Notice, setIcon } from "obsidian";
 import type SmartHomepagePlugin from "../main";
@@ -515,7 +516,7 @@ function renderProjectCard(plugin: SmartHomepagePlugin, workspace: HTMLElement, 
   const cover = editCover ? createButton(top, { className: coverClass, text: '', label: t('projects.changeCover', { name: project.name }),
     onClick: () => editCover(project) }) : top.createDiv(coverClass);
   if (project.cover.kind === 'image' && project.cover.path) {
-    cover.createEl('img', { attr: { src: plugin.app.vault.adapter.getResourcePath(project.cover.path), alt: '' } });
+    renderProjectImage(cover, plugin.app.vault, project.cover.path);
   } else setIcon(cover, project.cover.icon || 'folder-kanban');
 
   const heading = top.createDiv('sws-ov-heading');

@@ -16,12 +16,16 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { canonical } from '../todo/model';
+import { normalizeDiaryFolder } from '../settings/diary-folder';
+import { isBrandingImagePath } from '../data/branding';
+import { readWindowsMachineFailureDomain } from '../todo/windows-machine-identity.mjs';
 import {
   checkLineage,
   describe,
   hash,
   partName,
   PORTABLE_ROOT,
+  PREVIEW_ROOT,
   TRIAL_ROOT,
   PortableError,
   readManifest,
@@ -36,14 +40,16 @@ import {
 
 export type Image = { manifest: Manifest; parts: Buffer[]; state: Projection };
 type Local = { folder: string; deviceId: string; image: Image; receipt: string };
-type TransferPaths = { root: string; live: string; trial: string };
-type Locations = TransferPaths & { privateRoot: string; index: string };
+type TransferPaths = { root: string; live: string; preview: string; trial: string };
+type Profile = { privateRoot: string; index: string };
+type Locations = TransferPaths & Profile & { plugin: string; deviceKey: string; preferences: string };
+export const DEFAULT_PLUGIN_FOLDER = '.obsidian/plugins/smart-workspace-desktop';
 type PrivateFile = 'preferences.json' | 'device.json' | 'active.json';
 export type PairedWrite = { name: Exclude<PrivateFile, 'active.json'>; raw: string };
 export type ProfileSeed = Partial<Record<PrivateFile, string>>;
 const MANIFEST = 'manifest.json';
 const RECEIPT = 'verified.json';
-const STANDBY = 'standby.json';
+const OLD_PAUSE = 'standby.json';
 const absent = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
 function stat(path: string) {
@@ -107,14 +113,15 @@ function fresh(path: string, value: string | Buffer): void {
 
 /** Keep temporary files outside the transfer directory. Never replace a
  * known file unless it still has the exact bytes admitted by this session. */
-function replace(folder: string, name: string, previous: Buffer | undefined, next: Buffer, privateFile = false): void {
+function replace(folder: string, name: string, previous: Buffer | undefined, next: Buffer, privateFile = false, staging = dirname(folder)): void {
   checkDir(folder);
   const path = join(folder, name);
   if (previous === undefined && !privateFile) {
     fresh(path, next);
     return;
   }
-  const stage = join(dirname(folder), '.sw-write-' + randomUUID() + '.tmp');
+  checkDir(staging);
+  const stage = join(staging, '.sw-write-' + randomUUID() + '.tmp');
   fresh(stage, next);
   try {
     checkDir(folder);
@@ -125,45 +132,109 @@ function replace(folder: string, name: string, previous: Buffer | undefined, nex
     if (stat(stage) && read(stage).equals(next)) unlinkSync(stage);
   }
 }
+// Prepare a normal vault attachment without changing a legacy source. The
+// caller repeats inspection and only publishes after validating all domains.
+export function captureArtwork(root: string, configDir: string, path: unknown) {
+  if (typeof path !== 'string' || !/^\.smart-workspace\/assets\/quick-capture\/[^/]+$/i.test(path) ||
+      !isBrandingImagePath(path) || normalizeDiaryFolder(path) !== path) return;
+  const source = join(root, path);
+  // A missing decorative image must not block the entire workspace. Keep
+  // the old reference in the archive and reserve an ordinary attachment path.
+  const bytes = stat(source) ? read(source) : undefined;
+  if (bytes) checkDir(dirname(source));
+  const digest = hash(bytes ?? path);
+  const app = join(root, configDir, 'app.json');
+  let folder: string | undefined;
+  if (stat(app)) {
+    try { folder = normalizeDiaryFolder(JSON.parse(text(read(app))).attachmentFolderPath); }
+    catch { /* The user's attachment setting is optional. */ }
+  }
+  if (!folder || folder.split('/').some(item => item.startsWith('.') || /[ .]$/.test(item)) ||
+      folder.toLowerCase().split('/')[0] === TRIAL_ROOT.toLowerCase()) folder = 'Attachments';
+  const parts = [...folder.split('/'), 'Smart WorkSpace'];
+  const suffix = path.slice(path.lastIndexOf('.')).toLowerCase();
+  const parent = join(root, ...parts);
+  let name = 'identity' + suffix;
+  for (let i = 0; i < 100; i++) {
+    const candidate = join(parent, name);
+    if (!stat(candidate) || (bytes && read(candidate).equals(bytes))) {
+      const target = [...parts, name].join('/');
+      return {
+        source: path, target, digest,
+        install() {
+          if (!bytes) {
+            if (stat(source) || stat(candidate)) throw new PortableError('changed');
+            return;
+          }
+          checkDir(dirname(source));
+          if (!read(source).equals(bytes)) throw new PortableError('changed');
+          let current = root;
+          for (const part of parts) { current = join(current, part); mkdir(current); }
+          if (!stat(candidate)) fresh(candidate, bytes);
+          if (!read(candidate).equals(bytes)) throw new PortableError('changed');
+        },
+      };
+    }
+    name = 'identity-' + digest.slice(0, 12) + (i ? '-' + i : '') + suffix;
+  }
+  throw new PortableError('conflict');
+}
+
 function sameOrInside(parent: string, path: string): boolean {
   const r = relative(parent, path);
   return !r || (!isAbsolute(r) && r !== '..' && !r.startsWith('..' + sep));
 }
 function transferPaths(root: string): TransferPaths {
-  return { root, live: join(root, PORTABLE_ROOT), trial: join(root, TRIAL_ROOT) };
+  return { root, live: join(root, PORTABLE_ROOT), preview: join(root, PREVIEW_ROOT), trial: join(root, TRIAL_ROOT) };
 }
 
 // Discover without creating a receiving folder. Keep this check separate from
 // local recovery, which must also work when the vault contains invalid links.
-function sourceFolder({ root, live, trial }: TransferPaths): string | undefined {
+function sourceFolder({ root, live, preview, trial }: TransferPaths): string | undefined {
   checkDir(root);
-  const parent = dirname(live);
-  if (stat(parent)) checkDir(parent);
-  const current = stat(live);
-  if (stat(trial)) {
-    if (current) throw new PortableError('locations');
-    return trial;
-  }
-  return current ? live : undefined;
+  const earlier = !!stat(trial);
+  if (!stat(live)) return earlier ? trial : undefined;
+  checkDir(live);
+  const nested = !!stat(preview);
+  const direct = !!stat(join(live, MANIFEST)) || readdirSync(live).some(name => /^(?:part-|manifest[ .(])|\.sws$/i.test(name));
+  if ((earlier && (direct || nested)) || (nested && direct)) throw new PortableError('locations');
+  if (direct) return live;
+  if (nested) return preview;
+  return earlier ? trial : undefined;
 }
 function requireSource(paths: TransferPaths, expected: string | undefined): void {
   if (sourceFolder(paths) !== expected) throw new PortableError('changed');
 }
-export function locations(vault: string): Locations {
+
+// A copied plug-in folder cannot supply another machine's identity or preferences.
+// The key is local to one machine, account and absolute vault path. It never
+// enters the shared stream. Only old installs are read from the Windows profile.
+let machine: string | undefined;
+export function locations(vault: string, pluginFolder = DEFAULT_PLUGIN_FOLDER): Locations {
   const root = resolve(vault);
   checkDir(root);
-  if (!process.env.LOCALAPPDATA || !isAbsolute(process.env.LOCALAPPDATA)) throw new PortableError('local');
-  const profile = resolve(process.env.LOCALAPPDATA);
-  const privateRoot = join(profile, 'SmartWorkSpace', 'PortableV1');
+  if (pluginFolder.split(/[\\/]/).some(p => !p || p === '..' || p === '.' || p.includes(':')))
+    throw new PortableError('local');
+  const plugin = join(root, pluginFolder);
+  if (sameOrInside(join(root, PORTABLE_ROOT), plugin)) throw new PortableError('local');
+  const account = (process.env.LOCALAPPDATA || process.env.USERPROFILE || '').toLowerCase();
+  machine ??= readWindowsMachineFailureDomain();
+  const deviceKey = hash(canonical([machine, account, plugin.toLowerCase()])).slice(0, 24);
+  const privateRoot = join(plugin, 'local', deviceKey);
+  for (const dir of [plugin, dirname(privateRoot), privateRoot]) if (stat(dir)) checkDir(dir);
+  return { ...transferPaths(root), plugin, deviceKey, privateRoot, index: join(privateRoot, 'workspace.json'),
+    preferences: join(plugin, 'data.json') };
+}
+function oldProfile(root: string): Profile | undefined {
+  if (!process.env.LOCALAPPDATA || !isAbsolute(process.env.LOCALAPPDATA)) return;
+  const privateRoot = join(process.env.LOCALAPPDATA, 'SmartWorkSpace', 'PortableV1');
+  if (!stat(privateRoot)) return;
   if (sameOrInside(root, privateRoot) || sameOrInside(privateRoot, root)) throw new PortableError('local');
-  const key = hash(process.platform === 'win32' ? root.toLowerCase() : root);
-  for (const dir of [profile, dirname(privateRoot), privateRoot]) if (stat(dir)) checkDir(dir);
-  return { ...transferPaths(root), privateRoot, index: join(privateRoot, 'vault-' + key + '.json') };
+  checkDir(privateRoot);
+  return { privateRoot, index: join(privateRoot, 'vault-' + hash(root.toLowerCase()) + '.json') };
 }
 function preparePrivate(loc: Locations): void {
-  const profile = dirname(dirname(loc.privateRoot));
-  if (!stat(profile)) mkdirSync(profile, { recursive: true });
-  checkDir(profile);
+  checkDir(loc.plugin);
   mkdir(dirname(loc.privateRoot));
   mkdir(loc.privateRoot);
 }
@@ -171,7 +242,7 @@ function preparePrivate(loc: Locations): void {
 function indexValue(id: string): string {
   return canonical({ id, version: 1, checksum: hash('SW-Sync/v1/' + id) });
 }
-function indexId(loc: Locations): string | undefined {
+function indexId(loc: Profile): string | undefined {
   if (!stat(loc.index)) return;
   try {
     const raw = text(read(loc.index)),
@@ -193,7 +264,7 @@ function receiptFor(deviceId: string, manifest: Manifest): string {
 function mirrorName(manifest: Manifest, index: number): string {
   return 'verified-' + index + '-' + manifest.parts[index].sha256 + '.sws';
 }
-function loadLocal(loc: Locations, id: string, required: boolean): Local | undefined {
+function loadLocal(loc: Profile, id: string, required: boolean): Local | undefined {
   workspaceId(id);
   const folder = join(loc.privateRoot, id);
   try {
@@ -237,17 +308,78 @@ function verifyIncoming(folder: string, candidate: Image): void {
   if (seal(incoming(folder).manifest) !== seal(candidate.manifest)) throw new PortableError('changed');
 }
 
-function stageNew(paths: TransferPaths, image: Image): void {
-  requireSource(paths, undefined);
-  const folder = dirname(paths.live),
-    stage = join(folder, '.sw-stage-' + randomUUID());
-  mkdir(folder);
-  mkdirSync(stage);
-  image.parts.forEach((bytes, i) => fresh(join(stage, partName(i)), bytes));
-  fresh(join(stage, MANIFEST), seal(image.manifest));
-  requireSource(paths, undefined);
-  renameSync(stage, paths.live);
+function writeImage(folder: string, image: Image): void {
+  mkdirSync(folder);
+  image.parts.forEach((bytes, i) => fresh(join(folder, partName(i)), bytes));
+  fresh(join(folder, MANIFEST), seal(image.manifest));
+  verifyIncoming(folder, image);
 }
+
+function legacyArchive(loc: Locations) {
+  return join(loc.privateRoot, 'previous');
+}
+function staged(loc: Locations) {
+  const archive = legacyArchive(loc);
+  const original = join(archive, PORTABLE_ROOT);
+  if (!stat(archive)) return;
+  checkDir(archive);
+  const moved = !!stat(original);
+  if (moved) checkDir(original);
+  const marker = join(archive, 'pending.json');
+  if (!stat(marker)) return;
+  const manifest = readManifest(text(read(marker)));
+  const next = join(archive, 'next');
+  if (stat(next)) checkDir(next);
+  return { manifest, next, marker, moved };
+}
+
+// Preserve the exact previous tree (including unknown files) locally, never
+// mix it with the transferable package. The old tree is only moved after
+// writing and verifying the entire new one. The marker bridges both renames.
+function publish(loc: Locations, source: string | undefined, image: Image): void {
+  if (!stat(loc.live)) {
+    if (source === loc.trial) {
+      verifyIncoming(source, image);
+      requireSource(loc, source);
+      renameSync(source, loc.live);
+    } else {
+      const stage = join(loc.privateRoot, 'prepare-' + randomUUID());
+      writeImage(stage, image);
+      requireSource(loc, undefined);
+      if (stat(loc.live)) throw new PortableError('changed');
+      renameSync(stage, loc.live);
+    }
+    return;
+  }
+  if (source) verifyIncoming(source, image);
+  const archive = legacyArchive(loc);
+  const pending = staged(loc);
+  if (!pending) {
+    if (stat(archive)) throw new PortableError('local');
+    const stage = join(loc.privateRoot, 'prepare-' + randomUUID());
+    mkdirSync(stage);
+    if (source !== loc.trial) writeImage(join(stage, 'next'), image);
+    fresh(join(stage, 'pending.json'), seal(image.manifest));
+    for (const name of ['data.json', 'environment.json']) {
+      const path = join(loc.plugin, name);
+      if (stat(path)) fresh(join(stage, name), read(path));
+    }
+    renameSync(stage, archive);
+  } else {
+    if (pending.moved || seal(pending.manifest) !== seal(image.manifest)) throw new PortableError('changed');
+    if (source !== loc.trial) verifyIncoming(pending.next, image);
+  }
+  for (const name of ['data.json', 'environment.json']) {
+    const path = join(loc.plugin, name), prior = join(archive, name);
+    if (stat(path) ? !stat(prior) || !read(prior).equals(read(path)) : stat(prior)) throw new PortableError('changed');
+  }
+  requireSource(loc, source);
+  if (source) verifyIncoming(source, image);
+  renameSync(loc.live, join(archive, PORTABLE_ROOT));
+  if (stat(loc.live) || (source !== loc.trial && stat(loc.trial))) throw new PortableError('changed');
+  renameSync(source === loc.trial ? source : join(archive, 'next'), loc.live);
+}
+
 function retireDeadOwner(lock: string): void {
   checkDir(lock);
   const raw = text(read(join(lock, 'owner.json')));
@@ -326,103 +458,137 @@ function confirm(folder: string, deviceId: string, next: Image, previous?: Local
 
 /** Loading is read-only. Accept is called only after domain-level validation
  * and a second inspection, so an incoming half-transfer cannot poison trust. */
+export interface LocalAnchor {
+  read(): { id: string; tip: string } | undefined;
+  save(value: { id: string; tip: string }): void;
+}
 export function inspectDirectory(
-  root: string,
-  resume = false
+  root: string, pluginFolder = DEFAULT_PLUGIN_FOLDER, anchor?: LocalAnchor, provisionalDevice?: string
 ): {
   image?: Image;
   deviceId: string;
   known: boolean;
   relocating: boolean;
+  resumingLegacy: boolean;
+  defer: (candidate: Image) => PortableDirectory;
   accept: (candidate: Image, seed?: ProfileSeed) => PortableDirectory;
 } {
-  const loc = locations(root),
-    known = indexId(loc);
+  const loc = locations(root, pluginFolder);
+  const bound = indexId(loc);
+  const old = !bound ? oldProfile(loc.root) : undefined;
+  const known = bound ?? (old && indexId(old));
+  const extra = anchor?.read();
+  const migration = staged(loc);
   const source = sourceFolder(loc);
-  if (!source && known) throw new PortableError('missing');
-  const image = source ? incoming(source) : undefined;
-  if (image && known && known !== image.manifest.id) throw new PortableError('foreign');
-  const previous = image && loadLocal(loc, image.manifest.id, !!known);
-  if (image && previous) checkLineage(image.state, previous.image.state);
-  const parked = previous && stat(join(previous.folder, STANDBY)) ? read(join(previous.folder, STANDBY)) : undefined;
-  if (parked && previous && image) {
-    const tip = text(parked);
-    if (!previous.image.state.revisions.has(tip)) throw new PortableError('local');
-    if (!resume && tip === image.manifest.tip) throw new PortableError('standby');
-  }
-  const deviceId = previous?.deviceId ?? randomUUID();
+  const resume = !source && migration?.moved && !stat(loc.live);
+  const resumingLegacy = !source && !!migration && !migration.moved && !!stat(loc.live);
+  if (!source && !resume && (known || extra)) throw new PortableError('missing');
+  const image = source ? incoming(source) : (resume || resumingLegacy) && migration ? incoming(migration.next) : undefined;
+  if (migration && (!image || seal(migration.manifest) !== seal(image.manifest))) throw new PortableError('changed');
+  if (image && ((known && known !== image.manifest.id) || (extra && extra.id !== image.manifest.id)))
+    throw new PortableError('foreign');
+  const current = image && loadLocal(loc, image.manifest.id, !!bound);
+  const prior = old && known ? loadLocal(old, known, true) : undefined;
+  if (image && current) checkLineage(image.state, current.image.state);
+  if (image && prior) checkLineage(image.state, prior.image.state);
+  if (image && extra && !image.state.revisions.has(extra.tip)) throw new PortableError('rollback');
+  // Ignore the old UI's pause flag only after checking the complete chain.
+  if (prior && stat(join(prior.folder, OLD_PAUSE)) &&
+      !prior.image.state.revisions.has(text(read(join(prior.folder, OLD_PAUSE))))) throw new PortableError('local');
+  const deviceId = current?.deviceId ?? prior?.deviceId ?? provisionalDevice ?? randomUUID();
+  workspaceId(deviceId);
+  const original = stat(loc.live);
   return {
-    image,
-    deviceId,
-    known: !!known,
-    relocating: source === loc.trial,
+    image, deviceId, known: !!(known || migration || extra),
+    relocating: source === loc.trial || source === loc.preview,
+    resumingLegacy,
+    defer(candidate) {
+      if (image || known || extra || migration || candidate.state.legacy) throw new PortableError('changed');
+      requireSource(loc, undefined);
+      preparePrivate(loc);
+      const folder = join(loc.privateRoot, 'initial');
+      mkdir(folder);
+      return new PortableDirectory(loc, { folder, deviceId, image: candidate, receipt: '' }, candidate, anchor,
+        (first, seed) => this.accept(first, seed));
+    },
     accept(candidate, seed) {
       if (image && image !== candidate) throw new PortableError('changed');
       const id = candidate.manifest.id;
       workspaceId(id);
+      requireSource(loc, source);
+      if (source !== loc.live && !sameFileOrAbsent(original, stat(loc.live))) throw new PortableError('changed');
+      if (source) verifyIncoming(source, candidate);
       preparePrivate(loc);
       const folder = join(loc.privateRoot, id);
       mkdir(folder);
       return withAdmission(folder, () => {
-        if (known !== indexId(loc)) throw new PortableError('changed');
-        const current = loadLocal(loc, id, !!known);
-        if (current?.receipt !== previous?.receipt) throw new PortableError('changed');
-        const flag = join(folder, STANDBY);
-        if (parked ? !read(flag).equals(parked) : stat(flag)) throw new PortableError('changed');
+        if (bound !== indexId(loc)) throw new PortableError('changed');
+        if (current?.receipt !== loadLocal(loc, id, !!bound)?.receipt) throw new PortableError('changed');
+        if (old && known && (indexId(old) !== known || loadLocal(old, known, true)?.receipt !== prior?.receipt))
+          throw new PortableError('changed');
+        if (canonical(anchor?.read() ?? null) !== canonical(extra ?? null)) throw new PortableError('changed');
         requireSource(loc, source);
-        if (!image) {
-          // Finish preserving device state before exposing the new directory.
-          // A restart immediately after publication can now use the saved profile.
+        if (!current && (prior || seed)) {
           for (const name of ['preferences.json', 'device.json', 'active.json'] as const) {
-            const raw = seed?.[name];
-            if (raw !== undefined) replace(folder, name, undefined, Buffer.from(raw), true);
+            const path = prior && join(prior.folder, name);
+            const raw = path && stat(path) ? read(path) : seed?.[name];
+            if (raw === undefined) continue;
+            const target = join(folder, name);
+            if (stat(target)) {
+              if (!read(target).equals(Buffer.from(raw))) throw new PortableError('local');
+            } else replace(folder, name, undefined, Buffer.from(raw), true);
           }
-          stageNew(loc, candidate);
-        } else if (source === loc.trial) {
-          // A v1 trial differs only in location. Validate the original a
-          // second time after domain replay, then move it as a unit. A stop
-          // on either side of the rename leaves one discoverable directory.
-          verifyIncoming(source, candidate);
-          mkdir(dirname(loc.live));
-          requireSource(loc, source);
-          renameSync(source, loc.live);
         }
+        if (resume) {
+          if (stat(loc.live)) throw new PortableError('changed');
+          verifyIncoming(migration.next, candidate);
+          renameSync(migration.next, loc.live);
+        } else if (source !== loc.live) publish(loc, source, candidate);
         requireSource(loc, loc.live);
         verifyIncoming(loc.live, candidate);
         requireSource(loc, loc.live);
-        const local =
-          current?.image.manifest.tip === candidate.manifest.tip
-            ? current
-            : confirm(folder, deviceId, candidate, current);
-        if (!known) replace(loc.privateRoot, basename(loc.index), undefined, Buffer.from(indexValue(id)), true);
-        if (parked && read(flag).equals(parked)) unlinkSync(flag);
-        return new PortableDirectory(loc, local, candidate);
+        const local = current?.image.manifest.tip === candidate.manifest.tip
+          ? current : confirm(folder, deviceId, candidate, current);
+        if (!bound) replace(loc.privateRoot, basename(loc.index), undefined, Buffer.from(indexValue(id)), true);
+        if (anchor && extra?.tip !== candidate.manifest.tip) anchor.save({ id, tip: candidate.manifest.tip });
+        // Once a handoff has been observed, automatic work belongs only to
+        // the foreground device. No device information enters the transfer.
+        if (source && (!current || candidate.manifest.tip !== current.image.manifest.tip || source !== loc.live) &&
+            !stat(join(loc.privateRoot, 'received.json')))
+          replace(loc.privateRoot, 'received.json', undefined, Buffer.from(canonical({ id })), true);
+        const finished = staged(loc);
+        if (finished && seal(finished.manifest) === seal(candidate.manifest)) unlinkSync(finished.marker);
+        return new PortableDirectory(loc, local, candidate, anchor);
       });
     },
   };
 }
 
-export function lastVerified(root: string): Image | undefined {
-  const loc = locations(root),
-    id = indexId(loc);
-  return id ? loadLocal(loc, id, true)?.image : undefined;
+export function lastVerified(root: string, pluginFolder = DEFAULT_PLUGIN_FOLDER): Image | undefined {
+  const loc = locations(root, pluginFolder);
+  const profile = indexId(loc) ? loc : oldProfile(loc.root);
+  const id = profile && indexId(profile);
+  return id ? loadLocal(profile!, id, true)?.image : undefined;
 }
 
-export function exportVerified(root: string): string {
-  const loc = locations(root),
-    image = lastVerified(root);
+export function exportVerified(root: string, pluginFolder = DEFAULT_PLUGIN_FOLDER): string {
+  const loc = locations(root, pluginFolder), image = lastVerified(root, pluginFolder);
   if (!image) throw new PortableError('local');
+  preparePrivate(loc);
   const parent = join(loc.privateRoot, 'recovery-' + randomUUID());
   mkdirSync(parent);
-  const paths = transferPaths(parent);
-  stageNew(paths, image);
-  verifyIncoming(paths.live, image);
-  return paths.live;
+  const folder = join(parent, PORTABLE_ROOT);
+  writeImage(folder, image);
+  return folder;
 }
 
 type Stamp = { dev: bigint; ino: bigint; ctimeNs: bigint; mtimeNs: bigint; size: bigint };
 function sameFile(a: Stamp | undefined, b: Stamp): boolean {
   return a?.ino === b.ino && a.dev === b.dev && a.ctimeNs === b.ctimeNs && a.mtimeNs === b.mtimeNs && a.size === b.size;
+}
+
+function sameFileOrAbsent(a?: Stamp, b?: Stamp) {
+  return b ? sameFile(a, b) : a === undefined;
 }
 
 export class PortableDirectory {
@@ -432,13 +598,66 @@ export class PortableDirectory {
   constructor(
     private loc: Locations,
     private local: Local,
-    private image: Image
+    private image: Image,
+    private anchor?: LocalAnchor,
+    private start?: (candidate: Image, seed: ProfileSeed) => PortableDirectory
   ) {}
+  get provisional() {
+    return !!this.start;
+  }
+  initialProfile(): ProfileSeed | undefined {
+    if (!this.start) return;
+    return {
+      'preferences.json': this.readPrivate('preferences.json'),
+      'device.json': this.readPrivate('device.json'),
+      'active.json': this.readPrivate('active.json'),
+    };
+  }
+  get localRoot() { return this.loc.privateRoot; }
+  get hasPrevious() { return !!stat(join(legacyArchive(this.loc), PORTABLE_ROOT)); }
+  get shared() { return !!stat(join(this.loc.privateRoot, 'received.json')); }
   get deviceId() {
     return this.local.deviceId;
   }
+  // A count buffer contains paths and numbers only. No editor text is
+  // captured. Keep it off the transport even if a transfer stops mid-write.
+  savePendingCounts(base: string | undefined, content: string): void {
+    this.verifyLocal();
+    const folder = this.loc.privateRoot, name = 'writing-pending.json', path = join(folder, name);
+    const old = stat(path) ? read(path) : undefined;
+    const id = this.provisional ? null : this.image.manifest.id;
+    const from = base === undefined ? null : hash(base);
+    if (old) {
+      const saved = JSON.parse(text(old));
+      if (saved.id !== id || saved.from !== from) throw new PortableError('local');
+    }
+    const next = Buffer.from(JSON.stringify({ id, from, content }));
+    if (!old?.equals(next)) replace(folder, name, old, next, true);
+  }
+  restoreCounts(base: string | undefined, persist: (content: string) => void): string | undefined {
+    const folder = this.loc.privateRoot, path = join(folder, 'writing-pending.json');
+    if (!stat(path)) return;
+    this.verifyLocal();
+    const bytes = read(path);
+    const saved = JSON.parse(text(bytes));
+    if (typeof saved?.content !== 'string') throw new PortableError('local');
+    if (saved.content !== base) {
+      if ((saved.id !== this.image.manifest.id && !(saved.id === null && this.provisional)) ||
+          saved.from !== (base === undefined ? null : hash(base))) {
+        const copy = join(folder, 'writing-recovery-' + randomUUID() + '.json');
+        if (!read(path).equals(bytes)) throw new PortableError('changed');
+        renameSync(path, copy);
+        return copy;
+      }
+      persist(saved.content);
+    }
+    if (read(path).equals(bytes)) unlinkSync(path);
+  }
   get localFolder() {
     return this.local.folder;
+  }
+  get localVaultPath() {
+    return relative(this.loc.root, this.local.folder).split(sep).join('/');
   }
   get paused() {
     return this.failure;
@@ -460,20 +679,66 @@ export class PortableDirectory {
       throw new PortableError('local');
     return this.image.state.revisions.has(entry.tip) ? entry.after : (entry.before ?? undefined);
   }
+  private preferenceFile(path: string) {
+    if (!stat(path)) return;
+    const bytes = read(path);
+    try {
+      const value = JSON.parse(text(bytes));
+      if (value && typeof value === 'object' && !Array.isArray(value)) return { value, bytes };
+    } catch { /* The other local copy may still be valid. */ }
+    return { value: undefined, bytes };
+  }
+  private preserveDamagedPreferences(path: string, bytes: Buffer): void {
+    const archive = join(this.local.folder, 'damaged-preferences-' + hash(bytes) + '.json');
+    if (!stat(archive)) fresh(archive, bytes);
+    if (!read(archive).equals(bytes) || !read(path).equals(bytes)) throw new PortableError('changed');
+  }
   readPreferences(): Record<string, unknown> | undefined {
+    const path = join(this.local.folder, 'preferences.json');
+    const journal = this.preferenceFile(path);
+    const primary = this.preferenceFile(this.loc.preferences);
+    // Only an unfinished paired change takes precedence over the user's own
+    // data.json. After a crash its tip picks the correct side of the change.
+    if (journal?.value?.swPrivateChange !== 1 && primary?.value?.swLocalDevice === this.loc.deviceKey) {
+      const { swLocalDevice, ...preferences } = primary.value;
+      if (journal && !journal.value) this.preserveDamagedPreferences(path, journal.bytes);
+      if (JSON.stringify(journal?.value) !== JSON.stringify(preferences))
+        this.installPrivate('preferences.json', JSON.stringify(preferences));
+      return preferences;
+    }
+    if ((journal && !journal.value) || (!journal && primary && !primary.value)) throw new PortableError('local');
     const raw = this.readPrivate('preferences.json');
     if (raw === undefined) return;
     const value = JSON.parse(raw);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PortableError('local');
+    if (primary && !primary.value) this.preserveDamagedPreferences(this.loc.preferences, primary.bytes);
+    this.publishPreferences(raw);
     return value;
+  }
+  // data.json is the user-facing local settings file. The journal beside the
+  // receipt protects paired path/preference edits and accidental folder copies.
+  private publishPreferences(raw: string): void {
+    const data = JSON.parse(raw);
+    const next = Buffer.from(JSON.stringify({ ...data, swLocalDevice: this.loc.deviceKey }, null, 2));
+    const old = stat(this.loc.preferences) ? read(this.loc.preferences) : undefined;
+    if (!old?.equals(next)) replace(this.loc.plugin, 'data.json', old, next, true, this.local.folder);
+    this.installPrivate('preferences.json', raw);
   }
   savePreferences(value: Record<string, unknown>): void {
     this.savePrivate('preferences.json', JSON.stringify(value));
   }
   savePrivate(file: PrivateFile, raw: string): void {
+    if (file === 'active.json') {
+      // A heartbeat or end checkpoint is private even during a transfer. It
+      // must still belong to the current local device and confirmed receipt.
+      this.verifyLocal();
+      this.installPrivate(file, raw);
+      return;
+    }
     this.protect(() => {
       this.verify(false);
       this.installPrivate(file, raw);
+      if (file === 'preferences.json') this.publishPreferences(raw);
     });
   }
   private installPrivate(file: PrivateFile, raw: string): void {
@@ -494,12 +759,26 @@ export class PortableDirectory {
   }
   /** File identity and change stamps only invalidate a byte-verification
    * cache. They never decide lineage or allow a different file to win. */
-  private verify(full: boolean): void {
+  private verifyLocal(): void {
     const { manifest } = this.image;
     checkDir(this.local.folder);
-    if (stat(join(this.local.folder, STANDBY))) throw new PortableError('standby');
+    if (this.start) {
+      if (indexId(this.loc) || this.anchor?.read()) throw new PortableError('changed');
+      return;
+    }
+    if (this.anchor) {
+      const saved = this.anchor.read();
+      if (!saved || saved.id !== manifest.id || saved.tip !== manifest.tip) throw new PortableError('local');
+    }
     if (indexId(this.loc) !== manifest.id || text(read(join(this.local.folder, RECEIPT))) !== this.local.receipt)
       throw new PortableError('local');
+  }
+  private verify(full: boolean): void {
+    this.verifyLocal();
+    if (this.start) {
+      requireSource(this.loc, undefined);
+      return;
+    }
     this.verifyLive(this.image, full);
     this.verifyParts(this.local.folder, this.image, full);
   }
@@ -520,24 +799,35 @@ export class PortableDirectory {
       }
     }
   }
+  isCurrent(): boolean {
+    if (this.failure) return false;
+    try { this.verify(false); return true; }
+    catch { return false; }
+  }
   check(full = false): void {
     this.protect(() => this.verify(full));
-  }
-  /** Called after the producer queues have drained. The receiving PC sees
-   * no lock or flag. Only this device waits when it next sees the same tip. */
-  standby(): void {
-    this.protect(() =>
-      withAdmission(this.local.folder, () => {
-        this.verify(true);
-        replace(this.local.folder, STANDBY, undefined, Buffer.from(this.image.manifest.tip), true);
-      })
-    );
-    this.failure = new PortableError('standby');
   }
   /** One small, bounded tail replacement. The manifest is the sole commit
    * point. An interrupted tail never matches an older manifest, and the
    * previous local prefix remains recoverable until confirmation completes. */
   append(line: string, tip: string, paired?: PairedWrite): void {
+    if (this.start) {
+      // Merely opening a new vault must never race a late transfer. Stage the
+      // first user mutation together with the initial record in one rename.
+      this.protect(() => {
+        this.verify(false);
+        const parts = split(Buffer.concat([...this.image.parts, Buffer.from(line)]));
+        const manifest = { ...this.image.manifest, tip, parts: parts.map(describe) };
+        const seed = this.initialProfile()!;
+        if (paired) seed[paired.name] = paired.raw;
+        const disk = this.start!({ manifest, parts, state: replay(manifest, parts) }, seed);
+        this.local = disk.local;
+        this.image = { manifest, parts, state: this.image.state };
+        this.start = undefined;
+        if (paired?.name === 'preferences.json') this.publishPreferences(paired.raw);
+      });
+      return;
+    }
     this.protect(() =>
       withAdmission(this.local.folder, () => {
         this.verify(false);
@@ -568,19 +858,21 @@ export class PortableDirectory {
         for (let index = 0; index < tail.length; index++) {
           const at = start + index;
           if (!tail[index].equals(parts[at] ?? Buffer.alloc(0)))
-            replace(this.loc.live, partName(at), parts[at], tail[index]);
+            replace(this.loc.live, partName(at), parts[at], tail[index], false, this.local.folder);
         }
         requireSource(this.loc, this.loc.live);
         assertMembers(this.loc.live, next.manifest);
-        replace(this.loc.live, MANIFEST, Buffer.from(seal(manifest)), Buffer.from(seal(next.manifest)));
+        replace(this.loc.live, MANIFEST, Buffer.from(seal(manifest)), Buffer.from(seal(next.manifest)), false, this.local.folder);
         this.verifyLive(next, false);
         this.local = confirm(this.local.folder, this.local.deviceId, next, this.local, start);
         this.image = next;
+        this.anchor?.save({ id: next.manifest.id, tip });
         this.verify(false);
+        if (paired?.name === 'preferences.json') this.publishPreferences(paired.raw);
       })
     );
   }
   exportVerified(): string {
-    return exportVerified(this.loc.root);
+    return exportVerified(this.loc.root, relative(this.loc.root, this.loc.plugin));
   }
 }

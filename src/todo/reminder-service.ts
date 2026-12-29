@@ -37,6 +37,7 @@ export interface ReminderMailPreview extends Required<LocalMailMessage> {
 export interface ReminderServiceOptions {
   /** Recheck immediately before a notification or external mail transport. */
   assertAllowed?: () => void;
+  canScan?: () => boolean;
   readTodos(): Todo[];
   readTodo(id: string): Todo | null;
   projectName(projectId: string | null): string;
@@ -66,6 +67,7 @@ export function reminderMailSettings(settings: ReminderSettings, recipient: stri
 }
 export class TodoReminderService {
   private state: ReminderPersisted;
+  private queued = 0;
   private serial: Promise<void> = Promise.resolve();
   private listeners = new Set<() => void>();
   private timer: number | null = null;
@@ -86,12 +88,21 @@ export class TodoReminderService {
     this.listeners.add(listener); return () => this.listeners.delete(listener);
   }
   private notify(): void { for (const listener of this.listeners) listener(); }
+  get busy(): boolean {
+    return !!(this.queued || this.manualMail.size || this.scanning || this.activeSends.size);
+  }
+  receive(raw: unknown): void {
+    if (this.busy || this.disposed) throw Error('Reminder operation in progress');
+    this.state = normalizeReminderData(raw);
+    this.notify();
+  }
   private enqueue<T>(action: () => Promise<T>): Promise<T> {
+    this.queued++;
     const next = this.serial.then(async () => {
       if (this.disposed) throw Error('提醒服务已卸载');
       return action();
     });
-    this.serial = next.then(() => {}, error => { this.lastError = shortError(error); this.notify(); });
+    this.serial = next.then(() => { this.queued--; }, error => { this.queued--; this.lastError = shortError(error); this.notify(); });
     return next;
   }
   private async store(next: ReminderPersisted): Promise<void> {
@@ -387,6 +398,7 @@ export class TodoReminderService {
     return this.scanning;
   }
   private async scan(startup: boolean): Promise<void> {
+    if (this.options.canScan && !this.options.canScan()) return;
     this.options.assertAllowed?.();
     if (startup) await this.enqueue(async () => {
       // A crash may occur after server acceptance but before the final receipt.
