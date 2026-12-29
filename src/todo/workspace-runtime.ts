@@ -262,11 +262,10 @@ export class TodoWorkspaceRuntime {
   refresh(): Promise<void> { return this.enqueue(() => this.store.refresh()); }
   /** Queue the handoff behind admitted writes. A later write must observe the
    * refreshed heads and cannot reuse an old selection's optimistic revision. */
-  receiveVerified(commit: () => void): Promise<void> {
-    return this.enqueue(async () => {
-      commit();
-      await this.store.refresh();
-    });
+  receiveVerified(proposal: PortableTodoLog, commit: () => void): Promise<void> {
+    if (!(this.store.log instanceof PortableTodoLog) || !(proposal instanceof PortableTodoLog))
+      throw new Error('Verified portable storage required');
+    return this.enqueue(() => this.store.receivePortable(proposal, commit));
   }
   close(): Promise<void> {
     this.stopped = true;

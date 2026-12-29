@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
+import { desktopVault } from './support/desktop-vault.mjs';
 import { api, pair, open, create, ids, legacy, legacyTree, tree, transfer, transport } from './support/portable.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
@@ -16,7 +17,8 @@ const notes = { vault: { getAbstractFileByPath: () => null }, metadataCache: {} 
 const missing = (env) => api.missingSources(notes, { projects: [] }, env.workspace, []);
 async function payload(vault) {
   const dir = transport(vault);
-  const names = (await fs.readdir(dir)).filter(p => p.endsWith('.sws')).sort();
+  const names = (await fs.readdir(dir, { recursive: true })).filter(p => /\.jsonl?$/.test(p)).sort();
+  assert.ok(names.includes('settings.json'));
   return Buffer.concat(await Promise.all(names.map(p => fs.readFile(join(dir, p)))));
 }
 
@@ -71,16 +73,19 @@ test('an abandoned folder does not block explicit creation or become a live data
 });
 
 // Generate the trial's original v1 wire records independently of today's write allowlist.
-async function appendTrialLines(v, ops) {
+async function writeTrial(v, env, ops) {
   const dir = transport(v);
-  const manifest = api.readManifest(await fs.readFile(join(dir, 'manifest.json'), 'utf8'));
+  const commands = await env.runtime.query.store.log.readAll();
+  const files = new Map(Array.from(env.workspace.paths(), p => [p, env.workspace.get(p)]));
+  const {manifest, parts: source} = api.firstVersion(commands, files, null);
+  await fs.mkdir(dir, {recursive:true});
   const lines = [];
   for (const op of ops) {
     const line = JSON.stringify([manifest.tip, op]) + '\n';
     manifest.tip = api.hash(line);
     lines.push(line);
   }
-  const parts = api.split(Buffer.concat([await payload(v), Buffer.from(lines.join(''))]));
+  const parts = api.split(Buffer.concat([...source, Buffer.from(lines.join(''))]));
   manifest.parts = parts.map(api.describe);
   for (const [i, part] of parts.entries()) await fs.writeFile(join(dir, api.partName(i)), part);
   await fs.writeFile(join(dir, 'manifest.json'), api.seal(manifest));
@@ -88,20 +93,23 @@ async function appendTrialLines(v, ops) {
 }
 
 test('previous trial revisions remain verifiable without reactivating links, writes or missing-note warnings', windows, async (t) => {
-  const { a, b } = await pair(t);
-  const env = await open(a, { create: true });
+  const { dir, a, b } = await pair(t);
+  const env = await open(await desktopVault(dir, 'source', 'old'), { create: true });
   await create(env, 'active');
-  await env.close();
   const value = JSON.stringify({ ...old, path: 'Daily/思论库/旧稿.md' });
   const changed = value.replace('旧稿', '旧稿2');
-  const manifest = await appendTrialLines(a, [api.change(file, undefined, value), api.change(file, value, changed)]);
+  const manifest = await writeTrial(a, env, [api.change(file, undefined, value), api.change(file, value, changed)]);
+  await env.close();
   const original = await tree(transport(a));
   await fs.rename(transport(a), a.local('SW-Sync'));
   const opened = await open(a);
-  assert.equal(opened.workspace.revision, manifest.tip);
+  const live = api.inspectDirectory(a.options.vaultRoot).image;
+  assert.equal(live.manifest.format, 2);
+  assert.ok(live.state.revisions.has(manifest.tip));
   assert.equal(opened.workspace.get(file), undefined);
   assert.deepEqual(missing(opened), []);
-  assert.deepEqual(await tree(transport(a)), original);
+  assert.deepEqual(await tree(join(opened.workspace.disk.localRoot, 'previous-v1', '.smart-workspace')), original);
+  assert.doesNotMatch((await payload(a)).toString(), /thought-library|retired-only-marker|旧稿/);
   await opened.close();
   await transfer(a, b);
   const other = await open(b);
@@ -119,15 +127,15 @@ test('previous trial revisions remain verifiable without reactivating links, wri
 test('retired history still checks prior bytes and rejects unknown namespaces', windows, async (t) => {
   const { a, b } = await pair(t);
   const env = await open(a, { create: true });
-  await env.close();
   for (const op of [api.change(file, 'different prior value', serialized),
     api.change(root + '/invalid.json', undefined, serialized),
     api.change(root + '/../aaaa1111.json', undefined, serialized)]) {
-    await transfer(a, b);
-    await appendTrialLines(b, [op]);
+    a.activate();
+    await writeTrial(b, env, [op]);
     await assert.rejects(open(b), { code: 'invalid' });
     assert.equal(api.lastVerified(b.options.vaultRoot), undefined);
   }
+  await env.close();
 });
 
 test('old review state, window metadata and Windows path variants stay outside the live adapter', windows, async (t) => {

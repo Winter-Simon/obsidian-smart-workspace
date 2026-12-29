@@ -3,6 +3,7 @@ import { posix } from 'node:path';
 import {
   BUSINESS_ROOTS,
   businessFile,
+  immutableBusinessFile,
   DAILY,
   DIARY,
   JOURNAL,
@@ -282,7 +283,7 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
         // Session baselines and machine revisions are immutable. Corrections
         // and deletions also enter via the journal with their original identities.
         if (
-          (inside(path, JOURNAL) || inside(path, SESSIONS) || inside(path, DAILY + '/changes')) &&
+          immutableBusinessFile(path) &&
           workspace.get(path) !== undefined &&
           workspace.get(path) !== raw
         )

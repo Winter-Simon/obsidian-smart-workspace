@@ -133,7 +133,7 @@ For an email reminder, configure your SMTP account. Choose the time and recipien
 
 ## Back up your tasks
 
-In 2.2.0, work offline or alternate between two Windows PCs. First back up and upgrade the original vault on its original PC. Install the same build on both computers. Sync the entire hidden `.smart-workspace/` folder, notes and attachments. Exclude the plugin folder. Stop editing on one PC and let your sync tool finish on both devices before continuing. An open workspace updates automatically. [Upgrade, sync filters and recovery](README.en.md#backups)
+In 2.2.0, work offline or alternate between two Windows PCs. First back up and upgrade the original vault on its original PC. Install the same build on both computers. Sync the entire hidden `.smart-workspace/` folder, notes and attachments. Keep the JSON and JSON Lines files, manifest and any `history/` folder together. Exclude the plugin folder. Stop editing on one PC and let your sync tool finish on both devices before continuing. An open workspace updates automatically. [Upgrade, sync filters and recovery](README.en.md#backups)
 
 <details>
 <summary>What stays on your computer and what is shared</summary>

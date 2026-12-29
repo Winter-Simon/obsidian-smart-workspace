@@ -2,7 +2,7 @@ import type { HabitPersistence } from '../habits/store';
 import { validateHabitSnapshot } from '../habits/model';
 import { decodeWritingHistory } from '../notes/writing-history';
 import { todoCommandIdentity, type TodoAppendOptions, type TodoCommandLog } from '../todo/store';
-import { change, checkLineage, HABITS, PortableError, prepare, WRITING, type Projection } from './format';
+import { businessFile, checkLineage, HABITS, PortableError, WRITING, type Projection } from './format';
 import type { PairedWrite, PortableDirectory } from './directory';
 
 /** One business owner, shared by the Todo, file, habit and counter ports.
@@ -31,6 +31,7 @@ export class PortableWorkspace {
     disk.onPause = prior.onPause;
     prior.onPause = undefined;
     this.state = next;
+    this.checkedHabit = undefined;
     this.directory = disk;
     this.log.refreshSnapshot(next);
   }
@@ -60,7 +61,9 @@ export class PortableWorkspace {
   get(path: string): string | undefined {
     return this.state.files.get(path);
   }
-  get filesIdentity(): object { return this.state.files; }
+  get filesIdentity(): object {
+    return this.state.files;
+  }
   paths(): IterableIterator<string> {
     return this.state.files.keys();
   }
@@ -72,21 +75,36 @@ export class PortableWorkspace {
       else this.check();
       return;
     }
-    const record = prepare(this.state, change(path, old, content));
-    this.disk.append(record.line, record.tip, paired);
-    record.publish();
+    if (!businessFile(path)) throw new PortableError('invalid');
+    const tip = this.disk.append({ path, content }, paired);
+    this.state.files.set(path, content);
+    this.state.revisions.add(tip);
+    this.state.tip = tip;
   }
+  private checkedHabit?: { raw: string; revision: number };
   readonly habits: HabitPersistence = {
     read: async () => {
       const raw = this.get(HABITS);
-      return raw === undefined ? null : validateHabitSnapshot(JSON.parse(raw));
+      if (raw === undefined) return null;
+      const data = validateHabitSnapshot(JSON.parse(raw));
+      this.checkedHabit = { raw, revision: data.revision };
+      return data;
     },
     compareAndWrite: async (revision, next) => {
       const before = this.get(HABITS);
-      const current = before === undefined ? 0 : validateHabitSnapshot(JSON.parse(before)).revision;
+      // CAS compares the exact immutable source. Never cache a caller's
+      // mutable snapshot or trust an incoming revision without validation.
+      const current =
+        before === undefined
+          ? 0
+          : this.checkedHabit?.raw === before
+            ? this.checkedHabit.revision
+            : validateHabitSnapshot(JSON.parse(before)).revision;
       const snapshot = validateHabitSnapshot(next);
       if (current !== revision || snapshot.revision !== revision + 1) throw new PortableError('changed');
-      this.put(HABITS, JSON.stringify(snapshot), before ?? null);
+      const raw = JSON.stringify(snapshot);
+      this.put(HABITS, raw, before ?? null);
+      this.checkedHabit = { raw, revision: snapshot.revision };
     },
   };
   writingRecovery?: string;
@@ -95,7 +113,7 @@ export class PortableWorkspace {
     this.disk.savePendingCounts(this.get(WRITING), next);
   }
   resumeCounts(): string | undefined {
-    this.writingRecovery = this.disk.restoreCounts(this.get(WRITING), content => {
+    this.writingRecovery = this.disk.restoreCounts(this.get(WRITING), (content) => {
       decodeWritingHistory(content);
       this.put(WRITING, content);
     });
@@ -103,8 +121,9 @@ export class PortableWorkspace {
   }
   private writeCounts(next: string): void {
     decodeWritingHistory(next);
-    try { this.put(WRITING, next); }
-    catch (error) {
+    try {
+      this.put(WRITING, next);
+    } catch (error) {
       this.preserveCounts(next);
       throw error;
     }
@@ -149,9 +168,11 @@ export class PortableTodoLog implements TodoCommandLog {
       await this.confirmAppend(eventId, content);
       return this.snapshot;
     }
-    const record = prepare(this.state, ['todo', content]);
-    this.owner.disk.append(record.line, record.tip);
-    record.publish();
+    const tip = this.owner.disk.append({ todo: content });
+    this.state.byId.set(eventId, content);
+    this.state.commands.push(content);
+    this.state.revisions.add(tip);
+    this.state.tip = tip;
     this.snapshot = Object.freeze(this.state.commands.slice());
     return this.snapshot;
   }

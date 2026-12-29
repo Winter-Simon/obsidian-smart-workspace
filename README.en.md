@@ -75,7 +75,7 @@ A new project starts with a single Markdown note. Its description goes in the bo
 
 ### Switch between Windows computers
 
-**Use the same 2.2.0 build on both computers and edit on one at a time.** You can work offline. Save, end any running timer and stop editing. Wait for your file sync tool to finish both uploading and downloading before continuing on the other PC. An open workspace updates automatically. Smart WorkSpace checks local files and cannot see whether the cloud holds a newer copy.
+**Use the same 2.2.0 build on both computers and edit on one at a time.** If you used an early 2.2.0 test build, update both installations. You can work offline. Save, end any running timer and stop editing. Wait for your file sync tool to finish both uploading and downloading before continuing on the other PC. An open workspace updates automatically. Smart WorkSpace checks local files and cannot see whether the cloud holds a newer copy.
 
 ### First upgrade and sync filters
 
@@ -86,7 +86,9 @@ A new project starts with a single Markdown note. Its description goes in the bo
 
 ### Data and recovery
 
-The hidden folder contains tasks, order, schedules, recurrence, project records and statistics, habits, completed focus sessions and corrections, writing counts, shared paths, reminder overrides and delivery receipts. Protect it like your vault. It may contain task text and recipient addresses. Keep its files together and leave individual segments untouched.
+The hidden folder contains tasks, order, schedules, recurrence, project records and statistics, habits, completed focus sessions and corrections, writing counts, shared paths, reminder overrides and delivery receipts. Protect it like your vault. It may contain task text and recipient addresses. The folder uses plain UTF-8 JSON and JSON Lines. Each line of `todos.jsonl` holds a complete command. Habits and writing counts use `habits.json` and `writing.json`. Older records may move to `history/` as the collection grows. Keep the whole folder including `manifest.json` together. Manual edits invalidate the integrity checks.
+
+Earlier trial `.sws` files are verified, converted and retained locally for recovery. Pause sync on both computers during conversion. Resume folder sync after both upgrades. Keep older trial builds away from the upgraded workspace.
 
 Project text, progress weights and completion requirements stay in Markdown. Restore missing notes, covers or attachments at their original relative paths. The plugin’s `data.json` holds local preferences. Its `local/` directory stores device state, active timers, draft captures, activity logs and recovery copies. Configure email and shortcuts separately on each device.
 

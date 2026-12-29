@@ -5,8 +5,8 @@ import { todoCommandIdentity } from '../todo/store';
 export const PORTABLE_ROOT = '.smart-workspace';
 export const PREVIEW_ROOT = PORTABLE_ROOT + '/portable';
 export const TRIAL_ROOT = 'SW-Sync';
-// Split on byte boundaries, including for very large legacy snapshots. Decode
-// UTF-8 only after reassembly. Each .sws part is raw data, never executable.
+// V1 compatibility only. The old trial split UTF-8 at byte boundaries.
+// Reassemble before decoding. All new workspaces use json-store.ts.
 export const PART_BYTES = 256 * 1024;
 export const partName = (index: number) => 'part-' + String(index + 1).padStart(6, '0') + '.sws';
 export const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
@@ -86,7 +86,8 @@ export interface Manifest {
   parts: Part[];
 }
 export const describe = (value: Buffer): Part => ({ bytes: value.length, sha256: hash(value) });
-export const seal = (manifest: Manifest) => canonical({ ...manifest, checksum: hash(canonical(manifest)) }) + '\n';
+export const seal = <T extends { format: number }>(manifest: T) =>
+  canonical({ ...manifest, checksum: hash(canonical(manifest)) }) + '\n';
 
 export function readManifest(raw: string): Manifest {
   try {
@@ -148,6 +149,11 @@ export function businessFile(path: string): boolean {
       path.slice(DAILY.length + 1)
     );
   return false;
+}
+
+/** Revisions and completed session baselines are append-only facts. */
+export function immutableBusinessFile(path: string) {
+  return path.startsWith(JOURNAL + '/') || path.startsWith(SESSIONS + '/') || path.startsWith(DAILY + '/changes/');
 }
 
 type Start = ['workspace', string, string | null];
@@ -310,6 +316,15 @@ export function replay(
 
 export function checkLineage(incoming: Projection, prior: Projection): void {
   if (incoming.id !== prior.id) throw new PortableError('foreign');
-  if (incoming.tip === prior.tip || incoming.revisions.has(prior.tip)) return;
-  throw new PortableError(prior.revisions.has(incoming.tip) ? 'rollback' : 'fork');
+  if (incoming.tip === prior.tip) return;
+  if (!incoming.revisions.has(prior.tip))
+    throw new PortableError(prior.revisions.has(incoming.tip) ? 'rollback' : 'fork');
+  // A descendant still needs to contain every previously confirmed fact.
+  // Deletion is a business operation, never a missing file or missing command.
+  if (incoming.legacy !== prior.legacy) throw new PortableError('fork');
+  for (const [id, command] of prior.byId)
+    if (incoming.byId.get(id) !== command) throw new PortableError('fork');
+  for (const [path, value] of prior.files)
+    if (!incoming.files.has(path) || (immutableBusinessFile(path) && incoming.files.get(path) !== value))
+      throw new PortableError('fork');
 }

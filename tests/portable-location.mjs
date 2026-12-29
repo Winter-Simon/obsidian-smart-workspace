@@ -20,7 +20,7 @@ test('new and exported workspaces occupy only the root, preserving prior unrelat
   const first = await open(a, { create: true });
   await create(first, 'a');
   assert.equal(await a.adapter.exists('SW-Sync'), false);
-  assert.deepEqual((await fs.readdir(hidden(a))).sort(), ['manifest.json', 'part-000001.sws']);
+  assert.deepEqual((await fs.readdir(hidden(a))).sort(), ['manifest.json', 'settings.json', 'todos.jsonl']);
   const preserved = join(api.locations(a.options.vaultRoot).privateRoot,'previous','.smart-workspace/sync/history.txt');
   assert.equal(await fs.readFile(preserved, 'utf8'), 'unrelated');
   const copy = first.workspace.exportVerified();
@@ -157,7 +157,7 @@ for (const change of ['new-folder', 'part', 'other-version'])
     const { a, b } = await pair(t);
     const original = await trialWorkspace(a);
     const pending = api.inspectDirectory(a.options.vaultRoot);
-    if (change === 'part') await fs.appendFile(join(trial(a), api.partName(0)), 'different');
+    if (change === 'part') await fs.appendFile(join(trial(a), 'todos.jsonl'), 'different');
     if (change === 'new-folder') await fs.mkdir(hidden(a));
     if (change === 'other-version') {
       await trialWorkspace(b);
@@ -258,7 +258,7 @@ test('the receiver cannot confirm a trial modified immediately after the move', 
   const rename = native.renameSync;
   const handle = t.mock.method(native, 'renameSync', (src, dst) => {
     rename(src, dst);
-    if (src === trial(b) && dst === hidden(b)) native.appendFileSync(join(dst, api.partName(0)), 'changed');
+    if (src === trial(b) && dst === hidden(b)) native.appendFileSync(join(dst, 'todos.jsonl'), 'changed');
   });
   await assert.rejects(open(b), { code: 'incomplete' });
   handle.mock.restore();

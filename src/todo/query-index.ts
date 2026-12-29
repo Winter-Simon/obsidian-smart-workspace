@@ -20,6 +20,34 @@ export class TodoQueryIndex {
   private progress = new Map<string, number>();
   private ranks = new Map<string, Map<string, number>>();
 
+  private addRoot(root: Todo): void {
+    this.roots.set(root.todoId, root);
+    this.progress.set(root.todoId, nodeProgress(root));
+    const add = (node: TodoChild, parentId: string | null): void => {
+      this.nodes.set(node.todoId, { node, rootId: root.todoId, parentId });
+      node.children.forEach(child => add(child, node.todoId));
+    };
+    add(root, null);
+  }
+
+  /** Intermediate query indexes are never observed during a batch replay. */
+  static fromSnapshot(todos: Iterable<Todo>, orders: ReadonlyMap<string, string[]>): TodoQueryIndex {
+    const index = new TodoQueryIndex();
+    const add = (map: Map<string | null, Set<string>>, key: string | null, id: string) => {
+      if (!map.has(key)) map.set(key, new Set());
+      map.get(key)!.add(id);
+    };
+    for (const todo of todos) {
+      if (todo.deleted) continue;
+      index.addRoot(todo);
+      add(index.dates, todo.scheduledDate, todo.todoId);
+      add(index.projects, todo.projectId, todo.todoId);
+    }
+    for (const [scope, ids] of orders)
+      index.ranks.set(scope, new Map(ids.map((id, i) => [id, i])));
+    return index;
+  }
+
   withChange(before: Todo | null, after: Todo | null, orders: readonly { key: string; after: string[] }[]): TodoQueryIndex {
     const next = new TodoQueryIndex();
     next.roots = new Map(this.roots); next.dates = new Map(this.dates); next.projects = new Map(this.projects);
@@ -34,12 +62,8 @@ export class TodoQueryIndex {
       bucket(next.dates, before.scheduledDate, before.todoId, false); bucket(next.projects, before.projectId, before.todoId, false);
     }
     if (after && !after.deleted) {
-      next.roots.set(after.todoId, after); next.progress.set(after.todoId, nodeProgress(after));
+      next.addRoot(after);
       bucket(next.dates, after.scheduledDate, after.todoId, true); bucket(next.projects, after.projectId, after.todoId, true);
-      const addNodes = (node: TodoChild, parentId: string | null): void => {
-        next.nodes.set(node.todoId, { node, rootId: after.todoId, parentId }); node.children.forEach(child => addNodes(child, node.todoId));
-      };
-      addNodes(after, null);
     }
     for (const order of orders) next.ranks.set(order.key, new Map(order.after.map((id, i) => [id, i])));
     return next;

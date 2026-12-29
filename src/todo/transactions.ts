@@ -725,11 +725,19 @@ export function assertState(state: TodoState): void {
     }
   }
   for (const value of state.metrics.values()) validateMetricState(value);
-  for (const date of new Set([...state.orders.keys(), ...members.keys()])) {
-    const order = state.orders.get(date) ?? [];
-    if (new Set(order).size !== order.length || !equal([...order].sort(), [...(members.get(date) ?? [])].sort()))
-      throw new TodoConflictError(`Todo order/membership mismatch: ${date}`);
+  // Each active root contributes once per scope (global identities were
+  // checked above). Compare membership directly, without serializing or
+  // sorting both arrays for every historical command.
+  for (const [scope, order] of state.orders) {
+    const expected = members.get(scope) ?? [];
+    const ordered = order.length > 1 ? new Set(order) : undefined;
+    if (order.length !== expected.length || (ordered
+      ? ordered.size !== order.length || expected.some(id => !ordered.has(id))
+      : order[0] !== expected[0]))
+      throw new TodoConflictError(`Todo order/membership mismatch: ${scope}`);
+    members.delete(scope);
   }
+  if (members.size) throw new TodoConflictError(`Todo order/membership mismatch: ${members.keys().next().value}`);
   for (const [todoId, block] of state.timeBlocks) {
     validateTimeBlock(block);
     const todo = state.todos.get(todoId);
@@ -738,6 +746,23 @@ export function assertState(state: TodoState): void {
     resolveTimeBlockInterval(todo.scheduledDate, block);
   }
 }
+/** Only for the private, unshared replay accumulator. A field edit on an
+ * existing childless root leaves identity, membership, schedule and all
+ * cross-record invariants unchanged. The causal snapshot is always built
+ * and checked by mergeEffect, and the complete batch is checked at publish. */
+export function tryApplyRootEdit(draft: TodoState, effect: TodoEffect): boolean {
+  const { todoId, before, after } = effect;
+  if (!todoId || !before || !after || before.deleted || after.deleted ||
+      before.children.length || after.children.length || before.occurrence || after.occurrence ||
+      before.projectId !== after.projectId || before.scheduledDate !== after.scheduledDate ||
+      effect.orders.length || effect.timeBlock || effect.todoScopes || effect.smartFocusCleanup ||
+      effect.metric || effect.occurrenceMetrics || effect.series) return false;
+  const current = draft.todos.get(todoId);
+  if (!current || current.deleted || current.children.length || current.occurrence) return false;
+  draft.todos.set(todoId, mergeTodo(before, current, after));
+  return true;
+}
+
 /** Immutable map snapshots: changed records/arrays are copied, old versions remain stable. */
 export function mergeEffect(state: TodoState, effect: TodoEffect): TodoState {
   if (effect.smartFocusCleanup) return effect.smartFocusCleanup.reduce(mergeEffect, state);

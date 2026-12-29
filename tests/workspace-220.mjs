@@ -18,7 +18,7 @@ test('2.2 • only business files at vault root, local preferences and recovery 
   const device = env.workspace.deviceId;
   const folder = env.workspace.disk.localFolder;
   await env.close();
-  assert.deepEqual((await fs.readdir(shared(a))).sort(), ['manifest.json', 'part-000001.sws']);
+  assert.deepEqual((await fs.readdir(shared(a))).sort(), ['manifest.json', 'settings.json', 'todos.jsonl']);
   assert.ok(relative(a.plugin, folder).startsWith('local\\'));
   assert.equal(await a.adapter.exists('.smart-workspace/portable'), false);
   const saved = JSON.parse(await fs.readFile(join(a.plugin, 'data.json'), 'utf8'));
@@ -139,7 +139,7 @@ test('2.2 • a missed in-place part repair wakes a protected receiver, without 
   },()=>protectedCopy);
   t.after(()=>watcher.close());
   // Keep the directory and manifest unchanged. Only existing bytes arrive.
-  await fs.writeFile(join(shared(b),'part-000001.sws'),await fs.readFile(join(shared(a),'part-000001.sws')));
+  await fs.writeFile(join(shared(b),'todos.jsonl'),await fs.readFile(join(shared(a),'todos.jsonl')));
   tick();
   const end=Date.now()+2200;
   while(protectedCopy && Date.now()<end) await new Promise(resolve=>setTimeout(resolve,40));

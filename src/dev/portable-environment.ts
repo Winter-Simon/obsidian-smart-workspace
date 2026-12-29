@@ -19,19 +19,18 @@ import {
 import { portableAdapter, validateBusinessEntry } from '../portable/adapter';
 import { diaryFallback, encodeProjection } from '../portable/diary';
 import { captureArtwork, inspectDirectory, lastVerified, type Image, type LocalAnchor } from '../portable/directory';
+import { createNamed, importDigest, readProjection } from '../portable/json-store';
 import {
   BUSINESS_ROOTS,
   businessFile,
   CATALOG,
   DAILY,
   DIARY,
-  firstVersion,
   HABITS,
   hash,
   JOURNAL,
   PortableError,
   PROJECTIONS,
-  replay,
   SESSIONS,
   SETTINGS,
   text,
@@ -209,13 +208,14 @@ async function validateProjection(workspace: PortableWorkspace, adapter: DataAda
 // represented in the package, possibly as an earlier revision.
 async function verifyLegacyContent(options: Options, incoming: Image) {
   const { files } = await readLegacyFiles(options);
+  if (incoming.manifest.format === 2 && incoming.manifest.imported === importDigest(files)) return;
   const unmatched = new Map<string, string>();
   for (const [path, value] of files) {
     if (path === SETTINGS || path === DIARY || path === CATALOG) continue;
     if (incoming.state.files.get(path) !== value) unmatched.set(path, value);
   }
   if (!unmatched.size) return;
-  replay(incoming.manifest, incoming.parts, (path, value) => {
+  readProjection(incoming.manifest, incoming.parts, (path, value) => {
     if (unmatched.get(path) === value) unmatched.delete(path);
   });
   if (unmatched.size) throw new PortableError('fork');
@@ -244,7 +244,7 @@ async function selectImage(options: Options, incoming?: Image, known = false): P
         return incoming;
       }
       const { files, artwork } = await readLegacyFiles(options);
-      return Object.assign(firstVersion(commands, files, legacy), { artworkDigest: artwork?.digest });
+      return Object.assign(createNamed(commands, files, legacy), { artworkDigest: artwork?.digest });
     } catch (error) {
       if (error instanceof PortableError) throw error;
       throw new PortableError('legacy', error);
@@ -259,7 +259,7 @@ async function selectImage(options: Options, incoming?: Image, known = false): P
     if (await exists(join(root, path))) throw new PortableError('legacy');
   }
   if (!options.create) throw new PortableError('waiting');
-  return firstVersion([], await initialFiles(options), null);
+  return createNamed([], await initialFiles(options), null);
 }
 
 export async function openPortableEnvironment(options: Options) {
@@ -341,8 +341,7 @@ export async function openPortableEnvironment(options: Options) {
       relocated: pending.relocating,
       async receive(canSwitch: () => boolean) {
         const disk = workspace.disk;
-        const pending = inspectDirectory(root, join(options.configDir, 'plugins', options.pluginId), options.anchor,
-          disk.provisional ? workspace.deviceId : undefined);
+        const pending = disk.inspectReceived();
         const next = pending.image;
         if (!next) throw new PortableError('missing');
         if (pending.deviceId !== workspace.deviceId) throw new PortableError('local');
@@ -351,18 +350,16 @@ export async function openPortableEnvironment(options: Options) {
         const finish = enableSharedMachineJournal(inspecting);
         try {
           await validateProjection(probe, inspecting);
-          const checked = await TodoWorkspaceRuntime.openPortable(probe.log, pending.deviceId, options.recurrenceToday);
-          await checked.close();
+          if (pending.relocating) await selectImage(options, next, pending.known);
+          if (!canSwitch()) throw new PortableError('busy');
+          await owner.receiveVerified(probe.log, () => {
+            if (!canSwitch()) throw new PortableError('busy');
+            workspace.receive(next.state, () => pending.accept(next, disk.initialProfile()));
+          });
         } finally {
           finish();
           probe.close();
         }
-        if (pending.relocating) await selectImage(options, next, pending.known);
-        if (!canSwitch()) throw new PortableError('busy');
-        await owner.receiveVerified(() => {
-          if (!canSwitch()) throw new PortableError('busy');
-          workspace.receive(next.state, () => pending.accept(next, disk.initialProfile()));
-        });
         return loadPreferences(workspace, initial);
       },
       async close() {

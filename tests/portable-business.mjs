@@ -346,15 +346,15 @@ test('a daily revision without a parent and a mismatched sidecar identity cannot
       { schemaVersion: 1, session: { ...focus, id: 'wrong-id' } },
     ],
   ]) {
-    const op = api.prepare(original.state, api.change(path, undefined, JSON.stringify(value)));
-    const parts = api.split(Buffer.concat([...original.parts, Buffer.from(op.line)]));
-    const manifest = { ...original.manifest, parts: parts.map(api.describe), tip: op.tip };
-    for (const [i, data] of parts.entries()) await fs.writeFile(join(transport(b), api.partName(i)), data);
+    const { manifest, parts } = api.updateNamed(original, { path, content: JSON.stringify(value) }).next;
+    for (const [i, data] of parts.entries()) await fs.writeFile(join(transport(b), manifest.parts[i].path), data);
     await fs.writeFile(join(transport(b), 'manifest.json'), api.seal(manifest));
+    assert.equal(api.inspectDirectory(b.options.vaultRoot).image.manifest.tip, manifest.tip);
     const bad = await tree(transport(b));
     await assert.rejects(open(b), { code: 'invalid' });
     assert.deepEqual(await tree(transport(b)), bad);
     assert.equal(api.lastVerified(b.options.vaultRoot).manifest.tip, confirmed);
+    for (const p of manifest.parts.slice(original.parts.length)) await fs.unlink(join(transport(b), p.path));
   }
 });
 
@@ -382,11 +382,10 @@ test(
       { schemaVersion: 1, deleted: true, id: 'different' },
     ]) {
       const edit = { schemaVersion: 1, before, after, source, id, parents: [] };
-      const op = api.prepare(original.state, api.change(file, undefined, JSON.stringify(edit)));
-      const parts = api.split(Buffer.concat([...original.parts, Buffer.from(op.line)]));
-      const manifest = { ...original.manifest, parts: parts.map(api.describe), tip: op.tip };
-      for (const [i, data] of parts.entries()) await fs.writeFile(join(transport(b), api.partName(i)), data);
+      const { manifest, parts } = api.updateNamed(original, { path: file, content: JSON.stringify(edit) }).next;
+      for (const [i, data] of parts.entries()) await fs.writeFile(join(transport(b), manifest.parts[i].path), data);
       await fs.writeFile(join(transport(b), 'manifest.json'), api.seal(manifest));
+      assert.equal(api.inspectDirectory(b.options.vaultRoot).image.manifest.tip, manifest.tip);
       await assert.rejects(open(b), { code: 'invalid' });
       assert.equal(api.lastVerified(b.options.vaultRoot).manifest.tip, tip);
     }

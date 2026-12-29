@@ -4,7 +4,7 @@ import { validSmartFocusId } from '../focus/smart-focus-strategy';
 import { canonical, copy, validateTodo, validDate, validId, type NewTodoChild, type TodoChildPatch, type NewTodo, type Todo, type TodoPatch } from './model';
 import { TodoQueryIndex, type TodoFilter, type TodoNodeProjection, type TodoProgressSummary } from './query-index';
 import { pathToNode, allNodes } from './domain';
-import { TodoConflictError, emptyState, equal, buildEffect, mergeEffect, advanceHeads, primaryScope,
+import { TodoConflictError, emptyState, equal, buildEffect, mergeEffect, advanceHeads, primaryScope, assertState, tryApplyRootEdit,
   effectScopes, scopeParents, requestLocks, type TodoRequest, type TodoEffect, type TodoState, type EntityRequest, type SeriesRequest } from './transactions';
 import { occurrenceKey, todoOccurrenceStatus, validateSeries, TODO_QUANTITY_RECURRENCE_VERSION, type TodoSeries, type TodoSeriesPatch } from './series';
 import { orderKey, orderScopeId, projectOrderScope } from './order';
@@ -347,11 +347,20 @@ export class TodoStore {
   refresh(): Promise<void> {
     return this.refreshFrom();
   }
-  private refreshFrom(verified?: readonly string[]): Promise<void> {
+  /** Stage the incoming delta privately. Nothing is published until the
+   * receiver installs the checked files and the active log agrees exactly. */
+  receivePortable(proposal: TodoCommandLog, install: () => void): Promise<void> {
+    return this.refreshFrom(undefined, { proposal, install });
+  }
+  private refreshFrom(verified?: readonly string[], handoff?: { proposal: TodoCommandLog; install: () => void }): Promise<void> {
     const work = this.refreshQueue.then(async () => {
       const events = new Map<string, SealedCommand>(), rawCommands = new Map<string, SealedCommand>();
       let decodedCommands = 0, historicalCommands = 0;
-      const source = verified ?? await this.log.readAll();
+      let source = verified ?? await (handoff?.proposal ?? this.log).readAll();
+      if (!handoff && source === this.verifiedCommandSource && Object.isFrozen(source)) {
+        this.stats = { ...this.stats, decodedCommands: 0, appliedCommands: 0, historicalCommands: 0 };
+        return;
+      }
       for (const raw of source) {
         let event = rawCommands.get(raw) ?? this.rawCommands.get(raw);
         if (!event) { event = readCommand(raw); decodedCommands++; }
@@ -379,6 +388,10 @@ export class TodoStore {
       const seen = new Set(rebuild ? [] : this.commands.keys()), applied = rebuild ? [] : [...this.applied];
       const versions = new Map(rebuild ? undefined : this.causalVersions);
       const appliedCommands = waiting.length;
+      const batch = appliedCommands >= 16;
+      // Only the result of a separate global merge is exclusively owned by
+      // this queue. Never edit a published state or cached causal version.
+      let detached = false;
       const ancestorsOf = (parents: string[]): Set<string> => {
         const ancestors = new Set<string>(), pending = [...parents];
         while (pending.length) {
@@ -450,18 +463,36 @@ export class TodoStore {
         if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(version, effect.todoId);
         remember(event.eventId, version);
         const prior = state;
-        if (causal === state) state = version;
-        else { state = mergeEffect(state, effect); advanceHeads(state, effect, event.eventId, event.parents, ancestors); }
+        if (causal === state) {
+          state = version;
+          detached = false;
+        } else {
+          const updated = batch && detached && event.request.kind === 'patch' && tryApplyRootEdit(state, effect);
+          if (!updated) state = mergeEffect(state, effect);
+          detached = true;
+          advanceHeads(state, effect, event.eventId, event.parents, ancestors);
+        }
         if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(state, effect.todoId);
         warnings.observe(event, ancestors);
         for (const part of effect.smartFocusCleanup ?? [effect]) {
           const before = part.todoId ? prior.todos.get(part.todoId) ?? null : null;
           const after = part.todoId ? state.todos.get(part.todoId) ?? null : null;
-          if (after && before !== after) changed?.add(after.todoId);
-          if (before || after || part.orders.length) indexProjection = indexProjection.withChange(before, after,
+          if (after && (before !== after || state === prior)) changed?.add(after.todoId);
+          if (!batch && (before || after || part.orders.length)) indexProjection = indexProjection.withChange(before, after,
             part.orders.map(order => ({ key: orderKey(order), after: state.orders.get(orderKey(order)) ?? [] })));
         }
         seen.add(event.eventId); applied.push(event);
+      }
+      if (batch) {
+        assertState(state);
+        indexProjection = TodoQueryIndex.fromSnapshot(state.todos.values(), state.orders);
+      }
+      if (handoff) {
+        handoff.install();
+        const installed = await this.log.readAll();
+        if (installed.length !== source.length || installed.some((raw, i) => raw !== source[i]))
+          throw new TodoConflictError('Incoming Todo log changed during installation');
+        source = installed;
       }
       // Publish state, indexes and validated caches together only after the whole delta verifies.
       this.state = state; this.commands = events; this.rawCommands = rawCommands; this.verifiedCommandSource = source;

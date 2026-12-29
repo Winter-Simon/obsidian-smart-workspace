@@ -8,6 +8,7 @@ export const api = await runtime(
     ...desktopEntries,
     'dev/portable-environment',
     'portable/format',
+    'portable/json-store',
     'portable/observe',
     'portable/directory',
     'habits/model',

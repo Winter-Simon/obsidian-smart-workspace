@@ -6,14 +6,6 @@ import { join } from 'node:path';
 import { api, pair, open, create, ids, transfer, transport, tree, legacyTree, legacy, habit } from './support/portable.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
-const raw = async (v) =>
-  (await fs.readdir(transport(v)))
-    .filter((p) => p.endsWith('.sws'))
-    .sort()
-    .reduce(
-      async (prior, name) => Buffer.concat([await prior, await fs.readFile(join(transport(v), name))]),
-      Promise.resolve(Buffer.alloc(0))
-    );
 function interruptRename(t, match, after = false) {
   let hit = false;
   const nativeRename = native.renameSync;
@@ -87,9 +79,9 @@ for (const boundary of ['tail', 'manifest', 'mirror', 'receipt', 'accepted'])
     const resume = interruptRename(
       t,
       (_, dst) => {
-        if (boundary === 'tail') return dst === join(transport(a), 'part-000001.sws');
+        if (boundary === 'tail') return dst === join(transport(a), 'todos.jsonl');
         if (boundary === 'manifest') return dst === join(transport(a), 'manifest.json');
-        if (boundary === 'mirror') return dst.startsWith(local) && dst.endsWith('.sws');
+        if (boundary === 'mirror') return dst.startsWith(local) && dst.endsWith('.jsonl');
         return dst === join(local, 'verified.json');
       },
       boundary === 'accepted'
@@ -140,7 +132,7 @@ test('a staged but unconfirmed longer tail does not prevent restoring the verifi
 });
 
 test(
-  'frozen segments, multi-byte splices and changed old parts are checked before subsequent writes',
+  'multi-byte project replacements and damaged documents are checked before subsequent writes',
   windows,
   async (t) => {
     const { a, b } = await pair(t);
@@ -148,18 +140,19 @@ test(
     const path = '.smart-workspace/project-tasks/large.md';
     const first = '甲'.repeat(200000) + '🚉' + '乙'.repeat(100000);
     await env.adapter.write(path, first);
-    const stable = await fs.readFile(join(transport(a), 'part-000001.sws'));
-    assert.ok(stable.length === api.PART_BYTES);
+    const file = join(transport(a), 'projects.json');
+    assert.equal(JSON.parse(await fs.readFile(file, 'utf8'))[0].value, first);
     const next = first.replace('🚉', '🚆');
     await env.adapter.write(path, next);
-    assert.ok((await raw(a)).length < Buffer.byteLength(first) + 5000);
-    assert.deepEqual(await fs.readFile(join(transport(a), 'part-000001.sws')), stable);
+    const stable = await fs.readFile(file);
+    assert.ok(stable.length < Buffer.byteLength(first) + 5000);
+    assert.deepEqual(JSON.parse(stable), [{ path, value: next }]);
     await env.close();
     await transfer(a, b);
     const receiving = await open(b);
     assert.equal(await receiving.adapter.read(path), next);
     receiving.workspace.check(true);
-    const part = join(transport(b), 'part-000001.sws');
+    const part = join(transport(b), 'projects.json');
     const prev = await fs.stat(part);
     stable[410] ^= 1;
     await fs.writeFile(part, stable);
@@ -182,7 +175,7 @@ for (const published of [false, true])
       const next = { activeWorkspaceAppearance: { accentColor: '#445566', projectFolder: 'Work' } };
       const resume = interruptRename(
         t,
-        (_, dst) => dst === join(transport(a), published ? 'manifest.json' : 'part-000001.sws'),
+        (_, dst) => dst === join(transport(a), published ? 'manifest.json' : 'settings.json'),
         published
       );
       assert.throws(() => api.savePreferences(env.workspace, next));
@@ -249,12 +242,12 @@ test('visible changes during publication cannot advance the local confirmation',
   const handle = t.mock.method(native, 'renameSync', (src, dst) => {
     rename(src, dst);
     if (dst === join(transport(a), 'manifest.json'))
-      native.appendFileSync(join(transport(a), 'part-000001.sws'), 'unexpected-transfer');
+      native.appendFileSync(join(transport(a), 'todos.jsonl'), 'unexpected-transfer');
   });
   await assert.rejects(create(env, 'interrupted'));
   handle.mock.restore();
   assert.deepEqual(await tree(env.workspace.exportVerified()), prior);
-  assert.ok((await fs.readFile(join(transport(a), 'part-000001.sws'), 'utf8')).endsWith('unexpected-transfer'));
+  assert.ok((await fs.readFile(join(transport(a), 'todos.jsonl'), 'utf8')).endsWith('unexpected-transfer'));
   await env.close();
 });
 
@@ -267,7 +260,7 @@ for(const point of ['archive','old moved','publish']){
     const restore=interruptRename(t,(_,dst)=>dst===(point==='archive'?archive:point==='old moved'?join(archive,'.smart-workspace'):transport(a)),true);
     await assert.rejects(open(a));
     restore();
-    const pending=api.readManifest(await fs.readFile(join(archive,'pending.json'),'utf8'));
+    const pending=api.readStoredManifest(await fs.readFile(join(archive,'pending.json'),'utf8'));
     const ready=await open(a);
     assert.equal(ready.workspace.id,pending.id);
     assert.equal(ready.workspace.revision,pending.tip);
