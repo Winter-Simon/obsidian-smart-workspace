@@ -86,7 +86,7 @@ A new project starts with a single Markdown note. Its description goes in the bo
 
 ### Data and recovery
 
-The hidden folder contains tasks, order, schedules, recurrence, project records and statistics, habits, completed focus sessions and corrections, writing counts, shared paths, reminder overrides and delivery receipts. Protect it like your vault. It may contain task text and recipient addresses. The folder uses plain UTF-8 JSON and JSON Lines. Each line of `todos.jsonl` holds a complete command. Habits and writing counts use `habits.json` and `writing.json`. Older records may move to `history/` as the collection grows. Keep the whole folder including `manifest.json` together. Manual edits invalidate the integrity checks.
+The hidden folder contains tasks, order, schedules, recurrence, project records and statistics, habits, completed focus sessions and corrections, writing counts, shared paths, reminder overrides and delivery receipts. Protect it like your vault. It may contain task text and recipient addresses. The folder uses plain UTF-8 JSON and JSON Lines. Each line of `todos.jsonl` holds a complete command. Routine project entries append only the new reading or correction and keep earlier entries intact. Habits and writing counts use `habits.json` and `writing.json`. Older records may move to `history/` as the collection grows. Keep the whole folder including `manifest.json` together. Manual edits invalidate the integrity checks.
 
 Earlier trial `.sws` files are verified, converted and retained locally for recovery. Pause sync on both computers during conversion. Resume folder sync after both upgrades. Keep older trial builds away from the upgraded workspace.
 

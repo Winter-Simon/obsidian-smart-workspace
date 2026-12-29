@@ -146,7 +146,28 @@ export const scopeParents = (state: TodoState, scopes: string[], includeNestedRo
   return direct ?? [];
 }))].sort();
 
+// Cache only private JSON snapshots that have passed full evaluation. No
+// mutable input, caller-owned definition or query result is trusted by identity.
+const checkedProjects = new WeakSet<MetricAggregateState>();
+function freezeJson(value: unknown): void {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return;
+  for (const nested of Object.values(value)) freezeJson(nested);
+  Object.freeze(value);
+}
+function projectSnapshot(value: MetricAggregateState): MetricAggregateState {
+  if (checkedProjects.has(value)) return value;
+  const owned = copy(value);
+  validateMetricState(owned);
+  // Some old definitions contain identical duplicate opening rows. Keep the
+  // original normalization path until a merge has coalesced those IDs.
+  if (new Set(owned.observations.map(o => o.observationId)).size === owned.observations.length) {
+    freezeJson(owned);
+    checkedProjects.add(owned);
+  }
+  return owned;
+}
 function validateMetricState(value: MetricAggregateState): void {
+  if (checkedProjects.has(value)) return;
   validateMetricDefinition(value.definition);
   const latestPeriod = value.observations.reduce((latest, item) => {
     const date = item.periodKey ?? item.occurredAt.slice(0, 10);
@@ -183,7 +204,8 @@ function metricEffect(state: TodoState, request: MetricRequest, protocolVersion 
           throw new TodoConflictError('数量指标只能由没有子任务的主待办或直接子待办创建');
       }
     }
-    const after = { definition, observations: copy(request.initialObservations ?? []) };
+    const initial = { definition, observations: copy(request.initialObservations ?? []) };
+    const after = definition.projectPolicy ? projectSnapshot(initial) : initial;
     validateMetricState(after);
     return { todoId: null, before: null, after: null, orders: [], metric: { metricId, before: null, after } };
   }
@@ -191,7 +213,7 @@ function metricEffect(state: TodoState, request: MetricRequest, protocolVersion 
   if (protocolVersion === 9 && before.definition.owner.kind === 'todo' &&
       !state.todos.has(before.definition.owner.todoId))
     throw new TodoConflictError('v9 数量指标只能由主待办持有');
-  let after = copy(before);
+  let after: MetricAggregateState;
   if (request.kind === 'metric-revise') {
     const unitChanged = request.definition.unitCode !== before.definition.unitCode;
     if (unitChanged && (protocolVersion < 8 || before.definition.valueSemantics !== 'quantity-ledger'))
@@ -207,6 +229,7 @@ function metricEffect(state: TodoState, request: MetricRequest, protocolVersion 
         (!!before.definition.ruleRecordedAt && (!request.definition.ruleRecordedAt ||
           request.definition.ruleRecordedAt < before.definition.ruleRecordedAt)))
       throw new TodoConflictError('Stale or invalid Metric definition revision');
+    after = copy(before);
     after.definition = copy(request.definition);
   } else {
     if (request.observation.metricId !== metricId) throw new TodoConflictError('Metric observation owner mismatch');
@@ -218,7 +241,19 @@ function metricEffect(state: TodoState, request: MetricRequest, protocolVersion 
         (request.observation.definitionRevision !== before.definition.ruleRevision ||
          request.observation.unitCode !== before.definition.unitCode))
       throw new TodoConflictError('New quantity observations must use the current corrected unit and definition revision');
-    after.observations.push(copy(request.observation));
+    const item = copy(request.observation);
+    if (checkedProjects.has(before) && !before.observations.some(o => o.observationId === item.observationId)) {
+      after = { definition: before.definition, observations: before.observations.concat(item) };
+      validateMetricState(after);
+      // All entries except the new one belong to a previously frozen snapshot.
+      freezeJson(item);
+      Object.freeze(after.observations);
+      Object.freeze(after);
+      checkedProjects.add(after);
+      return { todoId: null, before: null, after: null, orders: [], metric: { metricId, before, after } };
+    }
+    after = copy(before);
+    after.observations.push(item);
   }
   validateMetricState(after);
   return { todoId: null, before: null, after: null, orders: [], metric: { metricId, before: copy(before), after } };
@@ -228,11 +263,15 @@ function mergeMetricState(current: MetricAggregateState | null, before: MetricAg
   after: MetricAggregateState): MetricAggregateState {
   if (before === null) {
     if (current && !equal(current, after)) throw new TodoConflictError('Concurrent Metric identity conflict');
-    return copy(current ?? after);
+    return after.definition.projectPolicy ? projectSnapshot(current ?? after) : copy(current ?? after);
   }
   if (!current) throw new TodoConflictError('Metric definition/history was concurrently removed');
+  if (current === before && checkedProjects.has(after) && after.definition === current.definition &&
+      after.observations.length === current.observations.length + 1 &&
+      current.observations.every((item, i) => after.observations[i] === item)) return after;
+  const observations = new Map(current.observations.map(item => [item.observationId, item]));
   for (const observation of before.observations) {
-    const existing = current.observations.find(item => item.observationId === observation.observationId);
+    const existing = observations.get(observation.observationId);
     if (!existing || !equal(existing, observation)) throw new TodoConflictError('Metric observation history changed');
   }
   const currentDefinitionChanged = !equal(current.definition, before.definition);
@@ -240,12 +279,12 @@ function mergeMetricState(current: MetricAggregateState | null, before: MetricAg
   if (currentDefinitionChanged && afterDefinitionChanged && !equal(current.definition, after.definition))
     throw new TodoConflictError('Concurrent Metric definition conflict');
   const definition = afterDefinitionChanged ? after.definition : current.definition;
-  const observations = new Map(current.observations.map(item => [item.observationId, item]));
   for (const item of after.observations) {
     const existing = observations.get(item.observationId);
     if (existing && !equal(existing, item)) throw new TodoConflictError('Metric observation ID was reused');
     observations.set(item.observationId, item);
   }
+  if (definition.projectPolicy) return projectSnapshot({ definition, observations: [...observations.values()] });
   const merged = { definition: copy(definition), observations: [...observations.values()] };
   validateMetricState(merged);
   return merged;

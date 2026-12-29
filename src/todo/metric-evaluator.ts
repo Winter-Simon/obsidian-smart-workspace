@@ -150,17 +150,27 @@ function fail(code: string, message: string): never {
   throw new MetricEvaluationError(code, message);
 }
 
+// A long project revisits the same ISO strings across the ledger and its
+// rolling windows. Cache only successful, time-zone independent parsing.
+const validDates = new Set<string>();
+const validTimestamps = new Set<string>();
 function validDate(value: string, field: string): void {
+  if (validDates.has(value)) return;
   if (!DATE_ONLY.test(value)) fail("invalid-date", `${field} must be YYYY-MM-DD`);
   const time = Date.parse(`${value}T00:00:00.000Z`);
   if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value)
     fail("invalid-date", `${field} is not a calendar date`);
+  validDates.add(value);
+  trimCache(validDates, 4096);
 }
 
 function validTimestamp(value: string, field: string): void {
+  if (validTimestamps.has(value)) return;
   if (typeof value !== "string" || !TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value)))
     fail("invalid-timestamp", `${field} must be an ISO timestamp with an explicit offset`);
   validDate(value.slice(0, 10), `${field} date`);
+  validTimestamps.add(value);
+  trimCache(validTimestamps, 4096);
 }
 
 function utcDay(date: string): number {
@@ -462,6 +472,19 @@ function validateObservation(observation: MetricObservation, metric: MetricDefin
     fail("invalid-revision-link", "An observation cannot revise itself");
 }
 
+// Only immutable flat JSON rows can reuse their exact duplicate-detection
+// payload. UI drafts, getters and nested operations are always evaluated anew.
+const frozenPayloads = new WeakMap<MetricObservation, string>();
+function observationPayload(row: MetricObservation): string {
+  const cached = frozenPayloads.get(row);
+  if (cached !== undefined) return cached;
+  const payload = stableJson(row);
+  if (Object.isFrozen(row) && Object.values(Object.getOwnPropertyDescriptors(row)).every(
+    d => "value" in d && (d.value === null || typeof d.value !== "object")
+  )) frozenPayloads.set(row, payload);
+  return payload;
+}
+
 function normalizeObservations(
   metric: MetricDefinition,
   observations: readonly MetricObservation[],
@@ -474,7 +497,7 @@ function normalizeObservations(
     const existing = byId.get(observation.observationId);
     if (existing && stableJson(existing) !== stableJson(observation)) fail("duplicate-observation-id", "Observation ID has conflicting content");
     byId.set(observation.observationId, observation);
-    const payload = stableJson(observation);
+    const payload = observationPayload(observation);
     const command = commandPayloads.get(observation.commandId);
     if (command && command !== payload) fail("idempotency-conflict", "A command ID was reused with different content");
     commandPayloads.set(observation.commandId, payload);

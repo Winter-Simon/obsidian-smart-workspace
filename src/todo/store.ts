@@ -31,6 +31,8 @@ export const TODO_ROOT_QUANTITY_COMMAND_VERSION = 9;
 export const TODO_LEAF_QUANTITY_COMMAND_VERSION = 10;
 /** One verified maintenance event for all rule changes caused by deleting a registered resource. */
 export const TODO_SMART_FOCUS_CLEANUP_COMMAND_VERSION = 11;
+/** One project observation with its original rule, ID and causal parent. */
+const PROJECT_OBSERVATION_VERSION = 14;
 
 /** append must never replace another payload with the same eventId. */
 export interface TodoAppendOptions {
@@ -53,11 +55,15 @@ export interface TodoMutationPolicy {
   /** Explicit isolated/test capability. Production requires a separate multi-client write fence. */
   allowAtomicV5?: boolean;
   metricWritesDisabled?: boolean;
+  /** Only the JSON workspace may issue parent-bound project observations. */
+  compactProjectObservations?: boolean;
 }
 /** Admission guard for membership writes queued alongside UI drops. */
 export type TodoOrderExpectations = Record<string, string[]>;
 interface Command extends TodoEffect {
-  version: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
+  version: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
+  /** v14 stores a single observation and binds it to one exact prior event. */
+  observationBase?: string;
   /** v13 fences old readers while preserving the intent's original replay rules. */
   intentVersion?: 4 | 5 | 10 | 12;
   eventId: string;
@@ -136,10 +142,74 @@ function validateSmartFocusCleanupRequest(request: SmartFocusResourceCleanupRequ
     previous = scope;
   }
 }
+// A project observation is an append, including a correction or retraction.
+// Its verified parent fixes both the definition and all earlier observations.
+// Older snapshots and branches with several parents retain their original format.
+function observationCommand(event: Command, base: string): Command {
+  const { deviceId, commandId, parents, request } = event;
+  return {
+    version: PROJECT_OBSERVATION_VERSION, deviceId, commandId, eventId: deviceId + '/' + commandId,
+    parents, expectedHeads: parents, expectedScheduleHeads: {}, observationBase: base,
+    request, todoId: null, before: null, after: null, orders: [],
+  };
+}
+
+function observationParent(event: Command, before: MetricAggregateState | null | undefined,
+  commands: ReadonlyMap<string, SealedCommand>): SealedCommand | undefined {
+  const { request, parents } = event;
+  if (request.kind !== 'metric-observe' || parents.length !== 1 || !equal(parents, event.expectedHeads) ||
+      !before?.definition.projectPolicy || before.definition.owner.kind !== 'project' ||
+      before.definition.metricId !== request.metricId || Object.keys(request).length !== 3 ||
+      before.observations.some(item => item.observationId === request.observation.observationId)) return;
+  const parent = commands.get(parents[0]);
+  if (!parent) return;
+  if (parent.version === PROJECT_OBSERVATION_VERSION)
+    return parent.request.kind === 'metric-observe' && parent.request.metricId === request.metricId ? parent : undefined;
+  if (!parent.metric || !equal(parent.metric.after, before)) return;
+  // Very old openings could contain the same row twice. The regular merge
+  // coalesces them, so that first successor needs its full normalized base.
+  if (new Set(before.observations.map(o => o.observationId)).size === before.observations.length) return parent;
+}
+
+// Historical replays and idempotent retries must see the aggregate as it was
+// then. Walk only validated links, iteratively, without retaining a full array
+// per command. Normal admission derives the effect directly from causal state.
+function expandObservation(event: SealedCommand, commands: ReadonlyMap<string, SealedCommand>): Command {
+  if (event.version !== PROJECT_OBSERVATION_VERSION) return event;
+  const suffix: MetricObservation[] = [];
+  let cursor = event;
+  while (cursor.version === PROJECT_OBSERVATION_VERSION) {
+    const parent = commands.get(cursor.parents[0]);
+    if (cursor.request.kind !== 'metric-observe' || !parent || parent.sha256 !== cursor.observationBase ||
+        suffix.length >= commands.size) throw new TodoConflictError('Invalid project observation chain');
+    suffix.push(cursor.request.observation);
+    cursor = parent;
+  }
+  const base = cursor.metric?.after;
+  if (!base) throw new TodoConflictError('Missing project observation base');
+  const added = suffix.shift()!;
+  const before = { definition: base.definition, observations: base.observations.concat(suffix.reverse()) };
+  const after = { definition: base.definition, observations: before.observations.concat(added) };
+  return { ...event, metric: { metricId: base.definition.metricId, before, after } };
+}
+
 function readCommand(raw: string): SealedCommand {
   const parsed = JSON.parse(raw) as SealedCommand;
   const { sha256, ...signed } = parsed;
   if (sha256 !== digest(signed)) throw new TodoConflictError('Todo command checksum mismatch');
+  if (signed.version === PROJECT_OBSERVATION_VERSION) {
+    const { parents, request, observationBase } = signed;
+    validId(signed.deviceId); validId(signed.commandId);
+    if (!Array.isArray(parents) || parents.length !== 1 || typeof parents[0] !== 'string' ||
+        typeof observationBase !== 'string' || !/^[a-f0-9]{64}$/.test(observationBase) ||
+        request?.kind !== 'metric-observe' || Object.keys(request).length !== 3 ||
+        !request.observation || request.observation.metricId !== request.metricId ||
+        !equal(signed, observationCommand(signed, observationBase)))
+      throw new TodoConflictError('Invalid project observation envelope');
+    validId(request.metricId);
+    return parsed;
+  }
+  if (signed.observationBase !== undefined) throw new TodoConflictError('Unexpected project observation base');
   if (signed.version === PROJECT_MEMBERSHIP_VERSION) {
     if (!signed.intentVersion || ![4,5,10,12].includes(signed.intentVersion) ||
         !Array.isArray(signed.orders) || !implicitProjectScopes(signed).length)
@@ -277,7 +347,7 @@ function receipt(event: Command): Receipt {
   if (event.todoId && event.after) return { eventId: event.eventId, todoId: event.todoId, todo: copy(event.after) };
   if (event.series) return { eventId: event.eventId, seriesId: event.series.seriesId, series: copy(event.series.after) };
   if (event.metric) return { eventId: event.eventId, metricId: event.metric.metricId,
-    definition: copy(event.metric.after.definition), observations: copy(event.metric.after.observations) };
+    definition: copy(event.metric.after.definition), observations: structuredClone(event.metric.after.observations) };
   throw new TodoConflictError('Todo command has no entity receipt');
 }
 function verifyExpected(state: TodoState, request: TodoRequest, expected: string[] | null): void {
@@ -419,7 +489,7 @@ export class TodoStore {
           causal = versions.get(event.parents[0])!; remember(event.parents[0], causal);
         } else if (event.parents.length) {
           for (const ancestor of applied) if (ancestors.has(ancestor.eventId)) {
-            const effect = effectOf(ancestor);
+            const effect = effectOf(expandObservation(ancestor, events));
             causal = mergeEffect(causal, effect); advanceHeads(causal, effect, ancestor.eventId, ancestor.parents, ancestorsOf(ancestor.parents)); historicalCommands++;
           }
         }
@@ -457,7 +527,10 @@ export class TodoStore {
         if (event.expectedOrderHeads) verifyOrderExpected(causal, effect, event.expectedOrderHeads);
         const scopes = effectScopes(effect);
         if (event.version === PROJECT_MEMBERSHIP_VERSION) scopes.push(...implicitProjectScopes(effect));
-        if (!equal(effect, effectOf(event)) || !equal(event.parents, scopeParents(causal, scopes, intent >= 7)))
+        const matches = event.version === PROJECT_OBSERVATION_VERSION
+          ? observationParent(event, effect.metric?.before, events)?.sha256 === event.observationBase
+          : equal(effect, effectOf(event));
+        if (!matches || !equal(event.parents, scopeParents(causal, scopes, intent >= 7)))
           throw new TodoConflictError('Todo command request does not match its causal effects/scopes');
         const version = mergeEffect(causal, effect); advanceHeads(version, effect, event.eventId, event.parents, ancestors);
         if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(version, effect.todoId);
@@ -712,7 +785,7 @@ export class TodoStore {
           const raw = [...this.rawCommands].find(([, event]) => event === known)![0];
           await this.log.confirmAppend(eventId, raw);
         }
-        return receipt(known);
+        return receipt(expandObservation(known, this.commands));
       };
       const mutationScopes = (effect: TodoEffect): string[] => [...new Set([
         ...effect.orders.map(orderScopeId),
@@ -773,7 +846,12 @@ export class TodoStore {
           const body: Command = { ...protocol, deviceId, commandId, eventId,
             parents: scopeParents(this.state, [...effectScopes(effect), ...membership], commandVersion >= 7), expectedHeads: expected, expectedScheduleHeads: scheduleGuard,
             ...(atomic ? { expectedOrderHeads: orderGuard } : {}), request: draft, ...effect };
-          return receipt(await this.appendVerified({ ...body, sha256: digest(body) }));
+          const base = this.policy.compactProjectObservations && body.version === 10 &&
+            !Object.keys(scheduleGuard).length && observationParent(body, effect.metric?.before, this.commands);
+          if (!base) return receipt(await this.appendVerified({ ...body, sha256: digest(body) }));
+          const stored = observationCommand(body, base.sha256);
+          const confirmed = await this.appendVerified({ ...stored, sha256: digest(stored) });
+          return receipt(expandObservation(confirmed, this.commands));
         };
         const result = scopes.length ? await serialize(this.log, scopes, write) : await write();
         if (result) return result;

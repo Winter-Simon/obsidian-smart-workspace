@@ -49,7 +49,8 @@ export class TodoWorkspaceRuntime {
   private readonly deletedSmartFocusResourceIds = new Set<string>();
   private constructor(log: TodoFileLog | PortableTodoLog, deviceId: string, readonly metricWritesDisabled = false, recurrenceToday?: () => string) {
     this.isolationNotice = log instanceof PortableTodoLog || log.confirmationPolicy() === 'single-machine' ? '' : TODO_ISOLATION_NOTICE;
-    this.store = new TodoStore(log, { isDateLocked: () => false, allowAtomicV5: true, metricWritesDisabled });
+    this.store = new TodoStore(log, { isDateLocked: () => false, allowAtomicV5: true, metricWritesDisabled,
+      compactProjectObservations: log instanceof PortableTodoLog });
     this.query = new TodoQuery(this.store); this.commands = new TodoCommandService(this.store, deviceId);
     this.recurrence = new TodoRecurrence(this.query, this.commands, recurrenceToday);
   }
