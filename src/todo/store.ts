@@ -171,6 +171,18 @@ function observationParent(event: Command, before: MetricAggregateState | null |
   if (new Set(before.observations.map(o => o.observationId)).size === before.observations.length) return parent;
 }
 
+// Project observations and rule changes read only their own metric. Its
+// single current head proves the aggregate includes exactly that history,
+// even if unrelated tasks have evicted the parent's causal snapshot.
+function currentProjectUpdate(event: Command, state: TodoState): boolean {
+  const { request, parents } = event;
+  if (parents.length !== 1 || (request.kind !== 'metric-observe' && request.kind !== 'metric-revise')) return false;
+  const definition = state.metrics.get(request.metricId)?.definition;
+  if (!definition?.projectPolicy || definition.owner.kind !== 'project') return false;
+  const heads = state.heads.get(primaryScope(request));
+  return heads?.length === 1 && heads[0] === parents[0];
+}
+
 // Historical replays and idempotent retries must see the aggregate as it was
 // then. Walk only validated links, iteratively, without retaining a full array
 // per command. Normal admission derives the effect directly from causal state.
@@ -484,7 +496,8 @@ export class TodoStore {
         let causal = emptyState();
         // Every ancestor is already in seen. Equal cardinality proves that
         // the verified global state is exactly this command's causal state.
-        if (ancestors.size === seen.size) causal = state;
+        const scopedProject = ancestors.size !== seen.size && currentProjectUpdate(event, state);
+        if (ancestors.size === seen.size || scopedProject) causal = state;
         else if (event.parents.length === 1 && versions.has(event.parents[0])) {
           causal = versions.get(event.parents[0])!; remember(event.parents[0], causal);
         } else if (event.parents.length) {
@@ -534,7 +547,9 @@ export class TodoStore {
           throw new TodoConflictError('Todo command request does not match its causal effects/scopes');
         const version = mergeEffect(causal, effect); advanceHeads(version, effect, event.eventId, event.parents, ancestors);
         if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(version, effect.todoId);
-        remember(event.eventId, version);
+        // The full state also includes unrelated changes. It is safe for
+        // this one scope, but cannot become an ancestor of a later branch.
+        if (!scopedProject) remember(event.eventId, version);
         const prior = state;
         if (causal === state) {
           state = version;

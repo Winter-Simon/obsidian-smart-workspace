@@ -133,6 +133,7 @@ test('a compact history withstands concurrent replay, snapshot eviction, later e
   for (let i = 0; i < 22; i++) await store.execute('desktop', 'other-' + i,
     {kind: 'create', input: {todoId:'task'+i,title:'Test',projectId:null,scheduledDate:null}}, null);
   const receipt = await observe(store, 21, undefined, current);
+  assert.equal(store.refreshStats().historicalCommands, 0, 'the current project should not replay every prior entry');
   const rows2 = rows.slice(0, 21);
   const peer = history(rows2);
   await peer.refresh();
@@ -191,4 +192,52 @@ test('a corrected date or invalid observation cannot reuse an earlier validated 
   }
   await observe(store,2,item);
   assert.equal(store.metricLookup(id).observations.length,2);
+});
+
+test('alternating project updates after unrelated tasks use only the matching verified history', async () => {
+  const rows = [], live = history(rows);
+  const otherId = 'second';
+  await create(live);
+  await live.execute('desktop', 'other', { kind: 'metric-create', definition: {
+    ...definition, metricId: otherId, owner: {kind:'project', projectId:'other-book'},
+  } }, null);
+  const append = (n) => live.execute('desktop', 'second-'+code(n), { kind:'metric-observe', metricId: otherId,
+    observation: entry(n, { metricId:otherId, observationId:'other-'+code(n),commandId:'second-'+code(n) }) },
+    live.metricRevision(otherId));
+  await observe(live, 1);
+  await append(1);
+  const oldHeads = live.metricRevision(id);
+  const received = rows.slice();
+  const incoming = history(received);
+  await incoming.refresh();
+  for (let i = 0; i < 20; i++) await live.execute('desktop', 'task-'+i,
+    {kind:'create', input:{todoId:'other'+i,title:'Other',scheduledDate:null,projectId:null}}, null);
+  const before = rows.length;
+  await observe(live, 2);
+  assert.equal(live.refreshStats().historicalCommands, 0);
+  await append(2);
+  assert.equal(live.refreshStats().historicalCommands, 0);
+  await live.execute('desktop', 'edit', {kind:'metric-revise', metricId:id, expectedRevision:1,
+    definition:{...definition,name:'Next',ruleRevision:2,ruleRecordedAt:'2026-01-03T00:00:00.000Z'}}, live.metricRevision(id));
+  assert.equal(live.refreshStats().historicalCommands, 0);
+  await observe(live, 3, {definitionRevision:2});
+  await assert.rejects(observe(live,4,{definitionRevision:2},oldHeads),/Stale/);
+  // A valid event ID and digest from a different metric must not substitute for its parent.
+  const changed = rows.slice(0,before);
+  const {sha256,...wrong} = JSON.parse(rows[before]);
+  const other = JSON.parse(rows[3]);
+  wrong.parents = wrong.expectedHeads = [other.eventId];
+  wrong.observationBase = other.sha256;
+  changed.push(api.canonical({...wrong,sha256:createHash('sha256').update(api.canonical(wrong)).digest('hex')}));
+  await assert.rejects(history(changed).refresh());
+  const cold = history(rows.slice().reverse());
+  await cold.refresh();
+  assert.equal(incoming.metricLookup(id).observations.length,1);
+  await incoming.receivePortable({readAll:async()=>rows},()=>{ received.push(...rows.slice(received.length)); });
+  assert.equal(incoming.refreshStats().historicalCommands,0);
+  for(const store of [cold,incoming]){
+    assert.deepEqual(store.metricLookup(id), live.metricLookup(id));
+    assert.deepEqual(store.metricLookup(otherId), live.metricLookup(otherId));
+    assert.equal(store.snapshot().length,20);
+  }
 });
