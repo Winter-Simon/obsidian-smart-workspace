@@ -1,3 +1,4 @@
+import { focusTimeSegments } from "../focus/history-time";
 import type { FocusSession } from "../focus/types";
 import { formatDate } from "../utils/date";
 import type { NumericMetricDefinition, NumericMetricRecord } from "./project-metrics";
@@ -80,7 +81,7 @@ export function linkedFocusMetricRecords(
       || session.effectiveFocusSeconds < 60
       || session.source.projectId !== projectId
       || !metricId || !eligible.has(metricId)) continue;
-    for (const segment of session.segments) {
+    for (const segment of focusTimeSegments(session)) {
       if (segment.kind !== "focus" || !validInterval(segment.startedAt, segment.endedAt)) continue;
       let cursor = segment.startedAt;
       const pauses = [...segment.pauses].sort((a, b) => a.start - b.start);

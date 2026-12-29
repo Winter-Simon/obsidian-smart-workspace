@@ -11,6 +11,8 @@ export const api = await runtime(
     'portable/directory',
     'habits/model',
     'focus/store',
+    'focus/controller',
+    'focus/statistics',
     'data/machine-sync-store',
     'todo/reminder-config',
     'notes/writing-history',

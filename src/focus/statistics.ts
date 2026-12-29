@@ -1,3 +1,4 @@
+import { focusTimeSegments } from "./history-time";
 import type { FocusSession } from "./types";
 import { addDateOnlyDays, formatDate, startOfDateOnlyWeek } from "../utils/date";
 
@@ -185,7 +186,7 @@ function summarizePeriod(
   const selectedPieces = pieces.filter((piece) => piece.date >= startDate && piece.date <= endDate);
   const sessionIds = new Set(selectedPieces.map((piece) => piece.session.id));
   const pomodoroRounds = sessions.reduce((sum, session) => {
-    if (session.plan.mode !== "pomodoro") return sum;
+    if (session.plan?.mode !== "pomodoro") return sum;
     return sum + session.segments.filter((segment) =>
       segment.kind === "focus"
       && formatDate(new Date(segment.endedAt)) >= startDate
@@ -202,7 +203,7 @@ function summarizePeriod(
 
 function focusPieces(session: FocusSession): FocusPiece[] {
   const pieces: FocusPiece[] = [];
-  session.segments.filter((segment) => segment.kind === "focus").forEach((segment) => {
+  focusTimeSegments(session).filter((segment) => segment.kind === "focus").forEach((segment) => {
     let cursor = segment.startedAt;
     const pauses = [...segment.pauses].sort((left, right) => left.start - right.start);
     const intervals: Array<[number, number]> = [];

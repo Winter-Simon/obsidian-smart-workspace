@@ -1,3 +1,4 @@
+import { focusTimeSegments } from "./history-time";
 import type { FocusController, FocusEvent } from "./controller";
 import { detachFocusStartProbe, type FocusStartProbe } from "./start-latency-probe";
 import type { FocusCoordinator } from "./coordinator";
@@ -257,7 +258,7 @@ export class FocusWorkspaceBridge implements FocusWorkspacePort {
     for (const session of this.historyCache) {
       if (session.status !== 'completed' || seen.has(session.id)) continue;
       seen.add(session.id);
-      if (window && !session.segments.some(segment => segment.kind === 'focus'
+      if (window && !focusTimeSegments(session).some(segment => segment.kind === 'focus'
         && segment.endedAt > start && segment.startedAt < endExclusive)) continue;
       sessions.push(structuredClone(session));
     }

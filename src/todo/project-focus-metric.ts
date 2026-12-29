@@ -1,3 +1,4 @@
+import { focusTimeSegments } from "../focus/history-time";
 import type { FocusSession } from "../focus/types";
 import { localDateAt, type MetricDefinition, type MetricObservation } from "./metric-evaluator";
 
@@ -21,7 +22,7 @@ export function projectFocusSeconds(sessions: readonly FocusSession[], projectId
 
 function activeIntervals(session: FocusSession): Interval[] {
   const output: Interval[] = [];
-  for (const segment of session.segments) {
+  for (const segment of focusTimeSegments(session)) {
     if (segment.kind !== "focus" || !Number.isFinite(segment.startedAt) || !Number.isFinite(segment.endedAt) ||
         segment.endedAt <= segment.startedAt) continue;
     let cursor = segment.startedAt;

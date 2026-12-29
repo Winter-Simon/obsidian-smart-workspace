@@ -1,3 +1,4 @@
+import { focusTimeSegments } from "./history-time";
 import type { FocusSession } from "./types";
 import type { ConfirmedFocusHistory } from "./workspace-bridge";
 import { focusDailySeconds } from "./time";
@@ -11,7 +12,7 @@ export interface FocusTimeline { day: string; latestDay: boolean; blocks: {left:
 const time = (at:number) => { const d=new Date(at);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); };
 export function taskFocusTimeline(sessions: readonly FocusSession[], now: Date): FocusTimeline | null {
   const intervals: {start:number;end:number}[]=[];
-  for(const s of new Map(sessions.filter(s=>s.status==="completed").map(s=>[s.id,s])).values()) for(const p of s.segments) {
+  for(const s of new Map(sessions.filter(s=>s.status==="completed").map(s=>[s.id,s])).values()) for(const p of focusTimeSegments(s)) {
     if(p.kind!=="focus"||!Number.isFinite(p.startedAt)||!Number.isFinite(p.endedAt)||p.endedAt<=p.startedAt)continue;
     let cursor=p.startedAt;
     for(const pause of [...p.pauses].sort((a,b)=>a.start-b.start)){

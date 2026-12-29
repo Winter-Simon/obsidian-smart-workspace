@@ -19,6 +19,18 @@ import {
 } from './support/portable.mjs';
 import { desktopVault } from './support/desktop-vault.mjs';
 
+async function checkTransferredFocus(store, subject) {
+  const sessions = await store.history();
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].subject, subject);
+  const summary = api.buildFocusRangeSummary(sessions, '2026-12-26', '2026-12-28');
+  assert.equal(summary.effectiveSeconds, 300);
+  assert.equal(summary.sessionCount, 1);
+  assert.equal(summary.pomodoroRounds, 0);
+  assert.deepEqual(sessions[0].segments, []);
+  assert.equal('plan' in sessions[0], false);
+}
+
 test('a missing or half delivered workspace is never initialized by startup or retry', async (t) => {
   const { a, b } = await pair(t);
   await assert.rejects(open(b), { code: 'waiting' });
@@ -78,7 +90,7 @@ for (const layout of ['loose', 'journal-v1'])
       assert.deepEqual(await second.workspace.habits.read(), habit);
       assert.deepEqual(JSON.parse(await second.workspace.writing.loadOrCreate('{}')), writing);
       const store = new api.FocusStore(second.adapter);
-      assert.equal((await store.history())[0].subject, 'Revised');
+      await checkTransferredFocus(store, 'Revised');
       assert.equal(await store.active(), null);
       await store.archive({ ...focus, subject: 'Second edit' });
       await second.workspace.habits.compareAndWrite(1, { ...habit, revision: 2, records: [] });
@@ -94,7 +106,7 @@ for (const layout of ['loose', 'journal-v1'])
       assert.deepEqual((await third.workspace.habits.read()).records, []);
       assert.deepEqual(JSON.parse(await third.workspace.writing.loadOrCreate('{}')), removed);
       const again = new api.FocusStore(third.adapter);
-      assert.equal((await again.history())[0].subject, 'Second edit');
+      await checkTransferredFocus(again, 'Second edit');
       await again.remove(focus);
       await create(third, 'd');
       await third.close();
@@ -115,6 +127,43 @@ for (const layout of ['loose', 'journal-v1'])
       assert.deepEqual(await legacyTree(a), original);
     }
   );
+
+test('a timer paused across midnight keeps exact daily totals after transfer and return', async (t) => {
+  const { a, b } = await pair(t);
+  const first = await open(a, { create: true });
+  const store = new api.FocusStore(first.adapter);
+  let now = new Date(2026, 11, 29, 23, 58).getTime();
+  const controller = new api.FocusController(store, {}, () => now, () => 'cross-midnight');
+  await controller.initialize();
+  await controller.start('Reading', { kind: 'project', projectId: 'P' }, { mode: 'stopwatch' }, 'off');
+  now += 100_000;
+  await controller.pauseResume();
+  now += 40_000;
+  await controller.pauseResume();
+  now += 100_000;
+  await controller.heartbeat();
+  now += 100_000;
+  const session = await controller.end(true);
+  await controller.drain();
+  assert.equal(session.effectiveFocusSeconds, 300);
+  assert.equal(session.pausedSeconds, 40);
+  assert.equal(session.segments.length, 1);
+  await first.close();
+
+  for (const [from, to, subject] of [[a, b, 'Reading'], [b, a, 'Revised']]) {
+    await transfer(from, to);
+    const env = await open(to);
+    const incoming = new api.FocusStore(env.adapter);
+    const rows = await incoming.history();
+    assert.deepEqual(rows, [{ ...session, subject }]);
+    const summary = api.buildFocusRangeSummary(rows, '2026-12-29', '2026-12-30');
+    assert.equal(summary.days.get('2026-12-29'), 100);
+    assert.equal(summary.days.get('2026-12-30'), 200);
+    assert.equal(summary.effectiveSeconds, 300);
+    if (to === b) await incoming.archive({ ...rows[0], subject: 'Revised' });
+    await env.close();
+  }
+});
 
 test('refuse foreign, rolled-back, branched or conflicting copies without changing either history', async (t) => {
   const { a, b, dir } = await pair(t);

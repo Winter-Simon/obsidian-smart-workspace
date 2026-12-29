@@ -1,3 +1,4 @@
+import { focusTimeSegments } from './history-time';
 import { t } from '../i18n/messages';
 import type { ActiveFocusState, FocusPhase, FocusPhaseKind, FocusPlan, FocusSession } from "./types";
 import { closeSmartPhase, phasePauseIntervals } from "./smart-focus-clock";
@@ -71,7 +72,7 @@ export function focusDailySeconds(sessions: FocusSession[]): Map<string, number>
       start = limit;
     }
   };
-  for (const session of sessions) for (const segment of session.segments.filter(s => s.kind === "focus")) {
+  for (const session of sessions) for (const segment of focusTimeSegments(session).filter(s => s.kind === "focus")) {
     let cursor = segment.startedAt;
     for (const pause of [...segment.pauses].sort((a, b) => a.start - b.start)) {
       addInterval(cursor, Math.min(pause.start, segment.endedAt));

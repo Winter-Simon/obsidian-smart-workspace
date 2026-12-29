@@ -8,7 +8,7 @@ export function focusSourcePresentation(source: FocusSource): { label: string; i
   return { label: [identity, source.projectNameSnapshot].filter(Boolean).join(" · "), icon: source.kind === "todo" ? "list-todo" : source.kind === "project" ? "folder" : source.kind === "weekly-focus" ? "calendar-check" : "timer" };
 }
 export function completedFocusRounds(session: FocusSession): number {
-  return session.plan.mode === "pomodoro" ? session.segments.filter(s => s.kind === "focus" && s.plannedSeconds !== null && s.actualSeconds >= s.plannedSeconds).length : 0;
+  return session.plan?.mode === "pomodoro" ? session.segments.filter(s => s.kind === "focus" && s.plannedSeconds !== null && s.actualSeconds >= s.plannedSeconds).length : 0;
 }
 /** Only projects committed segment facts and the existing runtime; never stores another state. */
 export function focusVisualState(active: ActiveFocusState | null, tracking?:{initializing:boolean;blockedLabel?:string}) {
