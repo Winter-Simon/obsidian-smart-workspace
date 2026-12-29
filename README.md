@@ -133,13 +133,13 @@ For an email reminder, configure your SMTP account. Choose the time and recipien
 
 ## Back up your tasks
 
-Close Obsidian and back up **both locations** together. Copy your entire vault, including hidden folders and plugin settings, and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo`. Restore both copies on the same computer under the same Windows account, keeping the original vault path. [Backup guide](README.en.md#backups)
+Before upgrading, back up the entire vault and `%LOCALAPPDATA%\SmartWorkSpace\SingleMachineTodo` together on the original PC. After verification, transfer the complete `SW-Sync/` folder with your notes and attachments. Use the same compatible build on both Windows PCs. Stop editing on one PC, finish the transfer and verify the workspace ID and revision on the other before editing. [Switch computers and recover backups](README.en.md#backups)
 
 <details>
 <summary>What stays on your computer and what is shared</summary>
 
-- Project notes and daily notes are Markdown files in your vault. Task records live in `.smart-workspace/todos/` and rely on a separate confirmation record on this computer.
-- Writing statistics start when tracking begins. They count confirmed input in the Markdown editor. You can opt in to counting pasted text. `.smart-workspace/writing.json` stores dates, relative file paths, deletion flags and counts. The text you type is excluded.
+- Project notes and daily notes are Markdown files in your vault. Task history, project statistics, habits and completed focus sessions travel in `SW-Sync/`. Timers, device settings and mail credentials stay local.
+- Writing statistics start when tracking begins. They count confirmed input in the Markdown editor. You can opt in to counting pasted text. The writing log in `SW-Sync/` stores dates, relative file paths, deletion flags and counts. The text you type is excluded.
 - Desktop features use Windows PowerShell for shortcuts, notifications, app discovery and foreground app detection. During focus, the paired extension reports the active site's domain to the plugin over a local loopback connection. Email reminders go through your configured SMTP provider.
 
 </details>
