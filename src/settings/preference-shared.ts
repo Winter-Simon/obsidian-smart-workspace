@@ -17,6 +17,7 @@ export interface PreferenceHost {
   focus?: SmartFocusSettingsHost;
   shortcuts?: ActiveWorkspaceFlashnoteShortcutHost;
   readActivity?: () => Promise<InteractionTraceEvent[]>;
+  verifySync?: () => Promise<void>;
   hasDiaryBinding?: () => boolean;
   resolveDiaryPath?: (at: Date) => string;
 }

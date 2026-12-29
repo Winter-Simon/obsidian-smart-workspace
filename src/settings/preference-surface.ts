@@ -94,7 +94,6 @@ function summary(fold: MessageKey, v: PreferenceValues): string {
     case 'settings.captureAppearance': return show('flashnoteDisplayName');
     case 'settings.journalCapture': return show('flashnoteHeadings');
     case 'settings.fonts': return String(v.workspaceUiFontFamily || t('settings.followTheme')).split(',')[0].replaceAll('"','');
-    case 'settings.fullBackup': return '';
     default: return '';
   }
 }
@@ -256,7 +255,7 @@ export class PreferencePanel {
       const available=directory.some(r=>r.page===this.page && r.fold===key && !prerequisite(r,values));
       if(!available) this.expand(key,false);
       if (f.trigger.hidden===available) f.trigger.hidden=!available;
-      const text=summary(key,values) || (key==='settings.fullBackup'?'':t(changed.some(r=>r.fold===key)?'prefs.custom':'prefs.default'));
+      const text=summary(key,values) || t(changed.some(r=>r.fold===key)?'prefs.custom':'prefs.default');
       if (f.summary.textContent!==text) f.summary.textContent=text;
     }
     // Resolve only conditional native rows once. Resource editors and the

@@ -7,11 +7,20 @@ import { isAbsolute, relative, resolve } from 'node:path';
  * belongs to the Obsidian profile/device that writes it; legacy plugin
  * data.json remains an immutable compatibility baseline. */
 const DEVICE_ROOT = ".smart-workspace/device-state";
+interface DeviceStorage { read():object|null; write(data:object):void; }
+const localHosts = new WeakMap<DataAdapter,DeviceStorage>();
+/** Portable hosts keep browser keys, shortcuts and other device settings
+ * outside the vault, even when a user copies all hidden folders. */
+export function bindLocalDeviceStorage(adapter:DataAdapter, storage:DeviceStorage):void {
+  localHosts.set(adapter,storage);
+}
 export function deviceStatePath(device = localDeviceKey()): string {
   if (!/^[a-z0-9-]{8,64}$/i.test(device)) throw new Error("Invalid device key");
   return `${DEVICE_ROOT}/${device}.json`;
 }
 export async function readDeviceSettings<T extends object>(adapter: DataAdapter): Promise<T | null> {
+  const local=localHosts.get(adapter);
+  if (local) return local.read() as T|null;
   const path = deviceStatePath();
   if (!await adapter.exists(path)) return null;
   let payload: { schemaVersion: number; data: T };
@@ -69,6 +78,8 @@ export function patchFocusHostDeviceSettings(adapter: DataAdapter, values: objec
  * A rename may report an error after committing: inspect the stable bytes before
  * returning failure, so the shortcut registration and restart state agree. */
 async function writeHostDeviceSnapshot(adapter: DataAdapter, serialized: string): Promise<void> {
+  const profile=localHosts.get(adapter);
+  if (profile) return profile.write(JSON.parse(serialized).data);
   const local = adapter as DataAdapter & { getBasePath?(): string; getFullPath?(path: string): string };
   // Obsidian's desktop adapter rejects rename over an existing target. The OS
   // primitive replaces the device-owned file atomically on the same volume.
@@ -130,6 +141,8 @@ export function writeDeviceSettings<T extends object>(adapter: DataAdapter, data
 }
 
 async function writeDeviceSnapshot(adapter: DataAdapter, serialized: string): Promise<void> {
+  const profile=localHosts.get(adapter);
+  if (profile) return profile.write(JSON.parse(serialized).data);
   for (const folder of [".smart-workspace", DEVICE_ROOT])
     if (!await adapter.exists(folder)) await adapter.mkdir(folder);
   const path = deviceStatePath();

@@ -19,6 +19,11 @@ interface ProjectPanelSession {
   childUndo: { rootId: string; targetId: string; removedBy: string } | null;
 }
 const projectPanelSessions = new WeakMap<TodoWorkspacePresenter, ProjectPanelSession>();
+export function hasProjectDescriptionDrafts(ui: TodoWorkspacePresenter): boolean {
+  let pending = false;
+  projectPanelSessions.get(ui)?.drafts.visitUnconfirmed(() => { pending = true; });
+  return pending;
+}
 export function flushProjectDescriptionDrafts(ui: TodoWorkspacePresenter): Promise<void> {
   return projectPanelSessions.get(ui)?.drafts.flush() ?? Promise.resolve();
 }

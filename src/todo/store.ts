@@ -483,6 +483,18 @@ export class TodoStore {
     return this.index.summarize(filter);
   }
   snapshot(): Todo[] { return [...this.state.todos.values()].map(copy); }
+  /** Project Markdown can arrive later than the history. Never manufacture
+   * a placeholder project or clear a reference when its source is missing. */
+  referencedProjectIds(): string[] {
+    const ids = new Set<string>();
+    for (const todo of this.state.todos.values()) if (!todo.deleted && todo.projectId) ids.add(todo.projectId);
+    for (const {template} of this.state.series.values()) if (template?.projectId) ids.add(template.projectId);
+    for (const {definition} of this.state.metrics.values()) {
+      if (definition.owner.kind === 'project' && definition.projectPolicy?.state !== 'deleted')
+        ids.add(definition.owner.projectId);
+    }
+    return [...ids].sort();
+  }
   lookup(todoId: string): Todo | null { const todo = this.state.todos.get(todoId); return todo ? copy(todo) : null; }
   metricLookup(metricId: string): MetricAggregateState | null { const metric = this.state.metrics.get(metricId); return metric ? copy(metric) : null; }
   metricsForOwner(owner: MetricDefinition['owner']): MetricAggregateState[] {

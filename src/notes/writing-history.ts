@@ -61,7 +61,7 @@ function validPath(value: unknown): value is string {
   return typeof value === 'string' && /\.md$/i.test(value) && !/[\\:\0]/.test(value)
     && value.split('/').every(part => part && part !== '..' && part !== '.');
 }
-function decode(raw: string): WritingHistory {
+export function decodeWritingHistory(raw: string): WritingHistory {
   const data: unknown = JSON.parse(raw);
   const invalid = () => Error('Invalid note input history');
   if (!data || typeof data !== 'object' || !('version' in data) || data.version !== 1 ||
@@ -103,6 +103,7 @@ export class WritingStore {
   private chain = Promise.resolve();
   private dirty = false;
   private saving = false;
+  get hasPendingChanges(): boolean { return this.dirty || this.saving; }
   private closed = false;
   private warned = false;
 
@@ -115,7 +116,7 @@ export class WritingStore {
 
   static async open(file: WritingPersistence, today: string, warn: () => void, clock: Window = window) {
     const raw = await file.loadOrCreate(JSON.stringify({ version: 1, from: today, files: [] }));
-    return new WritingStore(file, decode(raw), warn, clock);
+    return new WritingStore(file, decodeWritingHistory(raw), warn, clock);
   }
 
   subscribe(listener: () => void) {

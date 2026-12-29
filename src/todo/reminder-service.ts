@@ -35,6 +35,8 @@ export interface ReminderMailPreview extends Required<LocalMailMessage> {
   recipient: string;
 }
 export interface ReminderServiceOptions {
+  /** Recheck immediately before a notification or external mail transport. */
+  assertAllowed?: () => void;
   readTodos(): Todo[];
   readTodo(id: string): Todo | null;
   projectName(projectId: string | null): string;
@@ -201,6 +203,7 @@ export class TodoReminderService {
     const controller = new AbortController();
     this.activeSends.add(controller);
     try {
+      this.options.assertAllowed?.();
       const result = await (this.options.send ?? sendReminderSmtp)(config, secret, {
         subject: '[Smart WorkSpace] 邮件提醒连接测试',
         body: 'Smart WorkSpace 邮件提醒连接测试。收到此邮件即表示连接成功。',
@@ -384,6 +387,7 @@ export class TodoReminderService {
     return this.scanning;
   }
   private async scan(startup: boolean): Promise<void> {
+    this.options.assertAllowed?.();
     if (startup) await this.enqueue(async () => {
       // A crash may occur after server acceptance but before the final receipt.
       for (const entry of Object.values(this.state.deliveries).filter(x => x.state === 'pending' && !this.liveMailKeys.has(x.key)))
@@ -493,6 +497,7 @@ export class TodoReminderService {
     const title = (task.title || '待办提醒').replace(/[\r\n]+/g, ' ').slice(0, 120);
     const body = [task.description?.trim(), `提醒时间：${version}`].filter(Boolean).join('\n').slice(0, 500);
     try {
+      this.options.assertAllowed?.();
       const result = await this.options.notifySystem!(title, body, todoId);
       if (this.disposed) return;
       await this.recordSystem({ ...pending, state: result.system ? 'sent' : 'failed',
@@ -553,6 +558,7 @@ export class TodoReminderService {
       try {
         let result: ReminderSendResult;
         try {
+          this.options.assertAllowed?.();
           const transport = (this.options.send ?? sendReminderSmtp)(config, secret, message,
             { allowLoopbackPlaintext: this.options.testLoopbackPlaintext === true, signal: controller.signal });
           result = await Promise.race([transport, aborted]);

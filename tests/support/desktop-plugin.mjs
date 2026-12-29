@@ -27,7 +27,7 @@ export async function pluginHarness(vault) {
     addChild() { events.push('focus'); throw Error('unexpected focus activation'); }
     registerView() { events.push('view'); }
   }
-  class Notice { constructor(message) { notices.push(message); } }
+  class Notice { constructor(message) { notices.push(message); } hide() {} }
   class Modal {
     open() { events.push('recovery modal'); }
     close() {}

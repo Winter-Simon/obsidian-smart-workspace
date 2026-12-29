@@ -15,7 +15,7 @@ export interface ThoughtLibraryEntry {
   deleted?: boolean;
 }
 
-function validEntry(value: unknown): value is ThoughtLibraryEntry {
+export function validThoughtEntry(value: unknown): value is ThoughtLibraryEntry {
   if (!value || typeof value !== "object") return false;
   const e = value as ThoughtLibraryEntry;
   return e.schemaVersion === 1 && /^[a-f0-9-]{8,80}$/i.test(e.thoughtId)
@@ -26,8 +26,15 @@ function validEntry(value: unknown): value is ThoughtLibraryEntry {
     && typeof e.projectName === "string";
 }
 
+type MetadataWriter = (path: string, body: string, expected: string | null) => void;
+const atomicWriters = new WeakMap<object, MetadataWriter>();
+export function bindThoughtMetadata(adapter: object, write: MetadataWriter): void {
+  atomicWriters.set(adapter, write);
+}
+
 export async function migrateThoughtMetadata(app: App): Promise<void> {
   const adapter = app.vault.adapter;
+  if (atomicWriters.has(adapter)) return;
   if (adapter instanceof FileSystemAdapter) {
     await flattenStorageFolder(adapter.getBasePath(), "thought-library", "records", async source => {
       const entries = await readdir(source, { withFileTypes: true });
@@ -59,7 +66,7 @@ export class ThoughtLibrary {
 
   async load(): Promise<void> {
     await migrateThoughtMetadata(this.app);
-    await folder(this.app, THOUGHT_METADATA_FOLDER);
+    if (!atomicWriters.has(this.app.vault.adapter)) await folder(this.app, THOUGHT_METADATA_FOLDER);
     const contents = await this.app.vault.adapter.list(THOUGHT_METADATA_FOLDER);
     const next = new Map<string, ThoughtLibraryEntry>();
     const rawVersions = new Map<string, string>();
@@ -73,7 +80,7 @@ export class ThoughtLibrary {
       })));
       for (const { path, raw } of batch) {
         const entry: unknown = JSON.parse(raw);
-        if (!validEntry(entry) || path !== this.metadataPath(entry.thoughtId))
+        if (!validThoughtEntry(entry) || path !== this.metadataPath(entry.thoughtId))
           throw new Error(`思论元数据无效：${path}；未覆盖原始文件。`);
         if (!entry.deleted) {
           // Retain every original record. Cross-device merges can leave two
@@ -139,12 +146,19 @@ export class ThoughtLibrary {
     }
   }
   private async persist(entry: ThoughtLibraryEntry): Promise<void> {
-    if (!validEntry(entry)) throw new Error("非法思论元数据");
+    if (!validThoughtEntry(entry)) throw new Error("非法思论元数据");
     const path = this.metadataPath(entry.thoughtId);
     const tmp = path + ".tmp";
     const body = JSON.stringify(entry, null, 2);
     const exists = await this.app.vault.adapter.exists(path);
     const expected = this.persistedText.get(entry.thoughtId);
+    const publish = atomicWriters.get(this.app.vault.adapter);
+    if (publish) {
+      publish(path, body, expected ?? null);
+      this.entries.set(entry.thoughtId, entry);
+      this.persistedText.set(entry.thoughtId, body);
+      return;
+    }
     if (exists && (expected === undefined || await this.app.vault.adapter.read(path) !== expected))
       throw new Error("思论关联在其他窗口或设备发生变化，请刷新后重试；原始记录未覆盖。");
     if (!exists && expected !== undefined)

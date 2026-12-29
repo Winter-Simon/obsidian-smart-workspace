@@ -1,0 +1,258 @@
+import type { App, DataAdapter } from 'obsidian';
+import {
+  BUSINESS_ROOTS,
+  businessFile,
+  DAILY,
+  DIARY,
+  JOURNAL,
+  PORTABLE_ROOT,
+  PortableError,
+  PROJECTS,
+  PROJECTIONS,
+  SESSIONS,
+  THOUGHTS,
+} from './format';
+import type { PortableWorkspace } from './workspace';
+import { machineJournalFolder } from '../data/machine-journal-replay';
+import { bindThoughtMetadata, validThoughtEntry } from '../thoughts/library';
+import {
+  decodeProjection,
+  encodeProjection,
+  relativePath,
+  validateDiaryFallback,
+  validateProjectionRecord,
+} from './diary';
+
+const inside = (path: string, root: string) => path === root || path.startsWith(root + '/');
+const managed = (path: string) => BUSINESS_ROOTS.some((root) => inside(path, root));
+const active = (path: string) => /^\.smart-workspace\/focus\/active-[a-z0-9-]+\.json$/i.test(path);
+const writes = new Set([
+  'write',
+  'append',
+  'process',
+  'writeBinary',
+  'appendBinary',
+  'mkdir',
+  'trashSystem',
+  'trashLocal',
+  'rmdir',
+  'remove',
+  'rename',
+  'copy',
+  'create',
+  'createBinary',
+  'createFolder',
+  'modify',
+  'modifyBinary',
+  'delete',
+  'trash',
+  'renameFile',
+  'trashFile',
+  'processFrontMatter',
+  'createNewMarkdownFile',
+]);
+
+export function validateBusinessEntry(path: string, raw: string, workspace: PortableWorkspace): void {
+  if (!businessFile(path)) throw new PortableError('invalid');
+  if (path.endsWith('.md')) return;
+  const data = JSON.parse(raw);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new PortableError('invalid');
+  if (path === DIARY) validateDiaryFallback(raw);
+  if (inside(path, PROJECTIONS)) validateProjectionRecord(raw);
+  if (
+    inside(path, THOUGHTS) &&
+    (!validThoughtEntry(data) || !relativePath(data.path) || path !== THOUGHTS + '/' + data.thoughtId + '.json')
+  )
+    throw new PortableError('invalid');
+  if (inside(path, PROJECTS)) {
+    if (
+      ![1, 2].includes(data.schemaVersion) ||
+      !data.projectId ||
+      typeof data.projectId !== 'string' ||
+      path !== PROJECTS + '/' + data.projectId.replace(/[^A-Za-z0-9._-]/g, '-') + '.json' ||
+      !relativePath(data.bodyPath) ||
+      !relativePath(data.taskPath) ||
+      !Array.isArray(data.metrics) ||
+      !Array.isArray(data.records) ||
+      !Array.isArray(data.events) ||
+      !Array.isArray(data.featuredMetricIds) ||
+      !Number.isFinite(data.weights?.metrics) ||
+      !Number.isFinite(data.weights?.todos)
+    )
+      throw new PortableError('invalid');
+  }
+  if (inside(path, DAILY)) {
+    if (inside(path, DAILY + '/changes')) {
+      if (
+        data.schemaVersion !== 1 ||
+        typeof data.device !== 'string' ||
+        !data.device ||
+        !Array.isArray(data.parents) ||
+        !data.id ||
+        !data.before?.date ||
+        data.before.date !== data.after?.date ||
+        path !== DAILY + '/changes/' + data.before.date + '/' + data.id + '.json'
+      )
+        throw new PortableError('invalid');
+    } else if (![1, 2].includes(data.schemaVersion) || path !== DAILY + '/' + data.date + '.json')
+      throw new PortableError('invalid');
+  }
+  if (inside(path, JOURNAL)) {
+    if (
+      data.schemaVersion !== 1 ||
+      typeof data.source !== 'string' ||
+      !businessFile(data.source) ||
+      !(inside(data.source, SESSIONS) || inside(data.source, PROJECTS)) ||
+      !workspace.get(data.source) ||
+      !Array.isArray(data.parents) ||
+      !data.before ||
+      !data.after ||
+      path !== machineJournalFolder(data.source) + '/' + data.id + '.json'
+    )
+      throw new PortableError('invalid');
+    // A revision is bound to one baseline. Checking only the projected value
+    // would let a later correction mask an earlier identity change.
+    validateBusinessEntry(data.source, JSON.stringify(data.before), workspace);
+    validateBusinessEntry(data.source, JSON.stringify(data.after), workspace);
+  }
+  if (inside(path, SESSIONS)) {
+    if (data.schemaVersion !== 1) throw new PortableError('invalid');
+    if (Array.isArray(data.sessions)) {
+      if (
+        path.slice(SESSIONS.length + 1).includes('/') ||
+        data.sessions.some((row: { status?: string }) => !['completed', 'discarded'].includes(row?.status ?? ''))
+      )
+        throw new PortableError('invalid');
+    } else {
+      const id = data.deleted === true ? data.id : data.session?.id;
+      if (
+        typeof id !== 'string' ||
+        !path.endsWith('/' + id + '.json') ||
+        (data.deleted === true
+          ? data.session !== undefined
+          : data.deleted || !['completed', 'discarded'].includes(data.session?.status))
+      )
+        throw new PortableError('invalid');
+    }
+  }
+}
+
+/** Host methods must keep their native receiver. Only this plugin gets a
+ * facade; the user's Vault and third-party synchronization adapters are never patched. */
+function scoped<T extends object>(
+  target: T,
+  overrides: Record<string, unknown>,
+  guard: (name: string, args: unknown[]) => void
+): T {
+  const methods = new Map<PropertyKey, unknown>();
+  return new Proxy(target, {
+    get(object, key) {
+      if (typeof key === 'string' && Object.hasOwn(overrides, key)) return overrides[key];
+      const fn = Reflect.get(object, key, object);
+      if (typeof fn !== 'function' || key === 'constructor') return fn;
+      if (!methods.has(key))
+        methods.set(key, (...args: unknown[]) => {
+          if (typeof key === 'string' && writes.has(key)) guard(key, args);
+          return Reflect.apply(fn, object, args);
+        });
+      return methods.get(key);
+    },
+  });
+}
+
+export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace, configDir = '.obsidian'): DataAdapter {
+  const diaryPath = configDir + '/daily-notes.json';
+  const directories = new Set<string>();
+  const remember = (path: string) => {
+    for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) directories.add(path.slice(0, at));
+  };
+  for (const path of workspace.paths()) remember(path);
+  const guard = (name: string, args: unknown[]) => {
+    workspace.check();
+    for (const path of args.slice(0, name === 'rename' || name === 'copy' ? 2 : 1)) {
+      if (typeof path === 'string' && (managed(path) || inside(path, PORTABLE_ROOT)))
+        throw new PortableError('changed');
+    }
+  };
+  const adapter = scoped(
+    host,
+    {
+      async exists(path: string) {
+        if (path === diaryPath && workspace.get(DIARY) !== undefined) return true;
+        if (active(path)) return workspace.disk.readPrivate('active.json') !== undefined;
+        return managed(path) ? workspace.get(path) !== undefined || directories.has(path) : host.exists(path);
+      },
+      async list(path: string) {
+        if (!managed(path)) return host.list(path);
+        const direct = (name: string) => name.startsWith(path + '/') && !name.slice(path.length + 1).includes('/');
+        return { files: [...workspace.paths()].filter(direct).sort(), folders: [...directories].filter(direct).sort() };
+      },
+      async read(path: string) {
+        if (path === diaryPath && workspace.get(DIARY) !== undefined && !(await host.exists(path)))
+          return workspace.get(DIARY)!;
+        if (active(path)) return workspace.disk.readPrivate('active.json') ?? 'null';
+        if (!managed(path)) return host.read(path);
+        const value = workspace.get(path);
+        if (value === undefined) throw new PortableError('incomplete');
+        return inside(path, PROJECTIONS) ? decodeProjection(value, host) : value;
+      },
+      async stat(path: string) {
+        if (!managed(path)) return host.stat(path);
+        const value = workspace.get(path);
+        return value === undefined && !directories.has(path)
+          ? null
+          : {
+              type: value === undefined ? 'folder' : 'file',
+              ctime: 0,
+              mtime: 0,
+              size: value === undefined ? 0 : Buffer.byteLength(value),
+            };
+      },
+      async mkdir(path: string) {
+        if (!managed(path)) {
+          guard('mkdir', [path]);
+          return host.mkdir(path);
+        }
+        workspace.check();
+        directories.add(path);
+        remember(path);
+      },
+      async write(path: string, raw: string, options?: unknown) {
+        if (active(path)) {
+          workspace.disk.savePrivate('active.json', raw);
+          return;
+        }
+        if (!managed(path)) {
+          guard('write', [path]);
+          return host.write(path, raw, options as Parameters<DataAdapter['write']>[2]);
+        }
+        if (inside(path, PROJECTIONS)) raw = encodeProjection(raw);
+        validateBusinessEntry(path, raw, workspace);
+        // Session baselines and machine revisions are immutable. Corrections
+        // and deletions also enter via the journal with their original identities.
+        if (
+          (inside(path, JOURNAL) || inside(path, SESSIONS) || inside(path, DAILY + '/changes')) &&
+          workspace.get(path) !== undefined &&
+          workspace.get(path) !== raw
+        )
+          throw new PortableError('conflict');
+        workspace.put(path, raw);
+        remember(path);
+      },
+    },
+    guard
+  );
+  bindThoughtMetadata(adapter, (path, raw, expected) => {
+    validateBusinessEntry(path, raw, workspace);
+    workspace.put(path, raw, expected);
+    remember(path);
+  });
+  return adapter;
+}
+
+export function portableApp(host: App, adapter: DataAdapter, workspace: PortableWorkspace): App {
+  const check = () => workspace.check();
+  const vault = scoped(host.vault, { adapter }, check);
+  const fileManager = host.fileManager && scoped(host.fileManager, {}, check);
+  return scoped(host, { vault, fileManager }, check);
+}

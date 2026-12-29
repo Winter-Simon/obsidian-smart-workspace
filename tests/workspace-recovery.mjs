@@ -6,6 +6,29 @@ import { desktopAPI, desktopVault, scratchVault } from './support/desktop-vault.
 import { pluginHarness } from './support/desktop-plugin.mjs';
 import { runtime } from './support/runtime.mjs';
 
+test('standalone receiving startup waits without creating empty data or activating background jobs',
+  {skip:process.platform !== 'win32'},async t=>{
+    const vault=await desktopVault(await scratchVault(t));
+    const host=await pluginHarness(vault);
+    await host.plugin.onload();
+    assert.equal(host.plugin.recoveryReason.code,'waiting');
+    assert.equal(host.plugin.runtime,undefined);
+    assert.equal(host.plugin.reminderService,null);
+    assert.equal(host.plugin.todoRecurrenceClock,null);
+    assert.equal(host.plugin.writingStore,undefined);
+    assert.deepEqual(host.events,[]);
+    assert.equal(await vault.adapter.exists('SW-Sync'),false);
+    assert.equal(await vault.adapter.exists('.smart-workspace'),false);
+    assert.deepEqual(await fs.readdir(vault.plugin),[]);
+    // Obsidian can restore an existing workspace tab while waiting. Keep a
+    // safe placeholder instead of the host's "plugin inactive" error.
+    for (const onLayoutReady of host.ready) onLayoutReady();
+    assert.deepEqual(host.events,['view','recovery modal']);
+    assert.equal(host.plugin.presenter,undefined);
+    host.plugin.onunload();
+    await host.plugin.backgroundShutdown;
+  });
+
 test('standalone boot keeps recovery reachable and starts no producer when Todos are unavailable',
   { skip:process.platform !== 'win32' }, async t => {
     const vault = await desktopVault(await scratchVault(t));

@@ -1,4 +1,5 @@
 import { TodoFileLog } from './file-log';
+import { PortableTodoLog } from '../portable/workspace';
 import { randomUUID } from 'node:crypto';
 import { copy, validDate, type Todo } from './model';
 import { TodoStore, TodoCommandService, TodoQuery, todoCommandIdentity, type TodoCommandReceipt, type TodoOrderExpectations } from './store';
@@ -46,8 +47,8 @@ export class TodoWorkspaceRuntime {
   private listeners = new Set<() => void>();
   private currentStatus: 'verified' | 'error' = 'verified';
   private readonly deletedSmartFocusResourceIds = new Set<string>();
-  private constructor(log: TodoFileLog, deviceId: string, readonly metricWritesDisabled = false, recurrenceToday?: () => string) {
-    this.isolationNotice = log.confirmationPolicy() === 'single-machine' ? '' : TODO_ISOLATION_NOTICE;
+  private constructor(log: TodoFileLog | PortableTodoLog, deviceId: string, readonly metricWritesDisabled = false, recurrenceToday?: () => string) {
+    this.isolationNotice = log instanceof PortableTodoLog || log.confirmationPolicy() === 'single-machine' ? '' : TODO_ISOLATION_NOTICE;
     this.store = new TodoStore(log, { isDateLocked: () => false, allowAtomicV5: true, metricWritesDisabled });
     this.query = new TodoQuery(this.store); this.commands = new TodoCommandService(this.store, deviceId);
     this.recurrence = new TodoRecurrence(this.query, this.commands, recurrenceToday);
@@ -63,6 +64,16 @@ export class TodoWorkspaceRuntime {
     const runtime = new TodoWorkspaceRuntime(options.log, options.deviceId, options.metricWritesDisabled, options.recurrenceToday); await runtime.refresh(); return runtime;
   }
   get status(): 'verified' | 'error' { return this.currentStatus; }
+  pauseWrites(): void {
+    this.currentStatus = 'error';
+    this.publish();
+  }
+  static async openPortable(log: PortableTodoLog, deviceId: string, recurrenceToday?: () => string): Promise<TodoWorkspaceRuntime> {
+    if (!(log instanceof PortableTodoLog)) throw Error('Verified portable storage required');
+    const runtime = new TodoWorkspaceRuntime(log,deviceId,false,recurrenceToday);
+    await runtime.refresh();
+    return runtime;
+  }
   uncertainProjectOrders(): string[] { return this.store.uncertainProjectOrders(); }
   read(route: TodoWorkspaceRoute): Todo[] {
     if (route.kind === 'project') {

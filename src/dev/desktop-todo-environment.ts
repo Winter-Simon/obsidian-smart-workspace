@@ -6,7 +6,7 @@ import { readWindowsMachineFailureDomain } from '../todo/windows-machine-identit
 import { promisify } from 'node:util';
 import { canonical } from '../todo/model';
 import { TodoFileLog, TODO_DATA_ROOT, emptyTodoTrustBinding, type TodoFileAdapter } from '../todo/file-log';
-import { migrateTodoPaths } from '../todo/storage-paths';
+import { LEGACY_TODO_DATA_ROOT, migrateTodoPaths, VERSIONED_TODO_DATA_ROOT } from '../todo/storage-paths';
 import { publishFreshTodoGeneration } from '../todo/fresh-generation';
 import { openEvidenceJournal, JOURNAL_DIRECTORY } from '../todo/evidence-journal';
 import { readEvidenceInParallel } from '../todo/evidence-io';
@@ -87,19 +87,25 @@ async function writeSynced(path: string, raw: string): Promise<void> {
 
 /** Read evidence directly from a previously verified local Vault root.
  * TodoFileLog still checks the manifest, every evidence byte and the authority. */
-export function localEvidenceReader(root: string, writer: TodoFileAdapter): TodoFileAdapter {
+export function localEvidenceReader(root: string, writer: TodoFileAdapter, source = TODO_DATA_ROOT): TodoFileAdapter {
+  if (![TODO_DATA_ROOT, VERSIONED_TODO_DATA_ROOT, LEGACY_TODO_DATA_ROOT].includes(source))
+    throw Error('Unknown Todo evidence root');
+  const physical = (path: string) => {
+    if (path !== TODO_DATA_ROOT && !path.startsWith(TODO_DATA_ROOT + '/')) throw Error('Unexpected Todo namespace');
+    return source + path.slice(TODO_DATA_ROOT.length);
+  };
   const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   async function evidencePath(path: string): Promise<string> {
     if (!path.startsWith(TODO_DATA_ROOT + '/') || (/[\\:]/.test(path) || path.includes("\0")) ||
         path.split('/').some(segment => segment === '' || segment === '.' || segment === '..'))
       throw Error('Vault evidence path escaped the isolated Todo namespace');
-    const target = resolve(root, path);
+    const target = resolve(root, physical(path));
     if (!samePath(await nativeRealpath(target), target)) throw Error('Linked vault evidence path refused');
     return target;
   }
   return {
     localEvidenceReads: true,
-    exists: writer.exists.bind(writer),
+    exists: path => writer.exists(physical(path)),
     mkdir: writer.mkdir.bind(writer),
     write: writer.write.bind(writer),
     rename: writer.rename.bind(writer),
@@ -165,11 +171,28 @@ function storageProfile(root: string) {
     authorityDirectory: singleMachineTodoAuthorityDirectory(root) };
 }
 
+/** The normal legacy startup flattens old paths in place. An upgrade instead
+ * selects one source and presents its original bytes to the same verifier. */
+async function inspectionRoot(root: string): Promise<string> {
+  const candidates: string[] = [];
+  for (const path of [TODO_DATA_ROOT, VERSIONED_TODO_DATA_ROOT, LEGACY_TODO_DATA_ROOT]) {
+    const folder = join(root,path);
+    await assertNoLinkedPath(root,folder,'directory');
+    if (!await pathStat(folder)) continue;
+    const names = await readdir(folder);
+    if (names.some(name => path !== TODO_DATA_ROOT || name !== 'v1')) candidates.push(path);
+  }
+  if (candidates.length !== 1) throw Error('Missing or conflicting legacy Todo locations');
+  return candidates[0];
+}
+
 export async function openDesktopTodoEnvironment(options: {
   adapter: TodoFileAdapter;
   vaultRoot: string;
   configDir: string;
   pluginId: string;
+  /** Portable upgrade reads an existing confirmed store without initializing one. */
+  inspection?: boolean;
 }) {
   const root = resolve(options.vaultRoot);
   const rootStat = await pathStat(root);
@@ -181,7 +204,8 @@ export async function openDesktopTodoEnvironment(options: {
   const pluginDirectory = resolve(root, options.configDir, 'plugins', profile.pluginId);
   await assertNoLinkedPath(root, pluginDirectory, 'directory');
   if (!await pathStat(pluginDirectory)) throw Error('Vault candidate plugin directory is missing');
-  const dataDirectory = join(root, ...TODO_DATA_ROOT.split('/'));
+  const source = options.inspection ? await inspectionRoot(root) : TODO_DATA_ROOT;
+  const dataDirectory = join(root,source);
   const authorityDirectory = profile.authorityDirectory;
   const authorityParent = resolve(authorityDirectory, '..');
   const authorityRoot = resolve(process.env.LOCALAPPDATA!);
@@ -190,7 +214,7 @@ export async function openDesktopTodoEnvironment(options: {
   await assertNoLinkedPath(authorityRoot, authorityDirectory, 'directory');
   await assertNoLinkedPath(root, environmentPath, 'file');
 
-  await migrateTodoPaths(root, async () => {
+  if (!options.inspection) await migrateTodoPaths(root, async () => {
     const config = configuration(JSON.parse(await readFile(environmentPath, 'utf8')), root, profile);
     const identityPath = join(authorityDirectory, 'identity.json');
     await assertNoLinkedPath(authorityRoot, identityPath, 'file');
@@ -198,10 +222,12 @@ export async function openDesktopTodoEnvironment(options: {
       throw Error('Todo migration requires the matching local authority');
     return config.generationId;
   });
-  const dataExists = await options.adapter.exists(TODO_DATA_ROOT);
+  const dataExists = await options.adapter.exists(source);
   const hasData = dataExists && (await readdir(dataDirectory)).length > 0;
   const authorityExists = Boolean(await pathStat(authorityDirectory));
   const environmentExists = Boolean(await pathStat(environmentPath));
+  if (options.inspection && (!hasData || !authorityExists))
+    throw Error('Legacy upgrade requires a complete locally verified workspace');
   let config: Configuration;
   let created = false;
   if (environmentExists) {
@@ -255,7 +281,7 @@ export async function openDesktopTodoEnvironment(options: {
   await assertNoLinkedPath(authorityRoot, join(authorityDirectory, 'identity.json'), 'file');
   await assertNoLinkedPath(authorityRoot, join(authorityDirectory, 'state.json'), 'file');
   const authority = new OsTodoConfirmationAuthority(dataDirectory, authorityDirectory, config.identity);
-  const evidence = localEvidenceReader(root, options.adapter);
+  const evidence = localEvidenceReader(root, options.adapter, source);
   const journalDirectory = join(dataDirectory,JOURNAL_DIRECTORY);
   await assertNoLinkedPath(root, journalDirectory, 'directory');
   if (config.evidenceLayout) evidence.journal = openEvidenceJournal(journalDirectory);
@@ -271,6 +297,11 @@ export async function openDesktopTodoEnvironment(options: {
   };
   evidence.write = async (path, value) => writeSynced(await localFile(path), value);
   evidence.rename = async (from, to) => rename(await localFile(from), await localFile(to));
+  if (options.inspection) {
+    const blocked = async (): Promise<never> => { throw Error('Read-only legacy inspection'); };
+    evidence.mkdir = evidence.write = evidence.rename = blocked;
+    if (evidence.journal) evidence.journal.publish = blocked;
+  }
   const log = new TodoFileLog(evidence, config.generationId, {
     storeId: config.identity.binding.storeId, dataFailureDomainId: profile.dataFailureDomainId, authority,
     confirmationScope: 'single-machine'
@@ -278,7 +309,7 @@ export async function openDesktopTodoEnvironment(options: {
   const runtime = await TodoWorkspaceRuntime.open({ mode: 'single-machine',
     log, deviceId: profile.deviceId });
   // Publish the recovered binding only after replay agrees with the machine's evidence.
-  if (!environmentExists) {
+  if (!environmentExists && !options.inspection) {
     try { await writeSynced(environmentPath, canonical(config)); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST' ||
