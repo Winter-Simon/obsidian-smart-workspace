@@ -241,3 +241,74 @@ test('alternating project updates after unrelated tasks use only the matching ve
     assert.equal(store.snapshot().length,20);
   }
 });
+
+test('checked daily totals validate the next independent sample without regrouping prior days', async t => {
+  const rows = [], store = history(rows);
+  await create(store);
+  for (let n = 1; n <= 30; n++) await observe(store, n, { periodKey: null });
+  const formats = t.mock.method(Intl.DateTimeFormat.prototype, 'formatToParts');
+  await observe(store, 31, { periodKey: null });
+  const dates = formats.mock.calls.map(call => call.arguments[0].toISOString());
+  formats.mock.restore();
+  assert.deepEqual([...new Set(dates)], [entry(31).occurredAt]);
+  const reader = history(rows.slice().reverse());
+  await reader.refresh();
+  assert.deepEqual(reader.metricLookup(id), store.metricLookup(id));
+});
+
+test('out-of-order daily additions preserve original dates, repeated days and corrected values on cold replay', async () => {
+  const rows = [], store = history(rows);
+  await create(store);
+  const expected = [];
+  for (let n = 1; n <= 75; n++) {
+    const patch = { periodKey: entry(1 + (n * 17) % 29).periodKey, value: n % 9 - 4 };
+    if (n === 34) Object.assign(patch, { correctsObservationId: code(5), value: 12 });
+    if (n === 63) Object.assign(patch, { retractsObservationId: code(34), value: null });
+    await observe(store, n, patch);
+    expected.push(entry(n, patch));
+  }
+  const replay = history(rows.slice().reverse());
+  await replay.refresh();
+  assert.deepEqual(replay.metricLookup(id).observations, expected);
+  const { runtime } = await import('./support/runtime.mjs');
+  const { evaluateMetric } = await runtime(['todo/metric-evaluator']);
+  const opts = { asOf: '2026-04-01', timeZone: definition.workspaceTimeZone, trend: true };
+  const summary = evaluateMetric(definition, expected, opts);
+  assert.equal(summary.value, expected.reduce((sum, item, i) =>
+    sum + ([4, 33, 62].includes(i) ? 0 : item.value), 0));
+  assert.deepEqual(evaluateMetric(definition, replay.metricLookup(id).observations, opts), summary);
+});
+
+test('an independent daily addition cannot admit a duplicate command, a stale correction or a malformed input', async () => {
+  const rows = [], store = history(rows);
+  await create(store);
+  for (let n = 1; n <= 24; n++) await observe(store, n);
+  const original = store.metricLookup(id);
+  for (const patch of [
+    {commandId: code(8)}, {observationId: code(9)}, {unitCode: 'invalid'}, {source: 'invalid'},
+    {correctsObservationId: code(2)}, {periodKey: '2026-02-29'}, {value: null},
+    {retractsObservationId: code(4), value: null}, {recordedAt:'2026-04-31T02:00:00Z'},
+  ]) {
+    await assert.rejects(observe(store, 25, patch));
+    assert.deepEqual(store.metricLookup(id), original);
+    assert.equal(rows.length, 25);
+  }
+  await observe(store, 25, {value: 0});
+  const reader = history(rows);
+  await reader.refresh();
+  assert.equal(reader.metricLookup(id).observations.at(-1).value, 0);
+});
+
+test('a daily total with fractions or large values still checks for numeric overflow', async () => {
+  const rows = [], store = history(rows);
+  await create(store);
+  await observe(store, 1, {value: 0.25});
+  await observe(store, 2, {value: Number.MAX_VALUE});
+  await assert.rejects(observe(store, 3, {value: Number.MAX_VALUE}), /numeric range/);
+  assert.equal(rows.length, 3);
+  await observe(store, 3, {value: -1});
+  assert.equal(store.metricLookup(id).observations.length, 3);
+  const cold = history(rows);
+  await cold.refresh();
+  assert.deepEqual(cold.metricLookup(id), store.metricLookup(id));
+});

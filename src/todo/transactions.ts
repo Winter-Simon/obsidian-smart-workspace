@@ -146,7 +146,7 @@ export const scopeParents = (state: TodoState, scopes: string[], includeNestedRo
   return direct ?? [];
 }))].sort();
 
-// Cache only private JSON snapshots that have passed full evaluation. No
+// Cache only validated, privately owned JSON snapshots. No
 // mutable input, caller-owned definition or query result is trusted by identity.
 const checkedProjects = new WeakSet<MetricAggregateState>();
 function freezeJson(value: unknown): void {
@@ -174,6 +174,20 @@ function validateMetricState(value: MetricAggregateState): void {
     return date > latest ? date : latest;
   }, value.definition.validFrom);
   evaluateMetric(value.definition, value.observations, { asOf: latestPeriod, timeZone: value.definition.workspaceTimeZone });
+}
+
+// Caller has a validated, frozen prefix under the exact same rule and a fresh
+// observation ID. An independent daily addition cannot invalidate prior rows.
+// Even a full JS array of safe integers sums to a finite number. Corrections,
+// command reuse and other numeric ranges still require the full evaluation.
+function validateProjectAppend(before: MetricAggregateState, after: MetricAggregateState, item: MetricObservation): void {
+  const def = before.definition;
+  const independent = def.projectPolicy?.bucket === 'day' && def.valueSemantics === 'event-delta' &&
+    def.window.kind === 'all-history' && def.sampling.kind === 'ad-hoc' && def.windowAggregate === 'sum' &&
+    item.correctsObservationId === undefined && item.retractsObservationId === undefined &&
+    Number.isSafeInteger(item.value) && before.observations.every(o =>
+      o.commandId !== item.commandId && (o.value === null || Number.isSafeInteger(o.value)));
+  validateMetricState(independent ? { definition: def, observations: [item] } : after);
 }
 
 function metricEffect(state: TodoState, request: MetricRequest, protocolVersion = 6): TodoEffect {
@@ -244,7 +258,7 @@ function metricEffect(state: TodoState, request: MetricRequest, protocolVersion 
     const item = copy(request.observation);
     if (checkedProjects.has(before) && !before.observations.some(o => o.observationId === item.observationId)) {
       after = { definition: before.definition, observations: before.observations.concat(item) };
-      validateMetricState(after);
+      validateProjectAppend(before, after, item);
       // All entries except the new one belong to a previously frozen snapshot.
       freezeJson(item);
       Object.freeze(after.observations);
