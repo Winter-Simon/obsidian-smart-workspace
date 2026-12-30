@@ -9,7 +9,7 @@ import { isArrangementValidationError, planPlannerArrangement, type ArrangementR
 import { newQuantityMetric } from '../todo/quantity-metric';
 import { todayDateOnly } from '../utils/date';
 
-export type TodoWorkspacePort = Pick<TodoWorkspaceRuntime, 'query' | 'revision' | 'dateRevision' | 'unscheduledRevision' | 'scheduleRevision' | 'submit' | 'refresh' | 'subscribe' | 'isolationNotice' | 'status'> & Partial<Pick<TodoWorkspaceRuntime, 'projectPort' | 'read' | 'verifyCommandAbsent' | 'recordMetric' | 'createMetric' | 'reviseMetric' | 'metricEvaluation' | 'projectMetricEvaluation' | 'metricWritesDisabled' | 'verifyProjectClose' | 'recurrenceInfo' | 'saveRecurrence'>>;
+export type TodoWorkspacePort = Pick<TodoWorkspaceRuntime, 'query' | 'revision' | 'dateRevision' | 'unscheduledRevision' | 'scheduleRevision' | 'submit' | 'refresh' | 'subscribe' | 'isolationNotice' | 'status'> & Partial<Pick<TodoWorkspaceRuntime, 'commandId' | 'projectPort' | 'read' | 'verifyCommandAbsent' | 'recordMetric' | 'createMetric' | 'reviseMetric' | 'metricEvaluation' | 'projectMetricEvaluation' | 'metricWritesDisabled' | 'verifyProjectClose' | 'recurrenceInfo' | 'saveRecurrence'>>;
 interface Pending {
   command: TodoWorkspaceCommand; scope: string; state: 'pending' | 'error'; error: string;
   promise: Promise<TodoCommandReceipt>; predecessors: Map<string, Pending>; dispatched: boolean; discarded?: boolean;
@@ -172,7 +172,8 @@ export class TodoWorkspacePresenter {
     // prerequisite receipts advance the corresponding guards before dispatch.
     const projected = todoId ? this.tasks().find(todo => todo.todoId === todoId) ?? null : null;
     const membership = this.membershipScopes(captured, projected);
-    const command: TodoWorkspaceCommand = { commandId: this.options.id(), request: captured,
+    const nonce = this.options.id();
+    const command: TodoWorkspaceCommand = { commandId: this.runtime.commandId?.(nonce) ?? nonce, request: captured,
       expectedHeads: copy(expectedHeads === undefined ? this.heads(captured) : expectedHeads) };
     if (membership) command.expectedOrderHeads = Object.fromEntries(membership.map(order => [
       orderScopeId(order), order.date === null ? this.runtime.unscheduledRevision(order.projectId) : this.runtime.dateRevision(order.date)

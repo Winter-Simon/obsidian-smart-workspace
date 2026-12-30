@@ -1,3 +1,5 @@
+import { decodeTodoBase, encodeTodoBase, fingerprint, RECEIPT_BYTES, RETRY_LIMIT, requireTodoContinuity,
+  restoredReceipt, type ProjectPrefix, type Retry, type TodoBase } from './checkpoint';
 import { trimCache } from "../utils/bounded-cache";
 import { createHash } from 'node:crypto';
 import { validSmartFocusId } from '../focus/smart-focus-strategy';
@@ -39,11 +41,15 @@ const PROJECT_OBSERVATION_VERSION = 14;
 export interface TodoAppendOptions {
   /** Refuse a late external authority change rather than confirm against a different base. */
   verifiedBase?: readonly string[];
+  /** Only the already verified prefix may become a new checkpoint. */
+  checkpoint?: () => string;
   /** Recheck the caller's business guard after any asynchronous admission checks, before reserve. */
   assertAllowed?: () => void;
 }
 export interface TodoCommandLog {
   readAll(): Promise<readonly string[]>;
+  readCheckpoint?(): string | undefined;
+  verifySuccessor?(next: TodoCommandLog): void;
   append(eventId: string, content: string): Promise<void>;
   /** Return the full log snapshot from the append's durable verification. */
   appendAndRead?(eventId: string, content: string, options?: TodoAppendOptions): Promise<readonly string[]>;
@@ -187,23 +193,70 @@ function currentProjectUpdate(event: Command, state: TodoState): boolean {
 // Historical replays and idempotent retries must see the aggregate as it was
 // then. Walk only validated links, iteratively, without retaining a full array
 // per command. Normal admission derives the effect directly from causal state.
-function expandObservation(event: SealedCommand, commands: ReadonlyMap<string, SealedCommand>): Command {
+function observationAnchor(base: TodoBase | undefined, event: Command) {
+  if (!base || event.request.kind !== 'metric-observe' || event.parents.length !== 1) return;
+  const id = event.request.metricId;
+  if (base.state.heads.get('metric:' + id)?.[0] === event.parents[0]) return base.anchors.get(id);
+}
+function expandObservation(event: SealedCommand, commands: ReadonlyMap<string, SealedCommand>, checkpoint?: TodoBase): Command {
   if (event.version !== PROJECT_OBSERVATION_VERSION) return event;
   const suffix: MetricObservation[] = [];
   let cursor = event;
   while (cursor.version === PROJECT_OBSERVATION_VERSION) {
     const parent = commands.get(cursor.parents[0]);
-    if (cursor.request.kind !== 'metric-observe' || !parent || parent.sha256 !== cursor.observationBase ||
+    if (cursor.request.kind !== 'metric-observe' || (parent?.sha256 ?? observationAnchor(checkpoint, cursor)) !== cursor.observationBase ||
         suffix.length >= commands.size) throw new TodoConflictError('Invalid project observation chain');
     suffix.push(cursor.request.observation);
+    if (!parent) break;
     cursor = parent;
   }
-  const base = cursor.metric?.after;
+  const base = cursor.version === PROJECT_OBSERVATION_VERSION && cursor.request.kind === 'metric-observe'
+    ? checkpoint?.state.metrics.get(cursor.request.metricId) : cursor.metric?.after;
   if (!base) throw new TodoConflictError('Missing project observation base');
   const added = suffix.shift()!;
   const before = { definition: base.definition, observations: base.observations.concat(suffix.reverse()) };
   const after = { definition: base.definition, observations: before.observations.concat(added) };
   return { ...event, metric: { metricId: base.definition.metricId, before, after } };
+}
+
+// For a serial project ledger, many recent receipts used to contain the
+// entire earlier history. Walk the verified chain in replay order. Admit
+// a reference only when its rule and every row match the saved prefix.
+// A branched legacy result can still use the ordinary bounded receipt.
+function projectPrefixes(state: TodoState, rules: MetricDefinition[], base: TodoBase | undefined,
+  applied: readonly SealedCommand[], recent: readonly SealedCommand[]): Map<string, ProjectPrefix> {
+  const refs = new Map<string, ProjectPrefix>();
+  const needed = new Set(recent.filter(e => e.version === PROJECT_OBSERVATION_VERSION ||
+    e.metric?.after.definition.projectPolicy).map(e => e.eventId));
+  if (!needed.size) return refs;
+  for (let i = applied.length - 1; i >= 0; i--) {
+    const e = applied[i];
+    if (needed.has(e.eventId) && e.version === PROJECT_OBSERVATION_VERSION) needed.add(e.parents[0]);
+  }
+  function start(head: string, metric: MetricAggregateState) {
+    const rule = rules.findIndex(d => d.metricId === metric.definition.metricId &&
+      d.ruleRevision === metric.definition.ruleRevision && equal(d,metric.definition));
+    const stored = state.metrics.get(metric.definition.metricId)?.observations;
+    if (rule >= 0 && stored && metric.observations.length <= stored.length &&
+        metric.observations.every((item, i) => equal(item,stored[i])))
+      refs.set(head, {rule,count:metric.observations.length});
+  }
+  if (base) for (const [id, metric] of base.state.metrics) {
+    const heads = base.state.heads.get('metric:' + id);
+    if (heads?.length === 1 && needed.has(heads[0])) start(heads[0], metric);
+  }
+  for (const event of applied) {
+    if (!needed.has(event.eventId)) continue;
+    if (event.metric) start(event.eventId, event.metric.after);
+    else if (event.version === PROJECT_OBSERVATION_VERSION && event.request.kind === 'metric-observe') {
+      const previous = refs.get(event.parents[0]);
+      if (!previous || rules[previous.rule].metricId !== event.request.metricId) continue;
+      const item = state.metrics.get(event.request.metricId)?.observations[previous.count];
+      if (item && equal(item,event.request.observation))
+        refs.set(event.eventId, {rule:previous.rule,count:previous.count+1});
+    }
+  }
+  return refs;
 }
 
 function readCommand(raw: string): SealedCommand {
@@ -413,6 +466,95 @@ export class TodoStore {
     return () => this.observers.delete(visit);
   }
   private state = emptyState();
+  private base?: TodoBase;
+  private baseRaw?: string;
+  // A local cut is prepared, published and read back in a single serialized
+  // append. Keep the checked decode private for that one frozen source only.
+  private prepared?: { source: readonly string[]; state: TodoState; raw: string; base: TodoBase };
+  private projectRules(): MetricDefinition[] {
+    const rules = [...(this.base?.rules ?? [])];
+    for (const {request} of this.commands.values())
+      if ((request.kind === 'metric-create' || request.kind === 'metric-revise') && request.definition.projectPolicy)
+        rules.push(request.definition);
+    return rules;
+  }
+  /** Preserve state and a short exact retry window, never an array of all old command IDs. */
+  checkpoint(): string {
+    if (!this.verifiedCommandSource) throw new TodoConflictError('Unverified Todo checkpoint');
+    if (this.prepared?.source === this.verifiedCommandSource && this.prepared.state === this.state)
+      return this.prepared.raw;
+    const events = [...this.commands.values()];
+    if (!events.length && this.baseRaw) return this.baseRaw;
+    const anchors = new Map<string,string>();
+    for (const [id, metric] of this.state.metrics) {
+      if (!metric.definition.projectPolicy) continue;
+      const heads = this.state.heads.get('metric:' + id);
+      if (heads?.length !== 1) continue;
+      const head = this.commands.get(heads[0]);
+      const sha = head?.sha256 ?? this.base?.anchors.get(id);
+      if (sha) anchors.set(id, sha);
+    }
+    let through = this.base?.through ?? '';
+    for (const event of events) through = fingerprint(through + '/' + event.sha256);
+    const recent: Retry[] = [];
+    let budget = RECEIPT_BYTES;
+    const retain = (row: Retry) => {
+      if (row.receipt) {
+        const size = Buffer.byteLength(JSON.stringify(row.receipt));
+        if (size > budget && recent.length) row = { id: row.id, input: row.input };
+        else budget -= size;
+      }
+      recent.push(row);
+    };
+    const rules = this.projectRules();
+    const latest = events.slice(-RETRY_LIMIT).reverse();
+    const prefixes = projectPrefixes(this.state, rules, this.base, this.applied, latest);
+    for (const event of latest) {
+      const input = digest([event.request, event.expectedHeads, event.expectedScheduleHeads ?? {}, event.expectedOrderHeads ?? null]);
+      const row: Retry = { id: event.eventId, input };
+      const prefix = prefixes.get(event.eventId);
+      if (prefix) row.project = prefix;
+      else if ((budget > 0 || !recent.length) && event.request.kind !== 'smart-focus-resource-cleanup')
+        row.receipt = receipt(expandObservation(event, this.commands, this.base));
+      retain(row);
+    }
+    for (const row of [...(this.base?.retries.values() ?? [])].reverse()) {
+      if (recent.length === RETRY_LIMIT) break;
+      retain(row);
+    }
+    const encoded = encodeTodoBase({
+      count: (this.base?.count ?? 0) + events.length, through, state: this.state,
+      warnings: this.legacyWarnings, rules, anchors,
+      retries: new Map(recent.reverse().map(r => [r.id, r])),
+    });
+    // Decode under the same validation as a new peer before any bytes are published.
+    const base = decodeTodoBase(encoded);
+    if (Object.isFrozen(this.verifiedCommandSource))
+      this.prepared = { source: this.verifiedCommandSource, state: this.state, raw: encoded, base };
+    return encoded;
+  }
+  // Retriable UI commands are bound to the precise cut at which the
+  // draft was admitted. Even when a receipt ages out, an old draft can
+  // never become a new command, including a write with no optimistic guard.
+  // A presenter can enqueue several fresh actions in the same tick. The
+  // first may cut the journal before the next is dispatched. Only a nonce
+  // actually issued here, still awaiting its first attempt, may cross it.
+  private unsubmitted = new Set<string>();
+  private commandPrefix() { return 'swc' + (this.base?.through ?? '0') + '.'; }
+  commandId(nonce: string): string {
+    if (!this.log.readCheckpoint) return nonce;
+    validId(nonce);
+    const value = this.commandPrefix() + nonce;
+    validId(value);
+    this.unsubmitted.add(value);
+    if (this.unsubmitted.size > 256) this.unsubmitted.delete(this.unsubmitted.values().next().value!);
+    return value;
+  }
+  canProveAbsent(deviceId: string, commandId: string): boolean {
+    const id = deviceId + '/' + commandId;
+    return !this.commands.has(id) && !this.base?.retries.has(id) &&
+      (!this.base || commandId.startsWith(this.commandPrefix()));
+  }
   private commands = new Map<string, SealedCommand>();
   private refreshQueue: Promise<void> = Promise.resolve();
   private rawCommands = new Map<string, SealedCommand>();
@@ -444,10 +586,24 @@ export class TodoStore {
         this.stats = { ...this.stats, decodedCommands: 0, appliedCommands: 0, historicalCommands: 0, ancestorVisits: 0 };
         return;
       }
+      const target = handoff?.proposal ?? this.log;
+      const rawBase = target.readCheckpoint?.();
+      const reset = rawBase !== this.baseRaw;
+      if (reset && (!rawBase || (this.verifiedCommandSource && (handoff
+        ? !this.log.verifySuccessor : rawBase !== this.checkpoint()))))
+        throw new TodoConflictError('Unverified Todo checkpoint transition');
+      if (handoff && reset) this.log.verifySuccessor!(target);
+      const prepared = !handoff && this.prepared?.source === this.verifiedCommandSource &&
+        this.prepared.state === this.state && this.prepared.raw === rawBase ? this.prepared.base : undefined;
+      const base = reset ? prepared ?? decodeTodoBase(rawBase!) : this.base;
+      if (reset && this.verifiedCommandSource && handoff)
+        requireTodoContinuity(this.state, this.projectRules(), base!);
+      const known = reset ? new Map<string, SealedCommand>() : this.commands;
       for (const raw of source) {
         let event = rawCommands.get(raw) ?? this.rawCommands.get(raw);
         if (!event) { event = readCommand(raw); decodedCommands++; }
-        const previous = this.commands.get(event.eventId);
+        if (base?.retries.has(event.eventId)) throw new TodoConflictError('Command already covered by checkpoint');
+        const previous = known.get(event.eventId);
         if (previous && previous !== event) {
           if (!equal(previous, event)) throw new TodoConflictError(`Previously verified Todo command changed: ${event.eventId}`);
           event = previous;
@@ -456,22 +612,26 @@ export class TodoStore {
         if (duplicate && duplicate !== event && !equal(duplicate, event)) throw new TodoConflictError('Duplicate Todo command identity');
         events.set(event.eventId, event); rawCommands.set(raw, event);
       }
-      for (const id of this.commands.keys()) if (!events.has(id)) throw new TodoConflictError(`Previously verified Todo command missing: ${id}`);
-      const delta = [...events.values()].filter(event => !this.commands.has(event.eventId));
+      for (const id of known.keys()) if (!events.has(id)) throw new TodoConflictError(`Previously verified Todo command missing: ${id}`);
+      const delta = [...events.values()].filter(event => !known.has(event.eventId));
+      if (base && !reset && this.verifiedCommandSource?.some((line,i) => source[i] !== line))
+        throw new TodoConflictError('Changed checkpoint suffix');
       // Older files can arrive in batches. If a newly supplied snapshot settles
       // an unresolved tie, replay the batch privately before publishing anything.
       const unresolved = delta.some(e => e.orders.some(o => 'project' in o)) ? this.uncertainProjectOrders() : [];
-      const rebuild = unresolved.length > 0 && delta.some(e => e.orders.some(o => 'project' in o && unresolved.includes(o.project)));
-      const waiting = (rebuild ? [...events.values()] : delta)
+      const rebuild = !base && unresolved.length > 0 && delta.some(e => e.orders.some(o => 'project' in o && unresolved.includes(o.project)));
+      const waiting = base ? delta : (rebuild ? [...events.values()] : delta)
         .sort((a, b) => a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0);
-      const constraints = waiting.length > 1 ? legacyOrderConstraints(events, waiting) : new Map<string, Set<string>>();
-      const warnings = new LegacyOrderWarnings(rebuild ? undefined : this.legacyWarnings);
-      let state = rebuild ? emptyState() : this.state, indexProjection = rebuild ? new TodoQueryIndex() : this.index;
+      const constraints = !base && waiting.length > 1 ? legacyOrderConstraints(events, waiting) : new Map<string, Set<string>>();
+      const warnings = new LegacyOrderWarnings(reset ? base?.warnings : rebuild ? undefined : this.legacyWarnings);
+      let state = reset ? base!.state : rebuild ? emptyState() : this.state;
+      let indexProjection = rebuild ? new TodoQueryIndex() : this.index;
       const changed = this.observers.size ? new Set<string>() : null;
-      const seen = new Set(rebuild ? [] : this.commands.keys()), applied = rebuild ? [] : [...this.applied];
-      const versions = new Map(rebuild ? undefined : this.causalVersions);
+      if (reset) for (const id of state.todos.keys()) changed?.add(id);
+      const seen = new Set(rebuild ? [] : known.keys()), applied = reset || rebuild ? [] : [...this.applied];
+      const versions = new Map(reset || rebuild ? undefined : this.causalVersions);
       const appliedCommands = waiting.length;
-      const batch = appliedCommands >= 16;
+      const batch = reset || appliedCommands >= 16;
       // Only the result of a separate global merge is exclusively owned by
       // this queue. Never edit a published state or cached causal version.
       let detached = false;
@@ -492,9 +652,13 @@ export class TodoStore {
       // set synchronously. Only a sole, immediately preceding parent allows
       // this private set to grow in place. A branch or a merge starts fresh.
       let previousAncestry: Set<string> | undefined;
-      for (const event of replayOrder(waiting, seen, constraints)) {
+      for (const event of base ? waiting : replayOrder(waiting, seen, constraints)) {
         let ancestors: Set<string>;
-        if (previousAncestry && event.parents.length === 1 && event.parents[0] === applied.at(-1)?.eventId) {
+        // V3 writes are serialized against the entire verified prefix. The
+        // before image, guards, effect and exact scope parents are still
+        // recomputed below. Parallel histories cannot join this suffix.
+        if (base) ancestors = seen;
+        else if (previousAncestry && event.parents.length === 1 && event.parents[0] === applied.at(-1)?.eventId) {
           ancestorVisits++;
           ancestors = previousAncestry.add(event.parents[0]);
         } else ancestors = ancestorsOf(event.parents);
@@ -547,15 +711,15 @@ export class TodoStore {
         const scopes = effectScopes(effect);
         if (event.version === PROJECT_MEMBERSHIP_VERSION) scopes.push(...implicitProjectScopes(effect));
         const matches = event.version === PROJECT_OBSERVATION_VERSION
-          ? observationParent(event, effect.metric?.before, events)?.sha256 === event.observationBase
+          ? (observationParent(event, effect.metric?.before, events)?.sha256 ?? observationAnchor(base, event)) === event.observationBase
           : equal(effect, effectOf(event));
         if (!matches || !equal(event.parents, scopeParents(causal, scopes, intent >= 7)))
           throw new TodoConflictError('Todo command request does not match its causal effects/scopes');
-        const version = mergeEffect(causal, effect); advanceHeads(version, effect, event.eventId, event.parents, ancestors);
+        const version = mergeEffect(causal, effect); advanceHeads(version, effect, event.eventId, event.parents, base ? undefined : ancestors);
         if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(version, effect.todoId);
         // The full state also includes unrelated changes. It is safe for
         // this one scope, but cannot become an ancestor of a later branch.
-        if (!scopedProject) remember(event.eventId, version);
+        if (!base && !scopedProject) remember(event.eventId, version);
         const prior = state;
         if (causal === state) {
           state = version;
@@ -567,7 +731,7 @@ export class TodoStore {
           advanceHeads(state, effect, event.eventId, event.parents, ancestors);
         }
         if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(state, effect.todoId);
-        warnings.observe(event, ancestors);
+        warnings.observe(event, base ? undefined : ancestors);
         for (const part of effect.smartFocusCleanup ?? [effect]) {
           const before = part.todoId ? prior.todos.get(part.todoId) ?? null : null;
           const after = part.todoId ? state.todos.get(part.todoId) ?? null : null;
@@ -584,7 +748,7 @@ export class TodoStore {
       if (handoff) {
         handoff.install();
         const installed = await this.log.readAll();
-        if (installed.length !== source.length || installed.some((raw, i) => raw !== source[i]))
+        if (this.log.readCheckpoint?.() !== rawBase || installed.length !== source.length || installed.some((raw, i) => raw !== source[i]))
           throw new TodoConflictError('Incoming Todo log changed during installation');
         source = installed;
       }
@@ -592,6 +756,9 @@ export class TodoStore {
       this.state = state; this.commands = events; this.rawCommands = rawCommands; this.verifiedCommandSource = source;
       this.applied = applied; this.causalVersions = versions; this.index = indexProjection;
       this.legacyWarnings = warnings;
+      this.base = base;
+      this.baseRaw = rawBase;
+      this.prepared = undefined;
       this.stats = { sourceCommands: events.size, decodedCommands, appliedCommands, historicalCommands, ancestorVisits, causalSnapshots: versions.size };
       if (changed) for (const id of changed) for (const visit of this.observers) {
         try { visit(overview(state.todos.get(id)!)); }
@@ -629,10 +796,7 @@ export class TodoStore {
     let selected: MetricDefinition | null = null;
     let legacy: MetricDefinition | null = null;
     let legacyCount = 0;
-    for (const command of this.commands.values()) {
-      const request = command.request;
-      if (request.kind !== 'metric-create' && request.kind !== 'metric-revise') continue;
-      const def = request.definition;
+    for (const def of this.projectRules()) {
       if (def.metricId !== metricId || !def.projectPolicy) continue;
       if (!def.ruleRecordedAt) {
         legacy = def;
@@ -690,7 +854,7 @@ export class TodoStore {
     await serialize(this.log, [...locks, `command:${eventId}`], async () => {
       if (this.verifiedCommandSource !== verifiedBase)
         throw new TodoConflictError('Smart Focus reference projection changed; retry from a fresh read');
-      if (this.commands.has(eventId)) throw new TodoConflictError('Smart Focus cleanup command ID already exists');
+      if (this.commands.has(eventId) || this.base?.retries.has(eventId)) throw new TodoConflictError('Smart Focus cleanup command ID already exists');
       const effect = buildSmartFocusCleanupEffect(this.state, draft);
       for (const part of effect.smartFocusCleanup!) {
         const date = part.before?.scheduledDate;
@@ -711,7 +875,9 @@ export class TodoStore {
     const { eventId } = event;
     const content = canonical(event), beforeAppend = this.refreshQueue;
     if (this.log.appendAndRead) {
-      const confirmed = await this.log.appendAndRead(eventId, content, options);
+      const confirmed = await this.log.appendAndRead(eventId, content, this.log.readCheckpoint
+        ? { ...options, verifiedBase: options?.verifiedBase ?? this.verifiedCommandSource ?? undefined, checkpoint: () => this.checkpoint() }
+        : options);
       // A later queued projection may already include external commands.
       if (beforeAppend === this.refreshQueue) await this.refreshFrom(confirmed);
       else await this.refresh();
@@ -792,12 +958,24 @@ export class TodoStore {
     if (draft.kind === 'restore' && expected === null)
       throw new TodoConflictError('Todo restore requires an expected tombstone revision');
     const eventId = `${deviceId}/${commandId}`;
+    const firstAttempt = this.unsubmitted.delete(commandId);
     // Restore-child locks its exact nested parent; refresh first so the immutable removal evidence is current.
     if (draft.kind === 'restore-child') await this.refresh();
     const run = async (): Promise<Receipt> => {
       const existingReceipt = async (): Promise<Receipt | null> => {
         const known = this.commands.get(eventId);
-        if (!known) return null;
+        if (!known) {
+          const retry = this.base?.retries.get(eventId);
+          if (!retry) {
+            if (!firstAttempt && this.log.readCheckpoint && /^swc(?:0|[0-9a-f]{64})\./.test(commandId) &&
+                !commandId.startsWith(this.commandPrefix()))
+              throw new TodoConflictError('Expired Todo command. Refresh before editing');
+            return null;
+          }
+          if ((!retry.receipt && !retry.project) || retry.input !== digest([draft, expected, scheduleGuard, atomic ? orderGuard : null]))
+            throw new TodoConflictError('Old command ID cannot be reused');
+          return restoredReceipt(this.base!, retry);
+        }
         if (!equal(known.request, draft) || !equal(known.expectedHeads, expected) ||
             !equal(known.expectedScheduleHeads ?? {}, scheduleGuard) ||
             (atomic && !equal(known.expectedOrderHeads, orderGuard)))
@@ -806,7 +984,7 @@ export class TodoStore {
           const raw = [...this.rawCommands].find(([, event]) => event === known)![0];
           await this.log.confirmAppend(eventId, raw);
         }
-        return receipt(expandObservation(known, this.commands));
+        return receipt(expandObservation(known, this.commands, this.base));
       };
       const mutationScopes = (effect: TodoEffect): string[] => [...new Set([
         ...effect.orders.map(orderScopeId),
@@ -872,12 +1050,13 @@ export class TodoStore {
           const body: Command = { ...protocol, deviceId, commandId, eventId,
             parents: scopeParents(this.state, [...effectScopes(effect), ...membership], commandVersion >= 7), expectedHeads: expected, expectedScheduleHeads: scheduleGuard,
             ...(atomic ? { expectedOrderHeads: orderGuard } : {}), request: draft, ...effect };
-          const base = this.policy.compactProjectObservations && body.version === 10 &&
-            !Object.keys(scheduleGuard).length && observationParent(body, effect.metric?.before, this.commands);
-          if (!base) return receipt(await this.appendVerified({ ...body, sha256: digest(body) }));
-          const stored = observationCommand(body, base.sha256);
+          const anchor = this.policy.compactProjectObservations && body.version === 10 &&
+            !Object.keys(scheduleGuard).length && (observationParent(body, effect.metric?.before, this.commands)?.sha256 ??
+              (equal(body.expectedHeads, body.parents) && observationAnchor(this.base, body)));
+          if (!anchor) return receipt(await this.appendVerified({ ...body, sha256: digest(body) }));
+          const stored = observationCommand(body, anchor);
           const confirmed = await this.appendVerified({ ...stored, sha256: digest(stored) });
-          return receipt(expandObservation(confirmed, this.commands));
+          return receipt(expandObservation(confirmed, this.commands, this.base));
         };
         const result = scopes.length ? await serialize(this.log, scopes, write) : await write();
         if (result) return result;

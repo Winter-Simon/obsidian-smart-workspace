@@ -1,3 +1,5 @@
+import { bindMachineReceipt } from '../data/machine-sync-store';
+import { bindDailyReceipt } from '../data/daily-sidecar-journal';
 import type { App, DataAdapter } from 'obsidian';
 import { posix } from 'node:path';
 import {
@@ -175,21 +177,36 @@ function scoped<T extends object>(
 
 export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace, configDir = '.obsidian'): DataAdapter {
   const diaryPath = configDir + '/daily-notes.json';
-  const directories = new Set<string>(['.smart-workspace/focus', '.smart-workspace/sync']);
-  const remember = (path: string) => {
-    for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) directories.add(path.slice(0, at));
-  };
+  // A history query lists one directory per month/day. Walking every
+  // virtual file for each of those directories makes long histories quadratic.
+  type Listing = { files: Set<string>; folders: Set<string> };
+  const directories = new Map<string, Listing>();
+  function folder(path: string): Listing {
+    const known = directories.get(path);
+    if (known) return known;
+    const listing: Listing = { files: new Set(), folders: new Set() };
+    directories.set(path, listing);
+    const at = path.lastIndexOf('/');
+    if (at > 0) folder(path.slice(0, at)).folders.add(path);
+    return listing;
+  }
+  function remember(path: string) {
+    folder(path.slice(0, path.lastIndexOf('/'))).files.add(path);
+  }
   let lastFiles: object | undefined;
-  const refreshDirectories = () => {
+  let indexed = 0;
+  function refreshDirectories() {
     const files = workspace.filesIdentity;
-    if (lastFiles === files) return;
-    lastFiles = files;
+    // In-place additions may also come from a store that bypasses the
+    // adapter. A receive or a compaction replaces the map, even at equal size.
+    if (lastFiles === files && indexed === workspace.fileCount) return;
     directories.clear();
-    directories.add('.smart-workspace/focus');
-    directories.add('.smart-workspace/sync');
+    folder('.smart-workspace/focus');
+    folder('.smart-workspace/sync');
     for (const path of workspace.paths()) remember(path);
-  };
-  refreshDirectories();
+    indexed = workspace.fileCount;
+    lastFiles = files;
+  }
   const guard = (name: string, args: unknown[]) => {
     workspace.check();
     for (const path of args.slice(0, name === 'rename' || name === 'copy' ? 2 : 1)) {
@@ -218,8 +235,10 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
         }
         if (!managed(path)) return host.list(path);
         refreshDirectories();
-        const direct = (name: string) => name.startsWith(path + '/') && !name.slice(path.length + 1).includes('/');
-        return { files: [...workspace.paths()].filter(direct).sort(), folders: [...directories].filter(direct).sort() };
+        const children = directories.get(path);
+        return children
+          ? { files: [...children.files].sort(), folders: [...children.folders].sort() }
+          : { files: [], folders: [] };
       },
       async read(path: string) {
         if (path === diaryPath && workspace.get(DIARY) !== undefined && !(await host.exists(path)))
@@ -252,8 +271,8 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
           return host.mkdir(path);
         }
         workspace.check();
-        directories.add(path);
-        remember(path);
+        refreshDirectories();
+        folder(path);
       },
       async append(path: string, raw: string, options?: Parameters<DataAdapter['append']>[2]) {
         const local = privatePath(path, workspace);
@@ -288,12 +307,18 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
           workspace.get(path) !== raw
         )
           throw new PortableError('conflict');
+        const current = lastFiles === workspace.filesIdentity && indexed === workspace.fileCount;
         workspace.put(path, raw);
-        remember(path);
+        if (current && lastFiles === workspace.filesIdentity) {
+          remember(path);
+          indexed = workspace.fileCount;
+        }
       },
     },
     guard
   );
+  bindMachineReceipt(adapter,(path,content) => workspace.confirmsCorrection(path,content));
+  bindDailyReceipt(adapter,(path,content) => workspace.confirmsDaily(path,content));
   return adapter;
 }
 

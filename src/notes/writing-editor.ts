@@ -16,7 +16,10 @@ export function installWriting(plugin: Plugin, store: WritingStore, includePaste
   // and plugin unload, and cannot await promises once pagehide fires.
   plugin.registerEvent(workspace.on('quit', tasks => tasks.addPromise(store.savePending())));
   const win = workspace.containerEl.ownerDocument.defaultView;
-  if (win) plugin.registerDomEvent(win, 'pagehide', () => store.saveOnPageHide());
+  if (win) {
+    plugin.registerDomEvent(win, 'pagehide', () => store.saveOnPageHide());
+    plugin.registerDomEvent(win, 'blur', () => { if (!store.isSaving) void store.savePending(); });
+  }
 
   plugin.registerEditorExtension(ViewPlugin.fromClass(class {
     private readonly buffer = new WritingBuffer();

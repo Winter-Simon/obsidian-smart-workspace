@@ -72,10 +72,29 @@ export class LegacyOrderWarnings {
   constructor(previous?: LegacyOrderWarnings) {
     this.projects = new Map(previous?.projects);
   }
-  observe(event: Recorded, ancestors: ReadonlySet<string>): void {
+  snapshot() {
+    return [...this.projects].filter(([, entries]) => entries.size).map(([project, entries]) =>
+      [project, [...entries]] as const);
+  }
+  static restore(snapshot: ReturnType<LegacyOrderWarnings['snapshot']>, todos: ReadonlyMap<string, TodoEffect['after']>) {
+    const result = new LegacyOrderWarnings();
+    for (const [project, entries] of snapshot) {
+      const arrivals = new Map(entries);
+      if (!entries.length || arrivals.size !== entries.length || result.projects.has(project))
+        throw new TodoConflictError('Invalid legacy project evidence');
+      for (const [id, row] of arrivals) {
+        if (activeProject(todos.get(id)) !== project || typeof row.eventId !== 'string' ||
+            !Array.isArray(row.independent) || row.independent.some(v => typeof v !== 'string'))
+          throw new TodoConflictError('Invalid legacy project arrival');
+      }
+      result.projects.set(project, arrivals);
+    }
+    return result;
+  }
+  observe(event: Recorded, ancestors?: ReadonlySet<string>): void {
     for (const order of event.orders) if ('project' in order && this.projects.has(order.project)) {
       const entries = new Map(this.projects.get(order.project));
-      for (const [id, arrival] of entries) if (ancestors.has(arrival.eventId)) entries.delete(id);
+      for (const [id, arrival] of entries) if (!ancestors || ancestors.has(arrival.eventId)) entries.delete(id);
       this.projects.set(order.project, entries);
     }
     if (!event.todoId || !implicitProjectScopes(event).length) return;
@@ -87,7 +106,7 @@ export class LegacyOrderWarnings {
     }
     if (!to || event.version >= PROJECT_MEMBERSHIP_VERSION) return;
     const entries = new Map(this.projects.get(to));
-    const independent = [...entries.values()].filter(row => !ancestors.has(row.eventId)).map(row => row.eventId);
+    const independent = [...entries.values()].filter(row => ancestors && !ancestors.has(row.eventId)).map(row => row.eventId);
     entries.set(event.todoId, { eventId: event.eventId, independent });
     this.projects.set(to, entries);
   }

@@ -2,7 +2,7 @@ import { TodoFileLog } from './file-log';
 import { PortableTodoLog } from '../portable/workspace';
 import { randomUUID } from 'node:crypto';
 import { copy, validDate, type Todo } from './model';
-import { TodoStore, TodoCommandService, TodoQuery, todoCommandIdentity, type TodoCommandReceipt, type TodoOrderExpectations } from './store';
+import { TodoStore, TodoCommandService, TodoQuery, type TodoCommandReceipt, type TodoOrderExpectations } from './store';
 import { smartFocusCleanupScope, type SmartFocusResourceCleanupRequest, type TodoRequest } from './transactions';
 import type { RecurrenceRule } from '../data/recurrence';
 import { TodoRecurrence, type TodoRecurrenceInfo } from './workspace-recurrence';
@@ -249,15 +249,14 @@ export class TodoWorkspaceRuntime {
       });
     });
   }
+  commandId(nonce: string): string { return this.store.commandId(nonce); }
   verifyCommandAbsent(commandId: string): Promise<boolean> {
-    const eventId = `${this.commands.deviceId}/${commandId}`;
     return this.enqueue(async () => {
       // Recovery needs a verified current projection and exact ID evidence.
       // A receipt can be superseded in every head, so heads alone cannot
       // establish absence. An unconfirmed reservation also makes readAll fail.
       await this.store.refresh();
-      const records = await this.store.log.readAll();
-      return !records.some(raw => todoCommandIdentity(raw).eventId === eventId);
+      return this.store.canProveAbsent(this.commands.deviceId, commandId);
     });
   }
   refresh(): Promise<void> { return this.enqueue(() => this.store.refresh()); }

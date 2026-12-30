@@ -91,6 +91,8 @@ export function decodeWritingHistory(raw: string): WritingHistory {
 interface WritingPersistence {
   loadOrCreate(initial: string): Promise<string>;
   write(next: string): Promise<void>;
+  /** Optional private, durable count buffer for an established workspace. */
+  stage?(next: string): void;
   writeOnPageHide(next: string): void;
 }
 
@@ -100,6 +102,8 @@ export class WritingStore {
   private readonly live = new Map<string, FileTotals>();
   private readonly listeners = new Set<() => void>();
   private timer?: number;
+  private idle?: number;
+  private batches = 0;
   private chain = Promise.resolve();
   private dirty = false;
   private saving = false;
@@ -119,8 +123,7 @@ export class WritingStore {
     if (this.closed || this.saving || this.pendingCounts !== preserved) throw Error('Writing history is busy');
     if (!raw && !preserved) return;
     const next = raw ? decodeWritingHistory(raw) : { version: 1 as const, from: this.history.from, files: [] };
-    this.clock.clearTimeout(this.timer);
-    this.timer = undefined;
+    this.cancelTimers();
     this.dirty = false;
     this.warned = false;
     this.live.clear();
@@ -171,12 +174,34 @@ export class WritingStore {
 
   notify() { for (const listener of this.listeners) listener(); }
 
+  private cancelTimers() {
+    this.clock.clearTimeout(this.timer);
+    this.clock.clearTimeout(this.idle);
+    this.idle = this.timer = undefined;
+    this.batches = 0;
+  }
+
   private schedule() {
     this.dirty = true;
-    if (!this.timer) this.timer = this.clock.setTimeout(() => {
+    const publish = () => { void this.savePending(); this.notify(); };
+    if (this.file.stage) {
+      // A pause, window switch or close delivers the final count. During
+      // continuous typing keep the usual recovery cadence locally and
+      // publish once per 12 batches instead of once per batch.
+      this.clock.clearTimeout(this.idle);
+      this.idle = this.clock.setTimeout(publish, 1250);
+    }
+    if (this.timer === undefined) this.timer = this.clock.setTimeout(() => {
       this.timer = undefined;
-      void this.savePending();
-      this.notify();
+      if (!this.dirty || this.closed) return;
+      if (this.file.stage && ++this.batches < 12) {
+        try {
+          this.file.stage(JSON.stringify(this.history));
+          this.notify();
+          return;
+        } catch { /* Fall back to the ordinary checked write immediately. */ }
+      }
+      publish();
     }, 1250);
   }
 
@@ -185,10 +210,12 @@ export class WritingStore {
   }
 
   savePending() {
+    this.cancelTimers();
     return this.flush().catch(() => this.warnOnce());
   }
 
   saveOnPageHide() {
+    this.cancelTimers();
     if (!this.dirty && !this.saving) return;
     try {
       this.file.writeOnPageHide(JSON.stringify(this.history));
@@ -217,7 +244,7 @@ export class WritingStore {
 
   close() {
     this.closed = true;
-    this.clock.clearTimeout(this.timer);
+    this.cancelTimers();
     this.listeners.clear();
     return this.flush();
   }

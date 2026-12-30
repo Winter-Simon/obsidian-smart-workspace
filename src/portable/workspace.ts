@@ -2,7 +2,7 @@ import type { HabitPersistence } from '../habits/store';
 import { validateHabitSnapshot } from '../habits/model';
 import { decodeWritingHistory } from '../notes/writing-history';
 import { todoCommandIdentity, type TodoAppendOptions, type TodoCommandLog } from '../todo/store';
-import { businessFile, checkLineage, HABITS, PortableError, WRITING, type Projection } from './format';
+import { hash, businessFile, checkLineage, HABITS, PortableError, WRITING, type Projection } from './format';
 import type { PairedWrite, PortableDirectory } from './directory';
 
 /** One business owner, shared by the Todo, file, habit and counter ports.
@@ -61,8 +61,17 @@ export class PortableWorkspace {
   get(path: string): string | undefined {
     return this.state.files.get(path);
   }
+  confirmsCorrection(path: string, content: string) {
+    return !!this.state.corrections && this.state.corrections.receipt === hash(path + '\n' + content);
+  }
+  confirmsDaily(path: string, content: string) {
+    return !!this.state.dailyReceipt && this.state.dailyReceipt === hash(path + '\n' + content);
+  }
   get filesIdentity(): object {
     return this.state.files;
+  }
+  get fileCount(): number {
+    return this.state.files.size;
   }
   paths(): IterableIterator<string> {
     return this.state.files.keys();
@@ -77,7 +86,7 @@ export class PortableWorkspace {
     }
     if (!businessFile(path)) throw new PortableError('invalid');
     const tip = this.disk.append({ path, content }, paired);
-    this.state.files.set(path, content);
+    if (this.state.tip !== tip) this.state.files.set(path, content);
     this.state.revisions.add(tip);
     this.state.tip = tip;
   }
@@ -108,27 +117,39 @@ export class PortableWorkspace {
     },
   };
   writingRecovery?: string;
+  private stagedCounts?: string;
   preserveCounts(next: string): void {
     decodeWritingHistory(next);
     this.disk.savePendingCounts(this.get(WRITING), next);
+    this.stagedCounts = next;
   }
   resumeCounts(): string | undefined {
     this.writingRecovery = this.disk.restoreCounts(this.get(WRITING), (content) => {
       decodeWritingHistory(content);
       this.put(WRITING, content);
     });
+    this.stagedCounts = undefined;
     return this.get(WRITING);
   }
   private writeCounts(next: string): void {
     decodeWritingHistory(next);
+    if (this.stagedCounts !== undefined && this.stagedCounts !== next) this.preserveCounts(next);
     try {
       this.put(WRITING, next);
     } catch (error) {
       this.preserveCounts(next);
       throw error;
     }
+    if (this.stagedCounts !== undefined) {
+      this.disk.finishPendingCounts(next);
+      this.stagedCounts = undefined;
+    }
   }
   readonly writing = {
+    stage: (next: string) => {
+      if (this.disk.provisional) this.writeCounts(next);
+      else this.preserveCounts(next);
+    },
     // No empty publication just because the editor opened on a receiving device.
     loadOrCreate: async (initial: string) => this.resumeCounts() ?? initial,
     write: async (next: string) => this.writeCounts(next),
@@ -150,6 +171,11 @@ export class PortableTodoLog implements TodoCommandLog {
     this.state = state;
     this.snapshot = Object.freeze(this.state.commands.slice());
   }
+  readCheckpoint(): string | undefined { return this.state.todoBase; }
+  verifySuccessor(next: TodoCommandLog): void {
+    if (!(next instanceof PortableTodoLog)) throw new PortableError('changed');
+    if (!this.owner.disk.provisional) checkLineage(next.state, this.state);
+  }
   confirmationPolicy() {
     return 'portable' as const;
   }
@@ -168,9 +194,11 @@ export class PortableTodoLog implements TodoCommandLog {
       await this.confirmAppend(eventId, content);
       return this.snapshot;
     }
-    const tip = this.owner.disk.append({ todo: content });
-    this.state.byId.set(eventId, content);
-    this.state.commands.push(content);
+    const tip = this.owner.disk.append({ todo: content }, undefined, options?.checkpoint);
+    if (this.state.tip !== tip) {
+      this.state.byId.set(eventId, content);
+      this.state.commands.push(content);
+    }
     this.state.revisions.add(tip);
     this.state.tip = tip;
     this.snapshot = Object.freeze(this.state.commands.slice());

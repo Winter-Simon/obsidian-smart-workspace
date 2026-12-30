@@ -100,6 +100,14 @@ export function createInspectorDescriptionDraftSession(
       if (failed) record.failedValue = failed.value;
       record.error = true; paint(record); return Promise.resolve();
     }
+    if (!record.error && !failed && record.failedValue === undefined && record.value === port.confirmed(record.id)) {
+      const heads = port.revision(record.id);
+      if (heads.length === record.baseHeads.length && heads.every((head, i) => head === record.baseHeads[i])) {
+        record.dirty = false;
+        paint(record);
+        return Promise.resolve();
+      }
+    }
     const value = failed?.value ?? record.value;
     if (failed) record.failedValue = failed.value;
     record.saving = true; paint(record);

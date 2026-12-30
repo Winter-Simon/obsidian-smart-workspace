@@ -19,11 +19,12 @@ import {
 import { portableAdapter, validateBusinessEntry } from '../portable/adapter';
 import { diaryFallback, encodeProjection } from '../portable/diary';
 import { captureArtwork, inspectDirectory, lastVerified, type Image, type LocalAnchor } from '../portable/directory';
-import { createNamed, importDigest, readProjection } from '../portable/json-store';
+import { commandDigest, confirmDocuments, documentsValidated, createNamed, importDigest, readProjection, updateNamed } from '../portable/json-store';
 import {
   BUSINESS_ROOTS,
   businessFile,
   CATALOG,
+  checkLineage,
   DAILY,
   DIARY,
   HABITS,
@@ -163,6 +164,7 @@ async function initialFiles(options: Options): Promise<Map<string, string>> {
 }
 
 async function validateProjection(workspace: PortableWorkspace, adapter: DataAdapter): Promise<void> {
+  if (documentsValidated(workspace.filesIdentity)) return;
   try {
     const settings = workspace.get(SETTINGS);
     if (!settings) throw new PortableError('invalid');
@@ -196,6 +198,7 @@ async function validateProjection(workspace: PortableWorkspace, adapter: DataAda
         const projected = await readSyncedMachineStore(adapter, source, JSON.parse(workspace.get(source)!));
         validateBusinessEntry(source, JSON.stringify(projected), workspace);
       }
+    confirmDocuments(workspace.filesIdentity);
   } catch (error) {
     if (error instanceof PortableError) throw error;
     throw new PortableError('invalid', error);
@@ -208,7 +211,7 @@ async function validateProjection(workspace: PortableWorkspace, adapter: DataAda
 // represented in the package, possibly as an earlier revision.
 async function verifyLegacyContent(options: Options, incoming: Image) {
   const { files } = await readLegacyFiles(options);
-  if (incoming.manifest.format === 2 && incoming.manifest.imported === importDigest(files)) return;
+  if (incoming.manifest.format !== 1 && incoming.manifest.imported === importDigest(files)) return;
   const unmatched = new Map<string, string>();
   for (const [path, value] of files) {
     if (path === SETTINGS || path === DIARY || path === CATALOG) continue;
@@ -239,7 +242,8 @@ async function selectImage(options: Options, incoming?: Image, known = false): P
       if (incoming) {
         if (incoming.state.legacy !== legacy) throw new PortableError('foreign');
         const received = new Set(incoming.state.commands);
-        if (commands.some((raw) => !received.has(raw))) throw new PortableError('fork');
+        if (!(incoming.manifest.format === 3 && incoming.manifest.proof?.importedCommands === commandDigest(commands)) &&
+          commands.some((raw) => !received.has(raw))) throw new PortableError('fork');
         await verifyLegacyContent(options, incoming);
         return incoming;
       }
@@ -276,10 +280,10 @@ export async function openPortableEnvironment(options: Options) {
   // A flat package has already passed the directory's strict member check.
   // Installation receipts from 2.1.x may outlive the plug-in and its archive.
   const direct = pending.image && !pending.relocating && !pending.resumingLegacy;
-  const image = direct ? pending.image! : await selectImage(options, pending.image, pending.known);
-  const workspace = new PortableWorkspace(image.state, pending.deviceId);
-  const adapter = portableAdapter(options.adapter, workspace, options.configDir);
-  const release = enableSharedMachineJournal(adapter);
+  let image = direct ? pending.image! : await selectImage(options, pending.image, pending.known);
+  let workspace = new PortableWorkspace(image.state, pending.deviceId);
+  let adapter = portableAdapter(options.adapter, workspace, options.configDir);
+  let release = enableSharedMachineJournal(adapter);
   let runtime: TodoWorkspaceRuntime | undefined;
   try {
     await validateProjection(workspace, adapter);
@@ -294,13 +298,15 @@ export async function openPortableEnvironment(options: Options) {
       const { commands, legacy } = await verifiedLegacy(options);
       const { files, pluginData, artwork } = await readLegacyFiles(options);
       const originals = new Set(image.state.commands);
+      const restored = pending.resumingLegacy && image.manifest.format === 3 && image.manifest.proof?.importedCommands;
+      const changed = restored ? restored !== commandDigest(commands) ||
+        image.manifest.format !== 3 || image.manifest.imported !== importDigest(files) :
+        commands.length !== originals.size || commands.some(raw => !originals.has(raw)) ||
+        files.size !== image.state.files.size || [...files].some(([path,raw]) => image.state.files.get(path) !== raw);
       if (
         legacy !== image.state.legacy ||
         ('artworkDigest' in image && artwork?.digest !== image.artworkDigest) ||
-        commands.length !== originals.size ||
-        commands.some((raw) => !originals.has(raw)) ||
-        files.size !== image.state.files.size ||
-        [...files].some(([path, raw]) => image.state.files.get(path) !== raw)
+        changed
       )
         throw new PortableError('changed');
       if (artwork) {
@@ -309,6 +315,27 @@ export async function openPortableEnvironment(options: Options) {
           device.settings.quickCaptureIdentityImagePath = artwork.target;
       }
       seedData = pluginData;
+      if (!pending.image) {
+        // The original 2.1.x tree is already archived by publish(). Never first
+        // install a large transitional log and then sync it a second time.
+        const before = runtime.query.store;
+        const {next,cut} = updateNamed(image,undefined,{writer:pending.deviceId,checkpoint:()=>before.checkpoint()});
+        if (cut) {
+          checkLineage(next.state,image.state);
+          await runtime.close();
+          release();
+          workspace.close();
+          image = next;
+          workspace = new PortableWorkspace(next.state,pending.deviceId);
+          adapter = portableAdapter(options.adapter,workspace,options.configDir);
+          release = enableSharedMachineJournal(adapter);
+          await validateProjection(workspace,adapter);
+          runtime = await TodoWorkspaceRuntime.openPortable(workspace.log,pending.deviceId,options.recurrenceToday);
+          if (JSON.stringify(before.snapshot()) !== JSON.stringify(runtime.query.store.snapshot()) ||
+              JSON.stringify(before.uncertainProjectOrders()) !== JSON.stringify(runtime.uncertainProjectOrders()))
+            throw new PortableError('changed');
+        }
+      }
     }
     // A legacy writer could have advanced while the trial projection was
     // being validated. Recheck both stores before moving either old root.

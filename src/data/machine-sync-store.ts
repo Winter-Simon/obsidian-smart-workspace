@@ -11,6 +11,10 @@ import { trackWriteOperation } from "../utils/write-lifecycle";
  * rewrote one shared JSON. The legacy JSON becomes an immutable baseline.
  * Enabled only for a real plugin runtime, so old test fixtures remain valid. */
 const enabled = new WeakSet<object>();
+const receipts = new WeakMap<object, (path: string, content: string) => boolean>();
+export function bindMachineReceipt(adapter: DataAdapter, confirm: (path: string, content: string) => boolean) {
+  receipts.set(adapter, confirm);
+}
 const leases = new WeakMap<object, object>();
 const conflictHandlers = new WeakMap<object, (error: DailySyncConflictError) => void>();
 const origins = new WeakMap<object, { base: unknown; parents: string[]; path: string }>();
@@ -122,7 +126,7 @@ async function writeSyncedMachineStoreUnlocked<T extends object>(
   assertLegacyProjectTodoUnchanged(adapter, path, before, value);
   if (!enabled.has(adapter)) throw new Error("Shared journal not enabled");
   await adapter.write(filename, payload);
-  if (await adapter.read(filename) !== payload) throw new DailySyncConflictError(filename, "事件写后验证失败");
+  if (!receipts.get(adapter)?.(filename,payload) && await adapter.read(filename) !== payload) throw new DailySyncConflictError(filename, "事件写后验证失败");
   return await readSyncedMachineStore(adapter, path, await readLegacy());
 }
 
@@ -175,7 +179,7 @@ async function resolveMachineSyncConflictsUnlocked(
   assertLegacyProjectResolutionAllowed(adapter, item.path, current.conflicts.map(conflict => conflict.field));
   if (!enabled.has(adapter)) throw new Error("Shared journal not enabled");
   await adapter.write(target, payload);
-  if (await adapter.read(target) !== payload) throw new DailySyncConflictError(target, "裁决保存验证失败");
+  if (!receipts.get(adapter)?.(target,payload) && await adapter.read(target) !== payload) throw new DailySyncConflictError(target, "裁决保存验证失败");
   await readSyncedMachineStore(adapter, item.path, baseline);
 }
 export function inheritSharedMachineOrigin<T extends object>(source: object, target: T): T {

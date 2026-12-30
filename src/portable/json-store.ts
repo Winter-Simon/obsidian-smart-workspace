@@ -1,10 +1,15 @@
 /**
- * V2 is a set of ordinary UTF-8 JSON documents and complete JSON Lines.
+ * V2 and V3 use ordinary UTF-8 JSON documents and complete JSON Lines.
+ * V3 adds checked state snapshots and bounded handoff evidence.
  * Business records have no filesystem or platform dependencies. The manifest
  * is written last, after the data files. The numbered ranges in history
  * count whole records, never bytes or local calendar dates.
  */
 import { randomUUID } from 'node:crypto';
+import { prepareCorrection, restoreCorrections } from './corrections';
+import { dailyChange, foldDaily, guardDaily, restoreDaily } from './daily-checkpoint';
+import { canonical } from '../todo/model';
+import { advanceProof, knownTips, RECENT_TIPS, validateProof, type Proof } from './lineage';
 import { todoCommandIdentity } from '../todo/store';
 import {
   businessFile,
@@ -55,7 +60,7 @@ const archived =
 const liveStreams = new Map(streams.map((s) => [s + '.jsonl', s]));
 export function namedMember(name: string) {
   return (
-    name === 'projects.json' ||
+    name === 'corrections.json' || name === 'projects.json' || name === 'todos.json' || name === 'daily.json' ||
     paths.has(name) ||
     liveStreams.has(name) ||
     archived.test(name) ||
@@ -64,7 +69,8 @@ export function namedMember(name: string) {
 }
 export type NamedPart = Part & { path: string };
 export type NamedManifest = {
-  format: 2;
+  format: 2 | 3;
+  proof?: Proof;
   id: string;
   legacy: string | null;
   imported: string | null;
@@ -91,12 +97,12 @@ export function readStoredManifest(raw: string): StoredManifest {
     const { format, id, legacy, imported, tip, recent, parts } = obj;
     workspaceId(id);
     if (
-      format !== 2 ||
+      (format !== 2 && format !== 3) ||
       (legacy !== null && !isHash(legacy)) ||
       (legacy === null ? imported !== null : !isHash(imported)) ||
       !isHash(tip) ||
       !Array.isArray(recent) ||
-      recent.length >= REVISION_BATCH ||
+      (format === 2 && recent.length >= REVISION_BATCH) ||
       !recent.every(isHash) ||
       !Array.isArray(parts) ||
       !parts.length
@@ -108,6 +114,8 @@ export function readStoredManifest(raw: string): StoredManifest {
         !p ||
         typeof p.path !== 'string' ||
         !namedMember(p.path) ||
+        (format === 2 && (p.path === 'corrections.json' || p.path === 'todos.json' || p.path === 'daily.json')) ||
+        (format === 3 && /^history\/(revisions|legacy)-/.test(p.path)) ||
         seen.has(p.path) ||
         !Number.isSafeInteger(p.bytes) ||
         p.bytes <= 0 ||
@@ -118,6 +126,10 @@ export function readStoredManifest(raw: string): StoredManifest {
       seen.add(p.path);
     }
     const manifest: NamedManifest = { format, id, legacy, imported, tip, recent, parts };
+    if (format === 3) {
+      validateProof(obj.proof, recent, seen);
+      manifest.proof = obj.proof;
+    }
     if (seal(manifest) !== raw) invalid();
     return manifest;
   } catch (e) {
@@ -187,6 +199,7 @@ const rootOf = (m: NamedManifest) =>
       m.id,
       m.legacy,
       m.imported,
+      ...(m.format === 3 ? [canonical(m.proof), m.recent] : []),
       m.parts.filter((p) => !p.path.startsWith('history/revisions-')).map((p) => [p.path, p.sha256, p.bytes]),
     ])
   );
@@ -290,6 +303,36 @@ function eachLine(bytes: Buffer, visit: (line: string) => void) {
   }
   return count;
 }
+// Cache decoded non-task documents for an open projection only. Bind them
+// to the ordered, byte-checked descriptors and keep a private copy of the
+// string entries. Live stores may mutate their own map between revisions.
+type Documents = {
+  signature: string;
+  files: ReadonlyMap<string,string>;
+  dailyBase?: string;
+  dailyReceipt?: string | null;
+  corrections?: Projection['corrections'];
+  validated: boolean;
+};
+const documentsByFiles = new WeakMap<object, Documents>();
+const taskOrVersion = (path: string) =>
+  path === 'todos.json' || path === 'todos.jsonl' || /^history\/(todos|legacy|revisions)-/.test(path);
+
+function matchingDocuments(files: object) {
+  const snapshot = documentsByFiles.get(files);
+  if (!snapshot || !(files instanceof Map) || snapshot.files.size !== files.size) return;
+  for (const [key, raw] of snapshot.files) if (files.get(key) !== raw) return;
+  return snapshot;
+}
+// Only the domain validator can mark a fully replayed document set. No
+// host data or user notes are part of this cache. The manifest, each part,
+// and the task stream are still checked independently on every admission.
+export function documentsValidated(files: object) { return matchingDocuments(files)?.validated === true; }
+export function confirmDocuments(files: object) {
+  const snapshot = matchingDocuments(files);
+  if (snapshot) snapshot.validated = true;
+}
+
 export function readProjection(
   m: StoredManifest,
   parts: readonly Buffer[],
@@ -312,6 +355,16 @@ export function readProjection(
       files: new Map(),
       revisions: new Set(),
     };
+    const signature = JSON.stringify([m.id, m.format,
+      m.parts.filter(p => !taskOrVersion(p.path)).map(p => [p.path,p.bytes,p.sha256])]);
+    const cached = !onFile && prior && documentsByFiles.get(prior.files);
+    const reuse = cached && cached.signature === signature ? cached : undefined;
+    if (reuse) {
+      state.files = new Map(reuse.files);
+      state.dailyBase = reuse.dailyBase;
+      state.dailyReceipt = reuse.dailyReceipt;
+      if (reuse.corrections) state.corrections = structuredClone(reuse.corrections);
+    }
     // Commands from the live projection have already passed envelope and
     // causal validation. Reuse their identity only for byte-identical lines.
     const trusted = prior?.id === m.id ? prior.byId.entries() : undefined;
@@ -345,16 +398,24 @@ export function readProjection(
           const row = JSON.parse(line);
           const raw = decodeEntry(row);
           if (streamFor(row.path, raw) !== stream) invalid();
+          if (stream === 'daily' && state.dailyBase) guardDaily(state.files, row.path, raw);
           put(row.path, raw);
         }
       });
       if (buf.length > JOURNAL_BYTES && count !== 1) invalid();
       return count;
     }
+    const dailyIndex = m.parts.findIndex(p => p.path === 'daily.json');
+    if (!reuse && dailyIndex >= 0) {
+      if (m.format !== 3 || !m.parts.some(p=>p.path === 'daily.jsonl')) invalid();
+      state.dailyBase = text(parts[dailyIndex]);
+      state.dailyReceipt = restoreDaily(state.dailyBase,state.files);
+    }
     const sealed = new Map<Series, number>();
-    const pages = snapshotPages(m.parts, parts);
+    const pages = reuse ? new Map<string,Buffer[]>() : snapshotPages(m.parts, parts);
     // Files are never applied in filesystem enumeration order.
     for (let i = 0; i < parts.length; i++) {
+      if (reuse && !taskOrVersion(m.parts[i].path)) continue;
       const match = archived.exec(m.parts[i].path);
       if (!match) continue;
       const stream = match[1] as Series;
@@ -372,10 +433,21 @@ export function readProjection(
     }
     for (let i = 0; i < parts.length; i++) {
       const name = m.parts[i].path;
-      if (archived.test(name) || isSnapshotPage(name)) continue;
+      if ((reuse && !taskOrVersion(name)) || archived.test(name) || isSnapshotPage(name)) continue;
       const path = paths.get(name),
         stream = liveStreams.get(name);
-      if (path) put(path, restoreDocument(name, parts[i], pages.get(name)));
+      if (name === 'daily.json' || name === 'corrections.json') continue;
+      if (name === 'daily.jsonl' && state.dailyBase) {
+        const raw = text(parts[i]);
+        const header = JSON.stringify({ checkpoint: hash(state.dailyBase) }) + '\n';
+        if (!raw.startsWith(header) || sealed.has('daily')) invalid();
+        if (raw.length > header.length) unpack('daily', parts[i].subarray(header.length));
+        continue;
+      }
+      if (name === 'todos.json') {
+        if (m.format !== 3 || sealed.has('todos')) invalid();
+        state.todoBase = text(parts[i]);
+      } else if (path) put(path, restoreDocument(name, parts[i], pages.get(name)));
       else if (stream) unpack(stream, parts[i]);
       else if (name === 'projects.json') {
         const entries = JSON.parse(text(parts[i]));
@@ -388,9 +460,25 @@ export function readProjection(
       } else invalid();
     }
     for (const key of streams) if (sealed.has(key) && !m.parts.some((p) => p.path === key + '.jsonl')) invalid();
-    for (const root of m.recent) remember(revision(state.tip, root));
-    remember(revision(state.tip, rootOf(m)));
+    const corrections = m.parts.findIndex(p => p.path === 'corrections.json');
+    if (!reuse && corrections >= 0) {
+      if (m.format !== 3) invalid();
+      state.corrections = restoreCorrections(text(parts[corrections]),state.files);
+    }
+    if (m.format === 3) {
+      if (!m.proof || sealed.has('revisions') || sealed.has('legacy')) invalid();
+      state.tip = revision(m.recent.at(-1)!, rootOf(m));
+      state.revisions = knownTips(m);
+      state.bounded = true;
+    } else {
+      for (const root of m.recent) remember(revision(state.tip, root));
+      remember(revision(state.tip, rootOf(m)));
+    }
     if (state.tip !== m.tip) invalid();
+    documentsByFiles.set(state.files, reuse ?? {
+      signature, files: new Map(state.files), dailyBase:state.dailyBase, dailyReceipt:state.dailyReceipt,
+      corrections:state.corrections && structuredClone(state.corrections), validated:false,
+    });
     return state;
   } catch (error) {
     if (error instanceof PortableError) throw error;
@@ -406,12 +494,60 @@ function priorCount(parts: NamedPart[], stream: Series) {
   return 0;
 }
 
-export function updateNamed(image: Image, action: Mutation): { next: Image; changed: number[] } {
+export const TODO_WINDOW = 128;
+export type Writer = { writer: string; checkpoint?: () => string };
+export const commandDigest = (commands: readonly string[]) => hash(JSON.stringify([...commands].sort()));
+export function updateNamed(image: Image, action: Mutation | undefined, context?: Writer): {
+  next: Image; changed: number[]; cut: boolean;
+} {
   const old = image.manifest;
-  if (old.format !== 2) invalid();
-  const manifest: NamedManifest = { ...old, parts: old.parts.slice(), recent: [...old.recent, rootOf(old)] };
-  const parts = image.parts.slice(),
-    changed: number[] = [];
+  if (old.format === 1) invalid();
+  if (action && 'path' in action && !businessFile(action.path)) invalid();
+  const correction = context && action && 'path' in action && (
+    action.path.startsWith(JOURNAL + '/') || action.path.startsWith(PROJECTIONS + '/') || image.state.corrections?.rows.has(action.path)
+  ) ? prepareCorrection(image.state.files, image.state.corrections, action) : undefined;
+  const todoTail = old.parts.find(p => p.path === 'todos.jsonl');
+  const cutTodos = !!(context?.checkpoint && (!action || 'todo' in action) && image.state.commands.length && (
+    image.state.commands.length >= TODO_WINDOW ||
+    (image.state.todoBase
+      ? (todoTail?.bytes ?? 0) + (action ? Buffer.byteLength(action.todo) : 0) + 1 > JOURNAL_BYTES
+      : old.parts.reduce((n,p) => n + (p.path === 'todos.jsonl' || p.path.startsWith('history/todos-') ? p.bytes : 0), 0) >= 3*JOURNAL_BYTES)
+  ));
+  const daily = action && 'path' in action && dailyChange(action.path) ? action : undefined;
+  if (context && action && 'path' in action &&
+      (daily || image.state.dailyBase && action.path.startsWith(DAILY + '/')))
+    guardDaily(image.state.files, action.path, action.content);
+  const dayLine = daily && JSON.stringify(entry(daily.path, daily.content));
+  const dayIndex = old.parts.findIndex(p => p.path === 'daily.jsonl');
+  const cutDaily = !!(context && dayIndex >= 0 && (
+    old.parts.some(p => p.path.startsWith('history/daily-')) ||
+    (!action || daily) && eachLine(image.parts[dayIndex], () => {}) >= 32 ||
+    dayLine && old.parts[dayIndex].bytes + Buffer.byteLength(dayLine) + 1 > JOURNAL_BYTES
+  ));
+  const bounded = old.format === 3 || !!correction || cutTodos || cutDaily || !!context && (
+    priorCount(old.parts, 'revisions') + old.recent.length >= 3 * REVISION_BATCH - 1 ||
+    priorCount(old.parts, 'legacy') >= 3 * REVISION_BATCH
+  );
+  const cut = !!correction || cutTodos || cutDaily || (bounded && old.format === 2);
+  if (!action && !cut) return {next:image,changed:[],cut};
+  const retired: NamedPart[] = [];
+  const parts: Buffer[] = [], descriptors: NamedPart[] = [], changed: number[] = [];
+  for (const [i,p] of old.parts.entries()) {
+    if (bounded && /^history\/(revisions|legacy)-/.test(p.path) || cutTodos && p.path.startsWith('history/todos-') ||
+        cutDaily && p.path.startsWith('history/daily-')) {
+      retired.push(p);
+      continue;
+    }
+    if (!action && cutTodos && p.path === 'todos.jsonl') continue;
+    descriptors.push(p);
+    parts.push(image.parts[i]);
+  }
+  const manifest: NamedManifest = bounded ? {
+    ...old, format: 3, parts: descriptors,
+    recent: [...(old.format === 3 ? old.recent.slice(1 - RECENT_TIPS) : []), old.tip],
+    proof: advanceProof(old, context?.writer ?? old.proof!.writer,
+      old.format === 2 && old.tip !== image.state.tip ? readProjection(old,image.parts) : image.state, action ? retired : []),
+  } : { ...old, parts: descriptors, recent: [...old.recent, rootOf(old)] };
   function set(path: string, bytes: Buffer) {
     const at = manifest.parts.findIndex((p) => p.path === path);
     if (at !== -1 && parts[at].equals(bytes)) return;
@@ -421,7 +557,7 @@ export function updateNamed(image: Image, action: Mutation): { next: Image; chan
     changed.push(i);
   }
   function current(name: string) {
-    return parts[old.parts.findIndex((p) => p.path === name)];
+    return image.parts[old.parts.findIndex((p) => p.path === name)];
   }
   function append(key: Stream, line: string) {
     if (!line || /[\n\r]/.test(line)) invalid();
@@ -435,7 +571,7 @@ export function updateNamed(image: Image, action: Mutation): { next: Image; chan
       set(name, buf);
     } else set(name, prev ? Buffer.concat([prev, buf]) : buf);
   }
-  if (manifest.recent.length === REVISION_BATCH) {
+  if (!bounded && manifest.recent.length === REVISION_BATCH) {
     const n = priorCount(old.parts, 'revisions');
     set(
       archiveName('revisions', n + 1, n + REVISION_BATCH),
@@ -443,15 +579,31 @@ export function updateNamed(image: Image, action: Mutation): { next: Image; chan
     );
     manifest.recent = [];
   }
-  if ('todo' in action) append('todos', action.todo);
-  else {
+  if (cutDaily) {
+    if (daily && image.state.files.has(daily.path)) throw new PortableError('conflict');
+    const snapshot = foldDaily(image.state.files, image.state.dailyBase, daily);
+    set('daily.json',Buffer.from(snapshot));
+    set('daily.jsonl',Buffer.from(JSON.stringify({ checkpoint: hash(snapshot) }) + '\n'));
+  }
+  if (!action) {
+    if (!manifest.proof || old.format !== 2 || !image.state.legacy) invalid();
+    manifest.proof.importedCommands = commandDigest(image.state.commands);
+    if (cutTodos) set('todos.json',Buffer.from(context!.checkpoint!()));
+  } else if ('todo' in action) {
+    if (cutTodos) {
+      set('todos.json', Buffer.from(context!.checkpoint!()));
+      set('todos.jsonl', Buffer.from(action.todo + '\n'));
+    } else append('todos', action.todo);
+  }
+  else if (correction) set('corrections.json',Buffer.from(correction));
+  else if (!cutDaily || !daily) {
     const { path, content } = action;
     if (!businessFile(path)) invalid();
     if (immutableBusinessFile(path) && image.state.files.has(path)) throw new PortableError('conflict');
     const doc = documents.get(path);
     if (doc) {
       JSON.parse(content);
-      writeDocument(doc, content, snapshotPages(old.parts, parts).get(doc) ?? [], set);
+      writeDocument(doc, content, snapshotPages(old.parts, image.parts).get(doc) ?? [], set);
     } else if (projectPath(path)) {
       const name = 'projects.json',
         data = current(name);
@@ -462,9 +614,10 @@ export function updateNamed(image: Image, action: Mutation): { next: Image; chan
     } else {
       const stream = streamFor(path, content);
       if (!stream) invalid();
-      append(stream, JSON.stringify(entry(path, content)));
+      append(stream, dayLine ?? JSON.stringify(entry(path, content)));
     }
   }
   manifest.tip = revision(old.tip, rootOf(manifest));
-  return { next: { manifest, parts, state: image.state }, changed };
+  const state = cut ? readProjection(manifest, parts, undefined, image.state) : image.state;
+  return { next: { manifest, parts, state }, changed, cut };
 }

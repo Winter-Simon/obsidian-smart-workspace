@@ -9,8 +9,14 @@ export type { DailyChange, DailyJournalConflict, DailyJournalView, DailyJournalP
 
 export const DAILY_CHANGE_ROOT = ".smart-workspace/daily/changes";
 const folder = (date: string) => normalizePath(`${DAILY_CHANGE_ROOT}/${date}`);
+// A portable commit can fold this exact event into a verified day while
+// publishing it. Only that adapter can provide the matching durable receipt.
+const folded = new WeakMap<DataAdapter,(path:string,content:string)=>boolean>();
+export function bindDailyReceipt(adapter:DataAdapter, confirmed:(path:string,content:string)=>boolean) {
+  folded.set(adapter,confirmed);
+}
 // Minimal in-memory DataAdapter test fixtures have no directory listing.
-// Production Obsidian always enumerates durable files on disk.
+// Production enumerates verified files through the storage adapter.
 const mockWrittenPaths = new WeakMap<object, Set<string>>();
 export async function listJournalDates(adapter: DataAdapter): Promise<string[]> {
   if (!await adapter.exists(DAILY_CHANGE_ROOT)) return [];
@@ -91,7 +97,7 @@ async function appendDailyJournalUnlocked<T extends { date: string }>(
   assertLegacyDailyTodoUnchanged(adapter, before, after);
   assertResolution();
   await adapter.write(file, content);
-  if (await adapter.read(file) !== content) throw new DailySyncConflictError(file, "写入后校验失败");
+  if (!folded.get(adapter)?.(file,content) && await adapter.read(file) !== content) throw new DailySyncConflictError(file, "写入后校验失败");
   if (typeof adapter.list !== "function") {
     const paths = mockWrittenPaths.get(adapter) ?? new Set<string>();
     paths.add(file);

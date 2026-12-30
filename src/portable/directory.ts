@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { knownTips } from './lineage';
 import { canonical } from '../todo/model';
 import { normalizeDiaryFolder } from '../settings/diary-folder';
 import { isBrandingImagePath } from '../data/branding';
@@ -393,7 +394,7 @@ function receiptFor(deviceId: string, manifest: Manifest, verified = seal(manife
 // Only the receipt selects the local image. In particular, staging a longer
 // tail cannot invalidate the previous receipt, even across a power failure.
 function mirrorName(manifest: Manifest, index: number): string {
-  if (manifest.format === 2) {
+  if (manifest.format !== 1) {
     const p = manifest.parts[index];
     return 'verified-' + p.sha256 + (p.path.endsWith('.jsonl') ? '.jsonl' : '.json');
   }
@@ -431,17 +432,26 @@ function loadLocal(
 }
 
 // Call only after checkDir(folder) or requireSource(paths, paths.live).
-function assertMembers(folder: string, manifest: Manifest): void {
+function assertMembers(folder: string, manifest: Manifest, staged?: ReadonlySet<string>): void {
   const expected = new Set([MANIFEST, ...manifest.parts.map((_, i) => member(manifest, i))]);
+  const retired = manifest.format === 3 ? new Map(manifest.proof!.retired.map(p => [p.path,p])) : undefined;
   function scan(dir: string, prefix: string) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (!prefix && entry.name === 'history' && manifest.format === 2) {
+      if (!prefix && entry.name === 'history' && manifest.format !== 1) {
         const history = join(dir, entry.name);
         checkDir(history);
         scan(history, 'history/');
         continue;
       }
       const name = prefix + entry.name;
+      // A sync service may deliver deletes long after the new manifest.
+      // Only bytes explicitly covered by this cut can be ignored.
+      if (entry.isFile() && staged?.has(name)) continue;
+      const old = retired?.get(name);
+      if (old && entry.isFile()) {
+        const bytes = read(join(dir, entry.name));
+        if (bytes.length === old.bytes && hash(bytes) === old.sha256) continue;
+      }
       if (!entry.isFile() || !expected.delete(name))
         throw new PortableError(/^part-\d+\.sws$/.test(name) || namedMember(name) ? 'incomplete' : 'conflict');
     }
@@ -481,7 +491,7 @@ function verifyIncoming(folder: string, candidate: Image, stamps?: Map<string, S
 
 function writeImage(folder: string, image: Image): void {
   mkdirSync(folder);
-  if (image.manifest.format === 2 && image.manifest.parts.some((p) => p.path.startsWith('history/')))
+  if (image.manifest.format !== 1 && image.manifest.parts.some((p) => p.path.startsWith('history/')))
     mkdirSync(join(folder, 'history'));
   // This entire folder is private until verifyIncoming has read every byte
   // and checked the manifest on both sides of the read.
@@ -648,10 +658,11 @@ function confirm(
   // Content-addressed mirrors may be shared by a newly closed archive and
   // the previous live journal. Retire a mirror only after the new receipt
   // has been durably written and no verified file refers to those bytes.
-  if (previous && previous.image.manifest.format === 2) {
+  if (previous && previous.image.manifest.format !== 1) {
     const old = previous.image;
     const keep = new Set(next.parts.map((_, i) => mirrorName(next.manifest, i)));
-    for (const i of changed ?? old.parts.keys()) {
+    for (const i of !changed || old.parts.length > next.parts.length ||
+      (old.manifest.format !== 3 && next.manifest.format === 3) ? old.parts.keys() : changed) {
       if (i >= old.parts.length) continue;
       const name = mirrorName(old.manifest, i);
       if (keep.has(name)) continue;
@@ -706,12 +717,187 @@ function convertV1(loc: Locations, source: Image): Image {
   return candidate;
 }
 
-/** Loading is read-only. Accept is called only after domain-level validation
- * and a second inspection, so an incoming half-transfer cannot poison trust. */
+const CUT = 'checkpoint-pending.json';
+
+// A cut has two commit records. Until manifest publication, the old local
+// receipt owns the recovery bytes. After publication, open follows the new
+// manifest through the usual validation and confirmation path.
+function cutRecord(before: Manifest, after: Manifest) {
+  const from = seal(before), to = seal(after);
+  return canonical({ from, to, checksum: hash(from + to) });
+}
+function retainOriginal(folder: string, current: Image) {
+  if (current.manifest.format !== 2) return;
+  const archive = join(folder, 'previous-v2');
+  if (stat(archive)) {
+    const saved = incoming(archive);
+    if (saved.manifest.format !== 2 || saved.manifest.id !== current.manifest.id) throw new PortableError('local');
+    checkLineage(current.state, saved.state);
+    return;
+  }
+  const dir = join(folder, 'retain-' + randomUUID());
+  const directory = checkDir(folder);
+  if (stat(dir)) throw new PortableError('changed');
+  try {
+    writeImage(dir, current);
+    checkDir(folder, directory);
+    if (stat(archive)) throw new PortableError('changed');
+    renameSync(dir, archive);
+  } catch (error) {
+    // A failed first archive (especially a full disk) must not leave a
+    // complete second copy on every retry. Remove only exact staged bytes.
+    try {
+      checkDir(folder, directory);
+      const identity = checkDir(dir);
+      const discard = (name: string, expected: Buffer) => {
+        const path = join(dir, name);
+        if (!stat(path)) return;
+        checkDir(dir, identity);
+        checkDir(dirname(path));
+        const { bytes, stamp } = readStamped(path);
+        if (bytes.equals(expected) && sameFile(stamp, realFile(path))) unlinkSync(path);
+      };
+      current.parts.forEach((data,i) => discard(member(current.manifest,i), data));
+      discard(MANIFEST, Buffer.from(seal(current.manifest)));
+      const history = join(dir, 'history');
+      if (stat(history)) { checkDir(history); rmdirSync(history); }
+      checkDir(dir, identity);
+      rmdirSync(dir);
+    } catch { /* An unexpected file or directory must be left intact. */ }
+    throw error;
+  }
+}
+function finishCut(loc: Locations, folder: string, image: Image) {
+  const marker = join(folder, CUT);
+  if (!stat(marker)) return;
+  const bytes = read(marker);
+  const {from,to} = JSON.parse(text(bytes));
+  const prior = readManifest(from), published = readManifest(to);
+  const m = image.manifest, expected = seal(m);
+  if (prior.format === 1 || m.format !== 3 || prior.id !== m.id || published.format !== 3 ||
+      published.id !== m.id || published.recent.at(-1) !== prior.tip || !image.state.revisions.has(published.tip) ||
+      text(bytes) !== cutRecord(prior, published)) throw new PortableError('local');
+  const receipt = text(read(join(folder, RECEIPT)));
+  if (JSON.parse(receipt).verified !== expected || text(read(join(loc.live, MANIFEST))) !== expected)
+    throw new PortableError('local');
+  const history = join(loc.live,'history');
+  if (stat(history)) {
+    const directory = checkDir(history);
+    const retired = new Map(m.proof!.retired.map(p => [p.path, p]));
+    // The old receipts remain available for validating late-arriving
+    // files. Only collect members of this very transition.
+    for (const item of prior.parts) {
+      if (!item.path.startsWith('history/')) continue;
+      const proof = retired.get(item.path);
+      if (!proof || proof.sha256 !== item.sha256 || proof.bytes !== item.bytes) continue;
+      const path = join(loc.live, item.path);
+      if (!stat(path)) continue;
+      checkDir(history, directory);
+      const old = readStamped(path);
+      if (old.bytes.length !== item.bytes || hash(old.bytes) !== item.sha256 ||
+          text(read(join(loc.live, MANIFEST))) !== expected || !sameFile(old.stamp, realFile(path)))
+        throw new PortableError('changed');
+      unlinkSync(path);
+    }
+  }
+  if (!read(marker).equals(bytes)) throw new PortableError('local');
+  unlinkSync(marker);
+}
+function resumeCut(loc: Locations, id: string) {
+  const folder = join(loc.privateRoot, id), marker = join(folder, CUT);
+  if (!stat(marker)) return;
+  withAdmission(folder, () => {
+    requireSource(loc, loc.live);
+    const directory = checkDir(loc.live);
+    const bytes = read(marker);
+    const { from, to } = JSON.parse(text(bytes));
+    const old = readManifest(from), next = readManifest(to);
+    if (old.format === 1 || next.format !== 3 || old.id !== id || next.id !== id ||
+        text(bytes) !== cutRecord(old,next) || next.recent.at(-1) !== old.tip)
+      throw new PortableError('local');
+    const liveManifest = join(loc.live,MANIFEST);
+    const current = text(read(liveManifest));
+    if (current === to) return;
+    const prior = loadLocal(loc, id, true)!;
+    if (current !== from) {
+      // A peer may already have received the publication and continued.
+      // Never roll it back to our interrupted commit. Normal admission
+      // verifies all bytes and business facts before finishCut runs.
+      const received = readManifest(current);
+      if (received.format !== 3 || received.id !== id || !knownTips(received).has(next.tip))
+        throw new PortableError('changed');
+      return;
+    }
+    if (seal(prior.image.manifest) !== from) throw new PortableError('changed');
+    // Never restore onto a third version. Each modified member must be the
+    // exact staged successor and still belong to the same interrupted cut.
+    const restores: (()=>void)[] = [];
+    const existing = new Set(old.parts.map(p => p.path));
+    const added = new Set(next.parts.filter(p => !existing.has(p.path)).map(p => p.path));
+    const checked = new Set<string>();
+    assertMembers(loc.live, old, added);
+    for (const part of next.parts) {
+      const i = old.parts.findIndex(p => p.path === part.path);
+      if (i >= 0 && old.parts[i].sha256 === part.sha256) continue;
+      const path = join(loc.live, part.path);
+      if (i < 0 && !stat(path)) continue;
+      checkDir(dirname(path));
+      const file = readStamped(path);
+      checked.add(part.path);
+      if (i >= 0 && file.bytes.equals(prior.image.parts[i])) continue;
+      if (file.bytes.length !== part.bytes || hash(file.bytes) !== part.sha256) throw new PortableError('changed');
+      restores.push(() => {
+        requireSource(loc,loc.live);
+        checkDir(loc.live, directory);
+        checkDir(dirname(path));
+        if (text(read(liveManifest)) !== from || !sameFile(file.stamp, realFile(path))) throw new PortableError('changed');
+        if (i < 0) unlinkSync(path);
+        else replace(dirname(path),basename(path),file.bytes,prior.image.parts[i], folder);
+      });
+    }
+    for (const [i, part] of old.parts.entries()) {
+      if (checked.has(part.path)) continue;
+      const path = join(loc.live, part.path);
+      checkDir(dirname(path));
+      if (!read(path).equals(prior.image.parts[i])) throw new PortableError('changed');
+    }
+    assertMembers(loc.live, old, added);
+    for (const restore of restores) restore();
+    verifyIncoming(loc.live,prior.image);
+    if (!read(marker).equals(bytes)) throw new PortableError('local');
+    unlinkSync(marker);
+  });
+}
+
+function settleConfirmedPairs(loc: Locations, folder: string, state: Image['state']) {
+  for (const name of ['device.json', 'preferences.json'] as const) {
+    const path = join(folder, name);
+    if (!stat(path)) continue;
+    const bytes = read(path);
+    let entry;
+    try { entry = JSON.parse(text(bytes)); }
+    catch { continue; } // Preserve the existing damaged-preferences recovery path.
+    if (entry?.swPrivateChange !== 1 || !state.revisions.has(entry.tip)) continue;
+    if (typeof entry.after !== 'string' || (entry.before !== null && typeof entry.before !== 'string'))
+      throw new PortableError('local');
+    const value = JSON.parse(entry.after);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PortableError('local');
+    if (name === 'preferences.json') {
+      const old = stat(loc.preferences) ? read(loc.preferences) : undefined;
+      const next = Buffer.from(JSON.stringify({ ...value, swLocalDevice: loc.deviceKey }, null, 2));
+      if (!old?.equals(next)) replace(loc.plugin, 'data.json', old, next, folder);
+    }
+    replace(folder, name, bytes, Buffer.from(entry.after), folder);
+  }
+}
+
 export interface LocalAnchor {
   read(): { id: string; tip: string } | undefined;
   save(value: { id: string; tip: string }): void;
 }
+/** Recover an interrupted local cut only when the old and staged bytes
+ * are proven. An incoming version still has to pass domain validation and
+ * a second in-lock inspection before it can be accepted. */
 export function inspectDirectory(
   root: string,
   pluginFolder = DEFAULT_PLUGIN_FOLDER,
@@ -729,6 +915,7 @@ export function inspectDirectory(
 } {
   const loc = locations(root, pluginFolder);
   const bound = indexId(loc);
+  if (bound) resumeCut(loc, bound);
   const old = !bound ? oldProfile(loc.root) : undefined;
   const known = bound ?? (old && indexId(old));
   const extra = anchor?.read();
@@ -802,7 +989,7 @@ export function inspectDirectory(
       if (source !== loc.live && !sameFileOrAbsent(original, stat(loc.live))) throw new PortableError('changed');
       // On an already bound v2 workspace there is no relocation, seeding
       // or shared work before the final in-lock byte check below.
-      if (source && (source !== loc.live || !bound || !current || candidate.manifest.format !== 2))
+      if (source && (source !== loc.live || !bound || !current || candidate.manifest.format === 1))
         verifyIncoming(source, candidate);
       preparePrivate(loc);
       const folder = join(loc.privateRoot, id);
@@ -857,10 +1044,15 @@ export function inspectDirectory(
         requireSource(loc, loc.live);
         // The previous receipt and every referenced local byte have just
         // been checked under the same lock. Mirror only the changed members.
+        // R7 left a paired private edit wrapped even after confirmation.
+        // Settle it while its proof is still available in the old receipt.
+        if (!live && (current || prior)) settleConfirmedPairs(loc, folder, (current ?? prior)!.image.state);
         const priorManifest = current?.image.manifest;
+        if (current && priorManifest?.format === 2 && candidate.manifest.format === 3)
+          retainOriginal(folder, current.image);
         const changed =
-          priorManifest?.format === 2 &&
-          candidate.manifest.format === 2 &&
+          priorManifest && priorManifest.format !== 1 &&
+          candidate.manifest.format !== 1 &&
           priorManifest.parts.length <= candidate.parts.length
             ? candidate.manifest.parts.flatMap((part, i) => {
                 const old = priorManifest.parts[i];
@@ -871,6 +1063,9 @@ export function inspectDirectory(
           current?.image.manifest.tip === candidate.manifest.tip
             ? current
             : confirm(folder, deviceId, candidate, stamps, current, changed);
+        if (!live && current?.image.manifest.tip !== candidate.manifest.tip)
+          settleConfirmedPairs(loc, folder, candidate.state);
+        if (candidate.manifest.format === 3) finishCut(loc,folder,candidate);
         if (!bound) replace(loc.privateRoot, basename(loc.index), undefined, Buffer.from(indexValue(id)));
         if (anchor && extra?.tip !== candidate.manifest.tip) anchor.save({ id, tip: candidate.manifest.tip });
         // Once a handoff has been observed, automatic work belongs only to
@@ -978,10 +1173,20 @@ export class PortableDirectory {
     const from = base === undefined ? null : hash(base);
     if (old) {
       const saved = JSON.parse(text(old));
-      if (saved.id !== id || saved.from !== from) throw new PortableError('local');
+      if (saved.id !== id || (saved.from !== from && saved.content !== base)) throw new PortableError('local');
     }
     const next = Buffer.from(JSON.stringify({ id, from, content }));
     if (!old?.equals(next)) replace(folder, name, old, next);
+  }
+  finishPendingCounts(content: string) {
+    const path = join(this.loc.privateRoot, 'writing-pending.json');
+    if (!stat(path)) return;
+    this.verifyLocal();
+    const {bytes,stamp} = readStamped(path);
+    const saved = JSON.parse(text(bytes));
+    if (saved.content !== content || saved.id !== this.image.manifest.id || !sameFile(stamp,realFile(path)))
+      throw new PortableError('local');
+    unlinkSync(path);
   }
   restoreCounts(base: string | undefined, persist: (content: string) => void): string | undefined {
     const folder = this.loc.privateRoot,
@@ -1168,7 +1373,7 @@ export class PortableDirectory {
   }
   /** A commit replaces only the affected document or the active journal,
    * plus any newly sealed history. The manifest remains the commit point. */
-  append(action: Mutation, paired?: PairedWrite): string {
+  append(action: Mutation, paired?: PairedWrite, checkpoint?: () => string): string {
     if (this.start) {
       // Merely opening a new vault must never race a late transfer. Stage the
       // first user mutation together with the initial record in one rename.
@@ -1190,7 +1395,12 @@ export class PortableDirectory {
     }
     return this.protect(() =>
       withAdmission(this.local.folder, () => {
-        const { next, changed } = updateNamed(this.image, action);
+        const { next, changed, cut } = updateNamed(this.image, action, { writer: this.deviceId, checkpoint });
+        if (cut) {
+          checkLineage(next.state, this.image.state);
+          this.verify(true);
+          retainOriginal(this.local.folder, this.image);
+        }
         const tip = next.manifest.tip;
         // Keep both alternatives local until the same business revision is
         // verified. A crash on either side of the manifest cannot split a
@@ -1210,18 +1420,25 @@ export class PortableDirectory {
             );
         }
         const sealed = seal(next.manifest);
-        withReplacements(this.local.folder, (files) => this.publishChanges(next, changed, sealed, files));
+        withReplacements(this.local.folder, (files) => this.publishChanges(next, changed, sealed, files, cut));
+        if (cut) finishCut(this.loc, this.local.folder, next);
         if (this.stamps.size > 4 * next.parts.length + 32) this.stamps.clear();
+        const active = this.image.state;
         this.image = next;
         this.anchor?.save({ id: next.manifest.id, tip });
         this.verify(false, sealed);
+        if (cut) {
+          Object.assign(active, next.state);
+          this.image.state = active;
+        } else if (next.manifest.format === 3) active.revisions = knownTips(next.manifest);
         if (paired?.name === 'preferences.json') this.publishPreferences(paired.raw);
+        else if (paired) this.installPrivate(paired.name, paired.raw);
         return tip;
       })
     );
   }
 
-  private publishChanges(next: Image, changed: readonly number[], sealed: string, files: Replacements): void {
+  private publishChanges(next: Image, changed: readonly number[], sealed: string, files: Replacements, cut: boolean): void {
     const { live } = this.loc;
     const { folder, deviceId } = this.local;
     const manifestPath = join(live, MANIFEST);
@@ -1229,7 +1446,8 @@ export class PortableDirectory {
     const receipt = receiptFor(deviceId, next.manifest, sealed);
     const targets = changed.map((i) => ({
       path: join(live, member(next.manifest, i)),
-      old: this.image.parts[i],
+      old: this.image.parts[this.image.manifest.parts.findIndex((_, j) =>
+        member(this.image.manifest,j) === member(next.manifest,i))],
       bytes: next.parts[i],
     }));
     // A full disk while staging the recovery copy must not publish a new
@@ -1243,6 +1461,10 @@ export class PortableDirectory {
     const previous = seal(this.image.manifest);
     this.verify(false, previous);
     files.checkPrepared();
+    if (cut) {
+      replace(folder, CUT, undefined, Buffer.from(cutRecord(this.image.manifest, next.manifest)), folder);
+      this.verify(true, previous);
+    }
     for (const { path, old, bytes } of targets) {
       if (old) files.install(path, old, bytes, this.stamps);
       else {
