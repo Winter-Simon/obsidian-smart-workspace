@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import native from 'node:fs';
 import { join } from 'node:path';
+import { desktopVault } from './support/desktop-vault.mjs';
 import { api, pair, open, create, from, transfer, transport, tree, writing } from './support/portable.mjs';
 
 const windows = { skip: process.platform !== 'win32' };
@@ -269,6 +270,45 @@ test('an interrupted cut must not touch any mixed directory containing an unrela
   const cold = await open(a);
   assert.equal(cold.runtime.query.read().length, 1);
   await cold.close();
+});
+
+test('a second 2.1.x todo folder blocks live and cold writes without losing the confirmed workspace', windows, async (t) => {
+  const { a, b, dir } = await pair(t);
+  const legacy = await b.open(api);
+  await create(legacy, 'old-only');
+  await legacy.runtime.close();
+  await seed(a);
+  const live = await open(a);
+  await edit(live, 1);
+  const confirmed = await tree(transport(a));
+  const revision = live.workspace.revision;
+  const tasks = live.runtime.query.read();
+  assert.ok(confirmed['todos.json']);
+
+  // A 2.1.x receiver can create its own todos/ alongside the new files.
+  // The sync client can send that tree back even while this device is open.
+  await fs.cp(join(transport(b), 'todos'), join(transport(a), 'todos'), { recursive: true });
+  const mixed = await tree(transport(a));
+  await assert.rejects(live.receive(() => true), { code: 'conflict' });
+  assert.equal(live.workspace.revision, revision);
+  await assert.rejects(edit(live, 2));
+  await live.close();
+  await assert.rejects(open(a), { code: 'conflict' });
+  assert.deepEqual(await tree(transport(a)), mixed);
+
+  const copy = api.exportVerified(a.options.vaultRoot);
+  assert.deepEqual(await tree(copy), confirmed);
+  const fresh = await desktopVault(dir, 'recovered', 'clean-user');
+  await fs.cp(copy, transport(fresh), { recursive: true });
+  const restored = await open(fresh);
+  assert.equal(restored.workspace.revision, revision);
+  assert.deepEqual(restored.runtime.query.read(), tasks);
+  await edit(restored, 3);
+  await restored.close();
+  const reopened = await open(fresh);
+  assert.equal(reopened.runtime.query.get('a').description, '3');
+  assert.deepEqual(await tree(transport(a)), mixed);
+  await reopened.close();
 });
 
 test('unproven old read-only devices cannot sign off a new branch after the proof window', () => {
