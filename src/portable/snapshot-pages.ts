@@ -76,19 +76,34 @@ export function writeDocument(
   const identity = (row: Row) => JSON.stringify([row.habitId, row.date]);
   const live = field === 'records' && previous.length ? new Set(items.map(identity)) : undefined;
   let offset = 0;
+  const pages: Buffer[] = [];
+  let oversized = false;
   for (let i = 0; i < previous.length; i++) {
     const before = rows(previous[i]);
     const count = live ? before.reduce((n, row) => n + Number(live.has(identity(row))), 0) : before.length;
     const chunk = items.slice(offset, offset + count);
-    write(path(i), Buffer.from(JSON.stringify(chunk) + '\n'));
+    const page = Buffer.from(JSON.stringify(chunk) + '\n');
+    pages.push(page);
+    if (page.length > JOURNAL_BYTES && chunk.length > 1) oversized = true;
     offset += chunk.length;
   }
   // Grow only when a document exceeds the target. Keep the active suffix
   // in the normal business file so new rows usually touch just one file.
   value[field] = items.slice(offset);
   let active = offset ? Buffer.from(JSON.stringify(value)) : bytes;
+  // Deleting and then restoring rows must not strand a new set of empty
+  // files on every cycle. Keep stable boundaries for ordinary edits, but
+  // reuse sparse slots before allocating new ones. Never remove a shared
+  // name or publish two replacements for the same page in one transaction.
+  if (
+    oversized ||
+    (active.length > JOURNAL_BYTES && offset + 1 < items.length && pages.some((page) => page.length < PAGE_TARGET / 2))
+  ) {
+    pages.length = 0;
+    offset = 0;
+    active = bytes;
+  }
   if (active.length > JOURNAL_BYTES && offset + 1 < items.length) {
-    let pageIndex = previous.length;
     let remaining = active.length;
     while (remaining > JOURNAL_BYTES && offset + 1 < items.length) {
       const start = offset;
@@ -99,11 +114,12 @@ export function writeDocument(
         offset++;
         used += cost;
       }
-      write(path(pageIndex++), Buffer.from(JSON.stringify(items.slice(start, offset)) + '\n'));
+      pages.push(Buffer.from(JSON.stringify(items.slice(start, offset)) + '\n'));
       remaining -= used;
     }
     value[field] = items.slice(offset);
     active = Buffer.from(JSON.stringify(value));
   }
+  for (let i = 0; i < Math.max(pages.length, previous.length); i++) write(path(i), pages[i] ?? Buffer.from('[]\n'));
   write(name, active);
 }

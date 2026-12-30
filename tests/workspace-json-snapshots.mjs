@@ -118,11 +118,34 @@ test('unusual legacy JSON spacing and one oversized note keep their original byt
   files.set(api.WRITING, JSON.stringify(counts, null, 2) + '\r\n');
   const legacy = api.createNamed([], files, null);
   assert.equal(project(legacy).files.get(api.WRITING), files.get(api.WRITING));
-  const huge = JSON.stringify({ ...writing, files: [{ ...writing.files[0], path: '甲'.repeat(60000) + '.md' }] });
+  const huge = JSON.stringify({
+    ...writing,
+    files: [{ ...writing.files[0], path: '甲'.repeat(60000) + '.md' }],
+  });
   const next = api.updateNamed(legacy, { path: api.WRITING, content: huge }).next;
   assert.equal(project(next).files.get(api.WRITING), huge);
   assert.deepEqual(
     dataFiles(next, 'writing').map((p) => p.path),
     ['writing.json']
   );
+});
+
+test('replacing or restoring check-ins reuses empty pages instead of accumulating files', () => {
+  const docs = baseFiles();
+  docs.set(api.HABITS, JSON.stringify(habits));
+  let image = api.createNamed([], docs, null);
+  const names = dataFiles(image, 'habits').map((p) => p.path);
+  for (let i = 0; i < 8; i++) {
+    for (const records of [[], habits.records]) {
+      const raw = JSON.stringify({ ...habits, revision: i * 2 + (records.length ? 3 : 2), records });
+      const { next, changed } = api.updateNamed(image, { path: api.HABITS, content: raw });
+      assert.equal(new Set(changed).size, changed.length);
+      assert.deepEqual(
+        dataFiles(next, 'habits').map((p) => p.path),
+        names
+      );
+      assert.equal(project(next).files.get(api.HABITS), raw);
+      image = next;
+    }
+  }
 });

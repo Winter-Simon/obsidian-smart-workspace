@@ -82,8 +82,11 @@ test(
     await install(transport(a), initial);
     await transfer(a, b);
     const receiver = await open(b);
+    // Simulate a transfer from an old v2 client which still seals this file.
+    const rolled = api.updateNamed(initial, { path: api.WRITING, content: count(127) }).next;
+    await install(transport(a), rolled);
     const source = await open(a);
-    await source.workspace.writing.write(count(127));
+    assert.equal(source.workspace.revision, rolled.manifest.tip);
     await transfer(a, b);
     const file = 'history/revisions-1-128.jsonl',
       damaged = join(transport(b), file);
@@ -249,8 +252,15 @@ test('a descendant proof alone cannot remove an already accepted business fact',
   const first = await open(a, { create: true });
   await create(first, 'existing');
   await new api.FocusStore(first.adapter).archive(focus);
+  // Start with a v2 package, so a v2 descendant must fail on the missing
+  // facts themselves rather than simply being rejected as a format rollback.
+  const old = api.createNamed(
+    await first.workspace.log.readAll(),
+    new Map(Array.from(first.workspace.paths(), (p) => [p, first.workspace.get(p)])),
+    null
+  );
   await first.close();
-  await transfer(a, b);
+  await install(transport(b), old);
   const reader = await open(b),
     prior = api.lastVerified(b.options.vaultRoot);
   const confirmed = await tree(transport(b));

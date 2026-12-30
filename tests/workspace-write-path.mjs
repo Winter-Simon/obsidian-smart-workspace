@@ -347,49 +347,63 @@ for (const fault of ['shortened', 'replaced']) {
   });
 }
 
-test('a failed second recovery batch preserves the previous receipt and retries all remaining files', windows, async (t) => {
-  const { a, b } = await pair(t);
-  const source = await open(a, { create: true });
-  await create(source, 'keep');
-  await source.close();
-  await transfer(a, b);
-  const peer = await open(b);
-  const local = peer.workspace.disk.localFolder;
-  const original = await tree(transport(b));
-  const receipt = await fs.readFile(join(local, 'verified.json'));
-  await peer.close();
+for (const format of [2, 3]) {
+  test('a failed second recovery batch preserves the previous receipt and retries all remaining files, v' + format, windows, async (t) => {
+    const { a, b } = await pair(t);
+    const source = await open(a, { create: true });
+    await create(source, 'keep');
+    let image = format === 2
+      ? api.createNamed(await source.workspace.log.readAll(),
+          new Map(Array.from(source.workspace.paths(), (p) => [p, source.workspace.get(p)])), null)
+      : api.inspectDirectory(a.options.vaultRoot).image;
+    assert.equal(image.manifest.format, format);
+    await source.close();
+    await transfer(a, b);
+    if (format === 2) await fs.writeFile(join(transport(b), 'manifest.json'), api.seal(image.manifest));
+    const peer = await open(b);
+    const local = peer.workspace.disk.localFolder;
+    const original = await tree(transport(b));
+    const receipt = await fs.readFile(join(local, 'verified.json'));
+    await peer.close();
 
-  // Generate more than a batch of sealed revision files without 1,664 real writes.
-  a.activate();
-  let image = api.inspectDirectory(a.options.vaultRoot).image;
-  for (let i = 1; i <= 13 * 128; i++) {
-    const content = JSON.stringify({ ...writing, files: [{ ...writing.files[0], days: { [writing.from]: [i, 0] } }] });
-    image = api.updateNamed(image, { path: api.WRITING, content }).next;
-  }
-  await fs.mkdir(join(transport(a), 'history'), { recursive: true });
-  for (const [i, bytes] of image.parts.entries()) await fs.writeFile(join(transport(a), api.member(image.manifest, i)), bytes);
-  await fs.writeFile(join(transport(a), 'manifest.json'), api.seal(image.manifest));
-  await transfer(a, b);
-  const { fsyncSync, renameSync } = native;
-  let flushed = 0, installed = 0;
-  t.mock.method(native, 'renameSync', (src, dst) => {
-    renameSync(src, dst);
-    if (dst.startsWith(join(local, 'verified-'))) installed++;
+    // Old clients created revision files. New clients reach the same recovery
+    // boundary with distinct real records, even when no operation log grows.
+    a.activate();
+    if (format === 2) {
+      for (let i = 1; i <= 13 * 128; i++) {
+        const content = JSON.stringify({ ...writing, files: [{ ...writing.files[0], days: { [writing.from]: [i, 0] } }] });
+        image = api.updateNamed(image, { path: api.WRITING, content }).next;
+      }
+    } else {
+      const files = Array.from({ length: 14500 }, (_, i) => ({ ...writing.files[0], path: 'Notes/' + i + '.md' }));
+      image = api.updateNamed(image, { path: api.WRITING, content: JSON.stringify({ ...writing, files }) }).next;
+      assert.ok(image.manifest.parts.filter((p) => p.path.startsWith('history/writing-')).length >= 13);
+    }
+    await fs.mkdir(join(transport(a), 'history'), { recursive: true });
+    for (const [i, bytes] of image.parts.entries()) await fs.writeFile(join(transport(a), api.member(image.manifest, i)), bytes);
+    await fs.writeFile(join(transport(a), 'manifest.json'), api.seal(image.manifest));
+    await transfer(a, b);
+    const { fsyncSync, renameSync } = native;
+    let flushed = 0, installed = 0;
+    t.mock.method(native, 'renameSync', (src, dst) => {
+      renameSync(src, dst);
+      if (dst.startsWith(join(local, 'verified-'))) installed++;
+    });
+    t.mock.method(native, 'fsyncSync', (fd) => {
+      if (++flushed === 14) throw Error('simulated failure during the second batch');
+      fsyncSync(fd);
+    });
+    await assert.rejects(open(b));
+    t.mock.restoreAll();
+    assert.equal(flushed, 14);
+    assert.equal(installed, 12);
+    assert.deepEqual(await temporary(b.plugin), []);
+    assert.deepEqual(await fs.readFile(join(local, 'verified.json')), receipt);
+    assert.deepEqual(await tree(api.exportVerified(b.options.vaultRoot)), original);
+    const retry = await open(b);
+    assert.equal(retry.workspace.revision, image.manifest.tip);
+    assert.deepEqual(ids(retry), ['keep']);
+    assert.deepEqual(await tree(retry.workspace.exportVerified()), await tree(transport(a)));
+    await retry.close();
   });
-  t.mock.method(native, 'fsyncSync', (fd) => {
-    if (++flushed === 14) throw Error('simulated failure during the second batch');
-    fsyncSync(fd);
-  });
-  await assert.rejects(open(b));
-  t.mock.restoreAll();
-  assert.equal(flushed, 14);
-  assert.equal(installed, 12);
-  assert.deepEqual(await temporary(b.plugin), []);
-  assert.deepEqual(await fs.readFile(join(local, 'verified.json')), receipt);
-  assert.deepEqual(await tree(api.exportVerified(b.options.vaultRoot)), original);
-  const retry = await open(b);
-  assert.equal(retry.workspace.revision, image.manifest.tip);
-  assert.deepEqual(ids(retry), ['keep']);
-  assert.deepEqual(await tree(retry.workspace.exportVerified()), await tree(transport(a)));
-  await retry.close();
-});
+}

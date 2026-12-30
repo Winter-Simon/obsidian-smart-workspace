@@ -311,6 +311,8 @@ type Documents = {
   files: ReadonlyMap<string,string>;
   dailyBase?: string;
   dailyReceipt?: string | null;
+  dailyTail?: string;
+  changedDates?: Set<string>;
   corrections?: Projection['corrections'];
   validated: boolean;
 };
@@ -327,7 +329,11 @@ function matchingDocuments(files: object) {
 // Only the domain validator can mark a fully replayed document set. No
 // host data or user notes are part of this cache. The manifest, each part,
 // and the task stream are still checked independently on every admission.
-export function documentsValidated(files: object) { return matchingDocuments(files)?.validated === true; }
+export function documentValidation(files: object): 'all' | 'none' | ReadonlySet<string> {
+  const snapshot = matchingDocuments(files);
+  if (snapshot?.validated) return 'none';
+  return snapshot?.changedDates ? new Set(snapshot.changedDates) : 'all';
+}
 export function confirmDocuments(files: object) {
   const snapshot = matchingDocuments(files);
   if (snapshot) snapshot.validated = true;
@@ -355,10 +361,22 @@ export function readProjection(
       files: new Map(),
       revisions: new Set(),
     };
-    const signature = JSON.stringify([m.id, m.format,
-      m.parts.filter(p => !taskOrVersion(p.path)).map(p => [p.path,p.bytes,p.sha256])]);
+    const dailyIndex = m.parts.findIndex((p) => p.path === 'daily.json');
+    const tailIndex = dailyIndex < 0 ? -1 : m.parts.findIndex((p) => p.path === 'daily.jsonl');
+    const dailyTail = tailIndex < 0 ? undefined : text(parts[tailIndex]);
+    // The tail has an independent, exact UTF-8 comparison. Only a complete
+    // prefix after an identical daily checkpoint can be extended in place.
+    const signature = JSON.stringify([m.id, m.format, m.parts
+      .filter((p) => !taskOrVersion(p.path))
+      .map((p) => tailIndex >= 0 && p.path === 'daily.jsonl' ? [p.path] : [p.path, p.bytes, p.sha256])]);
     const cached = !onFile && prior && documentsByFiles.get(prior.files);
-    const reuse = cached && cached.signature === signature ? cached : undefined;
+    const matching = cached && cached.signature === signature ? cached : undefined;
+    const exact = matching?.dailyTail === dailyTail ? matching : undefined;
+    const extending = !exact && matching?.validated && matching.dailyTail &&
+      dailyTail?.startsWith(matching.dailyTail) && parts[tailIndex].length <= JOURNAL_BYTES
+      ? matching : undefined;
+    let changedDates = extending ? new Set<string>() : undefined;
+    const reuse = exact ?? extending;
     if (reuse) {
       state.files = new Map(reuse.files);
       state.dailyBase = reuse.dailyBase;
@@ -398,14 +416,21 @@ export function readProjection(
           const row = JSON.parse(line);
           const raw = decodeEntry(row);
           if (streamFor(row.path, raw) !== stream) invalid();
-          if (stream === 'daily' && state.dailyBase) guardDaily(state.files, row.path, raw);
+          if (stream === 'daily' && state.dailyBase) {
+            guardDaily(state.files, row.path, raw);
+            if (changedDates) {
+              // guardDaily already verified the date and its exact path.
+              if (dailyChange(row.path)) changedDates.add(row.path.split('/').at(-2)!);
+              else changedDates = undefined; // Revalidate a non-journal addition in full.
+            }
+          }
           put(row.path, raw);
         }
       });
       if (buf.length > JOURNAL_BYTES && count !== 1) invalid();
       return count;
     }
-    const dailyIndex = m.parts.findIndex(p => p.path === 'daily.json');
+    if (extending) unpack('daily', parts[tailIndex].subarray(Buffer.byteLength(extending.dailyTail!)));
     if (!reuse && dailyIndex >= 0) {
       if (m.format !== 3 || !m.parts.some(p=>p.path === 'daily.jsonl')) invalid();
       state.dailyBase = text(parts[dailyIndex]);
@@ -438,7 +463,7 @@ export function readProjection(
         stream = liveStreams.get(name);
       if (name === 'daily.json' || name === 'corrections.json') continue;
       if (name === 'daily.jsonl' && state.dailyBase) {
-        const raw = text(parts[i]);
+        const raw = dailyTail!;
         const header = JSON.stringify({ checkpoint: hash(state.dailyBase) }) + '\n';
         if (!raw.startsWith(header) || sealed.has('daily')) invalid();
         if (raw.length > header.length) unpack('daily', parts[i].subarray(header.length));
@@ -475,8 +500,8 @@ export function readProjection(
       remember(revision(state.tip, rootOf(m)));
     }
     if (state.tip !== m.tip) invalid();
-    documentsByFiles.set(state.files, reuse ?? {
-      signature, files: new Map(state.files), dailyBase:state.dailyBase, dailyReceipt:state.dailyReceipt,
+    documentsByFiles.set(state.files, exact ?? {
+      signature, dailyTail, changedDates, files: new Map(state.files), dailyBase:state.dailyBase, dailyReceipt:state.dailyReceipt,
       corrections:state.corrections && structuredClone(state.corrections), validated:false,
     });
     return state;
@@ -506,28 +531,34 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
   const correction = context && action && 'path' in action && (
     action.path.startsWith(JOURNAL + '/') || action.path.startsWith(PROJECTIONS + '/') || image.state.corrections?.rows.has(action.path)
   ) ? prepareCorrection(image.state.files, image.state.corrections, action) : undefined;
-  const todoTail = old.parts.find(p => p.path === 'todos.jsonl');
-  const cutTodos = !!(context?.checkpoint && (!action || 'todo' in action) && image.state.commands.length && (
-    image.state.commands.length >= TODO_WINDOW ||
-    (image.state.todoBase
-      ? (todoTail?.bytes ?? 0) + (action ? Buffer.byteLength(action.todo) : 0) + 1 > JOURNAL_BYTES
-      : old.parts.reduce((n,p) => n + (p.path === 'todos.jsonl' || p.path.startsWith('history/todos-') ? p.bytes : 0), 0) >= 3*JOURNAL_BYTES)
-  ));
-  const daily = action && 'path' in action && dailyChange(action.path) ? action : undefined;
-  if (context && action && 'path' in action &&
-      (daily || image.state.dailyBase && action.path.startsWith(DAILY + '/')))
-    guardDaily(image.state.files, action.path, action.content);
-  const dayLine = daily && JSON.stringify(entry(daily.path, daily.content));
+  // Cut before append would create a throwaway file. A file sync client
+  // can ask its receiver to confirm every deletion, even for temporary logs.
+  const cutTodos = !!(
+    context?.checkpoint &&
+    (!action || 'todo' in action) &&
+    image.state.commands.length &&
+    (image.state.commands.length >= TODO_WINDOW ||
+      old.parts.some((p) => p.path.startsWith('history/todos-')) ||
+      (old.parts.find((p) => p.path === 'todos.jsonl')?.bytes ?? 0) +
+        (action ? Buffer.byteLength(action.todo) + 1 : 0) > JOURNAL_BYTES)
+  );
+  const dayRow = action && 'path' in action && action.path.startsWith(DAILY + '/') ? action : undefined;
+  const daily = dayRow && dailyChange(dayRow.path) ? dayRow : undefined;
+  if (context && dayRow && (daily || image.state.dailyBase))
+    guardDaily(image.state.files, dayRow.path, dayRow.content);
+  const dayLine = dayRow && JSON.stringify(entry(dayRow.path, dayRow.content));
   const dayIndex = old.parts.findIndex(p => p.path === 'daily.jsonl');
   const cutDaily = !!(context && dayIndex >= 0 && (
     old.parts.some(p => p.path.startsWith('history/daily-')) ||
-    (!action || daily) && eachLine(image.parts[dayIndex], () => {}) >= 32 ||
+    (!action || dayRow) && eachLine(image.parts[dayIndex], () => {}) >= 32 ||
     dayLine && old.parts[dayIndex].bytes + Buffer.byteLength(dayLine) + 1 > JOURNAL_BYTES
   ));
-  const bounded = old.format === 3 || !!correction || cutTodos || cutDaily || !!context && (
-    priorCount(old.parts, 'revisions') + old.recent.length >= 3 * REVISION_BATCH - 1 ||
-    priorCount(old.parts, 'legacy') >= 3 * REVISION_BATCH
-  );
+  // An unpublished seed (fresh or imported) goes directly to v3.
+  // Already published v2 images keep their old identity and are archived
+  // exactly once, before the first cut or revision archive would be written.
+  const bounded = old.format === 3 || !!correction || cutTodos || cutDaily ||
+    (!!context && (!action || old.recent.length >= REVISION_BATCH - 1 ||
+      old.parts.some((p) => /^history\/(revisions|legacy)-/.test(p.path))));
   const cut = !!correction || cutTodos || cutDaily || (bounded && old.format === 2);
   if (!action && !cut) return {next:image,changed:[],cut};
   const retired: NamedPart[] = [];
@@ -580,14 +611,19 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
     manifest.recent = [];
   }
   if (cutDaily) {
-    if (daily && image.state.files.has(daily.path)) throw new PortableError('conflict');
-    const snapshot = foldDaily(image.state.files, image.state.dailyBase, daily);
+    if (dayRow && image.state.files.has(dayRow.path)) throw new PortableError('conflict');
+    // A plain legacy date is a new root, not a journal edit. Fold it in
+    // the same transaction without rotating the former checkpoint header.
+    const files = dayRow && !daily
+      ? new Map(image.state.files).set(dayRow.path, dayRow.content)
+      : image.state.files;
+    const snapshot = foldDaily(files, image.state.dailyBase, daily);
     set('daily.json',Buffer.from(snapshot));
     set('daily.jsonl',Buffer.from(JSON.stringify({ checkpoint: hash(snapshot) }) + '\n'));
   }
   if (!action) {
-    if (!manifest.proof || old.format !== 2 || !image.state.legacy) invalid();
-    manifest.proof.importedCommands = commandDigest(image.state.commands);
+    if (!manifest.proof || old.format !== 2 || (!image.state.legacy && image.state.commands.length)) invalid();
+    if (image.state.legacy) manifest.proof.importedCommands = commandDigest(image.state.commands);
     if (cutTodos) set('todos.json',Buffer.from(context!.checkpoint!()));
   } else if ('todo' in action) {
     if (cutTodos) {
@@ -596,7 +632,7 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
     } else append('todos', action.todo);
   }
   else if (correction) set('corrections.json',Buffer.from(correction));
-  else if (!cutDaily || !daily) {
+  else if (!cutDaily || !dayRow) {
     const { path, content } = action;
     if (!businessFile(path)) invalid();
     if (immutableBusinessFile(path) && image.state.files.has(path)) throw new PortableError('conflict');

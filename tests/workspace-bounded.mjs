@@ -105,7 +105,14 @@ test('unchanged daily writing totals no longer generate permanent revision files
   const writer = '62b45f9d-6bc1-4350-95a6-1ceec067a877';
   for (let n = 1; n <= 2400; n++) {
     image = api.updateNamed(image, { path: api.WRITING, content: count(n) }, { writer }).next;
+    assert.equal(
+      image.manifest.parts.some((p) => p.path.startsWith('history/')),
+      false,
+      'revision ' + n
+    );
+    if (n === 128) assert.equal(image.manifest.format, 3);
   }
+  assert.deepEqual(image.manifest.proof.retired, []);
   assert.equal(image.manifest.format, 3);
   assert.ok(image.manifest.parts.length <= 3);
   assert.ok(image.manifest.recent.length <= 256);
@@ -197,7 +204,12 @@ test('a cold receiver will not sign off a checkpoint that omits a previously con
   const m = {
     ...fake,
     manifest: { ...fake.manifest, id: original.manifest.id, tip: original.manifest.tip },
-    state: { ...fake.state, id: original.state.id, tip: original.state.tip, revisions: original.state.revisions },
+    state: {
+      ...fake.state,
+      id: original.state.id,
+      tip: original.state.tip,
+      revisions: original.state.revisions,
+    },
   };
   await store.execute('test', 'next', { kind: 'patch', todoId: 'a', patch: { title: 'New' } }, store.revision('a'));
   const n = api.updateNamed(m, { todo: lines.at(-1) }, { writer, checkpoint: () => raw }).next;
@@ -277,7 +289,10 @@ test('two independent edits queued across a cut each commit once and return stab
   const commands = ['x', 'y'].map((id) => ({
     commandId: env.runtime.commandId('pending-' + id),
     expectedHeads: null,
-    request: { kind: 'create', input: { todoId: id, title: 'queue ' + id, scheduledDate: from, projectId: 'P' } },
+    request: {
+      kind: 'create',
+      input: { todoId: id, title: 'queue ' + id, scheduledDate: from, projectId: 'P' },
+    },
   }));
   const receipts = await Promise.all(commands.map((c) => env.runtime.submit(c)));
   for (const [i, command] of commands.entries()) assert.deepEqual(await env.runtime.submit(command), receipts[i]);
@@ -404,5 +419,83 @@ test('exact-byte reuse cannot leak a mutable prior map, conceal changed bytes, o
   assert.deepEqual(visited, [[api.SETTINGS, expected]]);
   const corrupt = image.parts.map((p) => Buffer.from(p));
   corrupt[0][1] ^= 1;
-  assert.throws(() => api.readProjection(image.manifest, corrupt, undefined, decoded), { code: 'incomplete' });
+  assert.throws(() => api.readProjection(image.manifest, corrupt, undefined, decoded), {
+    code: 'incomplete',
+  });
 });
+
+test(
+  'new deferred vaults keep fixed names through repeated cuts, an oversized row and a handoff',
+  windows,
+  async (t) => {
+    const { a, b } = await pair(t);
+    const first = await open(a, { create: true, deferCreation: true });
+    assert.equal(first.workspace.disk.provisional, true);
+    await create(first, 'a');
+    const seed = await manifest(a);
+    assert.equal(seed.format, 3);
+    const names = new Set(seed.parts.map((p) => p.path));
+    await transfer(a, b);
+    const peer = await open(b);
+    a.activate();
+    let cuts = 0,
+      prior;
+    const check = async () => {
+      const m = await manifest(a);
+      assert.deepEqual(m.proof.retired, []);
+      const snap = m.parts.find((p) => p.path === 'todos.json');
+      if (snap && snap.sha256 !== prior) {
+        cuts++;
+        prior = snap.sha256;
+        names.add('todos.json');
+      }
+      assert.deepEqual(new Set(m.parts.map((p) => p.path)), names);
+      return m;
+    };
+    for (let i = 1; i <= 136; i++) {
+      await first.runtime.submit({
+        commandId: 'toggle-' + i,
+        expectedHeads: first.runtime.revision('a'),
+        request: {
+          kind: i % 2 ? 'complete' : 'cancel-completion',
+          todoId: 'a',
+          targetId: 'a',
+          ...(i % 2 ? { completed: true } : {}),
+          at: new Date(Date.UTC(2026, 11, 28, 13, 0, i)).toISOString(),
+        },
+      });
+      await check();
+    }
+    assert.ok(cuts >= 1);
+    await edit(first, 1, 50000);
+    const large = await check();
+    assert.ok(large.parts.find((p) => p.path === 'todos.jsonl').bytes > api.JOURNAL_BYTES);
+    assert.equal((await first.workspace.log.readAll()).length, 1);
+    await edit(first, 2);
+    await check();
+    assert.ok(cuts >= 3);
+    assert.equal(first.runtime.query.get('a').completed, false);
+    const records = await fs.readdir(first.workspace.disk.localFolder);
+    assert.equal(
+      records.some((p) => p.startsWith('previous-') || p.endsWith('-pending.json')),
+      false
+    );
+    assert.equal(records.filter((p) => p.startsWith('verified-')).length, names.size);
+    assert.deepEqual(new Set(Object.keys(await tree(transport(a)))), new Set([...names, 'manifest.json']));
+    await transfer(a, b);
+    b.activate();
+    await peer.receive(() => true);
+    assert.deepEqual(peer.runtime.query.get('a'), first.runtime.query.get('a'));
+    await edit(peer, 3);
+    await peer.close();
+    await transfer(b, a);
+    a.activate();
+    await first.receive(() => true);
+    assert.equal(first.runtime.query.get('a').description, '3');
+    await first.close();
+    const cold = await open(a);
+    assert.equal(cold.runtime.query.get('a').description, '3');
+    assert.equal(cold.runtime.query.read().length, 1);
+    await cold.close();
+  }
+);

@@ -44,7 +44,7 @@ test(
       files.every((name) => /\.jsonl?$/.test(name)),
       files.join(',')
     );
-    assert.equal((await json(a, 'manifest.json')).format, 2);
+    assert.equal((await json(a, 'manifest.json')).format, 3);
     assert.deepEqual((await json(a, 'habits.json')).records, habit.records);
     assert.deepEqual(await json(a, 'writing.json'), writing);
     assert.ok((await json(a, 'settings.json')).paths);
@@ -71,7 +71,7 @@ test(
   }
 );
 
-test('a line boundary closes history without splitting unicode or rewriting sealed files', windows, async (t) => {
+test('Unicode edits checkpoint before rotation and old v2 volumes still round-trip intact', windows, async (t) => {
   const { a, b } = await pair(t);
   const x = await open(a, { create: true });
   const edit = (i) =>
@@ -81,23 +81,54 @@ test('a line boundary closes history without splitting unicode or rewriting seal
       request: { kind: 'patch', todoId: 't', patch: { description: '书📖'.repeat(360) + i } },
     });
   await create(x, 't');
-  for (let i = 0; i < 34; i++) await edit(i);
-  const files = await fs.readdir(join(transport(a), 'history'));
-  assert.ok(files.some((name) => name.startsWith('todos-')));
-  const old = await tree(join(transport(a), 'history'));
-  await edit(34);
+  // Replay the same real commands through the original v2 writer. Its
+  // sealed files must remain readable, even though new writers avoid them.
+  let oldImage = api.createNamed(
+    await x.workspace.log.readAll(),
+    new Map(Array.from(x.workspace.paths(), (p) => [p, x.workspace.get(p)])),
+    null
+  );
+  const install = async () => {
+    for (const [i, p] of oldImage.manifest.parts.entries()) {
+      const file = join(transport(b), p.path);
+      await fs.mkdir(dirname(file), { recursive: true });
+      await fs.writeFile(file, oldImage.parts[i]);
+    }
+    await fs.writeFile(join(transport(b), 'manifest.json'), api.seal(oldImage.manifest));
+  };
+  const both = async (i) => {
+    await edit(i);
+    const todo = (await x.workspace.log.readAll()).at(-1);
+    oldImage = api.updateNamed(oldImage, { todo }).next;
+  };
+  for (let i = 0; i < 34; i++) await both(i);
+  await install();
+  const old = await tree(join(transport(b), 'history'));
+  assert.ok(Object.keys(old).some((name) => name.startsWith('todos-')));
+  const sealedBytes = oldImage.parts.slice();
+  await both(34);
+  for (const [i, part] of oldImage.manifest.parts.entries())
+    if (part.path.startsWith('history/todos-') && sealedBytes[i]) assert.equal(oldImage.parts[i], sealedBytes[i]);
+  await install();
   await x.close();
-  const now = await tree(join(transport(a), 'history'));
+  const now = await tree(join(transport(b), 'history'));
   for (const [name, data] of Object.entries(old)) assert.equal(now[name], data);
   const sealed = Object.keys(now)
     .filter((name) => name.startsWith('todos-'))
     .map((name) => 'history/' + name);
-  const all = await Promise.all([...sealed, 'todos.jsonl'].map((name) => rows(a, name)));
+  const all = await Promise.all([...sealed, 'todos.jsonl'].map((name) => rows(b, name)));
   assert.equal(all.flat().length, 36);
-  await transfer(a, b);
   const y = await open(b);
   assert.equal(y.runtime.query.get('t').description, '书📖'.repeat(360) + 34);
   await y.close();
+  const current = await json(a, 'manifest.json');
+  assert.ok(current.parts.some((p) => p.path === 'todos.json'));
+  assert.ok(!current.parts.some((p) => p.path.startsWith('history/')));
+  assert.deepEqual(current.proof.retired, []);
+  assert.equal((await json(a, 'todos.json')).count + (await rows(a, 'todos.jsonl')).length, 36);
+  const cold = await open(a);
+  assert.equal(cold.runtime.query.get('t').description, '书📖'.repeat(360) + 34);
+  await cold.close();
 });
 
 test(

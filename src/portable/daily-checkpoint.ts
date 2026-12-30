@@ -131,7 +131,9 @@ function foldedRoot(files: Map<string, string>, folder: string) {
 export function guardDaily(files: Map<string, string>, path: string, content: string) {
   if (!dailyChange(path)) {
     // A second materialized value would shadow the verified state.
-    if (files.has(path)) throw new PortableError('changed');
+    const folder = changes + path.slice(DAILY.length + 1, -5) + '/';
+    if (files.has(path) || [...files.keys()].some((key) => key.startsWith(folder)))
+      throw new PortableError('changed');
     return;
   }
   const change = readChange(path, content);

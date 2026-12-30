@@ -19,7 +19,7 @@ import {
 import { portableAdapter, validateBusinessEntry } from '../portable/adapter';
 import { diaryFallback, encodeProjection } from '../portable/diary';
 import { captureArtwork, inspectDirectory, lastVerified, type Image, type LocalAnchor } from '../portable/directory';
-import { commandDigest, confirmDocuments, documentsValidated, createNamed, importDigest, readProjection, updateNamed } from '../portable/json-store';
+import { commandDigest, confirmDocuments, documentValidation, createNamed, importDigest, readProjection, updateNamed } from '../portable/json-store';
 import {
   BUSINESS_ROOTS,
   businessFile,
@@ -164,20 +164,29 @@ async function initialFiles(options: Options): Promise<Map<string, string>> {
 }
 
 async function validateProjection(workspace: PortableWorkspace, adapter: DataAdapter): Promise<void> {
-  if (documentsValidated(workspace.filesIdentity)) return;
+  const check = documentValidation(workspace.filesIdentity);
+  if (check === 'none') return;
   try {
-    const settings = workspace.get(SETTINGS);
-    if (!settings) throw new PortableError('invalid');
-    validateSettings(settings);
-    const writing = workspace.get(WRITING);
-    if (writing !== undefined) decodeWritingHistory(writing);
-    const catalog = workspace.get(CATALOG);
-    if (catalog !== undefined && catalog !== portableCatalog(JSON.parse(catalog))) throw new PortableError('invalid');
-    await workspace.habits.read();
+    if (check === 'all') {
+      const settings = workspace.get(SETTINGS);
+      if (!settings) throw new PortableError('invalid');
+      validateSettings(settings);
+      const writing = workspace.get(WRITING);
+      if (writing !== undefined) decodeWritingHistory(writing);
+      const catalog = workspace.get(CATALOG);
+      if (catalog !== undefined && catalog !== portableCatalog(JSON.parse(catalog))) throw new PortableError('invalid');
+      await workspace.habits.read();
+    }
     const sources = new Set<string>();
     type Day = { date: string };
     const days = new Map<string, DailyChange<Day>[]>();
-    for (const path of [...workspace.paths()].sort()) {
+    // For a strictly appended daily suffix replay each affected date,
+    // including its previous changes and root. Other bytes were verified.
+    const changesRoot = DAILY + '/changes/';
+    const paths = [...workspace.paths()];
+    const pending = check === 'all' ? paths : paths.filter((path) =>
+      path.startsWith(changesRoot) && check.has(path.slice(changesRoot.length, changesRoot.length + 10)));
+    for (const path of pending.sort()) {
       const raw = workspace.get(path)!;
       validateBusinessEntry(path, raw, workspace);
       if (path.startsWith(JOURNAL + '/')) sources.add(JSON.parse(raw).source);
@@ -192,7 +201,7 @@ async function validateProjection(workspace: PortableWorkspace, adapter: DataAda
       const legacy = workspace.get(DAILY + '/' + date + '.json');
       replayDailyChanges(date, legacy ? JSON.parse(legacy) : null, changes);
     }
-    await new FocusStore(adapter).history(true);
+    if (check === 'all') await new FocusStore(adapter).history(true);
     for (const source of sources)
       if (!source.startsWith(SESSIONS + '/')) {
         const projected = await readSyncedMachineStore(adapter, source, JSON.parse(workspace.get(source)!));
@@ -281,6 +290,10 @@ export async function openPortableEnvironment(options: Options) {
   // Installation receipts from 2.1.x may outlive the plug-in and its archive.
   const direct = pending.image && !pending.relocating && !pending.resumingLegacy;
   let image = direct ? pending.image! : await selectImage(options, pending.image, pending.known);
+  // Finalize the in-memory seed before a new workspace can be published.
+  // Receiving an existing v2 directory must remain read-only until a user edit.
+  if (!pending.image && !image.state.legacy)
+    image = updateNamed(image, undefined, { writer: pending.deviceId }).next;
   let workspace = new PortableWorkspace(image.state, pending.deviceId);
   let adapter = portableAdapter(options.adapter, workspace, options.configDir);
   let release = enableSharedMachineJournal(adapter);
