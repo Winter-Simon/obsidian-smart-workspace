@@ -233,7 +233,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
           saveDisplay: options.saveCalendarDisplay,
         });
         mounted!.setCalendarMode(true, calendar.openCurrentDay, calendar.closeCurrentDay);
-        calendar.update(mounted!.presenter.tasks()); calendar.show();
+        calendar.show();
       } else {
         mounted!.batchRouteUpdates(() => {
           calendar?.hide(); mounted!.setCalendarMode(false); mounted!.setDateScope(null);
@@ -498,7 +498,7 @@ export function mountInheritedTodoWorkspace(parent: HTMLElement, runtime: TodoWo
         else mounted?.focusProject(id);
       });
     },
-    onProjection: todos => { calendar?.update(todos); options.onProjection?.(todos); context(); },
+    onProjection: todos => { calendar?.update(); options.onProjection?.(todos); context(); },
   });
   context();
   const current = mounted;

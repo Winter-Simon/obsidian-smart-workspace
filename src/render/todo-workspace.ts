@@ -541,7 +541,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   };
   const resolveActualTime = createTodoCompletionResolver({
     dialog: actualTimeDialog,
-    read: id => !closing && !disposed ? ui.tasks().find(item => item.todoId === id) : undefined,
+    read: id => !closing && !disposed ? ui.task(id) : undefined,
     focusState,
     retryFocusHistory: options.retryFocusHistory,
     onUnavailable: options.onUnavailable,
@@ -554,7 +554,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     return Boolean(occurrence && occurrence.originScheduledDate > projectDate);
   };
   const toggleTodo = async (rootId: string, targetId: string) => {
-    const todo = ui.tasks().find(item => item.todoId === rootId);
+    const todo = ui.task(rootId);
     if (!todo || awaitingOccurrence(rootId)) return;
     await resolveActualTime(todo, state => toggleCompletionDecision(todo, targetId, state),
       minutes => ui.toggle(rootId, targetId, minutes), true);
@@ -650,7 +650,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     return previewTemplate(task)?.important ?? task.important;
   }
   function toggleImportance(id: string) {
-    const task = ui.tasks().find(todo => todo.todoId === id);
+    const task = ui.task(id);
     if (!task || !canMark(task)) return;
     const template = previewTemplate(task);
     if (template) {
@@ -668,7 +668,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       childrenCount: descendantCount(node), undoAvailable: Boolean(restoreChild) })
       .then(accepted => {
         if (!accepted || closing || disposed || historyPreview(id)) return;
-        const current = ui.tasks().find(todo => todo.todoId === id);
+        const current = ui.task(id);
         const path = current ? pathToNode(current, node.todoId) : [];
         const parent = path.at(-2), target = path.at(-1);
         if (!parent || !target || !restoreChild) {
@@ -687,14 +687,14 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           if (closing || disposed || !restoreChild) return;
           const deletionEventId = receipt.eventId;
           if (!deletionEventId) return;
-          const currentRoot = ui.tasks().find(todo => todo.todoId === id);
+          const currentRoot = ui.task(id);
           const currentParent = currentRoot ? pathToNode(currentRoot, parentId).at(-1) : undefined;
           const siblingsAfterDelete = currentParent?.children.map(item => item.todoId) ?? [];
           showUndo(() => restoreChild({
             rootId: id, childId: snapshot.todoId, parentId, index,
             subtree: copy(snapshot), deletionEventId,
           }), () => {
-            const liveRoot = ui.tasks().find(todo => todo.todoId === id);
+            const liveRoot = ui.task(id);
             const liveParent = liveRoot ? pathToNode(liveRoot, parentId).at(-1) : undefined;
             return Boolean(liveParent && JSON.stringify(liveParent.children.map(item => item.todoId)) ===
               JSON.stringify(siblingsAfterDelete));
@@ -731,7 +731,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         }
         popup.addItem(item => item.setTitle(t('tasks.deleteChild')).setIcon('trash-2').onClick(() => confirmChildDelete(id, node)));
       } else {
-        const current = ui.tasks().find(todo => todo.todoId === id);
+        const current = ui.task(id);
         if ((calendarMode || projectScoped) && current && canMark(current)) {
           popup.addItem(item => item.setTitle(isImportant(current) ? t('tasks.unimportant') : t('tasks.important'))
             .setIcon('star').onClick(() => toggleImportance(id)));
@@ -740,11 +740,11 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         }
         if (current && !awaitingOccurrence(id)) options.noteActions?.menu(popup, current);
         if (!historyPreview(id)) popup.addItem(item => item.setTitle(t('tasks.delete')).setIcon('trash-2').onClick(() => {
-          const task = ui.tasks().find(todo => todo.todoId === id);
+          const task = ui.task(id);
           if (!task) return;
           void deletionConfirmation.confirm({ kind: 'task', title: task.title, childrenCount: descendantCount(task) })
             .then(accepted => {
-              if (accepted && !closing && !disposed && !historyPreview(id) && ui.tasks().some(todo => todo.todoId === id)) remove(id);
+              if (accepted && !closing && !disposed && !historyPreview(id) && ui.task(id)) remove(id);
             });
         }));
       }
@@ -776,8 +776,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   /** Canonical Project order projected through the runtime's own Project route,
    * so the visible sequence is the persisted sequence. Roots the order does not
    * know yet (e.g. an unconfirmed create) append without being dropped. */
-  function projectOrderProjection(): Todo[] {
-    const members = ui.tasks().filter(todo => todo.projectId === projectScopeId);
+  function projectOrderProjection(members = ui.tasks({ projectId: projectScopeId })): Todo[] {
     const ordered = runtime.read?.({ kind: 'project', projectId: projectScopeId });
     if (!ordered?.length) return members;
     const rank = new Map(ordered.map((todo, index) => [todo.todoId, index]));
@@ -830,9 +829,9 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           if (result) render();
           return result;
         }
-        const source = ui.tasks().find(todo => todo.todoId === moving.rootId);
+        const source = ui.task(moving.rootId);
         if (!source) return false;
-        const scope = moving.parentId ? [] : ui.tasks().filter(todo => todo.scheduledDate === source.scheduledDate && (source.scheduledDate !== null || todo.projectId === source.projectId));
+        const scope = moving.parentId ? [] : ui.tasks(source.scheduledDate === null ? {date:null, projectId:source.projectId} : {date:source.scheduledDate});
         const siblings = moving.parentId ? pathToNode(source, moving.parentId).at(-1)?.children.map(child => child.todoId)
           : scope.filter(todo => todo.completed === source.completed).map(todo => todo.todoId);
         if (!siblings?.includes(moving.id)) return false;
@@ -877,7 +876,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       readonly: awaitingOccurrence(rootId),
       save: value => {
         if (value > node.quantity!.total) return Promise.reject(Error('旧数量待办不得超出原目标'));
-        const root = ui.tasks().find(item => item.todoId === rootId);
+        const root = ui.task(rootId);
         if (!root) return Promise.reject(Error('任务已不存在'));
         return resolveActualTime(root, state => quantityCompletionDecision(root, node.todoId, value, state),
           minutes => ui.send({ kind: 'quantity', todoId: rootId, targetId: node.todoId, current: value,
@@ -927,7 +926,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
           composingQuantity) return;
       const target = Number(draft.target), unitCode = draft.unit.trim();
       if (!draft.target.trim() || !Number.isFinite(target) || target <= 0 || !unitCode) return;
-      const owner = ui.tasks().find(task => task.todoId === rootId);
+      const owner = ui.task(rootId);
       const node = owner && (id === owner.todoId ? owner : pathToNode(owner, id).at(-1));
       if (!node || node.children.length || node.quantity) return;
       const metric = quantityMetric(id);
@@ -1528,7 +1527,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
     const progressRow = element('div', typeSection, 'sws-p3-quantity-progress');
     element('span', progressRow, 'sws-p3-quantity-progress-label', t('tasks.progress'));
     const quantityEditor = mountQuantityEditor(progressRow, typeSection, todo.todoId, todo, () => {
-      const current = ui.tasks().find(task => task.todoId === todo.todoId);
+      const current = ui.task(todo.todoId);
       if (current) paintQuantityMetric(current);
       typeToggle.focus({ preventScroll: true });
     });
@@ -1585,7 +1584,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       typeToggle.title = node.children.length ? t('tasks.childrenPreventQuantity') : label;
     }
     function changeQuantityType(): void {
-      const current = ui.tasks().find(task => task.todoId === todo.todoId);
+      const current = ui.task(todo.todoId);
       if (!current || runtime.metricWritesDisabled) return;
       // Persisted switches repaint through the presenter's optimistic update.
       // Only the local draft needs a synchronous Inspector repaint.
@@ -2044,7 +2043,17 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
         return;
       }
     }
-    const all = ui.tasks();
+    // The day inspector and the cells have different data needs. Never clone
+    // ten years of descriptions before selecting a single date or root.
+    const all = projectScoped ? ui.tasks({ projectId:projectScopeId })
+      : calendarMode ? !calendarDay ? [] : ui.tasks(reviewRows ? { reviewDate:today() } : { date:today() })
+      : route === 'inbox' ? ui.tasks({ date:null })
+      : route === 'today' ? ui.tasks({ date:today() }) : ui.tasks();
+    if (!projectScoped && !calendarMode && outsideTodayDetail && ui.selectedId === outsideTodayDetail &&
+        !all.some(todo => todo.todoId === outsideTodayDetail)) {
+      const selected = ui.task(outsideTodayDetail);
+      if (selected) all.push(selected);
+    }
     // A child restore token is only valid while its exact sibling topology is
     // unchanged. Remove the affordance as soon as a later add/reorder/delete
     // makes that inverse unsafe, rather than showing a retry for a stale undo.
@@ -2070,7 +2079,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
       empty.textContent = t('tasks.emptyProject', { project: projectLabel });
     }
     if (renderTodayProjection) {
-      const confirmed = projectScoped ? projectOrderProjection() : [];
+      const confirmed = projectScoped ? projectOrderProjection(all) : [];
       const previews = projectScoped ? [...ui.projectCaptures.values()].reverse().filter(entry =>
         entry.todo.projectId === projectScopeId && !runtime.query.get(entry.todo.todoId)) : [];
       projectRows.clear();
@@ -2149,7 +2158,7 @@ export function mountTodoWorkspace(parent: HTMLElement, runtime: TodoWorkspacePo
   });
   const unsubscribeFocusHistory = options.subscribeFocusHistory?.(() => {
     if (disposed || closing) return;
-    const selected = inspectorId ? ui.tasks().find(todo => todo.todoId === inspectorId) ?? null : null;
+    const selected = inspectorId ? ui.task(inspectorId) ?? null : null;
     if (selected) updateInspector?.(selected);
     routePanels?.refreshFocusProjection();
   }) ?? (() => {});

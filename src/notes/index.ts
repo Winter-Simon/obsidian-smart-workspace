@@ -61,7 +61,7 @@ export class NoteIndex {
   }
   private replace(row: TodoOverview): void {
     const id = row.todoId, prior = this.byId.get(id);
-    if (!prior && (row.deleted || (!row.compatibility.noteLinksV1 && !row.description.includes('[[')))) return;
+    if (!prior && (row.deleted || (!row.compatibility.noteLinksV1 && !(row.hasLinks ?? row.description.includes('[['))))) return;
     const { source, references } = noteLinks(row);
     const paths = new Set<string>();
     if (source) paths.add(pathKey(source.path));

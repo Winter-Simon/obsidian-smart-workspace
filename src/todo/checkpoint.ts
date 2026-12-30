@@ -1,4 +1,7 @@
+import { restoreChanges } from './changes';
 import { createHash } from 'node:crypto';
+import { cellValue, packCheckpoint, unpackCheckpoint, type Compact } from './compact-checkpoint';
+import { historyList, isIndexedTodo, type TodoHistory, type TodoSnapshot } from './archive';
 import { allNodes } from './domain';
 import { validateMetricDefinition, type MetricDefinition } from './metric-evaluator';
 import { canonical, copy, validId, validateTodo } from './model';
@@ -6,14 +9,14 @@ import { LegacyOrderWarnings } from './project-replay';
 import { occurrenceKey, seriesVersion, validateSeries } from './series';
 import type { TodoCommandReceipt } from './store';
 import { validateTimeBlock } from './time-block';
-import { assertState, emptyState, equal, TodoConflictError, type TodoState } from './transactions';
+import { assertState, emptyState, equal, TodoConflictError, writeText, type WriteValue, type TodoState } from './transactions';
 
 // A checkpoint is a complete, versioned state at a verified serial boundary.
 // Maintain this list explicitly. A new field on TodoState must be classified.
 type Rows = {
   [K in keyof Omit<TodoState, 'writes'>]: TodoState[K] extends Map<string, infer V> ? [string, V][] : never;
 };
-type Snapshot = Rows & { writes: [string, [string, string | null][]][] };
+export type Snapshot = Rows & { writes: [string, [string, string | null][]][] };
 // The rule and an exact prefix of the observation ledger reconstruct the
 // original receipt. Later corrections append rows and never edit that prefix.
 export type ProjectPrefix = { rule: number; count: number };
@@ -29,7 +32,7 @@ export type TodoBase = {
   anchors: Map<string, string>;
   retries: Map<string, Retry>;
 };
-type Persisted = {
+export type Persisted = {
   format: 1;
   count: number;
   through: string;
@@ -65,7 +68,7 @@ function observationValues(t: TodoState) {
       result.set(`metric:${id}\0observation:${item.observationId}`, canonical(item));
   return result;
 }
-function checkedState(s: Snapshot): TodoState {
+function checkedState(s: Snapshot, compact = false): TodoState {
   const t: TodoState = {
     todos: map(s.todos),
     series: map(s.series),
@@ -88,17 +91,27 @@ function checkedState(s: Snapshot): TodoState {
     check(scope.length && Array.isArray(ids) && ids.length && ids.every(event) && new Set(ids).size === ids.length);
   const values = observationValues(t);
   for (const [cell, rows] of map(s.writes)) {
-    const entries = new Map<string, string>();
+    const entries = new Map<string, WriteValue>();
+    const [scope,field] = cell.split('\0');
+    const root = compact && scope.startsWith('todo:') && (field==='description' || field==='completionUndo')
+      ? t.todos.get(scope.slice(5)) : undefined;
     check(cell.includes('\0') && rows.length);
     for (const [writer, raw] of map(rows)) {
-      const value = raw === null ? values.get(cell) : raw;
+      if (raw===null && root && (field==='description' || field==='completionUndo')) {
+        check(event(writer) && cell===scope+'\0'+field);
+        entries.set(writer,{root,field});
+        continue;
+      }
+      const value = raw === null ? compact ? cellValue(t,values,cell) : values.get(cell) : raw;
       check(event(writer) && typeof value === 'string' && (raw === null || canonical(JSON.parse(value)) === value));
       entries.set(writer, value);
     }
     t.writes.set(cell, entries);
   }
   for (const [id, todo] of t.todos) {
-    validateTodo(todo);
+    // An indexed row was previously validated in full; its header is still
+    // reconstructed from the very same verified UTF-8 bytes on this device.
+    if (!isIndexedTodo(todo)) validateTodo(todo);
     check(id === todo.todoId && todo.deleted === t.deletedOrders.has(id));
     head('todo:' + id);
     for (const node of allNodes(todo)) check(t.ownership.get(node.todoId) === id);
@@ -186,7 +199,7 @@ export function encodeTodoBase(base: TodoBase): string {
     ownership: [...t.ownership],
     writes: [...t.writes].map(([key, rows]) => [
       key,
-      [...rows].map(([writer, raw]) => [writer, values.get(key) === raw ? null : raw]),
+      [...rows].map(([writer, raw]) => [writer, values.get(key) === raw ? null : writeText(raw)]),
     ]),
   };
   const data: Persisted = {
@@ -201,14 +214,52 @@ export function encodeTodoBase(base: TodoBase): string {
   };
   // Serialize the potentially large state exactly once. The digest covers
   // the same complete JSON object a reader reconstructs, minus the seal.
-  const body = JSON.stringify(data);
-  return body.slice(0, -1) + ',"checksum":"' + fingerprint(body) + '"}\n';
+  return sealSnapshot(data);
 }
-export function decodeTodoBase(raw: string): TodoBase {
-  const data = JSON.parse(raw) as Persisted & { checksum: string };
-  const { format, count, through, warnings, rules, retries } = data;
-  check(format === 1 && Number.isSafeInteger(count) && count > 0 && hex(through) && hex(data.checksum));
-  const state = checkedState(data.state);
+function sealSnapshot(data: Compact | Persisted) {
+  const body = JSON.stringify(data);
+  return body.slice(0,-1) + ',"checksum":"' + fingerprint(body) + '"}\n';
+}
+export function encodePortableBase(base: TodoBase, previous:TodoHistory, today:string): TodoSnapshot {
+  const {data,history} = packCheckpoint(base, previous, today, observationValues(base.state));
+  return { raw:sealSnapshot(data), history };
+}
+// Scope the reusable checked object to one particular frozen prefix. A
+// different raw snapshot or modified page has to pass the full decoder again.
+// Plain decodeTodoBase intentionally gives independent objects to tools.
+type Admission = {raw:string; pages:string; base:TodoBase; changes?:{delta:string;result:TodoBase}};
+const admitted = new WeakMap<TodoHistory,Admission>();
+export function admittedTodoBase(raw:string,history?:TodoHistory,delta?:string):TodoBase {
+  if (!history) {
+    check(!delta);
+    return decodeTodoBase(raw);
+  }
+  const pages = JSON.stringify(historyList(history));
+  let slot=admitted.get(history);
+  if (slot?.raw!==raw || slot.pages!==pages) {
+    slot={raw,pages,base:decodeTodoBase(raw,history)};
+    admitted.set(history,slot);
+  }
+  if (!delta) return slot.base;
+  if (slot.changes?.delta!==delta) slot.changes={delta,result:restoreChanges(slot.base,raw,delta)};
+  return slot.changes.result;
+}
+
+export function decodeTodoBase(raw: string, history:TodoHistory = new Map()): TodoBase {
+  const packet = JSON.parse(raw) as (Persisted|Compact) & {checksum:string};
+  const compact = packet.format === 2;
+  let data: Persisted;
+  if (packet.format === 2) {
+    const {checksum,...body} = packet;
+    check(hex(checksum) && sealSnapshot(body) === raw);
+    data = unpackCheckpoint(body,history);
+  } else {
+    check(packet.format === 1 && !history.size && hex(packet.checksum));
+    data = packet;
+  }
+  const { count, through, warnings, rules, retries } = data;
+  check(Number.isSafeInteger(count) && count > 0 && hex(through));
+  const state = checkedState(data.state,compact);
   check(Array.isArray(rules));
   for (const def of rules) {
     validateMetricDefinition(def);
@@ -245,7 +296,7 @@ export function decodeTodoBase(raw: string): TodoBase {
   };
   // This checks the checksum, canonical layout and the exact round trip
   // through every map. In particular, no omitted or unrecognized fields.
-  check(encodeTodoBase(result) === raw);
+  if (!compact) check(encodeTodoBase(result) === raw);
   return result;
 }
 
@@ -280,9 +331,10 @@ export function requireTodoContinuity(before: TodoState, rules: MetricDefinition
 
 // Cold receipt validation has no live TodoStore. Check immutable facts in
 // its confirmed suffix directly, including commands superseded in every head.
-export function requireCoveredCommands(prior: string | undefined, suffix: readonly string[], raw: string) {
-  const next = decodeTodoBase(raw);
-  const base = prior ? decodeTodoBase(prior) : undefined;
+export function requireCoveredCommands(prior: string | undefined, suffix: readonly string[], raw: string,
+  previousHistory?:TodoHistory, nextHistory?:TodoHistory, priorDelta?:string, nextDelta?:string) {
+  const next = admittedTodoBase(raw,nextHistory,nextDelta);
+  const base = prior ? admittedTodoBase(prior,previousHistory,priorDelta) : undefined;
   if (base) requireTodoContinuity(base.state, base.rules, next);
   const count = (base?.count ?? 0) + suffix.length;
   check(next.count >= count && next.count > (base?.count ?? 0));

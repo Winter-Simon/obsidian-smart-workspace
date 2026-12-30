@@ -17,7 +17,9 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { knownTips } from './lineage';
+import { JOURNAL_BYTES } from './snapshot-pages';
 import { canonical } from '../todo/model';
+import { archiveIndex, useArchiveIndex } from '../todo/archive';
 import { normalizeDiaryFolder } from '../settings/diary-folder';
 import { isBrandingImagePath } from '../data/branding';
 import { readWindowsMachineFailureDomain } from '../todo/windows-machine-identity.mjs';
@@ -40,6 +42,7 @@ import {
   readStoredManifest as readManifest,
   updateNamed,
   type Image,
+  type Writer,
   type Mutation,
   type StoredManifest as Manifest,
 } from './json-store';
@@ -388,6 +391,30 @@ function indexId(loc: Profile): string | undefined {
   }
 }
 
+const TODO_HINT = 'todo-history-index.json';
+function warmHistory(image: Image, prior: Local) {
+  const checked = prior.image.state.todoHistory;
+  const pages = image.state.todoHistory;
+  if (!checked?.size || !pages?.size) return;
+  try {
+    const file = join(prior.folder,TODO_HINT);
+    if (stat(file)) useArchiveIndex(image.manifest.id,pages,checked,text(read(file)));
+  } catch { /* A cache cannot prevent opening a valid workspace. */ }
+}
+function saveHistoryIndex(local: Local) {
+  const {folder,image} = local;
+  try {
+    const path = join(folder,TODO_HINT);
+    const previous = stat(path) ? read(path) : undefined;
+    const pages=image.state.todoHistory;
+    if (!previous && !pages?.size) return;
+    const raw = archiveIndex(image.manifest.id,pages ?? new Map());
+    if (!raw) return;
+    const next = Buffer.from(raw);
+    if (!previous?.equals(next)) replace(folder,TODO_HINT,previous,next,folder);
+  } catch { /* It is safe to rebuild this derivative at the next admission. */ }
+}
+
 function receiptFor(deviceId: string, manifest: Manifest, verified = seal(manifest)): string {
   return canonical({ deviceId, verified, checksum: hash(deviceId + '\n' + verified) });
 }
@@ -661,8 +688,7 @@ function confirm(
   if (previous && previous.image.manifest.format !== 1) {
     const old = previous.image;
     const keep = new Set(next.parts.map((_, i) => mirrorName(next.manifest, i)));
-    for (const i of !changed || old.parts.length > next.parts.length ||
-      (old.manifest.format !== 3 && next.manifest.format === 3) ? old.parts.keys() : changed) {
+    for (const i of old.parts.keys()) {
       if (i >= old.parts.length) continue;
       const name = mirrorName(old.manifest, i);
       if (keep.has(name)) continue;
@@ -947,7 +973,10 @@ export function inspectDirectory(
   const inspection: Inspection = new Map();
   const current = image && loadLocal(loc, image.manifest.id, !!bound, live ?? image, inspection);
   const prior = old && known ? loadLocal(old, known, true, image, inspection) : undefined;
-  if (image && current) checkLineage(image.state, current.image.state);
+  if (image && current) {
+    if (!live) warmHistory(image,current);
+    checkLineage(image.state, current.image.state);
+  }
   if (image && prior) checkLineage(image.state, prior.image.state);
   if (image && extra && !image.state.revisions.has(extra.tip)) throw new PortableError('rollback');
   // Ignore the old UI's pause flag only after checking the complete chain.
@@ -1066,6 +1095,7 @@ export function inspectDirectory(
         if (!live && current?.image.manifest.tip !== candidate.manifest.tip)
           settleConfirmedPairs(loc, folder, candidate.state);
         if (candidate.manifest.format === 3) finishCut(loc,folder,candidate);
+        if (!live || live.state.todoBase !== candidate.state.todoBase) saveHistoryIndex(local);
         if (!bound) replace(loc.privateRoot, basename(loc.index), undefined, Buffer.from(indexValue(id)));
         if (anchor && extra?.tip !== candidate.manifest.tip) anchor.save({ id, tip: candidate.manifest.tip });
         // Once a handoff has been observed, automatic work belongs only to
@@ -1129,6 +1159,10 @@ export class PortableDirectory {
     private anchor?: LocalAnchor,
     private start?: (candidate: Image, seed: ProfileSeed) => PortableDirectory
   ) {}
+  get largeTodoSuffix() {
+    const m=this.image.manifest;
+    return m.format===3 && m.parts.some(p=>p.path==='todos.jsonl' && p.bytes>=JOURNAL_BYTES);
+  }
   get provisional() {
     return !!this.start;
   }
@@ -1373,7 +1407,16 @@ export class PortableDirectory {
   }
   /** A commit replaces only the affected document or the active journal,
    * plus any newly sealed history. The manifest remains the commit point. */
-  append(action: Mutation, paired?: PairedWrite, checkpoint?: () => string): string {
+  append(action: Mutation, paired?: PairedWrite, checkpoint?: Writer['checkpoint']): string {
+    return this.commit(action, paired, checkpoint);
+  }
+  maintain(checkpoint: NonNullable<Writer['checkpoint']>): boolean {
+    if (this.start || this.image.manifest.format !== 3 || !this.image.state.commands.length ||
+        this.image.manifest.proof?.writer !== this.deviceId || !this.isCurrent()) return false;
+    this.commit(undefined,undefined,checkpoint);
+    return true;
+  }
+  private commit(action?: Mutation, paired?: PairedWrite, checkpoint?: Writer['checkpoint']): string {
     if (this.start) {
       // Merely opening a new vault must never race a late transfer. Stage the
       // first user mutation together with the initial record in one rename.
@@ -1395,7 +1438,7 @@ export class PortableDirectory {
     }
     return this.protect(() =>
       withAdmission(this.local.folder, () => {
-        const { next, changed, cut } = updateNamed(this.image, action, { writer: this.deviceId, checkpoint });
+        const { next, changed, cut } = updateNamed(this.image, action, { writer: this.deviceId, checkpoint, maintenance: !action });
         if (cut) {
           checkLineage(next.state, this.image.state);
           this.verify(true);
@@ -1421,7 +1464,10 @@ export class PortableDirectory {
         }
         const sealed = seal(next.manifest);
         withReplacements(this.local.folder, (files) => this.publishChanges(next, changed, sealed, files, cut));
-        if (cut) finishCut(this.loc, this.local.folder, next);
+        if (cut) {
+          finishCut(this.loc, this.local.folder, next);
+          if (next.state.todoBase !== this.image.state.todoBase) saveHistoryIndex(this.local);
+        }
         if (this.stamps.size > 4 * next.parts.length + 32) this.stamps.clear();
         const active = this.image.state;
         this.image = next;

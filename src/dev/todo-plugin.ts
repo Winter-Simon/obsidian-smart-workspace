@@ -800,10 +800,12 @@ export default class IsolatedTodoPlugin extends Plugin {
         this.registerDomEvent(doc,'keydown',active,true);
         this.registerDomEvent(doc,'visibilitychange',()=>{
           if (!doc.hidden) this.observer?.request();
+          else this.runtime?.cancelMaintenance();
         });
         if (doc.defaultView) {
           this.registerDomEvent(doc.defaultView,'focus',()=>this.observer?.request());
           this.registerDomEvent(doc.defaultView,'blur',()=>{
+            this.runtime?.cancelMaintenance();
             if (this.sharedDevice) this.backgroundEnabled=false;
           });
         }
@@ -1018,6 +1020,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.portable=environment;
       this.app=portableApp(host,environment.adapter,environment.workspace);
       this.runtime = environment.runtime;
+      this.runtime.allowMaintenance = () => this.backgroundAllowed() && document.hasFocus() && this.canReceive();
       this.reminderPluginData = environment.pluginData;
       const language=(environment.pluginData.activeWorkspaceAppearance as {uiLanguage?:unknown})?.uiLanguage;
       if (isUiLanguage(language)) setUiLanguage(language);
@@ -1069,7 +1072,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     const service = new TodoReminderService({
       canScan: () => this.backgroundAllowed(),
       assertAllowed: () => this.portable!.workspace.check(),
-      readTodos: () => this.runtime.query.read(),
+      readTodos: () => this.runtime.query.read({includeCompleted:false}),
       readTodo: id => this.runtime.query.get(id),
       projectName: id => this.projects.find(project => project.id === id)?.name ?? '',
       persist: state => this.persistPluginData({ sw020Reminders: state }),
@@ -1405,7 +1408,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     }
 
     const todoChoices: FocusTargetChoice[] = [];
-    for (const todo of this.presenter.tasks().filter(task => !task.completed && !task.deleted)) {
+    for (const todo of this.presenter.tasks({includeCompleted:false})) {
       const projectName = todo.projectId ? projects.find(item => item.id === todo.projectId)?.name : '';
       const states = todo.projectId ? eligibleFocus(todo.projectId) : [];
       const estimatedMinutes = typeof todo.estimatedMinutes === 'number' && todo.estimatedMinutes > 0 ? todo.estimatedMinutes : undefined;

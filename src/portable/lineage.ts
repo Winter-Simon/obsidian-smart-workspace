@@ -1,3 +1,4 @@
+import { isTodoArchive } from '../todo/archive';
 import { PortableError, workspaceId, type Projection } from './format';
 import type { NamedPart, NamedManifest } from './json-store';
 
@@ -49,7 +50,7 @@ export function validateProof(proof: Proof, recent: string[], names: Set<string>
       !part ||
       Object.keys(part).length !== 3 ||
       typeof part.path !== 'string' ||
-      !retiredPath.test(part.path) ||
+      (!retiredPath.test(part.path) && !isTodoArchive(part.path)) ||
       names.has(part.path) ||
       !Number.isSafeInteger(part.bytes) ||
       part.bytes < 1 ||

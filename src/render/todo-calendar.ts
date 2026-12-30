@@ -17,7 +17,7 @@ import { createCalendarWorkspaceElements, createCalendarStage, createCalendarMon
 import type { DiaryCalendarKeyEvents, DiaryHistory } from '../data/diary';
 import type { CalendarProjectDeadline } from '../data/calendar-project-deadlines';
 import {
-  calendarReviewPresetLayers, calendarReviewTasks, calendarTaskDate, calendarTaskIndex, workspaceReviewLayers,
+  calendarReviewPresetLayers, calendarReviewTasks, calendarTaskDate, workspaceReviewLayers,
   type CalendarReviewLayer
 } from '../data/calendar-review';
 import { openTodoCreateDialog, type TodoDialogHandle } from './todo-create-dialog';
@@ -68,15 +68,17 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
   let anchor = options.today(), selectedDate = anchor, perspective: CalendarPerspective = 'schedule';
   overview.root.dataset.calendarPerspective = perspective;
   let monthPicker: SharedDatePickerHandle | undefined;
-  let majorMonth = anchor.slice(0, 7), latest = ui.tasks(), disposed = false, cleanupFrame = 0;
-  /** Todo facts are indexed once per projection so a cell patch never rescans
-   * the whole canonical list. */
-  let tasksByDate = calendarTaskIndex(latest, perspective);
+  let majorMonth = anchor.slice(0, 7), disposed = false, cleanupFrame = 0;
+  // Read each mounted day once per verified/optimistic revision. A click
+  // changes only the sidebar. Virtual rows release their cached tasks.
+  const tasksByDate = new Map<string, Todo[]>();
+  let renderedVersion = -1;
   function reindexTasks(): void {
     const pending = ui.savingDatedTask;
     const status = pending ? t('calendar.savingTodo', pending) : '';
     if (saving.textContent !== status) saving.textContent = status;
-    tasksByDate = calendarTaskIndex(latest, perspective);
+    renderedVersion = ui.projectionVersion;
+    tasksByDate.clear();
   }
   /** Width is measured once per projection batch; measuring it per cell would
    * force a synchronous layout for every date during the sidebar transition. */
@@ -164,7 +166,14 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
     if (!hideOtherRecipients || !reminders) return tasks;
     return tasks.filter(todo => !todo.reminderAt || !reminders.isExplicitlyAddressedToOthers(todo.todoId));
   };
-  const overviewTasksOn = (date: string) => visibleRecipients(tasksByDate.get(date) ?? []);
+  function overviewTasksOn(date: string): Todo[] {
+    let rows = tasksByDate.get(date);
+    if (!rows) {
+      rows = ui.tasks(perspective === 'review' ? { reviewDate:date } : { date });
+      tasksByDate.set(date, rows);
+    }
+    return visibleRecipients(rows);
+  }
   function reviewRows(tasks: readonly Todo[]): Todo[] {
     const day = tasks.filter(todo => calendarTaskDate(todo, 'review') === selectedDate);
     return calendarReviewTasks(visibleRecipients(day), reviewLayers);
@@ -525,7 +534,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       checkbox.addEventListener('change', () => {
         const previous = todo.completed; checkbox.disabled = true; item.classList.toggle('is-completed', checkbox.checked); overflowActionDepth++;
         void (options.onToggle ? options.onToggle(todo.todoId, todo.todoId) : ui.toggle(todo.todoId, todo.todoId)).then(() => {
-          const current = ui.tasks().find(task => task.todoId === todo.todoId);
+          const current = ui.task(todo.todoId);
           if (!current) { item.remove(); return; }
           checkbox.checked = current.completed; item.classList.toggle('is-completed', current.completed);
           // A completion can move the item to a different date or category.
@@ -762,7 +771,7 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       cleanupFrame = 0;
       for (const [date, row] of dayRows) if (!row.day.isConnected) {
         if (activeOverflow?.day === row.day) closeOverflow(false);
-        row.closeHover(); dayRows.delete(date);
+        row.closeHover(); dayRows.delete(date); tasksByDate.delete(date);
       }
     });
   }, (event, detail) => {
@@ -1118,9 +1127,15 @@ export function mountTodoCalendar(parent: HTMLElement, ui: TodoWorkspacePresente
       controller.scrollToDate(calendarRevealWeek(date, Number(overview.viewport.dataset.visibleWeeks) || 3));
       openDay(date, 'items');
     },
-    update(todos: readonly Todo[]) { latest = [...todos]; if (disposed || root.hidden) return; reindexTasks(); if (overflowActionDepth === 0) closeOverflow(false); closeAllRowHover(); patchRows(); },
+    update() {
+      if (disposed || root.hidden || renderedVersion === ui.projectionVersion) return;
+      reindexTasks();
+      if (overflowActionDepth === 0) closeOverflow(false);
+      closeAllRowHover();
+      patchRows();
+    },
     show() { root.hidden = false; reindexTasks(); controller.reconcile(); patchRows(); void refreshProjectDeadlines(); if (pane) openDay(selectedDate, activeSection); patchHeader(); },
-    hide() { monthPicker?.dispose(); if (root.hidden) return; perspectiveMotion?.cancel(); perspectiveMotion = undefined; root.hidden = true; closeDay(); deadlineReadGeneration++; },
+    hide() { monthPicker?.dispose(); if (root.hidden) return; perspectiveMotion?.cancel(); perspectiveMotion = undefined; root.hidden = true; closeDay(); tasksByDate.clear(); deadlineReadGeneration++; },
     dispose() {
       monthPicker?.dispose();
       unsubscribeRecipients?.();

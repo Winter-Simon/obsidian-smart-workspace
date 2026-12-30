@@ -1202,7 +1202,7 @@ export function mountPlannerWeekBoard(host: HTMLElement, ui: TodoWorkspacePresen
     const closeMenu = () => { if (context) { if (context.matches(':popover-open')) context.hidePopover(); context.hidden = true; } };
     const readConfirmed = () => ui.runtime.query.get(todo.todoId);
     const openContext = () => {
-      const current = ui.tasks().find(item => item.todoId === todo.todoId);
+      const current = ui.task(todo.todoId);
       if (!current) return;
       root.querySelectorAll<HTMLElement>('.sws-p3-planner-context-menu').forEach(menu => { if (menu.matches(':popover-open')) menu.hidePopover(); menu.hidden = true; });
       if (!context) {

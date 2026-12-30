@@ -44,6 +44,50 @@ export class TodoWorkspaceRuntime {
   private recurrenceTail: Promise<void> = Promise.resolve();
   private closing: Promise<void> | null = null;
   private stopped = false;
+  private maintenanceTimer?: ReturnType<typeof setTimeout>;
+  allowMaintenance: () => boolean = () => true;
+  private maintenanceVersion = 0;
+  cancelMaintenance(): void {
+    this.maintenanceVersion++;
+    if (this.maintenanceTimer !== undefined) clearTimeout(this.maintenanceTimer);
+    this.maintenanceTimer = undefined;
+  }
+  private pendingWrite() {
+    return this.store.log instanceof PortableTodoLog ? this.store.log.pendingMaintenance : undefined;
+  }
+  private deferMaintenance(): void {
+    this.cancelMaintenance();
+    const expected = this.pendingWrite();
+    if (!expected || this.stopped) return;
+    // Never resume an old writer merely because Windows fired a delayed
+    // timeout after sleep. Losing focus invalidates even an already queued cut.
+    const version = this.maintenanceVersion;
+    const scheduled = Date.now();
+    this.maintenanceTimer = setTimeout(() => {
+      if (version !== this.maintenanceVersion) return;
+      this.maintenanceTimer = undefined;
+      if (expected === this.pendingWrite())
+        void this.maintainHistory(scheduled).catch(error => console.error('[Todo] Idle archive deferred', error));
+    }, 5000);
+    this.maintenanceTimer.unref?.();
+  }
+  // This owner alone serializes the verified prefix, the cut and its adoption.
+  // Opening or receiving a vault never grants permission for an idle write.
+  maintainHistory(scheduled = Date.now()): Promise<boolean> {
+    const version = this.maintenanceVersion;
+    const expected = this.pendingWrite();
+    if (!expected || this.stopped || this.status !== 'verified') return Promise.resolve(false);
+    return this.enqueue(async () => {
+      const log = this.store.log;
+      const elapsed = Date.now() - scheduled;
+      if (this.stopped || version !== this.maintenanceVersion || elapsed < 0 || elapsed > 15000 ||
+          this.status !== 'verified' || !this.allowMaintenance() ||
+          !(log instanceof PortableTodoLog) || expected !== log.pendingMaintenance || !this.store.historyDue(log.largeSuffix)) return false;
+      if (!log.maintain(expected, () => this.store.portableCheckpoint())) return false;
+      await this.store.refresh();
+      return true;
+    }, false, false);
+  }
   private listeners = new Set<() => void>();
   private currentStatus: 'verified' | 'error' = 'verified';
   private readonly deletedSmartFocusResourceIds = new Set<string>();
@@ -66,6 +110,7 @@ export class TodoWorkspaceRuntime {
   }
   get status(): 'verified' | 'error' { return this.currentStatus; }
   pauseWrites(): void {
+    this.cancelMaintenance();
     this.currentStatus = 'error';
     this.publish();
   }
@@ -84,7 +129,7 @@ export class TodoWorkspaceRuntime {
       return [...ids.map(id => byId.get(id)).filter((todo): todo is Todo => Boolean(todo)),
         ...[...byId.values()].filter(todo => !seen.has(todo.todoId))];
     }
-    if (route.kind === 'planner') { const dates = new Set(todoWeekDates(route.anchor)); return this.query.read().filter(todo => todo.scheduledDate !== null && dates.has(todo.scheduledDate)); }
+    if (route.kind === 'planner') { return todoWeekDates(route.anchor).flatMap(date => this.query.read({ date })); }
     validDate(route.date); return this.query.read({ date: route.date });
   }
   revision(todoId: string): string[] { return this.store.revision(todoId); }
@@ -215,10 +260,17 @@ export class TodoWorkspaceRuntime {
       try { listener(); } catch (error) { console.error('[Todo isolated view] subscriber failed', error); }
     }
   }
-  private enqueue<T>(work: () => Promise<T>, publishSuccess = true): Promise<T> {
+  private enqueue<T>(work: () => Promise<T>, publishSuccess = true, reverify = true): Promise<T> {
     if (this.stopped) return Promise.reject(Error('Todo workspace is closed'));
     const pending = this.tail.then(async () => {
-      try { const value = await work(); this.currentStatus = 'verified'; if (publishSuccess) this.publish(); return value; }
+      const before = this.pendingWrite();
+      try {
+        const value = await work();
+        if (before !== this.pendingWrite()) this.deferMaintenance();
+        if (reverify) this.currentStatus = 'verified';
+        if (publishSuccess) this.publish();
+        return value;
+      }
       catch (error) { this.currentStatus = 'error'; this.publish(); throw error; }
     });
     this.tail = pending.then(() => {}, () => {}); return pending;
@@ -265,10 +317,12 @@ export class TodoWorkspaceRuntime {
   receiveVerified(proposal: PortableTodoLog, commit: () => void): Promise<void> {
     if (!(this.store.log instanceof PortableTodoLog) || !(proposal instanceof PortableTodoLog))
       throw new Error('Verified portable storage required');
+    this.cancelMaintenance();
     return this.enqueue(() => this.store.receivePortable(proposal, commit));
   }
   close(): Promise<void> {
     this.stopped = true;
+    this.cancelMaintenance();
     if (!this.closing) this.closing = Promise.all([this.tail, this.recurrenceTail]).then(() => { this.listeners.clear(); });
     return this.closing;
   }

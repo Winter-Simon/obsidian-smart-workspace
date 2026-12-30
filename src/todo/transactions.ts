@@ -1,3 +1,4 @@
+import { forkTable } from './snapshot-map';
 import { canonical, copy, newTodo, normalizeCompletion, validateTodo, validDate, TODO_FIELDS,
   type NewTodoChild, type TodoChildPatch, type NewTodo, type Todo, type TodoPatch, type TodoChild } from './model';
 import { allNodes, appendChild, cancelNodeCompletion, clearCompletionUndo, completionFacts, editChild, pathToNode, removeChild, restoreRemovedChild, reorderChildren, setNodeCompleted, setNodeQuantity, setNodeWeight, type RemovedChildEvidence } from './domain';
@@ -70,6 +71,12 @@ export interface TodoEffect { todoId: string | null; before: Todo | null; after:
   metric?: { metricId: string; before: MetricAggregateState | null; after: MetricAggregateState };
   occurrenceMetrics?: OccurrenceMetricOpening[];
 }
+// At a verified cut the value of a large field may be represented by the
+// immutable root that owns it. Never point to a mutable current-state lookup.
+export type WriteValue = string | { root:Todo; field:'description'|'completionUndo' };
+export const writeText = (value:WriteValue) => typeof value === 'string'
+  ? value : canonical(value.root[value.field] ?? null);
+
 export interface TodoState {
   todos: Map<string, Todo>;
   series: Map<string, TodoSeries>;
@@ -89,7 +96,7 @@ export interface TodoState {
   heads: Map<string, string[]>;
   ownership: Map<string, string>;
   /** Maximal field writers, preserving causal conflicts even after an ABA value change. */
-  writes: Map<string, Map<string, string>>;
+  writes: Map<string, Map<string, WriteValue>>;
 }
 export const emptyState = (): TodoState => ({ todos: new Map(), series: new Map(), seriesVersions: new Map(), occurrences: new Map(), births: new Map(),
   orders: new Map(), deletedOrders: new Map(), timeBlocks: new Map(), metrics: new Map(), deletedTimeBlocks: new Map(), deletedChildren: new Map(),
@@ -816,6 +823,51 @@ export function tryApplyRootEdit(draft: TodoState, effect: TodoEffect): boolean 
   return true;
 }
 
+/**
+ * Fast path only for effects re-derived from a verified command. Closed edits
+ * preserve every cross-root invariant. For simple captures check the one
+ * affected order and identity reservation directly. All other effects use
+ * the complete validator, including transfers, recurrence, topology and undo.
+ */
+export function mergeVerifiedEffect(state: TodoState, effect: TodoEffect): TodoState {
+  const {todoId,before,after,orders}=effect;
+  if (!todoId || !after || after.todoId!==todoId || after.deleted || after.occurrence ||
+      effect.smartFocusCleanup || effect.series || effect.metric || effect.occurrenceMetrics ||
+      effect.timeBlock || effect.todoScopes) return mergeEffect(state,effect);
+  let orderKeyToAdd:string|undefined;
+  if (before) {
+    if (orders.length || before.deleted || before.occurrence || before.todoId!==todoId ||
+        before.projectId!==after.projectId || before.scheduledDate!==after.scheduledDate ||
+        !equal(before,state.todos.get(todoId) ?? null) ||
+        (before.children.length || after.children.length) && !sameTree(before,after))
+      return mergeEffect(state,effect);
+  } else {
+    const scope=todoOrderScope(after);
+    if (state.ownership.has(todoId) || state.todos.has(todoId) || after.children.length || after.projectId!==null ||
+        !scope || orders.length!==1 || orderKey(scope)!==orderKey(orders[0])) return mergeEffect(state,effect);
+    orderKeyToAdd=orderKey(scope);
+    const prior=state.orders.get(orderKeyToAdd) ?? [];
+    const next=orders[0].after;
+    const offset=next[0]===todoId ? 1 : 0;
+    if (prior.length+1!==next.length || !offset && next.at(-1)!==todoId ||
+        !equal(prior,orders[0].before) || prior.some((id,i)=>id!==next[i+offset]))
+      return mergeEffect(state,effect);
+  }
+  validateTodo(after);
+  const next={...state,todos:forkTable(state.todos),heads:forkTable(state.heads),writes:forkTable(state.writes)};
+  next.todos.set(todoId,copy(after));
+  if (orderKeyToAdd!==undefined) {
+    next.ownership=forkTable(state.ownership).set(todoId,todoId);
+    next.orders=forkTable(state.orders).set(orderKeyToAdd,[...orders[0].after]);
+  }
+  return next;
+}
+
+function sameTree(a: TodoChild,b: TodoChild): boolean {
+  return a.todoId===b.todoId && a.children.length===b.children.length &&
+    a.children.every((child,i)=>sameTree(child,b.children[i]));
+}
+
 /** Immutable map snapshots: changed records/arrays are copied, old versions remain stable. */
 export function mergeEffect(state: TodoState, effect: TodoEffect): TodoState {
   if (effect.smartFocusCleanup) return effect.smartFocusCleanup.reduce(mergeEffect, state);
@@ -996,8 +1048,8 @@ export function advanceHeads(state: TodoState, effect: TodoEffect, eventId: stri
     const current = state.writes.get(key) ?? new Map<string, string>();
     const next = new Map<string, string>();
     for (const [id, existing] of current) if (ancestors && !ancestors.has(id)) {
-      if (existing !== value) throw new TodoConflictError(key.startsWith('date:') ? 'Concurrent date order conflict' : key.startsWith('unscheduled:') ? 'Concurrent unscheduled order conflict' : key.startsWith('series:') ? 'Concurrent series definition conflict' : 'Concurrent Todo field conflict');
-      next.set(id, existing);
+      if (writeText(existing) !== value) throw new TodoConflictError(key.startsWith('date:') ? 'Concurrent date order conflict' : key.startsWith('unscheduled:') ? 'Concurrent unscheduled order conflict' : key.startsWith('series:') ? 'Concurrent series definition conflict' : 'Concurrent Todo field conflict');
+      next.set(id, value);
     }
     next.set(eventId, value); state.writes.set(key, next);
   }
@@ -1005,8 +1057,9 @@ export function advanceHeads(state: TodoState, effect: TodoEffect, eventId: stri
   // Give them derived causal Project heads so new Project commands can depend on
   // every legacy member without changing historical envelope checksums/parents.
   // Stamp only fresh replay-derived deletion evidence with the event ID.
-  for (const [id, evidence] of state.deletedChildren)
-    if (!evidence.removedBy) state.deletedChildren.set(id, { ...evidence, removedBy: eventId });
+  if (effect.before?.children.length && effect.after && !sameTree(effect.before,effect.after))
+    for (const [id, evidence] of state.deletedChildren)
+      if (!evidence.removedBy) state.deletedChildren.set(id, { ...evidence, removedBy: eventId });
   for (const scope of new Set([...effectScopes(effect), ...implicitProjectScopes(effect)])) state.heads.set(scope,
     [...(state.heads.get(scope) ?? []).filter(id => !parents.includes(id)), eventId].sort());
 }

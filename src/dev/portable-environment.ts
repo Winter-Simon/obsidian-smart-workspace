@@ -332,7 +332,7 @@ export async function openPortableEnvironment(options: Options) {
         // The original 2.1.x tree is already archived by publish(). Never first
         // install a large transitional log and then sync it a second time.
         const before = runtime.query.store;
-        const {next,cut} = updateNamed(image,undefined,{writer:pending.deviceId,checkpoint:()=>before.checkpoint()});
+        const {next,cut} = updateNamed(image,undefined,{writer:pending.deviceId,checkpoint:()=>before.portableCheckpoint()});
         if (cut) {
           checkLineage(next.state,image.state);
           await runtime.close();

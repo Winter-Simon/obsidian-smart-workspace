@@ -1,3 +1,4 @@
+import { matchesTodo, type TodoFilter } from '../todo/query-index';
 import { canonical, copy, newTodo, type Todo } from '../todo/model';
 import { appendChild, cancelNodeCompletion, editChild, pathToNode, removeChild, reorderChildren, setNodeCompleted, setNodeQuantity } from '../todo/domain';
 import type { TodoWorkspaceRuntime, TodoWorkspaceCommand } from '../todo/workspace-runtime';
@@ -65,12 +66,20 @@ export class TodoWorkspacePresenter {
     this.unsubscribe = runtime.subscribe(() => this.notify());
   }
   subscribe(listener: (change?: 'card-selection') => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
-  private notify(change?: 'card-selection'): void { if (!this.disposed) for (const listener of this.listeners) { try { listener(change); } catch (error) { console.error('[Todo isolated UI] render failed', error); } } }
+  private generation = 0;
+  /** Selection alone never invalidates the visible calendar's data. */
+  get projectionVersion(): number { return this.generation; }
+  private notify(change?: 'card-selection', dataChanged = true): void {
+    if (dataChanged) this.generation++;
+    if (!this.disposed) for (const listener of this.listeners) {
+      try { listener(change); } catch (error) { console.error('[Todo isolated UI] render failed', error); }
+    }
+  }
   select(id: string | null, childId: string | null = null, change?: 'card-selection'): void {
     this.selectedId = id;
     this.selectedChildId = childId;
     this.selectionEpoch++;
-    this.notify(change);
+    this.notify(change, false);
   }
   get failures(): Array<{ command: TodoWorkspaceCommand; error: string }> { return [...this.pending.values()].filter(entry => entry.state === 'error').map(entry => ({ command: copy(entry.command), error: entry.error })); }
   get pendingCount(): number { return [...this.pending.values()].filter(entry => entry.state === 'pending').length; }
@@ -170,7 +179,7 @@ export class TodoWorkspacePresenter {
     const todoId = 'todoId' in captured ? captured.todoId : null;
     // A follow-up drop starts at the position currently on screen. Its
     // prerequisite receipts advance the corresponding guards before dispatch.
-    const projected = todoId ? this.tasks().find(todo => todo.todoId === todoId) ?? null : null;
+    const projected = todoId ? this.task(todoId) ?? null : null;
     const membership = this.membershipScopes(captured, projected);
     const nonce = this.options.id();
     const command: TodoWorkspaceCommand = { commandId: this.runtime.commandId?.(nonce) ?? nonce, request: captured,
@@ -238,7 +247,7 @@ export class TodoWorkspacePresenter {
           const key = entry.scope;
           if (canonical(this.heads(command.request)) !== canonical(command.expectedHeads))
             throw Error('Todo order revision changed outside the queued local intent');
-          const confirmed = this.runtime.query.read().filter(todo => todoOrderId(todo) === key).map(todo => todo.todoId);
+          const confirmed = this.runtime.query.read(orderScope(command.request)).filter(todo => todoOrderId(todo) === key).map(todo => todo.todoId);
           if (canonical([...command.request.ids].sort()) !== canonical(confirmed.sort()))
             throw Error('Todo order membership changed; saved order was not overwritten');
         }
@@ -303,8 +312,15 @@ export class TodoWorkspacePresenter {
     if ([...this.projectCaptures.values()].some(entry => entry.failed)) errors.push(Error('项目待办尚未保存'));
     if (errors.length) throw new AggregateError(errors, 'Unconfirmed UI operations retained');
   }
-  tasks(): Todo[] {
-    let tasks = this.runtime.query.read();
+  /** A date or project query must also include roots about to enter that scope.
+   * Include them before sorting and projecting, then filter the pending result. */
+  tasks(filter?: TodoFilter): Todo[] {
+    const moving: string[] = [];
+    if (filter) for (const { command: { request }, state } of this.pending.values()) {
+      if (state !== 'error' && 'todoId' in request && (!filter.rootId || request.todoId === filter.rootId))
+        moving.push(request.todoId);
+    }
+    let tasks = this.runtime.query.read(moving.length ? { ...filter, alsoRead:moving } : filter);
     for (const entry of this.pending.values()) {
       const request = entry.command.request;
       if (entry.state === 'error' && request.kind !== 'create') continue;
@@ -355,8 +371,9 @@ export class TodoWorkspacePresenter {
         else tasks.splice(index + (placement?.side === 'after' ? 1 : 0), 0, entering);
       }
     }
-    return tasks;
+    return filter ? tasks.filter(todo => matchesTodo(todo, filter)) : tasks;
   }
+  task(rootId: string): Todo | undefined { return this.tasks({ rootId })[0]; }
   timeBlocks(date?: string, projectedTodos?: readonly Todo[]): TimeBlock[] {
     const blocks = new Map(this.runtime.query.timeBlocks().map(block => [block.todoId, copy(block)]));
     for (const entry of this.pending.values()) {
@@ -427,7 +444,7 @@ export class TodoWorkspacePresenter {
         initialQuantityObservations: [metric.openingObservation] } : {}) });
   }
   toggle(rootId: string, targetId: string, manualActualMinutes?: number): Promise<TodoCommandReceipt> {
-    const todo = this.tasks().find(todo => todo.todoId === rootId), target = todo && pathToNode(todo, targetId).at(-1); if (!target) return Promise.reject(Error('Task is missing'));
+    const todo = this.task(rootId), target = todo && pathToNode(todo, targetId).at(-1); if (!target) return Promise.reject(Error('Task is missing'));
     const now = this.options.now(), at = now.toISOString();
     const origin = todo.occurrence?.originScheduledDate;
     const on = origin ? todayDateOnly(now) : undefined;
@@ -439,7 +456,7 @@ export class TodoWorkspacePresenter {
           ...(manualActualMinutes === undefined ? {} : { manualActualMinutes }) });
   }
   remove(id: string): Promise<TodoCommandReceipt> {
-    const before = this.tasks(), selected = this.selectedId === id;
+    const before = this.tasks({rootId:id}), selected = this.selectedId === id;
     if (selected) { this.selectedId = null; this.selectedChildId = null; this.selectionEpoch++; }
     const timeBlock = this.runtime.query.timeBlock(id);
     const deletion = this.send({ kind: 'delete', todoId: id });

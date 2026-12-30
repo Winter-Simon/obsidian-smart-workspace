@@ -161,6 +161,14 @@ export class PortableWorkspace {
  * typed TodoStore, causal replay and mutation policies as the legacy store. */
 export class PortableTodoLog implements TodoCommandLog {
   private snapshot: readonly string[];
+  private localWrite?: readonly string[];
+  get largeSuffix() { return this.owner.disk.largeTodoSuffix; }
+  get pendingMaintenance() { return this.localWrite; }
+  maintain(expected: readonly string[], checkpoint: NonNullable<TodoAppendOptions['checkpoint']>): boolean {
+    if (this.localWrite !== expected || this.snapshot !== expected || !this.owner.disk.maintain(checkpoint)) return false;
+    this.refreshSnapshot(this.state);
+    return true;
+  }
   constructor(
     private owner: PortableWorkspace,
     private state: Projection
@@ -169,8 +177,11 @@ export class PortableTodoLog implements TodoCommandLog {
   }
   refreshSnapshot(state: Projection): void {
     this.state = state;
+    this.localWrite = undefined;
     this.snapshot = Object.freeze(this.state.commands.slice());
   }
+  readChanges() { return this.state.todoChanges; }
+  readHistory() { return this.state.todoHistory; }
   readCheckpoint(): string | undefined { return this.state.todoBase; }
   verifySuccessor(next: TodoCommandLog): void {
     if (!(next instanceof PortableTodoLog)) throw new PortableError('changed');
@@ -202,6 +213,7 @@ export class PortableTodoLog implements TodoCommandLog {
     this.state.revisions.add(tip);
     this.state.tip = tip;
     this.snapshot = Object.freeze(this.state.commands.slice());
+    this.localWrite = this.snapshot;
     return this.snapshot;
   }
   async confirmAppend(eventId: string, content: string): Promise<void> {

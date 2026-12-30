@@ -1,7 +1,26 @@
 import { copy, nodeProgress, type Todo, type TodoChild } from './model';
 import { orderKey } from './order';
 
-export interface TodoFilter { date?: string | null; projectId?: string | null; includeCompleted?: boolean; includeSkipped?: boolean; }
+import { calendarTaskDate } from '../data/calendar-review';
+
+export interface TodoFilter {
+  date?: string | null;
+  reviewDate?: string;
+  projectId?: string | null;
+  rootId?: string;
+  includeCompleted?: boolean;
+  includeSkipped?: boolean;
+  /** Pending UI intents may move these roots into the requested date. */
+  alsoRead?: readonly string[];
+}
+export function matchesTodo(todo: Todo, filter: TodoFilter): boolean {
+  return !todo.deleted && (!todo.occurrence?.skippedAt || filter.includeSkipped === true) &&
+    (filter.includeCompleted !== false || !todo.completed) &&
+    (filter.date === undefined || todo.scheduledDate === filter.date) &&
+    (filter.reviewDate === undefined || calendarTaskDate(todo,'review') === filter.reviewDate) &&
+    (filter.projectId === undefined || todo.projectId === filter.projectId) &&
+    (filter.rootId === undefined || todo.todoId === filter.rootId);
+}
 export interface TodoNodeProjection { node: TodoChild; rootId: string; parentId: string | null; projectId: string | null; scheduledDate: string | null; }
 export interface TodoProgressSummary {
   counted: number;
@@ -15,14 +34,17 @@ interface IndexedNode { node: TodoChild; rootId: string; parentId: string | null
 export class TodoQueryIndex {
   private roots = new Map<string, Todo>();
   private dates = new Map<string | null, Set<string>>();
+  private review = new Map<string | null, Set<string>>();
   private projects = new Map<string | null, Set<string>>();
   private nodes = new Map<string, IndexedNode>();
   private progress = new Map<string, number>();
+  private pending = new Set<string>();
   private ranks = new Map<string, Map<string, number>>();
 
   private addRoot(root: Todo): void {
     this.roots.set(root.todoId, root);
     this.progress.set(root.todoId, nodeProgress(root));
+    if (!root.completed) this.pending.add(root.todoId);
     const add = (node: TodoChild, parentId: string | null): void => {
       this.nodes.set(node.todoId, { node, rootId: root.todoId, parentId });
       node.children.forEach(child => add(child, node.todoId));
@@ -41,6 +63,8 @@ export class TodoQueryIndex {
       if (todo.deleted) continue;
       index.addRoot(todo);
       add(index.dates, todo.scheduledDate, todo.todoId);
+      const day = calendarTaskDate(todo,'review');
+      if (day) add(index.review, day, todo.todoId);
       add(index.projects, todo.projectId, todo.todoId);
     }
     for (const [scope, ids] of orders)
@@ -50,34 +74,62 @@ export class TodoQueryIndex {
 
   withChange(before: Todo | null, after: Todo | null, orders: readonly { key: string; after: string[] }[]): TodoQueryIndex {
     const next = new TodoQueryIndex();
-    next.roots = new Map(this.roots); next.dates = new Map(this.dates); next.projects = new Map(this.projects);
+    next.roots = new Map(this.roots); next.dates = new Map(this.dates); next.review = new Map(this.review); next.projects = new Map(this.projects);
     next.nodes = new Map(this.nodes); next.progress = new Map(this.progress); next.ranks = new Map(this.ranks);
-    const bucket = (map: Map<string | null, Set<string>>, key: string | null, id: string, add: boolean): void => {
-      const set = new Set(map.get(key)); if (add) set.add(id); else set.delete(id);
-      if (set.size) map.set(key, set); else map.delete(key);
-    };
-    const removeNodes = (node: TodoChild): void => { next.nodes.delete(node.todoId); node.children.forEach(removeNodes); };
-    if (before && !before.deleted) {
-      next.roots.delete(before.todoId); next.progress.delete(before.todoId); removeNodes(before);
-      bucket(next.dates, before.scheduledDate, before.todoId, false); bucket(next.projects, before.projectId, before.todoId, false);
+    next.pending = new Set(this.pending);
+    // Isolated callers may still own the preceding snapshot.
+    for (const todo of [before,after]) {
+      if (!todo || todo.deleted) continue;
+      const day=calendarTaskDate(todo,'review');
+      next.dates.set(todo.scheduledDate,new Set(next.dates.get(todo.scheduledDate)));
+      next.projects.set(todo.projectId,new Set(next.projects.get(todo.projectId)));
+      if(day) next.review.set(day,new Set(next.review.get(day)));
     }
-    if (after && !after.deleted) {
-      next.addRoot(after);
-      bucket(next.dates, after.scheduledDate, after.todoId, true); bucket(next.projects, after.projectId, after.todoId, true);
-    }
-    for (const order of orders) next.ranks.set(order.key, new Map(order.after.map((id, i) => [id, i])));
+    next.applyVerified(before,after,orders);
     return next;
   }
+
+  /** Called only after validation and durable installation by the sole owner. */
+  applyVerified(before:Todo|null, after:Todo|null, orders: readonly { key:string; after:string[] }[]): void {
+    const bucket = (map: Map<string | null, Set<string>>, key: string | null, id: string, add: boolean): void => {
+      const set = (map.get(key) ?? new Set()); if (add) set.add(id); else set.delete(id);
+      if (set.size) map.set(key, set); else map.delete(key);
+    };
+    const removeNodes = (node: TodoChild): void => { this.nodes.delete(node.todoId); node.children.forEach(removeNodes); };
+    if (before && !before.deleted) {
+      this.pending.delete(before.todoId); this.roots.delete(before.todoId); this.progress.delete(before.todoId); removeNodes(before);
+      bucket(this.dates, before.scheduledDate, before.todoId, false);
+      const day = calendarTaskDate(before,'review');
+      if (day) bucket(this.review, day, before.todoId, false);
+      bucket(this.projects, before.projectId, before.todoId, false);
+    }
+    if (after && !after.deleted) {
+      this.addRoot(after);
+      bucket(this.dates, after.scheduledDate, after.todoId, true);
+      const day = calendarTaskDate(after,'review');
+      if (day) bucket(this.review, day, after.todoId, true);
+      bucket(this.projects, after.projectId, after.todoId, true);
+    }
+    for (const order of orders) this.ranks.set(order.key, new Map(order.after.map((id, i) => [id, i])));
+  }
   private selected(filter: TodoFilter): Todo[] {
-    const date = filter.date === undefined ? null : this.dates.get(filter.date) ?? new Set<string>();
-    const project = filter.projectId === undefined ? null : this.projects.get(filter.projectId) ?? new Set<string>();
-    const ids = date && project ? (date.size <= project.size ? date : project) : date ?? project ?? this.roots.keys();
+    const candidates = [
+      filter.includeCompleted === false ? this.pending : undefined,
+      filter.rootId === undefined ? undefined : new Set([filter.rootId]),
+      filter.date === undefined ? undefined : this.dates.get(filter.date) ?? new Set<string>(),
+      filter.reviewDate === undefined ? undefined : this.review.get(filter.reviewDate) ?? new Set<string>(),
+      filter.projectId === undefined ? undefined : this.projects.get(filter.projectId) ?? new Set<string>(),
+    ].filter((ids): ids is Set<string> => !!ids).sort((a,b) => a.size - b.size);
     const result: Todo[] = [];
-    for (const id of ids) {
-      if (date && !date.has(id) || project && !project.has(id)) continue;
-      const todo = this.roots.get(id)!;
-      if (todo.occurrence?.skippedAt && filter.includeSkipped !== true) continue;
-      if (filter.includeCompleted !== false || !todo.completed) result.push(todo);
+    const extra = filter.alsoRead?.length ? new Set(filter.alsoRead) : undefined;
+    for (const id of candidates[0] ?? this.roots.keys()) {
+      const todo = this.roots.get(id);
+      if (todo && (matchesTodo(todo,filter) || extra?.has(id))) result.push(todo);
+      extra?.delete(id);
+    }
+    if (extra) for (const id of extra) {
+      const todo = this.roots.get(id);
+      if (todo && !todo.occurrence?.skippedAt) result.push(todo);
     }
     return result;
   }

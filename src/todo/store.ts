@@ -1,4 +1,7 @@
-import { decodeTodoBase, encodeTodoBase, fingerprint, RECEIPT_BYTES, RETRY_LIMIT, requireTodoContinuity,
+import { foldChanges } from './changes';
+import { todayDateOnly } from '../utils/date';
+import { mayHaveNoteLinks, hasArchiveChanges, type TodoHistory, type TodoSnapshot } from './archive';
+import { admittedTodoBase, encodePortableBase, encodeTodoBase, fingerprint, RECEIPT_BYTES, RETRY_LIMIT, requireTodoContinuity,
   restoredReceipt, type ProjectPrefix, type Retry, type TodoBase } from './checkpoint';
 import { trimCache } from "../utils/bounded-cache";
 import { createHash } from 'node:crypto';
@@ -6,7 +9,7 @@ import { validSmartFocusId } from '../focus/smart-focus-strategy';
 import { canonical, copy, validateTodo, validDate, validId, type NewTodoChild, type TodoChildPatch, type NewTodo, type Todo, type TodoPatch } from './model';
 import { TodoQueryIndex, type TodoFilter, type TodoNodeProjection, type TodoProgressSummary } from './query-index';
 import { pathToNode, allNodes } from './domain';
-import { TodoConflictError, emptyState, equal, buildEffect, mergeEffect, advanceHeads, primaryScope, assertState, tryApplyRootEdit,
+import { TodoConflictError, emptyState, equal, buildEffect, mergeEffect, mergeVerifiedEffect, advanceHeads, primaryScope, assertState, tryApplyRootEdit,
   effectScopes, scopeParents, requestLocks, type TodoRequest, type TodoEffect, type TodoState, type EntityRequest, type SeriesRequest } from './transactions';
 import { occurrenceKey, todoOccurrenceStatus, validateSeries, TODO_QUANTITY_RECURRENCE_VERSION, type TodoSeries, type TodoSeriesPatch } from './series';
 import { orderKey, orderScopeId, projectOrderScope } from './order';
@@ -42,13 +45,15 @@ export interface TodoAppendOptions {
   /** Refuse a late external authority change rather than confirm against a different base. */
   verifiedBase?: readonly string[];
   /** Only the already verified prefix may become a new checkpoint. */
-  checkpoint?: () => string;
+  checkpoint?: () => string | TodoSnapshot;
   /** Recheck the caller's business guard after any asynchronous admission checks, before reserve. */
   assertAllowed?: () => void;
 }
 export interface TodoCommandLog {
   readAll(): Promise<readonly string[]>;
   readCheckpoint?(): string | undefined;
+  readHistory?(): TodoHistory | undefined;
+  readChanges?(): string | undefined;
   verifySuccessor?(next: TodoCommandLog): void;
   append(eventId: string, content: string): Promise<void>;
   /** Return the full log snapshot from the append's durable verification. */
@@ -449,10 +454,12 @@ function assertNoTimeBlockConflict(state: TodoState, changedTodoId: string | nul
 }
 
 /** Small detached rows for read-only secondary projections. Never expose store objects. */
-export type TodoOverview = Pick<Todo, 'todoId' | 'title' | 'completed' | 'completedAt' | 'scheduledDate' | 'projectId' | 'description' | 'deleted' | 'compatibility'>;
+export type TodoOverview = Pick<Todo, 'todoId' | 'title' | 'completed' | 'completedAt' | 'scheduledDate' | 'projectId' | 'description' | 'deleted' | 'compatibility'> & { hasLinks?: boolean };
 function overview(todo: Todo): TodoOverview {
-  const { todoId, title, completed, completedAt, scheduledDate, projectId, description, deleted, compatibility } = todo;
-  return { todoId, title, completed, completedAt, scheduledDate, projectId, description, deleted,
+  const { todoId, title, completed, completedAt, scheduledDate, projectId, deleted, compatibility } = todo;
+  return { todoId, title, completed, completedAt, scheduledDate, projectId, deleted,
+    get description() { return todo.description; },
+    get hasLinks() { return mayHaveNoteLinks(todo); },
     compatibility: Object.keys(compatibility).length ? copy(compatibility) : {} };
 }
 /** New engine only: no legacy reader, migration, Vault path or runtime enablement. */
@@ -468,9 +475,10 @@ export class TodoStore {
   private state = emptyState();
   private base?: TodoBase;
   private baseRaw?: string;
+  private baseChanges?:string;
   // A local cut is prepared, published and read back in a single serialized
   // append. Keep the checked decode private for that one frozen source only.
-  private prepared?: { source: readonly string[]; state: TodoState; raw: string; base: TodoBase };
+  private prepared?: { source: readonly string[]; state: TodoState; raw: string; delta?:string; base: TodoBase };
   private projectRules(): MetricDefinition[] {
     const rules = [...(this.base?.rules ?? [])];
     for (const {request} of this.commands.values())
@@ -479,12 +487,10 @@ export class TodoStore {
     return rules;
   }
   /** Preserve state and a short exact retry window, never an array of all old command IDs. */
-  checkpoint(): string {
+  private checkpointState(): TodoBase {
     if (!this.verifiedCommandSource) throw new TodoConflictError('Unverified Todo checkpoint');
-    if (this.prepared?.source === this.verifiedCommandSource && this.prepared.state === this.state)
-      return this.prepared.raw;
     const events = [...this.commands.values()];
-    if (!events.length && this.baseRaw) return this.baseRaw;
+    if (!events.length && this.base) return this.base;
     const anchors = new Map<string,string>();
     for (const [id, metric] of this.state.metrics) {
       if (!metric.definition.projectPolicy) continue;
@@ -522,16 +528,35 @@ export class TodoStore {
       if (recent.length === RETRY_LIMIT) break;
       retain(row);
     }
-    const encoded = encodeTodoBase({
+    return {
       count: (this.base?.count ?? 0) + events.length, through, state: this.state,
       warnings: this.legacyWarnings, rules, anchors,
       retries: new Map(recent.reverse().map(r => [r.id, r])),
-    });
-    // Decode under the same validation as a new peer before any bytes are published.
-    const base = decodeTodoBase(encoded);
-    if (Object.isFrozen(this.verifiedCommandSource))
-      this.prepared = { source: this.verifiedCommandSource, state: this.state, raw: encoded, base };
-    return encoded;
+    };
+  }
+  checkpoint(): string {
+    const raw = encodeTodoBase(this.checkpointState());
+    this.prepareCut(raw);
+    return raw;
+  }
+  historyDue(largeSuffix=false): boolean {
+    return this.commands.size > 0 && (largeSuffix || this.commands.size >= 96 ||
+      hasArchiveChanges(this.base?.state, this.state, todayDateOnly()));
+  }
+  portableCheckpoint(today = todayDateOnly()): TodoSnapshot {
+    const state=this.checkpointState();
+    const history=this.log.readHistory?.() ?? new Map();
+    const changes=this.baseRaw && this.base && this.log.readChanges && this.commands.size
+      ? foldChanges(this.baseRaw,this.base,state,this.commands.values(),history,today) : undefined;
+    const snapshot:TodoSnapshot = changes ?? encodePortableBase(state,history,today);
+    this.prepareCut(snapshot.raw,snapshot.history,snapshot.delta);
+    return snapshot;
+  }
+  private prepareCut(raw:string,history?:TodoHistory,delta?:string) {
+    // Validate under the same rules as a new peer before any bytes are published.
+    const base = admittedTodoBase(raw,history,delta);
+    if (this.verifiedCommandSource && Object.isFrozen(this.verifiedCommandSource))
+      this.prepared = { source:this.verifiedCommandSource, state:this.state, raw, delta, base };
   }
   // Retriable UI commands are bound to the precise cut at which the
   // draft was admitted. Even when a receipt ages out, an old draft can
@@ -588,14 +613,15 @@ export class TodoStore {
       }
       const target = handoff?.proposal ?? this.log;
       const rawBase = target.readCheckpoint?.();
-      const reset = rawBase !== this.baseRaw;
+      const changesRaw = target.readChanges?.();
+      const reset = rawBase !== this.baseRaw || changesRaw !== this.baseChanges;
+      const prepared = !handoff && this.prepared?.source === this.verifiedCommandSource &&
+        this.prepared.state === this.state && this.prepared.raw === rawBase && this.prepared.delta === changesRaw ? this.prepared.base : undefined;
       if (reset && (!rawBase || (this.verifiedCommandSource && (handoff
-        ? !this.log.verifySuccessor : rawBase !== this.checkpoint()))))
+        ? !this.log.verifySuccessor : !prepared && (changesRaw || rawBase !== this.checkpoint())))))
         throw new TodoConflictError('Unverified Todo checkpoint transition');
       if (handoff && reset) this.log.verifySuccessor!(target);
-      const prepared = !handoff && this.prepared?.source === this.verifiedCommandSource &&
-        this.prepared.state === this.state && this.prepared.raw === rawBase ? this.prepared.base : undefined;
-      const base = reset ? prepared ?? decodeTodoBase(rawBase!) : this.base;
+      const base = reset ? prepared ?? admittedTodoBase(rawBase!,target.readHistory?.(),changesRaw) : this.base;
       if (reset && this.verifiedCommandSource && handoff)
         requireTodoContinuity(this.state, this.projectRules(), base!);
       const known = reset ? new Map<string, SealedCommand>() : this.commands;
@@ -627,11 +653,14 @@ export class TodoStore {
       let state = reset ? base!.state : rebuild ? emptyState() : this.state;
       let indexProjection = rebuild ? new TodoQueryIndex() : this.index;
       const changed = this.observers.size ? new Set<string>() : null;
-      if (reset) for (const id of state.todos.keys()) changed?.add(id);
+      if (reset && !prepared) for (const id of state.todos.keys()) changed?.add(id);
       const seen = new Set(rebuild ? [] : known.keys()), applied = reset || rebuild ? [] : [...this.applied];
       const versions = new Map(reset || rebuild ? undefined : this.causalVersions);
       const appliedCommands = waiting.length;
-      const batch = reset || appliedCommands >= 16;
+      // A local prepared cut encodes exactly this store's verified prefix.
+      // Only the new suffix changes the already published query projection.
+      const batch = reset && !prepared || appliedCommands >= 16;
+      const changes: Parameters<TodoQueryIndex['applyVerified']>[] = [];
       // Only the result of a separate global merge is exclusively owned by
       // this queue. Never edit a published state or cached causal version.
       let detached = false;
@@ -715,7 +744,7 @@ export class TodoStore {
           : equal(effect, effectOf(event));
         if (!matches || !equal(event.parents, scopeParents(causal, scopes, intent >= 7)))
           throw new TodoConflictError('Todo command request does not match its causal effects/scopes');
-        const version = mergeEffect(causal, effect); advanceHeads(version, effect, event.eventId, event.parents, base ? undefined : ancestors);
+        const version = mergeVerifiedEffect(causal, effect); advanceHeads(version, effect, event.eventId, event.parents, base ? undefined : ancestors);
         if (intent === 5 && effect.timeBlock) assertNoTimeBlockConflict(version, effect.todoId);
         // The full state also includes unrelated changes. It is safe for
         // this one scope, but cannot become an ancestor of a later branch.
@@ -726,7 +755,7 @@ export class TodoStore {
           detached = false;
         } else {
           const updated = batch && detached && event.request.kind === 'patch' && tryApplyRootEdit(state, effect);
-          if (!updated) state = mergeEffect(state, effect);
+          if (!updated) state = mergeVerifiedEffect(state, effect);
           detached = true;
           advanceHeads(state, effect, event.eventId, event.parents, ancestors);
         }
@@ -736,28 +765,32 @@ export class TodoStore {
           const before = part.todoId ? prior.todos.get(part.todoId) ?? null : null;
           const after = part.todoId ? state.todos.get(part.todoId) ?? null : null;
           if (after && (before !== after || state === prior)) changed?.add(after.todoId);
-          if (!batch && (before || after || part.orders.length)) indexProjection = indexProjection.withChange(before, after,
-            part.orders.map(order => ({ key: orderKey(order), after: state.orders.get(orderKey(order)) ?? [] })));
+          if (!batch && (before || after || part.orders.length)) changes.push([before, after,
+            part.orders.map(order => ({ key: orderKey(order), after: state.orders.get(orderKey(order)) ?? [] }))]);
         }
         seen.add(event.eventId); applied.push(event);
       }
       if (batch) {
-        assertState(state);
+        if (appliedCommands) assertState(state);
         indexProjection = TodoQueryIndex.fromSnapshot(state.todos.values(), state.orders);
       }
       if (handoff) {
         handoff.install();
         const installed = await this.log.readAll();
-        if (this.log.readCheckpoint?.() !== rawBase || installed.length !== source.length || installed.some((raw, i) => raw !== source[i]))
+        if (this.log.readCheckpoint?.() !== rawBase || this.log.readChanges?.() !== changesRaw || installed.length !== source.length || installed.some((raw, i) => raw !== source[i]))
           throw new TodoConflictError('Incoming Todo log changed during installation');
         source = installed;
       }
+      // Publishers and query readers cannot interleave in the synchronous
+      // commit below. Invalid transfers never mutate the current index.
+      for (const change of changes) indexProjection.applyVerified(...change);
       // Publish state, indexes and validated caches together only after the whole delta verifies.
       this.state = state; this.commands = events; this.rawCommands = rawCommands; this.verifiedCommandSource = source;
       this.applied = applied; this.causalVersions = versions; this.index = indexProjection;
       this.legacyWarnings = warnings;
       this.base = base;
       this.baseRaw = rawBase;
+      this.baseChanges = changesRaw;
       this.prepared = undefined;
       this.stats = { sourceCommands: events.size, decodedCommands, appliedCommands, historicalCommands, ancestorVisits, causalSnapshots: versions.size };
       if (changed) for (const id of changed) for (const visit of this.observers) {
@@ -876,7 +909,7 @@ export class TodoStore {
     const content = canonical(event), beforeAppend = this.refreshQueue;
     if (this.log.appendAndRead) {
       const confirmed = await this.log.appendAndRead(eventId, content, this.log.readCheckpoint
-        ? { ...options, verifiedBase: options?.verifiedBase ?? this.verifiedCommandSource ?? undefined, checkpoint: () => this.checkpoint() }
+        ? { ...options, verifiedBase: options?.verifiedBase ?? this.verifiedCommandSource ?? undefined, checkpoint: () => this.log.readHistory ? this.portableCheckpoint() : this.checkpoint() }
         : options);
       // A later queued projection may already include external commands.
       if (beforeAppend === this.refreshQueue) await this.refreshFrom(confirmed);
@@ -1039,7 +1072,7 @@ export class TodoStore {
           verifyScheduleExpected(this.state, effect, scheduleGuard);
           const touchedDates = new Set([...effect.orders.map(o => 'date' in o ? o.date : null), effect.before?.scheduledDate, effect.after?.scheduledDate]);
           for (const date of touchedDates) if (date && this.policy.isDateLocked(date)) throw new TodoConflictError(`Todo date is locked: ${date}`);
-          const preview = mergeEffect(this.state, effect); // Validate global IDs and date membership before writing.
+          const preview = mergeVerifiedEffect(this.state, effect); // Validate global IDs and date membership before writing.
           if (draft.kind !== 'restore') assertNoTimeBlockConflict(preview, effect.timeBlock?.todoId ?? null);
           const membership = implicitProjectScopes(effect);
           if (membership.length && commandVersion === TODO_ROOT_QUANTITY_COMMAND_VERSION)
@@ -1264,7 +1297,7 @@ export class TodoQuery {
   }
   carryover(on: string): Todo[] {
     validDate(on);
-    return this.read().filter(todo => todo.occurrence?.carryover && !todo.completed && todo.scheduledDate !== null && todo.scheduledDate < on);
+    return this.read({includeCompleted:false}).filter(todo => todo.occurrence?.carryover && !todo.completed && todo.scheduledDate !== null && todo.scheduledDate < on);
   }
   get(todoId: string, includeDeleted = false): Todo | null {
     const todo = this.store.lookup(todoId); return todo && (includeDeleted || !todo.deleted) ? todo : null;

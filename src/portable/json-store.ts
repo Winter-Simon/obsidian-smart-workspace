@@ -5,6 +5,8 @@
  * is written last, after the data files. The numbered ranges in history
  * count whole records, never bytes or local calendar dates.
  */
+import { CHANGE_HEADER, MAX_CHANGE_BYTES } from '../todo/changes';
+import { isTodoArchive, type TodoSnapshot } from '../todo/archive';
 import { randomUUID } from 'node:crypto';
 import { prepareCorrection, restoreCorrections } from './corrections';
 import { dailyChange, foldDaily, guardDaily, restoreDaily } from './daily-checkpoint';
@@ -64,6 +66,7 @@ export function namedMember(name: string) {
     paths.has(name) ||
     liveStreams.has(name) ||
     archived.test(name) ||
+    isTodoArchive(name) ||
     isSnapshotPage(name)
   );
 }
@@ -114,7 +117,7 @@ export function readStoredManifest(raw: string): StoredManifest {
         !p ||
         typeof p.path !== 'string' ||
         !namedMember(p.path) ||
-        (format === 2 && (p.path === 'corrections.json' || p.path === 'todos.json' || p.path === 'daily.json')) ||
+        (format === 2 && (isTodoArchive(p.path) || p.path === 'corrections.json' || p.path === 'todos.json' || p.path === 'daily.json')) ||
         (format === 3 && /^history\/(revisions|legacy)-/.test(p.path)) ||
         seen.has(p.path) ||
         !Number.isSafeInteger(p.bytes) ||
@@ -317,6 +320,7 @@ type Documents = {
   validated: boolean;
 };
 const documentsByFiles = new WeakMap<object, Documents>();
+const readBase = new WeakMap<Projection, {raw:string; digest:string}>();
 const taskOrVersion = (path: string) =>
   path === 'todos.json' || path === 'todos.jsonl' || /^history\/(todos|legacy|revisions)-/.test(path);
 
@@ -361,6 +365,24 @@ export function readProjection(
       files: new Map(),
       revisions: new Set(),
     };
+    const todoIndex = m.parts.findIndex(p=>p.path === 'todos.json');
+    if (todoIndex >= 0) {
+      if (m.format !== 3) invalid();
+      const digest=m.parts[todoIndex].sha256;
+      const previous=prior && readBase.get(prior);
+      state.todoBase = previous?.digest===digest ? previous.raw : text(parts[todoIndex]);
+      state.todoChanges = undefined;
+      readBase.set(state,{raw:state.todoBase,digest});
+      const history = new Map<string,Buffer>();
+      for (const [i,part] of m.parts.entries()) {
+        if (!isTodoArchive(part.path)) continue;
+        const known = prior?.todoHistory?.get(part.path);
+        history.set(part.path,known?.equals(parts[i]) ? known : parts[i]);
+      }
+      // Always replace this field on a cut, including the last year being removed.
+      state.todoHistory = prior?.todoBase===state.todoBase && prior.todoHistory?.size===history.size &&
+          [...history].every(([path,bytes])=>prior.todoHistory!.get(path)===bytes) ? prior.todoHistory : history;
+    }
     const dailyIndex = m.parts.findIndex((p) => p.path === 'daily.json');
     const tailIndex = dailyIndex < 0 ? -1 : m.parts.findIndex((p) => p.path === 'daily.jsonl');
     const dailyTail = tailIndex < 0 ? undefined : text(parts[tailIndex]);
@@ -396,6 +418,7 @@ export function readProjection(
       state.files.set(path, value);
       onFile?.(path, value);
     };
+    const todoLimit=burstLimit(m);
     function unpack(stream: Series, buf: Buffer) {
       const count = eachLine(buf, (line) => {
         if (stream === 'todos') {
@@ -427,7 +450,7 @@ export function readProjection(
           put(row.path, raw);
         }
       });
-      if (buf.length > JOURNAL_BYTES && count !== 1) invalid();
+      if (buf.length > (stream === 'todos' ? todoLimit : JOURNAL_BYTES) && count !== 1) invalid();
       return count;
     }
     if (extending) unpack('daily', parts[tailIndex].subarray(Buffer.byteLength(extending.dailyTail!)));
@@ -470,8 +493,20 @@ export function readProjection(
         continue;
       }
       if (name === 'todos.json') {
-        if (m.format !== 3 || sealed.has('todos')) invalid();
-        state.todoBase = text(parts[i]);
+        if (sealed.has('todos')) invalid();
+      } else if (isTodoArchive(name)) {
+        if (todoIndex < 0) invalid();
+      } else if (name === 'todos.jsonl' && state.todoBase &&
+          parts[i].subarray(0,CHANGE_HEADER.length).toString('utf8') === CHANGE_HEADER) {
+        const end=parts[i].indexOf(10)+1;
+        if (!end || end>MAX_CHANGE_BYTES) invalid();
+        state.todoChanges=text(parts[i].subarray(0,end));
+        if (end<parts[i].length) unpack('todos',parts[i].subarray(end));
+      } else if (name === 'todos.jsonl' && state.todoBase &&
+          parts[i].subarray(0,14).toString('ascii') === '{"checkpoint":') {
+        // A maintenance-only cut leaves a nonempty, bound JSON line. The next
+        // command replaces it without a temporary upload or a file deletion.
+        if (text(parts[i]) !== JSON.stringify({ checkpoint:hash(state.todoBase) }) + '\n') invalid();
       } else if (path) put(path, restoreDocument(name, parts[i], pages.get(name)));
       else if (stream) unpack(stream, parts[i]);
       else if (name === 'projects.json') {
@@ -520,7 +555,14 @@ function priorCount(parts: NamedPart[], stream: Series) {
 }
 
 export const TODO_WINDOW = 128;
-export type Writer = { writer: string; checkpoint?: () => string };
+// Allow a short burst on a large base, then coalesce it on idle. Cap both
+// the byte budget and command count regardless of how large the vault gets.
+const burstLimit = (m:NamedManifest) => {
+  const baseSize=m.parts.reduce((n,p)=>n+(p.path==='todos.json' || isTodoArchive(p.path) ? p.bytes : 0),0);
+  return m.format===3 && baseSize>=1024*1024
+    ? Math.min(1024*1024, Math.floor(baseSize/4)) : JOURNAL_BYTES;
+};
+export type Writer = { writer: string; checkpoint?: () => string | TodoSnapshot; maintenance?: boolean };
 export const commandDigest = (commands: readonly string[]) => hash(JSON.stringify([...commands].sort()));
 export function updateNamed(image: Image, action: Mutation | undefined, context?: Writer): {
   next: Image; changed: number[]; cut: boolean;
@@ -533,14 +575,15 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
   ) ? prepareCorrection(image.state.files, image.state.corrections, action) : undefined;
   // Cut before append would create a throwaway file. A file sync client
   // can ask its receiver to confirm every deletion, even for temporary logs.
+  const todoLimit = burstLimit(old);
   const cutTodos = !!(
     context?.checkpoint &&
     (!action || 'todo' in action) &&
     image.state.commands.length &&
-    (image.state.commands.length >= TODO_WINDOW ||
-      old.parts.some((p) => p.path.startsWith('history/todos-')) ||
+    (context.maintenance || (!action && image.state.legacy) || image.state.commands.length >= TODO_WINDOW ||
+      old.parts.some((p) => archived.exec(p.path)?.[1] === 'todos') ||
       (old.parts.find((p) => p.path === 'todos.jsonl')?.bytes ?? 0) +
-        (action ? Buffer.byteLength(action.todo) + 1 : 0) > JOURNAL_BYTES)
+        (action ? Buffer.byteLength(action.todo) + 1 : 0) > todoLimit)
   );
   const dayRow = action && 'path' in action && action.path.startsWith(DAILY + '/') ? action : undefined;
   const daily = dayRow && dailyChange(dayRow.path) ? dayRow : undefined;
@@ -561,15 +604,20 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
       old.parts.some((p) => /^history\/(revisions|legacy)-/.test(p.path))));
   const cut = !!correction || cutTodos || cutDaily || (bounded && old.format === 2);
   if (!action && !cut) return {next:image,changed:[],cut};
+  const snapshot = cutTodos ? context!.checkpoint!() : undefined;
+  const base = typeof snapshot === 'string' ? snapshot : snapshot?.raw;
+  const history = typeof snapshot === 'object' ? snapshot.history : undefined;
+  const delta = typeof snapshot === 'object' ? snapshot.delta : undefined;
   const retired: NamedPart[] = [];
   const parts: Buffer[] = [], descriptors: NamedPart[] = [], changed: number[] = [];
   for (const [i,p] of old.parts.entries()) {
-    if (bounded && /^history\/(revisions|legacy)-/.test(p.path) || cutTodos && p.path.startsWith('history/todos-') ||
+    if (bounded && /^history\/(revisions|legacy)-/.test(p.path) || cutTodos &&
+        (archived.exec(p.path)?.[1] === 'todos' || isTodoArchive(p.path) && !history?.has(p.path)) ||
         cutDaily && p.path.startsWith('history/daily-')) {
       retired.push(p);
       continue;
     }
-    if (!action && cutTodos && p.path === 'todos.jsonl') continue;
+    if (!action && !context?.maintenance && cutTodos && p.path === 'todos.jsonl') continue;
     descriptors.push(p);
     parts.push(image.parts[i]);
   }
@@ -577,7 +625,7 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
     ...old, format: 3, parts: descriptors,
     recent: [...(old.format === 3 ? old.recent.slice(1 - RECENT_TIPS) : []), old.tip],
     proof: advanceProof(old, context?.writer ?? old.proof!.writer,
-      old.format === 2 && old.tip !== image.state.tip ? readProjection(old,image.parts) : image.state, action ? retired : []),
+      old.format === 2 && old.tip !== image.state.tip ? readProjection(old,image.parts) : image.state, action || context?.maintenance ? retired : []),
   } : { ...old, parts: descriptors, recent: [...old.recent, rootOf(old)] };
   function set(path: string, bytes: Buffer) {
     const at = manifest.parts.findIndex((p) => p.path === path);
@@ -595,7 +643,7 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
     const name = key + '.jsonl',
       prev = current(name),
       buf = Buffer.from(line + '\n');
-    if (prev && buf.length + prev.length > JOURNAL_BYTES) {
+    if (prev && buf.length + prev.length > (key==='todos' && context?.checkpoint ? todoLimit : JOURNAL_BYTES)) {
       const n = priorCount(manifest.parts, key);
       const count = eachLine(prev, () => {});
       set(archiveName(key, n + 1, n + count), prev);
@@ -621,14 +669,37 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
     set('daily.json',Buffer.from(snapshot));
     set('daily.jsonl',Buffer.from(JSON.stringify({ checkpoint: hash(snapshot) }) + '\n'));
   }
+  if (cutTodos) {
+    if (!base) invalid();
+    if (delta) {
+      if (image.state.todoBase!==base || history!==image.state.todoHistory) invalid();
+    } else set('todos.json',Buffer.from(base));
+    if (history && !delta) {
+      for (const [path,bytes] of history) {
+        if (!isTodoArchive(path)) invalid();
+        set(path,bytes);
+      }
+      // A reopened year can use its original name again. Do not treat it
+      // as retired when a sync provider delivers a previous deletion late.
+      if (manifest.proof?.retired.some(p=>history.has(p.path)))
+        manifest.proof = {...manifest.proof, retired:manifest.proof.retired.filter(p=>!history.has(p.path))};
+    }
+  }
   if (!action) {
-    if (!manifest.proof || old.format !== 2 || (!image.state.legacy && image.state.commands.length)) invalid();
-    if (image.state.legacy) manifest.proof.importedCommands = commandDigest(image.state.commands);
-    if (cutTodos) set('todos.json',Buffer.from(context!.checkpoint!()));
+    if (!manifest.proof) invalid();
+    if (context?.maintenance) {
+      if (!cutTodos || !base || old.format !== 3 || old.proof?.writer !== context.writer) invalid();
+      set('todos.jsonl',Buffer.from(delta ?? JSON.stringify({checkpoint:hash(base)}) + '\n'));
+    } else {
+      if (old.format !== 2 || (!image.state.legacy && image.state.commands.length)) invalid();
+      if (image.state.legacy) manifest.proof.importedCommands = commandDigest(image.state.commands);
+    }
   } else if ('todo' in action) {
-    if (cutTodos) {
-      set('todos.json', Buffer.from(context!.checkpoint!()));
-      set('todos.jsonl', Buffer.from(action.todo + '\n'));
+    // The header is a checked base, never a command that can rotate into
+    // legacy history. Even one oversized record must stay with its header.
+    if (cutTodos || !image.state.commands.length && image.state.todoBase) {
+      const header = cutTodos ? delta : image.state.todoChanges;
+      set('todos.jsonl', Buffer.from((header ?? '') + action.todo + '\n'));
     } else append('todos', action.todo);
   }
   else if (correction) set('corrections.json',Buffer.from(correction));
@@ -655,5 +726,7 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
   }
   manifest.tip = revision(old.tip, rootOf(manifest));
   const state = cut ? readProjection(manifest, parts, undefined, image.state) : image.state;
+  if (cut && history && base && state.todoBase===base && state.todoHistory?.size===history.size &&
+      [...history].every(([path,bytes])=>state.todoHistory!.get(path)?.equals(bytes))) state.todoHistory=history;
   return { next: { manifest, parts, state }, changed, cut };
 }

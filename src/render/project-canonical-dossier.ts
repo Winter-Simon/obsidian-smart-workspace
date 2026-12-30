@@ -1326,7 +1326,10 @@ export async function renderCanonicalProjectDossier(
       icon: item.metadata.cover.kind === 'preset' ? item.metadata.cover.icon : 'folder-kanban',
       tone: item.metadata.cover.tone,
     }));
-  panel.update(presenter.tasks(), info);
+  // The single-project surface queries its own scoped presenter. Updating
+  // its metadata must not read every task in every other project.
+  const updatePanel = () => panel.update([], info);
+  updatePanel();
   options.onExecutionReady?.(panel);
   let disposed = false;
   let unsubscribe = () => {};
@@ -1343,7 +1346,7 @@ export async function renderCanonicalProjectDossier(
       dispose();
       return;
     }
-    panel.update(presenter.tasks(), info);
+    updatePanel();
   });
   return dispose;
 }

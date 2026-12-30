@@ -1,3 +1,4 @@
+import { historyList, type TodoHistory } from '../todo/archive';
 import { requireCoveredCommands } from '../todo/checkpoint';
 import { checkDailyLineage, dailyChange } from './daily-checkpoint';
 import { randomUUID } from 'node:crypto';
@@ -110,6 +111,8 @@ export type Projection = {
   byId: Map<string, string>;
   /** Verified, versioned base. commands/byId contain only its ordered suffix. */
   todoBase?: string;
+  todoHistory?: TodoHistory;
+  todoChanges?: string;
   dailyBase?: string;
   dailyReceipt?: string | null;
   corrections?: Corrections;
@@ -262,28 +265,37 @@ export function replay(
 // Inspection, domain replay and final installation deliberately each check
 // lineage. Cache only a successful coverage result for the exact immutable
 // strings involved. The candidate owns the entry, never a global history.
-const covered = new WeakMap<Projection, { before?: string; suffix: string[]; after: string }>();
+const covered = new WeakMap<Projection, { before?: string; suffix: string[]; after: string; pages: string; left?:string; right?:string }>();
+
+const pageIdentity = (image: Projection) => image.todoHistory?.size ? JSON.stringify(historyList(image.todoHistory)) : '';
 
 export function checkLineage(incoming: Projection, prior: Projection): void {
   if (incoming.id !== prior.id) throw new PortableError('foreign');
-  if (incoming.tip === prior.tip) return;
+  if (incoming.todoBase === prior.todoBase && incoming.todoHistory !== prior.todoHistory &&
+      pageIdentity(incoming) !== pageIdentity(prior))
+    throw new PortableError('fork');
+  if (incoming.tip === prior.tip) {
+    if (incoming.todoChanges!==prior.todoChanges || incoming.todoBase!==prior.todoBase) throw new PortableError('fork');
+    return;
+  }
   if (!incoming.revisions.has(prior.tip))
     throw new PortableError(prior.revisions.has(incoming.tip) ? 'rollback' : 'fork');
   // A descendant still needs to contain every previously confirmed fact.
   // Deletion is a business operation, never a missing file or missing command.
   if (incoming.legacy !== prior.legacy) throw new PortableError('fork');
   if (prior.bounded && !incoming.bounded) throw new PortableError('rollback');
-  if (incoming.todoBase !== prior.todoBase) {
+  if (incoming.todoBase !== prior.todoBase || incoming.todoChanges !== prior.todoChanges) {
     if (!incoming.bounded || !incoming.todoBase) throw new PortableError('fork');
     try {
       const proof = covered.get(incoming);
-      if (!proof || proof.before !== prior.todoBase || proof.after !== incoming.todoBase ||
+      const pages = pageIdentity(prior) + '/' + pageIdentity(incoming);
+      if (!proof || proof.pages !== pages || proof.left !== prior.todoChanges || proof.right !== incoming.todoChanges || proof.before !== prior.todoBase || proof.after !== incoming.todoBase ||
           proof.suffix.length !== prior.commands.length || proof.suffix.some((raw,i) => raw !== prior.commands[i])) {
-        requireCoveredCommands(prior.todoBase, prior.commands, incoming.todoBase);
+        requireCoveredCommands(prior.todoBase, prior.commands, incoming.todoBase, prior.todoHistory, incoming.todoHistory, prior.todoChanges, incoming.todoChanges);
         // The first import can contain years of commands. Never pin that
         // old suffix to a live projection after its successful retirement.
         if (prior.commands.length <= 128)
-          covered.set(incoming, { before: prior.todoBase, suffix: [...prior.commands], after: incoming.todoBase });
+          covered.set(incoming, { pages, left:prior.todoChanges, right:incoming.todoChanges, before: prior.todoBase, suffix: [...prior.commands], after: incoming.todoBase });
       }
     } catch (error) { throw new PortableError('fork',error); }
   } else {
