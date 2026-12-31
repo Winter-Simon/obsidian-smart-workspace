@@ -4,7 +4,7 @@
 
 **Windows 桌面版 · Obsidian 1.15.1 及以上**  |  [插件安装页](https://community.obsidian.md/plugins/smart-workspace-desktop) · [最新发行版](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/latest) · [使用指南](../README.zh-CN.md) · [English](../README.md)
 
-[**2.1.1 更新**](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.1.1) · 在日历新建待办，提交后就能看到。点击笔记里的待办状态块，优先打开所属项目。没有项目时，按计划日期定位到日历，未排期的则进入待办页。
+[**2.2.0 更新**](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.2.0) · 用图表查看项目进度，在两台 Windows 电脑上接续工作。[升级前先备份原库和本机记录](../README.zh-CN.md#数据与备份)。每次只在一台电脑上编辑，等两端同步完成再换机。
 
 ## 实机体验
 

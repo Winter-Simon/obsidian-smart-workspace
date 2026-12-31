@@ -4,7 +4,7 @@ Plan your day in Obsidian with your project notes, tasks and calendar side by si
 
 **Windows desktop · Obsidian 1.15.1+**  |  [Install](https://community.obsidian.md/plugins/smart-workspace-desktop) · [Latest release](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/latest) · [User guide](README.en.md) · [简体中文](docs/overview.zh-CN.md)
 
-[**New in 2.1.1**](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.1.1) · Calendar shows new tasks while they save. Click a task marker in a note to find the task in its project, on its scheduled date or in Tasks.
+[**New in 2.2.0**](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.2.0) · Track project progress with charts and pick up your work on a second Windows PC. [Back up the original vault before upgrading](README.en.md#backups). Edit on one PC at a time and let file sync finish on both before switching.
 
 ## A walk through Smart WorkSpace
 
