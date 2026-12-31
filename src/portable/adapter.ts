@@ -76,13 +76,14 @@ const writes = new Set([
 export function validateBusinessEntry(path: string, raw: string, workspace: PortableWorkspace): void {
   if (!businessFile(path)) throw new PortableError('invalid');
   if (path.endsWith('.md')) return;
-  const data = JSON.parse(raw);
+  const data = JSON.parse(raw) as Record<string, unknown>;
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new PortableError('invalid');
   if (path === DIARY) validateDiaryFallback(raw);
   if (inside(path, PROJECTIONS)) validateProjectionRecord(raw);
   if (inside(path, PROJECTS)) {
+    const weights = data.weights as Record<string, unknown> | undefined;
     if (
-      ![1, 2].includes(data.schemaVersion) ||
+      (data.schemaVersion !== 1 && data.schemaVersion !== 2) ||
       !data.projectId ||
       typeof data.projectId !== 'string' ||
       path !== PROJECTS + '/' + data.projectId.replace(/[^A-Za-z0-9._-]/g, '-') + '.json' ||
@@ -92,25 +93,27 @@ export function validateBusinessEntry(path: string, raw: string, workspace: Port
       !Array.isArray(data.records) ||
       !Array.isArray(data.events) ||
       !Array.isArray(data.featuredMetricIds) ||
-      !Number.isFinite(data.weights?.metrics) ||
-      !Number.isFinite(data.weights?.todos)
+      !Number.isFinite(weights?.metrics) ||
+      !Number.isFinite(weights?.todos)
     )
       throw new PortableError('invalid');
   }
   if (inside(path, DAILY)) {
     if (inside(path, DAILY + '/changes')) {
+      const { before, after } = data as Partial<DailyChange<{ date: string }>>;
       if (
         data.schemaVersion !== 1 ||
         typeof data.device !== 'string' ||
         !data.device ||
         !Array.isArray(data.parents) ||
-        !data.id ||
-        !data.before?.date ||
-        data.before.date !== data.after?.date ||
-        path !== DAILY + '/changes/' + data.before.date + '/' + data.id + '.json'
+        typeof data.id !== 'string' || !data.id ||
+        typeof before?.date !== 'string' || !before.date ||
+        before.date !== after?.date ||
+        path !== DAILY + '/changes/' + before.date + '/' + data.id + '.json'
       )
         throw new PortableError('invalid');
-    } else if (![1, 2].includes(data.schemaVersion) || path !== DAILY + '/' + data.date + '.json')
+    } else if ((data.schemaVersion !== 1 && data.schemaVersion !== 2) ||
+      typeof data.date !== 'string' || path !== DAILY + '/' + data.date + '.json')
       throw new PortableError('invalid');
   }
   if (inside(path, JOURNAL)) {
@@ -123,6 +126,7 @@ export function validateBusinessEntry(path: string, raw: string, workspace: Port
       !Array.isArray(data.parents) ||
       !data.before ||
       !data.after ||
+      typeof data.id !== 'string' ||
       path !== machineJournalFolder(data.source) + '/' + data.id + '.json'
     )
       throw new PortableError('invalid');
@@ -140,13 +144,14 @@ export function validateBusinessEntry(path: string, raw: string, workspace: Port
       )
         throw new PortableError('invalid');
     } else {
-      const id = data.deleted === true ? data.id : data.session?.id;
+      const session = data.session as { id?: unknown; status?: unknown } | undefined;
+      const id = data.deleted === true ? data.id : session?.id;
       if (
         typeof id !== 'string' ||
         !path.endsWith('/' + id + '.json') ||
         (data.deleted === true
           ? data.session !== undefined
-          : data.deleted || !['completed', 'discarded'].includes(data.session?.status))
+          : data.deleted || (session?.status !== 'completed' && session?.status !== 'discarded'))
       )
         throw new PortableError('invalid');
     }
@@ -167,16 +172,16 @@ function scoped<T extends object>(
       const fn = Reflect.get(object, key, object);
       if (typeof fn !== 'function' || key === 'constructor') return fn;
       if (!methods.has(key))
-        methods.set(key, (...args: unknown[]) => {
+        methods.set(key, (...args: unknown[]): unknown => {
           if (typeof key === 'string' && writes.has(key)) guard(key, args);
-          return Reflect.apply(fn, object, args);
+          return Reflect.apply(fn as (...values: unknown[]) => unknown, object, args);
         });
       return methods.get(key);
     },
   });
 }
 
-export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace, configDir = '.obsidian'): DataAdapter {
+export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace, configDir: string): DataAdapter {
   const diaryPath = configDir + '/daily-notes.json';
   // A history query lists one directory per month/day. Walking every
   // virtual file for each of those directories makes long histories quadratic.

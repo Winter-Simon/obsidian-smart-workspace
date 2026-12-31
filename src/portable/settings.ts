@@ -78,7 +78,7 @@ export function portableSettings(value: Data): string {
   });
 }
 export function validateSettings(raw: string): void {
-  const data = JSON.parse(raw);
+  const data = JSON.parse(raw) as Data;
   if (portableSettings({ activeWorkspaceAppearance: data.paths, sw020Reminders: data.reminders }) !== raw)
     throw new PortableError('invalid');
 }
@@ -92,7 +92,7 @@ export function loadPreferences(workspace: PortableWorkspace, initial: Data): Da
   const saved = workspace.disk.readPreferences();
   const local = saved ?? localSettings(initial);
   if (!saved) workspace.disk.savePreferences(local);
-  const facts = JSON.parse(workspace.get(SETTINGS)!);
+  const facts = JSON.parse(workspace.get(SETTINGS)!) as { paths: Data; reminders: Data };
   return {
     ...local,
     activeWorkspaceAppearance: { ...plain(local.activeWorkspaceAppearance), ...facts.paths },

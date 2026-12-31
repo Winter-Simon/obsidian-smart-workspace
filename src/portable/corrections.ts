@@ -26,11 +26,11 @@ function baseline(files: Files, source: string, prior?: Row, indexed?: readonly 
   const excluded = prior && correctionPath(prior);
   const names = indexed ?? [...files.keys()].filter((p) => p.startsWith(folder) && p !== excluded).sort();
   const events = names.map((path) => {
-    const event: MachineChange<object> = JSON.parse(files.get(path)!);
+    const event = JSON.parse(files.get(path)!) as MachineChange<object>;
     if (folder + event.id + '.json' !== path || event.source !== source) fail();
     return event;
   });
-  const base = replayMachineChanges<object>(source, JSON.parse(raw), events);
+  const base = replayMachineChanges(source, JSON.parse(raw) as object, events);
   const initial = hash(JSON.stringify([hash(raw), ...names.map((p) => hash(files.get(p)!))]));
   return { ...base, initial };
 }
@@ -50,10 +50,10 @@ export function prepareCorrection(files: Files, prior: Corrections | undefined, 
     if (old === undefined) return;
     source = path;
     initial = rows.get(source)?.initial ?? hash(old);
-    value = JSON.parse(content);
+    value = JSON.parse(content) as object;
   } else if (path.startsWith(JOURNAL + '/')) {
     if (files.has(path)) throw new PortableError('conflict');
-    const change: MachineChange<object> = JSON.parse(content);
+    const change = JSON.parse(content) as MachineChange<object>;
     source = change.source;
     const previous = rows.get(source);
     const folder = machineJournalFolder(source) + '/';
@@ -82,7 +82,7 @@ export function prepareCorrection(files: Files, prior: Corrections | undefined, 
 }
 
 export function restoreCorrections(raw: string, files: Map<string, string>): Corrections {
-  const doc: Document = JSON.parse(raw);
+  const doc = JSON.parse(raw) as Document;
   if (doc.format !== 1 || !hex(doc.receipt) || !Array.isArray(doc.rows) || !doc.rows.length) fail();
   const rows = new Map<string, Row>();
   // Group the immutable revisions before reconstructing synthetic edits.

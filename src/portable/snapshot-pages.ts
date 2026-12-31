@@ -30,7 +30,7 @@ export function snapshotPages(descriptors: readonly { path: string }[], parts: r
 }
 
 function rows(bytes: Buffer): Row[] {
-  const list = JSON.parse(text(bytes));
+  const list = JSON.parse(text(bytes)) as Row[];
   if (!Array.isArray(list)) throw new PortableError('invalid');
   return list;
 }
@@ -39,7 +39,7 @@ export function restoreDocument(name: string, bytes: Buffer, pages?: readonly Bu
   const raw = text(bytes);
   if (!pages?.length) return raw;
   const field = collections.get(name)!;
-  const value = JSON.parse(raw);
+  const value = JSON.parse(raw) as Record<string, Row[]>;
   if (!Array.isArray(value?.[field])) throw new PortableError('invalid');
   const earlier = pages.flatMap(rows);
   if (!earlier.length) return raw;
@@ -63,7 +63,7 @@ export function writeDocument(
     write(name, bytes);
     return;
   }
-  const value = JSON.parse(raw);
+  const value = JSON.parse(raw) as Record<string, Row[]>;
   const items: Row[] = value[field];
   if (!Array.isArray(items)) throw new PortableError('invalid');
   const path = (i: number) => 'history/' + name.slice(0, -5) + '-' + (i + 1) + '.json';

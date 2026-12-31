@@ -52,7 +52,8 @@ type Local = { folder: string; deviceId: string; image: Image; receipt: string }
 type TransferPaths = { root: string; live: string; preview: string; trial: string };
 type Profile = { privateRoot: string; index: string };
 type Locations = TransferPaths & Profile & { plugin: string; deviceKey: string; preferences: string };
-export const DEFAULT_PLUGIN_FOLDER = '.obsidian/plugins/smart-workspace-desktop';
+type LocalRecord = Record<string, unknown>;
+type CutRecord = { from: string; to: string };
 type PrivateFile = 'preferences.json' | 'device.json' | 'active.json';
 export type PairedWrite = { name: Exclude<PrivateFile, 'active.json'>; raw: string };
 export type ProfileSeed = Partial<Record<PrivateFile, string>>;
@@ -280,7 +281,7 @@ export function captureArtwork(root: string, configDir: string, path: unknown) {
   const app = join(root, configDir, 'app.json');
   let folder: string | undefined;
   if (stat(app)) {
-    try { folder = normalizeDiaryFolder(JSON.parse(text(read(app))).attachmentFolderPath); }
+    try { folder = normalizeDiaryFolder((JSON.parse(text(read(app))) as LocalRecord).attachmentFolderPath); }
     catch { /* The user's attachment setting is optional. */ }
   }
   if (!folder || folder.split('/').some(item => item.startsWith('.') || /[ .]$/.test(item)) ||
@@ -346,7 +347,7 @@ function requireSource(paths: TransferPaths, expected: string | undefined): void
 // The key is local to one machine, account and absolute vault path. It never
 // enters the shared stream. Only old installs are read from the Windows profile.
 let machine: string | undefined;
-export function locations(vault: string, pluginFolder = DEFAULT_PLUGIN_FOLDER): Locations {
+export function locations(vault: string, pluginFolder: string): Locations {
   const root = resolve(vault);
   checkDir(root);
   if (pluginFolder.split(/[\\/]/).some(p => !p || p === '..' || p === '.' || p.includes(':')))
@@ -382,7 +383,7 @@ function indexId(loc: Profile): string | undefined {
   if (!stat(loc.index)) return;
   try {
     const raw = text(read(loc.index)),
-      { id } = JSON.parse(raw);
+      { id } = JSON.parse(raw) as LocalRecord;
     workspaceId(id);
     if (raw !== indexValue(id)) throw Error('Invalid workspace binding');
     return id;
@@ -441,7 +442,8 @@ function loadLocal(
     if (!required && !stat(join(folder, RECEIPT))) return;
     checkDir(folder);
     const receipt = text(read(join(folder, RECEIPT)));
-    const { deviceId, verified } = JSON.parse(receipt);
+    const { deviceId, verified } = JSON.parse(receipt) as LocalRecord;
+    if (typeof verified !== 'string') throw new PortableError('local');
     workspaceId(deviceId);
     const manifest = readManifest(verified);
     if (manifest.id !== id || receipt !== receiptFor(deviceId, manifest)) throw Error('Bad confirmation record');
@@ -595,9 +597,9 @@ function publish(loc: Locations, source: string | undefined, image: Image): void
 function retireDeadOwner(lock: string): void {
   checkDir(lock);
   const raw = text(read(join(lock, 'owner.json')));
-  const { pid, token } = JSON.parse(raw);
+  const { pid, token } = JSON.parse(raw) as LocalRecord;
   workspaceId(token);
-  if (!Number.isSafeInteger(pid) || pid < 1 || pid > 0x7fffffff || canonical({ pid, token }) !== raw)
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid < 1 || pid > 0x7fffffff || canonical({ pid, token }) !== raw)
     throw new PortableError('busy');
   try {
     // Signal 0 only checks existence. A live or inaccessible PID is never reclaimed.
@@ -797,14 +799,14 @@ function finishCut(loc: Locations, folder: string, image: Image) {
   const marker = join(folder, CUT);
   if (!stat(marker)) return;
   const bytes = read(marker);
-  const {from,to} = JSON.parse(text(bytes));
+  const { from, to } = JSON.parse(text(bytes)) as CutRecord;
   const prior = readManifest(from), published = readManifest(to);
   const m = image.manifest, expected = seal(m);
   if (prior.format === 1 || m.format !== 3 || prior.id !== m.id || published.format !== 3 ||
       published.id !== m.id || published.recent.at(-1) !== prior.tip || !image.state.revisions.has(published.tip) ||
       text(bytes) !== cutRecord(prior, published)) throw new PortableError('local');
   const receipt = text(read(join(folder, RECEIPT)));
-  if (JSON.parse(receipt).verified !== expected || text(read(join(loc.live, MANIFEST))) !== expected)
+  if ((JSON.parse(receipt) as LocalRecord).verified !== expected || text(read(join(loc.live, MANIFEST))) !== expected)
     throw new PortableError('local');
   const history = join(loc.live,'history');
   if (stat(history)) {
@@ -836,7 +838,7 @@ function resumeCut(loc: Locations, id: string) {
     requireSource(loc, loc.live);
     const directory = checkDir(loc.live);
     const bytes = read(marker);
-    const { from, to } = JSON.parse(text(bytes));
+    const { from, to } = JSON.parse(text(bytes)) as CutRecord;
     const old = readManifest(from), next = readManifest(to);
     if (old.format === 1 || next.format !== 3 || old.id !== id || next.id !== id ||
         text(bytes) !== cutRecord(old,next) || next.recent.at(-1) !== old.tip)
@@ -900,13 +902,13 @@ function settleConfirmedPairs(loc: Locations, folder: string, state: Image['stat
     const path = join(folder, name);
     if (!stat(path)) continue;
     const bytes = read(path);
-    let entry;
-    try { entry = JSON.parse(text(bytes)); }
+    let entry: LocalRecord;
+    try { entry = JSON.parse(text(bytes)) as LocalRecord; }
     catch { continue; } // Preserve the existing damaged-preferences recovery path.
-    if (entry?.swPrivateChange !== 1 || !state.revisions.has(entry.tip)) continue;
+    if (entry?.swPrivateChange !== 1 || typeof entry.tip !== 'string' || !state.revisions.has(entry.tip)) continue;
     if (typeof entry.after !== 'string' || (entry.before !== null && typeof entry.before !== 'string'))
       throw new PortableError('local');
-    const value = JSON.parse(entry.after);
+    const value: unknown = JSON.parse(entry.after);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PortableError('local');
     if (name === 'preferences.json') {
       const old = stat(loc.preferences) ? read(loc.preferences) : undefined;
@@ -926,7 +928,7 @@ export interface LocalAnchor {
  * a second in-lock inspection before it can be accepted. */
 export function inspectDirectory(
   root: string,
-  pluginFolder = DEFAULT_PLUGIN_FOLDER,
+  pluginFolder: string,
   anchor?: LocalAnchor,
   provisionalDevice?: string,
   live?: Image
@@ -1115,14 +1117,14 @@ export function inspectDirectory(
   };
 }
 
-export function lastVerified(root: string, pluginFolder = DEFAULT_PLUGIN_FOLDER): Image | undefined {
+export function lastVerified(root: string, pluginFolder: string): Image | undefined {
   const loc = locations(root, pluginFolder);
   const profile = indexId(loc) ? loc : oldProfile(loc.root);
   const id = profile && indexId(profile);
-  return id ? loadLocal(profile!, id, true)?.image : undefined;
+  return id ? loadLocal(profile, id, true)?.image : undefined;
 }
 
-export function exportVerified(root: string, pluginFolder = DEFAULT_PLUGIN_FOLDER): string {
+export function exportVerified(root: string, pluginFolder: string): string {
   const loc = locations(root, pluginFolder), image = lastVerified(root, pluginFolder);
   if (!image) throw new PortableError('local');
   preparePrivate(loc);
@@ -1206,7 +1208,7 @@ export class PortableDirectory {
     const id = this.provisional ? null : this.image.manifest.id;
     const from = base === undefined ? null : hash(base);
     if (old) {
-      const saved = JSON.parse(text(old));
+      const saved = JSON.parse(text(old)) as LocalRecord;
       if (saved.id !== id || (saved.from !== from && saved.content !== base)) throw new PortableError('local');
     }
     const next = Buffer.from(JSON.stringify({ id, from, content }));
@@ -1217,7 +1219,7 @@ export class PortableDirectory {
     if (!stat(path)) return;
     this.verifyLocal();
     const {bytes,stamp} = readStamped(path);
-    const saved = JSON.parse(text(bytes));
+    const saved = JSON.parse(text(bytes)) as LocalRecord;
     if (saved.content !== content || saved.id !== this.image.manifest.id || !sameFile(stamp,realFile(path)))
       throw new PortableError('local');
     unlinkSync(path);
@@ -1228,7 +1230,7 @@ export class PortableDirectory {
     if (!stat(path)) return;
     this.verifyLocal();
     const bytes = read(path);
-    const saved = JSON.parse(text(bytes));
+    const saved = JSON.parse(text(bytes)) as LocalRecord;
     if (typeof saved?.content !== 'string') throw new PortableError('local');
     if (saved.content !== base) {
       if (
@@ -1259,7 +1261,7 @@ export class PortableDirectory {
     if (!stat(path)) return;
     const raw = text(read(path));
     if (file === 'active.json') return raw;
-    const entry = JSON.parse(raw);
+    const entry = JSON.parse(raw) as LocalRecord;
     if (entry?.swPrivateChange !== 1) return raw;
     if (
       typeof entry.tip !== 'string' ||
@@ -1274,7 +1276,7 @@ export class PortableDirectory {
     if (!stat(path)) return;
     const bytes = read(path);
     try {
-      const value = JSON.parse(text(bytes));
+      const value = JSON.parse(text(bytes)) as LocalRecord;
       if (value && typeof value === 'object' && !Array.isArray(value)) return { value, bytes };
     } catch {
       /* The other local copy may still be valid. */
@@ -1302,7 +1304,7 @@ export class PortableDirectory {
     if ((journal && !journal.value) || (!journal && primary && !primary.value)) throw new PortableError('local');
     const raw = this.readPrivate('preferences.json');
     if (raw === undefined) return;
-    const value = JSON.parse(raw);
+    const value = JSON.parse(raw) as LocalRecord;
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PortableError('local');
     if (primary && !primary.value) this.preserveDamagedPreferences(this.loc.preferences, primary.bytes);
     this.publishPreferences(raw);
@@ -1311,7 +1313,7 @@ export class PortableDirectory {
   // data.json is the user-facing local settings file. The journal beside the
   // receipt protects paired path/preference edits and accidental folder copies.
   private publishPreferences(raw: string): void {
-    const data = JSON.parse(raw);
+    const data = JSON.parse(raw) as LocalRecord;
     const next = Buffer.from(JSON.stringify({ ...data, swLocalDevice: this.loc.deviceKey }, null, 2));
     const old = stat(this.loc.preferences) ? read(this.loc.preferences) : undefined;
     if (!old?.equals(next)) replace(this.loc.plugin, 'data.json', old, next, this.local.folder);

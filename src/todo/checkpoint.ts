@@ -7,7 +7,7 @@ import { validateMetricDefinition, type MetricDefinition } from './metric-evalua
 import { canonical, copy, validId, validateTodo } from './model';
 import { LegacyOrderWarnings } from './project-replay';
 import { occurrenceKey, seriesVersion, validateSeries } from './series';
-import type { TodoCommandReceipt } from './store';
+import type { SealedCommand, TodoCommandReceipt } from './store';
 import { validateTimeBlock } from './time-block';
 import { assertState, emptyState, equal, TodoConflictError, writeText, type WriteValue, type TodoState } from './transactions';
 
@@ -360,12 +360,13 @@ export function requireCoveredCommands(prior: string | undefined, suffix: readon
     part.smartFocusCleanup?.forEach(effect);
   };
   for (const line of suffix) {
-    const command = JSON.parse(line);
+    const command = JSON.parse(line) as SealedCommand;
     if (next.count === count) through = fingerprint(through + '/' + command.sha256);
     effect(command);
-    const { definition, observation } = command.request;
-    if (definition?.projectPolicy) check(rules.has(canonical(definition)));
-    if (observation) {
+    const request = command.request;
+    if ('definition' in request && request.definition?.projectPolicy) check(rules.has(canonical(request.definition)));
+    if ('observation' in request && request.observation) {
+      const { observation } = request;
       const saved = observations.get(observation.metricId)?.get(observation.observationId);
       check(saved && equal(saved, observation));
     }

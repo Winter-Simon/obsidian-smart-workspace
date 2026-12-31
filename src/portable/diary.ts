@@ -21,7 +21,7 @@ export async function diaryFallback(adapter: DataAdapter, configDir: string): Pr
 }
 
 export function validateDiaryFallback(raw: string): void {
-  const value = JSON.parse(raw);
+  const value = JSON.parse(raw) as Record<string, unknown>;
   if (
     !value ||
     Object.keys(value).some((key) => !['folder', 'format', 'template'].includes(key)) ||
@@ -42,7 +42,19 @@ interface Delta {
   create?: boolean;
 }
 
-function compact(value: { before: string; after: string; create?: boolean }): Delta {
+type BodyEdit = { before: string; after: string; create?: boolean };
+type JournalTarget<T> = {
+  filePath: string;
+  writtenAt: number;
+  renderedLine: string;
+  removed?: boolean;
+  pending?: T;
+  removal?: T;
+};
+type JournalRecord<T> = { schemaVersion: number; start?: JournalTarget<T>; end?: JournalTarget<T> };
+const editKeys = ['pending', 'removal'] as const;
+
+function compact(value: BodyEdit): Delta {
   const { before, after, create } = value;
   if (typeof before !== 'string' || typeof after !== 'string') throw new PortableError('invalid');
   const [, , , left, right, added] = change('', before, after);
@@ -78,18 +90,19 @@ function valid(delta: Delta): void {
 // The original Focus writer uses full before/after bodies for compare-and-write.
 // Keep only the exact edit and both fingerprints in the transferable log.
 export function encodeProjection(raw: string): string {
-  const data = JSON.parse(raw);
+  const data = JSON.parse(raw) as JournalRecord<BodyEdit>;
   for (const entry of [data.start, data.end])
     if (entry) {
-      for (const field of ['pending', 'removal']) if (entry[field]) entry[field] = compact(entry[field]);
+      const target: JournalTarget<BodyEdit | Delta> = entry;
+      for (const field of editKeys) if (entry[field]) target[field] = compact(entry[field]);
     }
   const result = JSON.stringify(data, null, 2);
   validateProjectionRecord(result);
   return result;
 }
 
-export function validateProjectionRecord(raw: string): void {
-  const data = JSON.parse(raw);
+export function validateProjectionRecord(raw: string): JournalRecord<Delta> {
+  const data = JSON.parse(raw) as JournalRecord<Delta>;
   if (data?.schemaVersion !== 1) throw new PortableError('invalid');
   for (const entry of [data.start, data.end])
     if (entry) {
@@ -101,17 +114,18 @@ export function validateProjectionRecord(raw: string): void {
         !Number.isFinite(entry.writtenAt)
       )
         throw new PortableError('invalid');
-      for (const key of ['pending', 'removal']) if (entry[key] !== undefined) valid(entry[key]);
+      for (const key of editKeys) if (entry[key] !== undefined) valid(entry[key]);
     }
+  return data;
 }
 
 export async function decodeProjection(raw: string, host: DataAdapter): Promise<string> {
-  validateProjectionRecord(raw);
-  const data = JSON.parse(raw);
+  const data = validateProjectionRecord(raw);
   for (const entry of [data.start, data.end])
     if (entry) {
-      for (const field of ['pending', 'removal']) {
-        const delta: Delta | undefined = entry[field];
+      const target: JournalTarget<Delta | BodyEdit> = entry;
+      for (const field of editKeys) {
+        const delta = entry[field];
         if (!delta) continue;
         const { left, right, removed, added, create } = delta;
         const exists = await host.exists(entry.filePath);
@@ -128,7 +142,7 @@ export async function decodeProjection(raw: string, host: DataAdapter): Promise<
           hash(after) !== delta.newHash
         )
           throw new PortableError('conflict');
-        entry[field] = { before, after, ...(create === undefined ? {} : { create }) };
+        target[field] = { before, after, ...(create === undefined ? {} : { create }) };
       }
     }
   return JSON.stringify(data, null, 2);

@@ -36,7 +36,7 @@ export const seal = <T extends { format: number }>(manifest: T) =>
 
 export function readManifest(raw: string): Manifest {
   try {
-    const { format, id, tip, parts } = JSON.parse(raw);
+    const { format, id, tip, parts } = JSON.parse(raw) as Manifest;
     workspaceId(id);
     if (
       format !== 1 ||
@@ -243,7 +243,7 @@ export function replay(
     const state = empty();
     const retired = new Map<string, string>();
     for (const line of raw.slice(0, -1).split('\n')) {
-      const frame = JSON.parse(line);
+      const frame = JSON.parse(line) as [string, Operation];
       if (!Array.isArray(frame) || frame[0] !== state.tip) throw new PortableError('invalid');
       const record = prepareRecord(state, frame[1], retired);
       if (record.line !== line + '\n') throw new PortableError('invalid');

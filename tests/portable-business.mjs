@@ -155,6 +155,33 @@ test(
   }
 );
 
+test('a receiving vault uses its own config folder for diary paths and verified history', windows, async (t) => {
+  const { a, b } = await pair(t);
+  await legacy(a, 'journal-v1');
+  await write(a, '.obsidian/daily-notes.json', { folder: '日记', format: 'YYYY-MM-DD' });
+  const first = await open(a);
+  await first.close();
+  await transfer(a, b);
+  const configDir = '.第二台电脑';
+  const pluginFolder = join(configDir, 'plugins', b.options.pluginId);
+  await fs.mkdir(b.local(pluginFolder), { recursive: true });
+  await write(b, '.obsidian/daily-notes.json', { folder: 'unrelated' });
+  const incoming = await open(b, { configDir });
+  assert.deepEqual(ids(incoming), ['a']);
+  assert.equal((await api.readObsidianDiaryConfig(incoming.adapter, configDir)).folder, '日记');
+  assert.equal(await b.adapter.exists(configDir + '/daily-notes.json'), false);
+  assert.equal((await api.readObsidianDiaryConfig(b.adapter, '.obsidian')).folder, 'unrelated');
+  await incoming.close();
+  const history = await api.portableHistory(b.options.vaultRoot, b.adapter, pluginFolder, configDir);
+  assert.equal(history.focus.status, 'fulfilled');
+  assert.equal(history.habits.status, 'fulfilled');
+  assert.equal(api.lastVerified(b.options.vaultRoot), undefined);
+  assert.deepEqual(await fs.readdir(b.plugin), []);
+  const reopened = await open(b, { configDir });
+  assert.deepEqual(ids(reopened), ['a']);
+  await reopened.close();
+});
+
 test(
   'relative diary fallback and focus projection metadata outlive legacy settings, without a second diary',
   windows,

@@ -21,7 +21,7 @@ const fail = (): never => {
 };
 
 function parse(raw: string): DailyBase {
-  const base: DailyBase = JSON.parse(raw);
+  const base = JSON.parse(raw) as DailyBase;
   if (
     base.format !== 1 ||
     !Array.isArray(base.days) ||
@@ -71,7 +71,7 @@ export function restoreDaily(raw: string, files: Map<string, string>) {
 }
 
 function readChange(path: string, content: string): DailyChange<Day> {
-  const change: DailyChange<Day> = JSON.parse(content);
+  const change = JSON.parse(content) as DailyChange<Day>;
   const date = change.before?.date;
   validDate(date);
   if (
@@ -148,7 +148,7 @@ export function guardDaily(files: Map<string, string>, path: string, content: st
   const anchor = foldedRoot(files, folder);
   if (anchor && !change.parents.includes(anchor)) throw new PortableError('changed');
   if (anchor && change.resolution)
-    requireCloseHistory(JSON.parse(files.get(dayPath(change.before.date))!), change.after);
+    requireCloseHistory(JSON.parse(files.get(dayPath(change.before.date))!) as Day, change.after);
 }
 
 // Only fold a journal whose complete, ordered replay is unambiguous.
@@ -178,7 +178,7 @@ function collectDays(files: ReadonlyMap<string, string>, prior?: string, action?
     const old = rows.get(date);
     const seed = files.get(dayPath(date));
     const events = old ? [readChange(marker(old), files.get(marker(old))!), ...added] : added;
-    const result = replayDailyChanges<Day>(date, seed ? JSON.parse(seed) : null, events);
+    const result = replayDailyChanges<Day>(date, seed ? JSON.parse(seed) as Day : null, events);
     if (!result || result.conflicts?.length) throw new PortableError('conflict');
     const through = hash(
       JSON.stringify([
@@ -195,7 +195,7 @@ function collectDays(files: ReadonlyMap<string, string>, prior?: string, action?
     if (!path.startsWith(DAILY + '/') || dailyChange(path)) continue;
     const date = path.slice(DAILY.length + 1, -5);
     if (rows.has(date)) continue;
-    const state: Day = JSON.parse(raw);
+    const state = JSON.parse(raw) as Day;
     if (dayPath(state.date) !== path) fail();
     rows.set(date, { date, count: 1, through: hash(raw), state });
   }

@@ -115,13 +115,16 @@ export function buildProjectStatisticFields(host: HTMLElement, source: () => Pro
   const base = createProjectProperty(host, t('projectGoals.baseline')).createEl('input', {
     attr: { type: 'number', step: 'any', 'aria-label': t('projectGoals.baseline'), placeholder: t('projectGoals.optional'), title: t('projectGoals.scaleHint') },
   });
-  const allow = createProjectProperty(host, t('projectGoals.absence')).createEl('input', {
+  const absence = createProjectProperty(host, t('projectGoals.absence'));
+  const absenceRow = absence.parentElement!;
+  absenceRow.classList.add('is-checkbox');
+  const allow = absence.createEl('input', {
     attr: { type: 'checkbox', 'aria-label': t('projectGoals.absence') },
   });
   host.createEl('small', { cls: 'sws-source-hint', text: t('projectGoals.goalHint') });
   const syncScope = () => {
     days.disabled = days.hidden = scope.value !== 'custom';
-    allow.parentElement!.parentElement!.hidden = scope.value === 'all';
+    absenceRow.hidden = scope.value === 'all';
   };
   scope.addEventListener('change', syncScope);
   const refresh = () => {

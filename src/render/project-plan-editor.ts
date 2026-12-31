@@ -35,7 +35,7 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
   const options = details.createEl('summary');
   const progressRows = details.createDiv('sws-p3-project-progress-rows');
   details.createDiv({ cls: 'sws-project-flag-hint', text: t('projects.closeFlagHint') });
-  type MemberControl = { kind: 'metric' | 'todo'; id: string; include: HTMLButtonElement; required: HTMLButtonElement; weight: HTMLInputElement };
+  type MemberControl = { row: HTMLElement; kind: 'metric' | 'todo'; id: string; include: HTMLButtonElement; required: HTMLButtonElement; weight: HTMLInputElement };
   const memberControls: MemberControl[] = [];
   const currentPlanEvaluation = (plan: ProjectProgressPlan) => evaluatePhaseOneProject(query, {
     ...project, phaseOnePlan: plan, startDate: parseDate(draft.startDate), dueDate: parseDate(draft.dueDate),
@@ -132,6 +132,7 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
         const requiredActive = required.getAttribute('aria-pressed') === 'true';
         weight.disabled = !canInclude;
         required.disabled = !canRequire && !requiredActive;
+        row.hidden = automatic && required.disabled;
         required.classList.toggle('is-active', requiredActive);
         required.setAttribute('aria-label', (requiredActive ? t('projects.unrequire') : t('projects.require')) + ' ' + title);
         required.title = required.disabled ? unavailable : requiredActive ? t('projects.unrequire') : t('projects.require');
@@ -154,7 +155,7 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
       });
       weight.addEventListener('input', previewProgressSummary);
       sync();
-      memberControls.push({ kind, id, include, required, weight });
+      memberControls.push({ row, kind, id, include, required, weight });
     };
     const metrics = projectPlanMetricIndex(project.stableId, sources);
     for (const [id, { source: { definition }, label, rule }] of metrics.choices) {
@@ -192,7 +193,11 @@ export function mountProjectPlanEditor(host: HTMLElement, project: ProjectItem, 
     setIcon(modeIcon, automatic ? 'toggle-right' : 'toggle-left');
     options.setText(t(automatic ? 'projects.closeFlags' : 'projects.manualMembers'));
     details.open = !automatic;
-    for (const { weight, include } of memberControls) weight.hidden = include.hidden = automatic;
+    progressRows.classList.toggle('is-automatic', automatic);
+    for (const { row, weight, include, required } of memberControls) {
+      weight.hidden = include.hidden = automatic;
+      row.hidden = automatic && required.disabled;
+    }
   };
   renderProgressControls();
   displayMode();

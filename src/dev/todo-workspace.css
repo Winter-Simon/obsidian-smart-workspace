@@ -2964,7 +2964,7 @@ dialog.sws-p3-reminder-dialog {
 }
 
 /* Keep the accepted view visible during a persistent data problem. */
-.view-content:has(> .sws-local-recovery) { display:flex; flex-direction:column; min-height:0; }
+.view-content.sws-has-recovery { display:flex; flex-direction:column; min-height:0; }
 .sws-local-recovery {
   flex:none;
   max-height:38%;

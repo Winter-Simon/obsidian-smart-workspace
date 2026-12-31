@@ -135,7 +135,7 @@ async function readLegacyFiles(options: Options) {
       if (!businessFile(path) || files.has(path)) throw new PortableError('conflict');
       const raw = text(await readFile(absolute));
       if (path.startsWith(JOURNAL + '/')) {
-        const source = JSON.parse(raw).source;
+        const { source } = JSON.parse(raw) as { source?: unknown };
         // Omit unrelated machine-only journals, never a referenced revision.
         if (typeof source !== 'string') throw new PortableError('invalid');
         if (!businessFile(source)) {
@@ -189,9 +189,9 @@ async function validateProjection(workspace: PortableWorkspace, adapter: DataAda
     for (const path of pending.sort()) {
       const raw = workspace.get(path)!;
       validateBusinessEntry(path, raw, workspace);
-      if (path.startsWith(JOURNAL + '/')) sources.add(JSON.parse(raw).source);
+      if (path.startsWith(JOURNAL + '/')) sources.add((JSON.parse(raw) as { source: string }).source);
       if (path.startsWith(DAILY + '/changes/')) {
-        const change: DailyChange<Day> = JSON.parse(raw);
+        const change = JSON.parse(raw) as DailyChange<Day>;
         const date = change.before.date;
         if (!days.has(date)) days.set(date, []);
         days.get(date)!.push(change);
@@ -204,7 +204,7 @@ async function validateProjection(workspace: PortableWorkspace, adapter: DataAda
     if (check === 'all') await new FocusStore(adapter).history(true);
     for (const source of sources)
       if (!source.startsWith(SESSIONS + '/')) {
-        const projected = await readSyncedMachineStore(adapter, source, JSON.parse(workspace.get(source)!));
+        const projected = await readSyncedMachineStore(adapter, source, JSON.parse(workspace.get(source)!) as object);
         validateBusinessEntry(source, JSON.stringify(projected), workspace);
       }
     confirmDocuments(workspace.filesIdentity);
@@ -419,11 +419,11 @@ export async function openPortableEnvironment(options: Options) {
   }
 }
 
-export async function portableHistory(root: string, source: DataAdapter, pluginFolder?: string): Promise<RecoveryHistory | undefined> {
+export async function portableHistory(root: string, source: DataAdapter, pluginFolder: string, configDir: string): Promise<RecoveryHistory | undefined> {
   const image = lastVerified(root, pluginFolder);
   if (!image) return;
   const workspace = new PortableWorkspace(image.state, 'read-only');
-  const adapter = portableAdapter(source, workspace);
+  const adapter = portableAdapter(source, workspace, configDir);
   const release = enableSharedMachineJournal(adapter);
   try {
     const [habits, focus] = await Promise.allSettled([

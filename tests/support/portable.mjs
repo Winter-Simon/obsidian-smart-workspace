@@ -1,9 +1,9 @@
 import { join, sep } from 'node:path';
 import * as fs from 'node:fs/promises';
-import { desktopVault, scratchVault, provisionLoose, desktopEntries } from './desktop-vault.mjs';
+import { desktopVault, scratchVault, provisionLoose, desktopEntries, configDir, pluginId } from './desktop-vault.mjs';
 import { runtime } from './runtime.mjs';
 
-export const api = await runtime(
+const implementation = await runtime(
   [
     ...desktopEntries,
     'dev/portable-environment',
@@ -39,6 +39,15 @@ export const api = await runtime(
     parseYaml: JSON.parse,
   }
 );
+// Only the fixture has a default directory. Running vaults supply their current configDir.
+const pluginFolder = join(configDir, 'plugins', pluginId);
+export const api = {
+  ...implementation,
+  locations: (root, folder = pluginFolder) => implementation.locations(root, folder),
+  inspectDirectory: (root, folder = pluginFolder, ...args) => implementation.inspectDirectory(root, folder, ...args),
+  lastVerified: (root, folder = pluginFolder) => implementation.lastVerified(root, folder),
+  exportVerified: (root, folder = pluginFolder) => implementation.exportVerified(root, folder),
+};
 export const from = '2026-12-28';
 export const habit = {
   schemaVersion: 1,

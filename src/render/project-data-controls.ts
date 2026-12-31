@@ -70,9 +70,9 @@ export function createProjectActionMenu(host: HTMLElement, label: string, icon =
 
 export function projectSegments<T extends string>(host: HTMLElement, label: string,
   items: readonly { id: T; label: string }[], active: T, onChange: (id: T) => void) {
-  const { track, set } = slidingSegments(host, label, items, active, onChange);
-  track.classList.add('sws-project-segments');
-  return { set };
+  const segments = slidingSegments(host, label, items, active, onChange);
+  segments.track.classList.add('sws-project-segments');
+  return { set: (id: T) => segments.set(id) };
 }
 
 /** A hidden input reflects value and disabled as attributes. Keep programmatic

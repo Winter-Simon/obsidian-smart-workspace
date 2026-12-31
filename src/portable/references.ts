@@ -2,7 +2,8 @@ import type { App } from 'obsidian';
 import type { ProjectWorkspaceData } from '../data/workspace';
 import { bindProjectMetadata } from '../todo/project-metadata-adapter';
 import { PROJECTS, PROJECT_TASKS, PROJECTIONS, WRITING } from './format';
-import { relativePath } from './diary';
+import { relativePath, type validateProjectionRecord } from './diary';
+import type { ProjectSidecar } from '../data/project-storage';
 import type { PortableWorkspace } from './workspace';
 import type { WritingHistory } from '../notes/writing-history';
 
@@ -29,10 +30,10 @@ export function missingSources(
   for (const id of projects) project(id);
   for (const path of workspace.paths()) {
     if (path.startsWith(PROJECTIONS + '/')) {
-      const journal = JSON.parse(workspace.get(path)!);
+      const journal = JSON.parse(workspace.get(path)!) as ReturnType<typeof validateProjectionRecord>;
       for (const target of [journal.start, journal.end]) if (target && !target.removed) note(target.filePath);
     } else if (path.startsWith(PROJECTS + '/')) {
-      const meta = JSON.parse(workspace.get(path)!);
+      const meta = JSON.parse(workspace.get(path)!) as ProjectSidecar;
       if (!known.has(meta.projectId)) note(meta.bodyPath);
       if (meta.taskPath.startsWith(PROJECT_TASKS + '/') && workspace.get(meta.taskPath) === undefined)
         missing.add(meta.taskPath);

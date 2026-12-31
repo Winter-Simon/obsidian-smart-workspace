@@ -281,11 +281,3 @@ function renderOpinionRow(plugin: SmartHomepagePlugin, parent: HTMLElement, opin
     createIconButton(row, { icon: "history", label: `审议历史意见：${opinion.title}`, className: "sws-opinion-review", onClick: () => plugin.openOpinionReview(opinion) });
   }
 }
-
-function renderDueSection(parent: HTMLElement, title: string, count: number, render: (section: HTMLElement) => void): void {
-  const section = parent.createDiv("sws-review-section");
-  const heading = section.createDiv("sws-review-section-header");
-  heading.createEl("h3", { text: title });
-  heading.createSpan({ text: `${count} 项`, cls: "smart-homepage-muted" });
-  render(section);
-}

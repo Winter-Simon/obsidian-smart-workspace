@@ -11,11 +11,12 @@ class SnapshotMap<K, V> implements Map<K, V> {
   private count: number;
   constructor(source: ReadonlyMap<K, V>) {
     this.count = source.size;
-    if (source instanceof SnapshotMap && source.changes.size < 512) {
-      this.original = source.original;
-      this.changes = new Map(source.changes);
+    const snapshot = source instanceof SnapshotMap ? source as SnapshotMap<K, V> : undefined;
+    if (snapshot && snapshot.changes.size < 512) {
+      this.original = snapshot.original;
+      this.changes = new Map(snapshot.changes);
     } else {
-      this.original = source instanceof SnapshotMap ? new Map(source) : source;
+      this.original = snapshot ? new Map(source) : source;
       this.changes = new Map();
     }
   }

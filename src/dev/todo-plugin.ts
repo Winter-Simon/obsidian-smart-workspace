@@ -3,6 +3,7 @@ import { InteractionTraceService, readRecentInteractionTrace, type InteractionTr
 import { renameFocusedTask } from '../render/task-title-editor';
 import { Component, Scope, FileSystemAdapter, getLanguage, ItemView, MarkdownRenderer, moment, Notice, Plugin, TFile, normalizePath, type App, type WorkspaceLeaf } from 'obsidian';
 import { join, resolve } from 'node:path';
+import { clearTimeout, setTimeout } from 'node:timers';
 import { prepareBrowserExtension } from '../focus/prepare-browser-extension';
 import { openPortableEnvironment, portableHistory } from './portable-environment';
 import { portableApp } from '../portable/adapter';
@@ -113,10 +114,12 @@ class IsolatedTodoView extends ItemView {
     this.clearProblem();
     const el = this.contentEl.createEl('aside', {cls:'sws-local-recovery', attr:{role:'status'}});
     this.problem = el;
+    this.contentEl.classList.add('sws-has-recovery');
     this.contentEl.prepend(el);
     this.host.renderProblem(el);
   }
   clearProblem(): void {
+    this.contentEl.classList.remove('sws-has-recovery');
     this.problem?.remove();
     this.problem = undefined;
   }
@@ -339,6 +342,7 @@ class IsolatedTodoView extends ItemView {
     this.mounted?.refreshDiarySources();
   }
   async onClose(): Promise<void> {
+    this.clearProblem();
     this.waiting = false;
     this.mounting = null;
     const mounted = this.mounted; if (!mounted) return;
@@ -636,12 +640,13 @@ export default class IsolatedTodoPlugin extends Plugin {
   backgroundShutdown: Promise<void> = Promise.resolve();
   private focusConnectionTask: Promise<boolean> | null = null;
   private startupTask: Promise<void> | null = null;
-  private recoveryReason: unknown | null = null;
+  private recoveryReason: unknown = null;
   private viewRegistered = false;
   private hostApp?: App;
   private observer?: ReturnType<typeof observeWorkspace>;
   private checking?: Promise<void>;
   private projectFilesChanged = false;
+  // The notice belongs to the plugin lifetime, even if a popout closes.
   private problemLater?: ReturnType<typeof setTimeout>;
   private problemShown = false;
   private firstEntry?: HTMLElement;
@@ -1007,7 +1012,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       // portable, use only this profile's preferences and the shared facts.
       const portable = await adapter.exists(PORTABLE_ROOT + '/manifest.json') ||
         await adapter.exists(PREVIEW_ROOT) || await adapter.exists(TRIAL_ROOT);
-      const data = portable ? null : await this.loadData();
+      const data = portable ? null : await this.loadData() as Record<string, unknown> | null;
       const prior = data?.swLocalDevice ? null : data;
       const startup=await desktopStartup(prior,adapter,host.vault.configDir,this.manifest.id,getLanguage());
       if (this.stopping) return;
@@ -1020,7 +1025,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.portable=environment;
       this.app=portableApp(host,environment.adapter,environment.workspace);
       this.runtime = environment.runtime;
-      this.runtime.allowMaintenance = () => this.backgroundAllowed() && document.hasFocus() && this.canReceive();
+      this.runtime.allowMaintenance = () => this.backgroundAllowed() && this.app.workspace.containerEl.ownerDocument.hasFocus() && this.canReceive();
       this.reminderPluginData = environment.pluginData;
       const language=(environment.pluginData.activeWorkspaceAppearance as {uiLanguage?:unknown})?.uiLanguage;
       if (isUiLanguage(language)) setUiLanguage(language);
@@ -1238,7 +1243,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     try { hasCopy = !!lastVerified(this.environmentRoot, this.pluginFolder); } catch { /* Preserve damaged files. */ }
     const source = this.hostApp!.vault.adapter;
     renderReadOnlyHistory(parent, this.recoveryReason,
-      async () => await portableHistory(this.environmentRoot,source,this.pluginFolder) ??
+      async () => await portableHistory(this.environmentRoot, source, this.pluginFolder, this.app.vault.configDir) ??
         readRecoveryHistory(this.environmentRoot,source),
       hasCopy ? ()=>exportVerified(this.environmentRoot,this.pluginFolder) : undefined);
   }

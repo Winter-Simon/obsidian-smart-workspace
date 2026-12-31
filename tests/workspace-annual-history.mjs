@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import timers from 'node:timers';
 import native from 'node:fs';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -407,9 +408,9 @@ test('idle work does not outlive loss of focus or a sleep/resume gap', windows, 
   const { a } = await pair(t);
   const env = await open(a, { create: true });
   await add(env, 'old');
-  const original = globalThis.setTimeout;
+  const original = timers.setTimeout;
   const scheduled = [];
-  const timer = t.mock.method(globalThis, 'setTimeout', (handler, ms, ...args) => {
+  const timer = t.mock.method(timers, 'setTimeout', (handler, ms, ...args) => {
     if (ms < 2000 || ms > 60000) return original(handler, ms, ...args);
     scheduled.push({ handler, ms });
     return { unref() {} };

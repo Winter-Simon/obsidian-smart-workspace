@@ -566,7 +566,8 @@ export function renderProjectDataDesk(o: DeskOptions) {
   if (goal && !selected) rename(goal.name, name => o.renameLegacy(name));
   else if (selected) rename(selected.name, name => o.saveRules(rules.map(rule => rule.id === selected.id ? { ...rule, name } : rule)));
   else if (o.renameMetric) rename(d.name, o.renameMetric);
-  if (goal) {
+  if (goal && o.editable) {
+    identity.classList.add('has-goal-action');
     const openEdit = (trigger: HTMLElement) => {
       if (!o.editable || !o.guardAction()) return;
       if (selected && editor) edit(trigger, selected);
@@ -575,7 +576,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
     if (selected && editor) {
       const pencil = icon(identity, 'pencil', t('projectGoals.editGoal'), () => openEdit(pencil));
       pencil.classList.add('sws-goal-more');
-    } else if (o.editable) {
+    } else {
       const menu = createProjectActionMenu(identity, t('projectGoals.goalMenu'));
       menu.trigger.classList.add('sws-goal-more');
       const action = (glyph: string, text: string, run: () => void) => {
@@ -590,7 +591,7 @@ export function renderProjectDataDesk(o: DeskOptions) {
         const remove = action('trash-2', t('projectGoals.removeGoal'), () => {
           if (!o.guardAction() || !host.ownerDocument.defaultView?.confirm(t('projectGoals.confirmRemove', { name: goal.name }))) return;
           remove.disabled = true;
-          void o.removeGoal!().then(o.refresh).catch(error => { remove.disabled = false; new Notice(String(error)); });
+          void o.removeGoal!().then(() => o.refresh()).catch(error => { remove.disabled = false; new Notice(String(error)); });
         });
         remove.classList.add('is-danger');
       }

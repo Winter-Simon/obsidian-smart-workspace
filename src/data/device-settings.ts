@@ -79,7 +79,7 @@ export function patchFocusHostDeviceSettings(adapter: DataAdapter, values: objec
  * returning failure, so the shortcut registration and restart state agree. */
 async function writeHostDeviceSnapshot(adapter: DataAdapter, serialized: string): Promise<void> {
   const profile=localHosts.get(adapter);
-  if (profile) return profile.write(JSON.parse(serialized).data);
+  if (profile) return profile.write((JSON.parse(serialized) as { data: object }).data);
   const local = adapter as DataAdapter & { getBasePath?(): string; getFullPath?(path: string): string };
   // Obsidian's desktop adapter rejects rename over an existing target. The OS
   // primitive replaces the device-owned file atomically on the same volume.
@@ -142,7 +142,7 @@ export function writeDeviceSettings<T extends object>(adapter: DataAdapter, data
 
 async function writeDeviceSnapshot(adapter: DataAdapter, serialized: string): Promise<void> {
   const profile=localHosts.get(adapter);
-  if (profile) return profile.write(JSON.parse(serialized).data);
+  if (profile) return profile.write((JSON.parse(serialized) as { data: object }).data);
   for (const folder of [".smart-workspace", DEVICE_ROOT])
     if (!await adapter.exists(folder)) await adapter.mkdir(folder);
   const path = deviceStatePath();

@@ -69,7 +69,7 @@ dialog.sws-project-tone-dialog {
 .sws-project-ledger-layout[data-data-view] .sws-desk-masthead .sws-desk-identity > h3 {
   max-inline-size:100%; grid-column:1; grid-row:1; padding-inline-end:0;
 }
-.sws-project-ledger-layout[data-data-view] .sws-desk-identity:has(.sws-goal-more) > h3 {
+.sws-project-ledger-layout[data-data-view] .sws-desk-identity.has-goal-action > h3 {
   margin-inline-end:32px; justify-self:stretch;
 }
 .sws-project-ledger-layout[data-data-view] .sws-desk-identity > .sws-goal-more {
@@ -87,7 +87,7 @@ dialog.sws-project-tone-dialog {
 }
 .sws-project-ledger-layout[data-data-view] .sws-desk-rail > .sws-desk-header h4 {margin:0;}
 .sws-project-record-rows {grid-template-columns:minmax(0,1fr);}
-.sws-project-ledger-layout .sws-project-record-row:has(.sws-source-more) {
+.sws-project-ledger-layout .sws-project-record-row.has-source-menu {
   grid-template-columns:minmax(0,1fr) minmax(50px,34%) auto; gap:3px;
 }
 .sws-project-record-row .sws-source-more {grid-area:1 / 3;}
@@ -151,7 +151,8 @@ dialog.sws-project-tone-dialog {
 .smart-homepage-root dialog.sws-project-setup-dialog .sws-stat-composer .sws-rule-field-value > input[type=text] {width:100%; text-align:start;}
 .sws-project-setup-dialog .sws-rule-field-value {flex-wrap:wrap; gap:6px; min-width:0;}
 .sws-project-setup-dialog .sws-rule-field-value > :is(input,.sws-project-data-choice) {max-width:100%; min-width:0;}
-.sws-project-ledger-layout [hidden],.sws-project-setup-dialog .sws-rule-fields [hidden] {display:none !important;}
+.smart-homepage-root .sws-project-ledger-layout[data-data-view] [hidden],
+.smart-homepage-root dialog.sws-project-setup-dialog .sws-rule-fields [hidden] {display:none;}
 @container sws-detail (max-width:565px) {
   .sws-project-ledger-layout[data-data-view] .sws-desk-masthead:not(.is-empty) {grid-template-columns:minmax(0,1fr) auto;}
   .sws-project-ledger-layout[data-data-view] .sws-desk-masthead .sws-desk-identity {grid-column:1 / -1;}
@@ -161,7 +162,7 @@ dialog.sws-project-tone-dialog {
   .sws-project-ledger-layout[data-data-view] .sws-desk-masthead .sws-desk-identity > h3 {font-size:var(--sws-type-body,13px);}
 }
 @container sws-desk-rail (max-width:205px) {
-  .sws-project-ledger-layout .sws-project-record-row:has(.sws-source-more) {grid-template-columns:minmax(0,1fr) auto;}
+  .sws-project-ledger-layout .sws-project-record-row.has-source-menu {grid-template-columns:minmax(0,1fr) auto;}
   .sws-project-record-row .sws-source-more {grid-area:1 / 2;}
   .sws-project-record-row > .sws-desk-reading {grid-area:2 / 1 / auto / -1;justify-self:start;}
 }
@@ -169,10 +170,10 @@ dialog.sws-project-tone-dialog {
 .smart-homepage-root dialog.sws-project-setup-dialog .sws-rule-field input[type=checkbox] {
   width:var(--checkbox-size,16px); height:var(--checkbox-size,16px); flex:none;
 }
-.smart-homepage-root .sws-project-setup-dialog .sws-stat-composer .sws-rule-field:has(input[type=checkbox]) {
+.smart-homepage-root .sws-project-setup-dialog .sws-stat-composer .sws-rule-field.is-checkbox:not([hidden]) {
   display:flex; align-items:center; gap:12px; justify-content:flex-start;
 }
-.sws-project-setup-dialog .sws-stat-composer .sws-rule-field:has(input[type=checkbox]) .sws-rule-field-value {flex:none;}
+.sws-project-setup-dialog .sws-stat-composer .sws-rule-field.is-checkbox .sws-rule-field-value {flex:none;}
 .smart-homepage-root .sws-project-ledger-layout .sws-desk-record-dates button.sws-project-record-date-trigger.sws-sr-dates {
   min-height:0;
 }
@@ -186,7 +187,7 @@ dialog.sws-project-tone-dialog {
 }
 .sws-project-ledger-layout.is-stacked .sws-desk-rail > .sws-goal-filter {grid-area:1 / 1; width:fit-content; max-width:calc(100% - 32px); font-size:var(--sws-type-meta,12px);}
 .sws-project-ledger-layout.is-stacked .sws-desk-rail > .sws-desk-header {grid-area:1 / 1;}
-.sws-project-ledger-layout.is-stacked .sws-desk-rail:has(.sws-goal-filter:not([hidden])) .sws-desk-header h4 {visibility:hidden;}
+.sws-project-ledger-layout.is-stacked .sws-desk-rail.is-filtered .sws-desk-header h4 {visibility:hidden;}
 .sws-project-ledger-layout[data-data-view].is-stacked .sws-desk-rail button.sws-project-metric-ledger-row {
   gap:2px; padding-block:6px; min-height:var(--goal-row);
 }
@@ -211,18 +212,18 @@ dialog.sws-project-tone-dialog {
     display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); justify-items:center; max-inline-size:100%;
   }
   .sws-project-ledger-layout .sws-desk-record-dates .sws-project-record-date-trigger {grid-area:1 / 1 / auto / -1;}
-  .smart-homepage-root .sws-project-ledger-layout .sws-goal-range button.sws-sr-tab {padding-inline:var(--size-2-1); line-height:1.1 !important;}
+  .smart-homepage-root .sws-project-ledger-layout .sws-goal-range button.sws-sr-tab {padding-inline:var(--size-2-1); line-height:1.1;}
 }
 @container sws-desk-rail (max-width:188px) {
   .sws-project-ledger-layout.is-stacked .sws-desk-rail > .sws-desk-header {flex-wrap:nowrap;}
-  .sws-project-ledger-layout.is-stacked .sws-desk-rail > .sws-desk-header:has(button) h4 {display:none;}
+  .sws-project-ledger-layout.is-stacked .sws-desk-rail > .sws-desk-header.has-add-action h4 {display:none;}
 }
 @container smart-workspace-page (max-width:305px) {
-  .sws-project-ledger-layout[data-data-view].is-stacked > .sws-desk-rail:has(.sws-goal-filter:not([hidden])) {
+  .sws-project-ledger-layout[data-data-view].is-stacked > .sws-desk-rail.is-filtered {
     grid-template-rows:36px auto calc(2 * var(--goal-row) + var(--size-4-1));
   }
   .sws-project-ledger-layout.is-stacked .sws-desk-rail > .sws-goal-filter {grid-area:2 / 1 / auto / -1; max-width:100%;}
-  .sws-project-ledger-layout.is-stacked .sws-desk-rail:has(.sws-goal-filter:not([hidden])) .sws-p3-project-metric-list {grid-row:3;}
+  .sws-project-ledger-layout.is-stacked .sws-desk-rail.is-filtered .sws-p3-project-metric-list {grid-row:3;}
 }
 
 .sws-project-plan-editor button.sws-project-plan-mode {
@@ -233,8 +234,8 @@ dialog.sws-project-tone-dialog {
 .sws-project-plan-editor .sws-project-progress-stats {align-items:baseline; justify-content:space-between; gap:4px 10px;}
 .sws-project-weight-hint,.sws-project-flag-hint {padding:4px 8px; line-height:1.55; color:var(--text-muted); font-size:var(--font-ui-smaller,12px);}
 .sws-project-plan-options > summary {margin:10px 0; font-size:var(--font-ui-small,13px); cursor:pointer;}
-.sws-project-plan-editor .sws-project-progress-item [hidden] {display:none !important;}
-.sws-project-plan-editor .sws-project-progress-item:has(.sws-project-progress-toggle[hidden]) {
+.sws-project-plan-editor .sws-p3-project-progress-rows.is-automatic .sws-project-progress-item {
   grid-template-columns:minmax(0,1fr) auto;
 }
-.sws-project-plan-editor .sws-project-progress-item:has(.sws-project-progress-toggle[hidden]):has(.sws-project-progress-required:disabled) {display:none;}
+.sws-project-plan-editor .sws-p3-project-progress-rows .sws-project-progress-item[hidden],
+.sws-project-plan-editor .sws-project-progress-item :is(button,input)[hidden] {display:none;}

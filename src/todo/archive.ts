@@ -116,7 +116,7 @@ export function readHistory(path: string, bytes: Buffer): HistoryRecord[] {
   const prior = decoded.get(bytes);
   if (prior?.path === path && prior.digest === digest) return prior.records;
   const text = decoder.decode(bytes);
-  const page = JSON.parse(text);
+  const page = JSON.parse(text) as { format: number; records: HistoryRecord[] };
   check(page.format === 1 && Array.isArray(page.records) && page.records.length);
   const records: HistoryRecord[] = page.records;
   validateRows(path, records);
@@ -170,7 +170,7 @@ function restoreHints(path: string, bytes: Buffer, digest: string, hints: Hint[]
         bytes.lastIndexOf(detailMark, end - 1) === detail &&
         bytes.toString('utf8', end - 2, end) === '}}'
     );
-    const row: HistoryRecord = JSON.parse(bytes.toString('utf8', from, detail) + '}}');
+    const row = JSON.parse(bytes.toString('utf8', from, detail) + '}}') as HistoryRecord;
     const { todo } = row;
     check(
       todo.todoId === id &&
@@ -180,8 +180,9 @@ function restoreHints(path: string, bytes: Buffer, digest: string, hints: Hint[]
         !('completionUndo' in todo)
     );
     const tail = bytes.subarray(detail + 1, end - 2);
-    let fields: Pick<Todo, 'description' | 'completionUndo'> | undefined;
-    const read = () => (fields ??= JSON.parse('{' + decoder.decode(tail) + '}'));
+    type Detail = Pick<Todo, 'description' | 'completionUndo'>;
+    let fields: Detail | undefined;
+    const read = () => (fields ??= JSON.parse('{' + decoder.decode(tail) + '}') as Detail);
     Object.defineProperty(todo, 'description', { enumerable: true, get: () => read().description });
     if (tail.includes(undoMark))
       Object.defineProperty(todo, 'completionUndo', { enumerable: true, get: () => read().completionUndo });

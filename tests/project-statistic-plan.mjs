@@ -346,7 +346,7 @@ function editor(item, states, todos = []) {
     if (!row) return null;
     const [include, label, controls] = row.children;
     const [weight, required] = controls.children;
-    return { include, weight, required, title: label.children[0].text };
+    return { row, include, weight, required, title: label.children[0].text };
   };
   const mode = host.children.find(child => child.attrs?.['data-plan-mode']);
   return { ...instance, control, mode, rows:host.children[2].children[1], summary:host.children[0] };
@@ -470,6 +470,8 @@ test('The plan editor starts simple and keeps automatic weights while changing i
   assert.equal(view.read(),undefined);
   assert.equal(view.mode.getAttribute('aria-pressed'),'true');
   assert.equal(view.control('open').weight.hidden,true);
+  assert.equal(view.control('open').row.hidden,false);
+  assert.equal(view.control(id('watch')).row.hidden,true);
   assert.equal(view.control(id('all')).include.getAttribute('aria-pressed'),'true');
   assert.equal(view.control(id('week')).weight.value,'25');
   assert.equal(view.control('open').required.getAttribute('aria-pressed'),'true');
@@ -488,6 +490,8 @@ test('The plan editor starts simple and keeps automatic weights while changing i
   assert.equal(again.plan.members.find(m=>m.metricId===id('week')).weight,25);
   view.mode.click();
   assert.equal(view.control('open').weight.hidden,false);
+  assert.equal(view.control(id('watch')).row.hidden,false);
+  assert.equal(view.control(id('watch')).required.disabled,true);
   view.control('open').weight.input('4.5');
   const manual = view.read();
   assert.equal(manual.automaticWeights,undefined);
@@ -497,6 +501,8 @@ test('The plan editor starts simple and keeps automatic weights while changing i
   assert.equal(reloaded.mode.getAttribute('aria-pressed'),'false');
   reloaded.mode.click();
   assert.equal(reloaded.read().automaticWeights,true);
+  assert.equal(reloaded.control(id('watch')).row.hidden,true);
+  assert.equal(reloaded.control(id('week')).row.hidden,false);
   reloaded.mode.click();
   assert.equal(reloaded.control('open').weight.value,'4.5');
 });

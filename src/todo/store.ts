@@ -87,7 +87,7 @@ interface Command extends TodoEffect {
   expectedOrderHeads?: TodoOrderExpectations;
   request: TodoRequest | SmartFocusResourceCleanupRequest;
 }
-interface SealedCommand extends Command { sha256: string; }
+export interface SealedCommand extends Command { sha256: string; }
 export interface TodoReceipt { eventId: string; todoId: string; todo: Todo; }
 export interface TodoOrderReceipt { eventId: string; date: string; ids: string[]; }
 export interface TodoUnscheduledOrderReceipt { eventId: string; projectId: string | null; ids: string[]; }

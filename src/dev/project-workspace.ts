@@ -575,13 +575,14 @@ export function mountProjectWorkspace(
 
     const action = (host: HTMLElement, icon: string, text: string, run: () => void | Promise<void>) => {
       const button = host.createEl('button', { attr: { type: 'button' } });
-      setIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
+      setIcon(button.createSpan({ cls: 'sws-sr-icon', attr: { 'aria-hidden': 'true' } }), icon);
       button.createSpan({ text });
-      button.addEventListener('click', async () => {
+      const invoke = async () => {
         if (button.disabled || !current()) return;
         try { await run(); }
         catch (error) { new Notice(error instanceof Error ? error.message : String(error)); }
-      });
+      };
+      button.addEventListener('click', () => { void invoke(); });
       return button;
     };
     menu.panel.addEventListener('beforetoggle', (event: ToggleEvent) => {

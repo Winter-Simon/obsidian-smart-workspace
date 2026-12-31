@@ -340,7 +340,10 @@ export async function renderCanonicalProjectDossier(
   const metricRail = v3 ? metricLayout.createDiv('sws-desk-rail') : metricLayout;
   const railHead = v3 ? metricRail.createDiv('sws-desk-header') : null;
   const railLabel = railHead?.createEl('h4');
-  if(railHead && metricAdd)railHead.append(metricAdd);
+  if (railHead && metricAdd) {
+    railHead.classList.add('has-add-action');
+    railHead.append(metricAdd);
+  }
   const filter = v3 ? metricRail.createEl('button', { cls: 'sws-goal-filter', attr: { type: 'button', 'aria-label': t('projectGoals.all'), hidden: '' } }) : null;
   const metricList = metricRail.createDiv('sws-p3-project-metric-list');
 
@@ -542,7 +545,10 @@ export async function renderCanonicalProjectDossier(
     if (splitDataDesk) {
       metricLayout.dataset.dataView = dataView;
       tabs.set(dataView);
-      if (filter) filter.hidden = true;
+      if (filter) {
+        filter.hidden = dataView !== 'progress' || !blocked;
+        metricRail.classList.toggle('is-filtered', !filter.hidden);
+      }
       const label = t(dataView === 'record' ? 'projectGoals.newSource' : 'projectGoals.newGoal');
       if (metricAdd) { metricAdd.setAttribute('aria-label', label); metricAdd.title = label; }
     }
@@ -707,7 +713,6 @@ export async function renderCanonicalProjectDossier(
           .map(item => ({ ...item, source }));
       });
       if (blocked && filter) {
-        filter.hidden = false;
         filter.setText(t('projectGoals.filter', { count: blocked.size }));
         setIcon(filter.createSpan(), 'x');
         filter.onclick = () => {
@@ -1160,10 +1165,11 @@ export async function renderCanonicalProjectDossier(
     const disabled = d.projectPolicy?.state !== 'active';
     const count = (d.projectPolicy?.statistics?.length ?? 0) + Number(projectHasOriginalStatistic(d));
     const menu = createProjectActionMenu(row, t('projectGoals.sourceMenu', { name: d.name }));
+    row.classList.add('has-source-menu');
     menu.trigger.classList.add('sws-source-more');
     const action = (glyph: string, label: string, run: () => void) => {
       const button = menu.panel.createEl('button', { attr: { type: 'button' } });
-      setIcon(button.createSpan(), glyph);
+      setIcon(button.createSpan('sws-sr-icon'), glyph);
       button.createSpan({ text: label });
       button.onclick = () => { if (canChangeDesk()) run(); };
       return button;

@@ -40,8 +40,9 @@
   border:0; border-radius:6px; background:transparent; box-shadow:none; color:inherit;
   font:inherit; text-transform:none; white-space:normal; letter-spacing:normal; cursor:pointer;
 }
-.sws-sr-toolbar, .sws-project-segments, :is(.smart-homepage-root,.sws-project-create-modal) button.sws-sr-trigger {
-  font:450 13px/1.4 var(--sws-font-body,var(--font-interface)) !important;
+.smart-homepage-root .sws-sr-toolbar, .sws-sr-tabs.sws-project-segments,
+:is(.smart-homepage-root,.sws-project-create-modal) button.sws-sr-trigger {
+  font:450 13px/1.4 var(--sws-font-body,var(--font-interface));
 }
 :is(.smart-homepage-root,.sws-project-tone-dialog) :is(.sws-sr-toolbar,.sws-sr-page,.sws-project-segments,.sws-sr-pop) button:focus-visible,
 :is(.smart-homepage-root,.sws-project-create-modal) button.sws-sr-trigger:focus-visible {
@@ -70,7 +71,7 @@
   --sws-tools-gap:0px; width:max-content; flex:0 1 auto; min-width:0; max-width:100%;
 }
 :is(.smart-homepage-root,.sws-project-tone-dialog) .sws-project-segments button.sws-sr-tab {
-  font:inherit !important;
+  font:inherit;
   padding-inline:clamp(4px,.8em,12px); white-space:normal; overflow-wrap:anywhere;
 }
 .sws-sr-tabs button > * { pointer-events:none; }
@@ -116,8 +117,7 @@
   .sws-sr-toolbar .sws-sr-tabs {width:clamp(156px,calc(.41 * var(--sws-stats-width)),228px);}
 }
 @container smart-homepage-page (max-width:555px) {
-  .smart-homepage-root .sws-project-segments button.sws-sr-tab {
-  font:inherit !important;padding-inline:4px;}
+  .smart-homepage-root .sws-project-segments button.sws-sr-tab {padding-inline:4px;}
   .sws-sr-toolbar .sws-sr-tab .sws-sr-icon,
   .sws-sr-toolbar .sws-sr-dates .sws-sr-icon:first-child {display:none;}
   .sws-sr-toolbar .sws-sr-controls button, :is(.smart-homepage-root,.modal.sws-project-create-modal .modal-content) button.sws-sr-trigger {padding-inline:3px;min-width:22px;}
@@ -331,7 +331,7 @@
 }
 .sws-sr-pop.sws-sr-action-menu {min-width:min(13em,var(--sr-room));}
 .sws-sr-pop button.sws-sr-choice, .sws-project-create-modal .modal-content .sws-sr-pop button.sws-sr-choice {
-  font:inherit !important; border-radius:6px; height:auto;
+  font:inherit; border-radius:6px; height:auto;
   display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;min-height:32px;
   width:100%;text-align:start;overflow-wrap:anywhere;
 }
@@ -342,7 +342,7 @@
 .sws-sr-pop .sws-sr-choice[aria-pressed=false] .sws-sr-tick {visibility:hidden;}
 .sws-sr-pop .sws-sr-tick:not(:last-child) {display:none;}
 .sws-sr-pop.sws-sr-action-menu button.sws-sr-choice {justify-content:flex-start;}
-.sws-sr-action-menu button.sws-sr-choice :is(svg,span:has(>svg)) {display:inline-flex;flex:none;}
+.sws-sr-action-menu button.sws-sr-choice :is(svg,.sws-sr-icon) {display:inline-flex;flex:none;}
 .sws-sr-action-menu button.sws-sr-choice:is(.is-danger,.mod-warning,[data-danger=true]) {color:var(--text-error);}
 .sws-sr-action-menu :is(hr,[role=separator]) {height:0;padding:0;border:0;border-top:1px solid var(--sr-hair);margin:5px 0;}
 .sws-sr-action-menu :is(div:not([role]),[role=heading]) {

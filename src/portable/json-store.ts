@@ -95,7 +95,7 @@ function isHash(x: unknown): x is string {
 
 export function readStoredManifest(raw: string): StoredManifest {
   try {
-    const obj = JSON.parse(raw);
+    const obj = JSON.parse(raw) as StoredManifest;
     if (obj.format === 1) return readManifest(raw);
     const { format, id, legacy, imported, tip, recent, parts } = obj;
     workspaceId(id);
@@ -130,6 +130,7 @@ export function readStoredManifest(raw: string): StoredManifest {
     }
     const manifest: NamedManifest = { format, id, legacy, imported, tip, recent, parts };
     if (format === 3) {
+      if (!obj.proof) invalid();
       validateProof(obj.proof, recent, seen);
       manifest.proof = obj.proof;
     }
@@ -141,7 +142,7 @@ export function readStoredManifest(raw: string): StoredManifest {
 }
 
 function streamFor(path: string, raw: string): Exclude<Stream, 'todos'> | undefined {
-  const source = path.startsWith(JOURNAL + '/') ? JSON.parse(raw).source : path;
+  const source = path.startsWith(JOURNAL + '/') ? (JSON.parse(raw) as { source?: unknown }).source : path;
   if (typeof source !== 'string' || !businessFile(source)) invalid();
   if (source.startsWith(DAILY + '/')) return 'daily';
   if (source.startsWith(SESSIONS + '/') || source.startsWith(PROJECTIONS + '/')) return 'focus';
@@ -155,7 +156,7 @@ function streamFor(path: string, raw: string): Exclude<Stream, 'todos'> | undefi
 type Entry = { path: string; value: unknown; layout?: 'pretty' | 'pretty-lf' | 'lf' | 'original' };
 function entry(path: string, raw: string): Entry {
   if (path.endsWith('.md')) return { path, value: raw };
-  const value = JSON.parse(raw);
+  const value: unknown = JSON.parse(raw);
   const compact = JSON.stringify(value);
   if (raw === compact) return { path, value };
   if (raw === compact + '\n') return { path, value, layout: 'lf' };
@@ -408,7 +409,7 @@ export function readProjection(
     // Commands from the live projection have already passed envelope and
     // causal validation. Reuse their identity only for byte-identical lines.
     const trusted = prior?.id === m.id ? prior.byId.entries() : undefined;
-    const remember = (tip: string) => {
+    const remember = (tip: unknown) => {
       if (!isHash(tip) || state.revisions.has(tip)) invalid();
       state.tip = tip;
       state.revisions.add(tip);
@@ -428,7 +429,7 @@ export function readProjection(
           state.byId.set(eventId, line);
           state.commands.push(line);
         } else if (stream === 'revisions' || stream === 'legacy') {
-          const row = JSON.parse(line);
+          const row = JSON.parse(line) as { tip?: unknown; root?: unknown };
           if (Object.keys(row).length !== 1) invalid();
           if (stream === 'legacy') remember(row.tip);
           else {
@@ -436,7 +437,7 @@ export function readProjection(
             remember(revision(state.tip, row.root));
           }
         } else {
-          const row = JSON.parse(line);
+          const row = JSON.parse(line) as Entry;
           const raw = decodeEntry(row);
           if (streamFor(row.path, raw) !== stream) invalid();
           if (stream === 'daily' && state.dailyBase) {
@@ -510,7 +511,7 @@ export function readProjection(
       } else if (path) put(path, restoreDocument(name, parts[i], pages.get(name)));
       else if (stream) unpack(stream, parts[i]);
       else if (name === 'projects.json') {
-        const entries = JSON.parse(text(parts[i]));
+        const entries = JSON.parse(text(parts[i])) as Entry[];
         if (!Array.isArray(entries)) invalid();
         for (const row of entries) {
           const value = decodeEntry(row);
@@ -604,7 +605,7 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
       old.parts.some((p) => /^history\/(revisions|legacy)-/.test(p.path))));
   const cut = !!correction || cutTodos || cutDaily || (bounded && old.format === 2);
   if (!action && !cut) return {next:image,changed:[],cut};
-  const snapshot = cutTodos ? context!.checkpoint!() : undefined;
+  const snapshot = cutTodos ? context.checkpoint!() : undefined;
   const base = typeof snapshot === 'string' ? snapshot : snapshot?.raw;
   const history = typeof snapshot === 'object' ? snapshot.history : undefined;
   const delta = typeof snapshot === 'object' ? snapshot.delta : undefined;
@@ -714,7 +715,7 @@ export function updateNamed(image: Image, action: Mutation | undefined, context?
     } else if (projectPath(path)) {
       const name = 'projects.json',
         data = current(name);
-      const entries: Entry[] = data ? JSON.parse(text(data)) : [];
+      const entries = data ? JSON.parse(text(data)) as Entry[] : [];
       const idx = entries.findIndex((e) => e.path === path);
       entries[idx < 0 ? entries.length : idx] = entry(path, content);
       set(name, Buffer.from(JSON.stringify(entries) + '\n'));
