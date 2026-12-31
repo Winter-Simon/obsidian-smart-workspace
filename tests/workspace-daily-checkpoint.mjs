@@ -15,6 +15,44 @@ const path = api.DAILY + '/' + from + '.json';
 const file = (id) => api.DAILY + '/changes/' + from + '/' + id + '.json';
 const view = async (env) => api.readDailyJournal(env.adapter, from, JSON.parse(await env.adapter.read(path)));
 const windows = { skip: process.platform !== 'win32' };
+test('a stale daily edit cannot publish an unreadable day after a handoff, independent fields still merge', windows, async (t) => {
+  const { a, b } = await pair(t);
+  const one = await open(a, { create: true });
+  const initial = { ...base, diaryPath: 'Notes/first.md' };
+  await api.appendDailyJournal(one.adapter, base, initial, []);
+  const read = (env) => api.readDailyJournal(env.adapter, from, null);
+  const draft = await read(one);
+  await transfer(a, b);
+  const two = await open(b);
+  const incoming = { ...initial, diaryPath: 'Notes/second.md' };
+  await api.appendDailyJournal(two.adapter, draft.state, incoming, draft.heads);
+  await transfer(b, a);
+  a.activate();
+  await one.receive(() => true);
+  // The previous draft passed its UI check before the accepted version changed.
+  const tip = one.workspace.revision;
+  await assert.rejects(
+    api.appendDailyJournal(one.adapter, draft.state, { ...initial, diaryPath: 'Notes/stale.md' }, draft.heads),
+    { name: 'DailySyncConflictError', field: from + '/diaryPath' }
+  );
+  assert.equal(one.workspace.revision, tip);
+  assert.equal(one.workspace.disk.isCurrent(), true);
+  assert.deepEqual((await read(one)).state, incoming);
+  await api.appendDailyJournal(one.adapter, draft.state, { ...initial, note: 'independent' }, draft.heads);
+  const merged = { ...incoming, note: 'independent' };
+  assert.deepEqual((await read(one)).state, merged);
+  await one.close();
+  const cold = await open(a);
+  assert.deepEqual((await read(cold)).state, merged);
+  await transfer(a, b);
+  b.activate();
+  await two.receive(() => true);
+  assert.deepEqual((await read(two)).state, merged);
+  await two.close();
+  a.activate();
+  await cold.close();
+});
+
 async function old(v) {
   const files = new Map([
     [api.SETTINGS, api.portableSettings({})],

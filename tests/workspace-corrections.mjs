@@ -28,6 +28,85 @@ const change = async (env, value) => {
 };
 const count = (env) => [...env.workspace.paths()].filter((k) => k.startsWith(api.JOURNAL + '/')).length;
 
+for (const action of ['edit', 'delete', 'project']) {
+  test('a handoff just before publication rejects conflicting history for ' + action, windows, async (t) => {
+    const { a, b } = await pair(t);
+    const first = await open(a, { create: true });
+    await new api.FocusStore(first.adapter).archive(focus);
+    await first.adapter.write(source, JSON.stringify(project));
+    await transfer(a, b);
+    const other = await open(b);
+    await new api.FocusStore(other.adapter).archive({ ...focus, subject: 'received' });
+    await change(other, 12);
+    a.activate();
+
+    // The editor has already read and validated its draft. Deliver the peer's
+    // version at the last await before the adapter publishes the revision.
+    let accepted;
+    const adapter = new Proxy(first.adapter, {
+      get(target, key) {
+        if (key !== 'write') return target[key];
+        return async (path, raw) => {
+          if (path.startsWith(api.JOURNAL + '/') && !accepted) {
+            await transfer(b, a);
+            await first.receive(() => true);
+            accepted = await tree(transport(a));
+          }
+          return target.write(path, raw);
+        };
+      },
+    });
+    const release = api.enableSharedMachineJournal(adapter);
+    const writer = new api.FocusStore(adapter);
+    try {
+      const edit = action === 'project' ? change({ adapter }, 21)
+        : action === 'delete' ? writer.remove(focus) : writer.archive({ ...focus, subject: 'stale' });
+      await assert.rejects(edit, { name: 'DailySyncConflictError' });
+      assert.ok(accepted);
+      assert.equal(first.workspace.revision, other.workspace.revision);
+      assert.equal(first.workspace.disk.isCurrent(), true);
+      assert.equal(first.runtime.status, 'verified');
+      assert.deepEqual(await tree(transport(a)), accepted);
+    } finally {
+      release();
+      await first.close();
+      await other.close();
+    }
+    a.activate();
+    const cold = await open(a);
+    assert.equal((await new api.FocusStore(cold.adapter).history())[0].subject, 'received');
+    assert.equal((await read(cold)).reviewPolicy.intervalDays, 12);
+    await change(cold, 13);
+    await cold.close();
+    await transfer(a, b);
+    b.activate();
+    const returned = await open(b);
+    assert.equal((await read(returned)).reviewPolicy.intervalDays, 13);
+    await returned.close();
+  });
+}
+
+test('an early project correction merges independent fields and rejects missing parents before publication', windows, async (t) => {
+  const { a } = await pair(t);
+  const env = await open(a, { create: true });
+  await env.adapter.write(source, JSON.stringify(project));
+  const stale = await read(env);
+  await change(env, 14);
+  stale.weights = { todos: 35, metrics: 65 };
+  await api.writeSyncedMachineStore(env.adapter, source, stale, () => baseline(env));
+  const before = await tree(transport(a));
+  const id = 'early-orphan-0001';
+  await assert.rejects(env.adapter.write(api.machineJournalFolder(source) + '/' + id + '.json',
+    JSON.stringify({ schemaVersion: 1, id, source, parents: ['unknown'], before: project, after: project })));
+  assert.deepEqual(await tree(transport(a)), before);
+  await env.close();
+  const cold = await open(a);
+  const current = await read(cold);
+  assert.equal(current.reviewPolicy.intervalDays, 14);
+  assert.deepEqual(current.weights, stale.weights);
+  await cold.close();
+});
+
 test(
   'repeated corrections stay bounded per source, retain the closed session and support return edits',
   windows,

@@ -1,5 +1,6 @@
 import { bindMachineReceipt } from '../data/machine-sync-store';
 import { bindDailyReceipt } from '../data/daily-sidecar-journal';
+import { replayDailyChanges, type DailyChange } from '../data/daily-journal-replay';
 import type { App, DataAdapter } from 'obsidian';
 import { posix } from 'node:path';
 import {
@@ -17,7 +18,7 @@ import {
   SESSIONS,
 } from './format';
 import type { PortableWorkspace } from './workspace';
-import { machineJournalFolder } from '../data/machine-journal-replay';
+import { machineJournalFolder, replayMachineChanges, type MachineChange } from '../data/machine-journal-replay';
 import {
   decodeProjection,
   encodeProjection,
@@ -207,6 +208,28 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
     indexed = workspace.fileCount;
     lastFiles = files;
   }
+  // A handoff can invalidate the caller's draft at the last await before write.
+  // Replay only the affected journal in cold-open order. Reject a conflict
+  // before the disk writer is entered so the verified workspace stays usable.
+  function pendingJournal<T>(path: string, raw: string): T[] {
+    const dir = path.slice(0, path.lastIndexOf('/'));
+    refreshDirectories();
+    const names = new Set(directories.get(dir)?.files);
+    names.add(path);
+    return [...names].sort().map((name) => JSON.parse(name === path ? raw : workspace.get(name)!) as T);
+  }
+  function checkJournalAppend(path: string, raw: string) {
+    if (inside(path, DAILY + '/changes')) {
+      const date = posix.basename(posix.dirname(path));
+      const seed = workspace.get(DAILY + '/' + date + '.json');
+      const changes = pendingJournal<DailyChange<{ date: string }>>(path, raw);
+      replayDailyChanges(date, seed === undefined ? null : JSON.parse(seed), changes);
+    } else if (inside(path, JOURNAL)) {
+      const { source } = JSON.parse(raw) as MachineChange<object>;
+      const changes = pendingJournal<MachineChange<object>>(path, raw);
+      replayMachineChanges(source, JSON.parse(workspace.get(source)!), changes);
+    }
+  }
   const guard = (name: string, args: unknown[]) => {
     workspace.check();
     for (const path of args.slice(0, name === 'rename' || name === 'copy' ? 2 : 1)) {
@@ -307,6 +330,7 @@ export function portableAdapter(host: DataAdapter, workspace: PortableWorkspace,
           workspace.get(path) !== raw
         )
           throw new PortableError('conflict');
+        checkJournalAppend(path, raw);
         const current = lastFiles === workspace.filesIdentity && indexed === workspace.fileCount;
         workspace.put(path, raw);
         if (current && lastFiles === workspace.filesIdentity) {
