@@ -101,6 +101,19 @@ export function focusCheckpointHtml(language: UiLanguage = "zh-CN"): string {
 .actions .primary{box-shadow:0 2px 8px color-mix(in srgb,var(--accent) 17%,transparent)}
 .actions .quiet{color:var(--muted)}
 </style><style>
+/* Share the space above the fixed actions. Wrapped text uses the spare gaps first. */
+body.kind-target .content{display:flex;flex-direction:column;justify-content:space-evenly;gap:4px;padding-block:4px;scrollbar-width:thin}
+body.kind-target .content>*{flex:none;margin-top:0}
+body.kind-target .hero,body.kind-target .numeric-row{padding-block:8px}
+body.kind-target .numeric-row{flex-wrap:wrap;row-gap:0}
+body.kind-target .identity-icon{flex:none}
+body.kind-target #context{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:440px),(max-height:315px){
+  body.kind-target .shell{padding:10px 14px}
+  body.kind-target .hero,body.kind-target .numeric-row,body.kind-target .persist{padding-block:5px}
+  body.kind-target .numeric-row{column-gap:8px}
+  body.kind-target .footer{padding-top:8px}
+}
 body.kind-ended .top{position:absolute;top:9px;right:12px;z-index:1;-webkit-app-region:no-drag}
 body.kind-ended .top .eyebrow{display:none}
 body.kind-ended .hero{padding-right:32px!important;-webkit-app-region:drag}
