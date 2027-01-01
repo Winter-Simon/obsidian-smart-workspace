@@ -35,6 +35,8 @@ export interface ReminderMailPreview extends Required<LocalMailMessage> {
   recipient: string;
 }
 export interface ReminderServiceOptions {
+  canDeliver?: (todoId:string,channel:'mail'|'system')=>boolean;
+  ownsMail?:()=>boolean;
   /** Recheck immediately before a notification or external mail transport. */
   assertAllowed?: () => void;
   canScan?: () => boolean;
@@ -281,10 +283,12 @@ export class TodoReminderService {
       && !recipients.includes(own));
   }
   enabled(todoId: string): boolean {
+    if(this.options.canDeliver && !this.options.canDeliver(todoId,'mail'))return false;
     const override = this.state.overrides[todoId];
     return this.state.settings.enabled && !override?.scheduleUpdatePending && (override?.enabled ?? true);
   }
   systemEnabled(todoId: string): boolean {
+    if(this.options.canDeliver && !this.options.canDeliver(todoId,'system'))return false;
     const override = this.state.overrides[todoId];
     return Boolean(this.options.notifySystem) && this.state.settings.systemNotificationsEnabled
       && !override?.scheduleUpdatePending && (override?.systemEnabled ?? true);
@@ -340,6 +344,7 @@ export class TodoReminderService {
     }), sender: settings.smtp.from.trim().toLocaleLowerCase(), recipient: to };
   }
   blockedReason(todoId: string): string | null {
+    if(this.options.canDeliver && !this.options.canDeliver(todoId,'mail'))return '请在指定的邮件发送端核对同步与待确认项。';
     const task = this.options.readTodo(todoId);
     if (!task || task.deleted) return '任务不存在或已删除';
     if (task.completed) return '已完成的任务不发送提醒';
@@ -356,6 +361,7 @@ export class TodoReminderService {
     } catch (error) { return shortError(error); }
   }
   systemBlockedReason(todoId: string): string | null {
+    if(this.options.canDeliver&&!this.options.canDeliver(todoId,'system'))return '请先核对这条任务的同步冲突。';
     const task = this.options.readTodo(todoId);
     if (!task || task.deleted) return '任务不存在或已删除';
     if (task.completed) return '已完成的任务不发送提醒';
@@ -402,7 +408,7 @@ export class TodoReminderService {
     this.options.assertAllowed?.();
     if (startup) await this.enqueue(async () => {
       // A crash may occur after server acceptance but before the final receipt.
-      for (const entry of Object.values(this.state.deliveries).filter(x => x.state === 'pending' && !this.liveMailKeys.has(x.key)))
+      for (const entry of Object.values(this.state.deliveries).filter(x => this.options.ownsMail?.()!==false && x.state === 'pending' && !this.liveMailKeys.has(x.key)))
         await this.record({ ...entry, state: 'unknown', error: '重启发现未确认的发送记录；须人工核对后确认补发' });
       for (const entry of Object.values(this.state.systemDeliveries).filter(x => x.state === 'pending'))
         await this.recordSystem({ ...entry, state: 'unknown', error: '重启发现未确认的系统通知记录；请核对后确认重发' });
@@ -571,6 +577,7 @@ export class TodoReminderService {
         let result: ReminderSendResult;
         try {
           this.options.assertAllowed?.();
+          if(!this.canSendMail(todoId,version,recipient))throw Error('提醒权限或同步状态已变更');
           const transport = (this.options.send ?? sendReminderSmtp)(config, secret, message,
             { allowLoopbackPlaintext: this.options.testLoopbackPlaintext === true, signal: controller.signal });
           result = await Promise.race([transport, aborted]);

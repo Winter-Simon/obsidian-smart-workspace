@@ -48,6 +48,10 @@ import {
   withInheritedPaths,
 } from '../portable/settings';
 import { PortableWorkspace } from '../portable/workspace';
+import { locations } from '../portable/directory';
+import { openExchange, startExchange } from '../portable/async/directory';
+import type { ExchangeLocation } from '../portable/shared';
+import type { Choice } from '../portable/async/protocol';
 import type { UiLanguage } from '../i18n/language';
 import type { RecoveryHistory } from './recovery-history';
 
@@ -62,6 +66,7 @@ interface Options {
   deferCreation?: boolean;
   anchor?: LocalAnchor;
   recurrenceToday?: () => string;
+  asyncJoin?: string;
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -285,6 +290,82 @@ export async function openPortableEnvironment(options: Options) {
     throw new PortableError('invalid');
   const root = resolve(options.vaultRoot);
   await regular(join(root, options.configDir, 'plugins', options.pluginId), true);
+  const loc = locations(root, join(options.configDir, 'plugins', options.pluginId));
+  const exchanging = openExchange(loc, options.asyncJoin, options.anchor);
+  if (exchanging) {
+    const pending = exchanging.view.state;
+    const workspace = new PortableWorkspace(pending, exchanging.actor, true);
+    const adapter = portableAdapter(options.adapter, workspace, options.configDir);
+    const release = enableSharedMachineJournal(adapter);
+    let runtime: TodoWorkspaceRuntime | undefined;
+    try {
+      await validateProjection(workspace, adapter);
+      runtime = await TodoWorkspaceRuntime.openPortable(
+        workspace.log,
+        workspace.deviceId,
+        options.recurrenceToday
+      );
+      const exchange = exchanging.disk();
+      workspace.attach(exchange);
+      attachDevice(adapter, workspace);
+      const initial = desktopDefaults(options.language ?? 'zh-CN');
+      const pluginData = loadPreferences(workspace, initial);
+      const owner = runtime;
+      return {
+        root,
+        workspace,
+        runtime,
+        adapter,
+        pluginData,
+        exchange,
+        upgraded: false,
+        received: !!options.asyncJoin,
+        relocated: false,
+        async enableAsyncSync() {
+          return exchange.invitation();
+        },
+        async receive(canSwitch: () => boolean, choice?: Choice) {
+          if (!canSwitch()) throw new PortableError('busy');
+          const next = await exchange.prepare(choice, async (candidate) => {
+            const probe = new PortableWorkspace(candidate, workspace.deviceId, true);
+            const inspecting = portableAdapter(options.adapter, probe, options.configDir);
+            const finish = enableSharedMachineJournal(inspecting);
+            try {
+              await validateProjection(probe, inspecting);
+              owner.query.store.inspectReplicaCheckpoint(probe.log, exchange.retainedFacts());
+            } finally {
+              finish();
+              probe.close();
+            }
+          });
+          if (!next) return loadPreferences(workspace, initial);
+          const probe = new PortableWorkspace(next, workspace.deviceId, true);
+          try {
+            await owner.receiveVerified(probe.log, () => {
+              if (!canSwitch()) throw new PortableError('busy');
+              workspace.receive(next, () => exchange.install(next));
+            });
+          } finally {
+            probe.close();
+          }
+          return loadPreferences(workspace, initial);
+        },
+        async close() {
+          try {
+            await owner.close();
+          } finally {
+            release();
+            workspace.close();
+          }
+        },
+      };
+    } catch (error) {
+      await runtime?.close();
+      release();
+      workspace.close();
+      throw error;
+    }
+  }
   const pending = inspectDirectory(root, join(options.configDir, 'plugins', options.pluginId), options.anchor);
   // A flat package has already passed the directory's strict member check.
   // Installation receipts from 2.1.x may outlive the plug-in and its archive.
@@ -371,6 +452,17 @@ export async function openPortableEnvironment(options: Options) {
     const pluginData = loadPreferences(workspace, initial);
     const owner = runtime;
     return {
+      exchange: undefined,
+      async enableAsyncSync(location: ExchangeLocation = 'hidden') {
+        await owner.refresh();
+        const disk = workspace.disk;
+        if (disk.asyncMode) throw new PortableError('changed');
+        const todo = disk.snapshotForExchange().state;
+        const base = todo.todoBase || todo.commands.length ? owner.query.store.checkpoint() : null;
+        const code = startExchange(loc, disk, base, options.anchor, location);
+        owner.pauseWrites();
+        return code;
+      },
       root,
       workspace,
       runtime,
@@ -381,6 +473,7 @@ export async function openPortableEnvironment(options: Options) {
       relocated: pending.relocating,
       async receive(canSwitch: () => boolean) {
         const disk = workspace.disk;
+        if(disk.asyncMode)throw new PortableError('changed');
         const pending = disk.inspectReceived();
         const next = pending.image;
         if (!next) throw new PortableError('missing');

@@ -2,11 +2,13 @@ import { lstatSync, readdirSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import { clearInterval, clearTimeout, setTimeout, setInterval } from 'node:timers';
 import { PORTABLE_ROOT, PREVIEW_ROOT, TRIAL_ROOT } from './format';
+import { EXCHANGE_PATHS } from './shared';
 
 // Hidden files are not guaranteed to raise Vault events. Observe a bounded
 // set of directories, with no recursive vault scan or writes. Changes and
 // timestamps are wake-ups only. The full verifier decides what can be used.
 const HISTORY = PORTABLE_ROOT + '/history';
+const exchanges = Object.values(EXCHANGE_PATHS);
 export function observeWorkspace(
   root: string,
   inspect: () => Promise<void>,
@@ -48,8 +50,8 @@ export function observeWorkspace(
     const parts: string[] = [];
     const recovering = needsRepair();
     let hasRoot = false;
-    for (const name of ['', PORTABLE_ROOT, HISTORY, PREVIEW_ROOT, TRIAL_ROOT]) {
-      if ((name === PREVIEW_ROOT || name === HISTORY) && !hasRoot) {
+    for (const name of ['', PORTABLE_ROOT, HISTORY, PREVIEW_ROOT, TRIAL_ROOT, ...exchanges]) {
+      if (name.startsWith(PORTABLE_ROOT + '/') && !hasRoot) {
         watchers.get(name)?.handle.close();
         watchers.delete(name);
         continue;
@@ -92,8 +94,8 @@ export function observeWorkspace(
           }
         }
         if (watchers.has(name)) continue;
-        const handle = watch(folder, { persistent: false }, (_event, filename) => {
-          if (!name && filename && ![PORTABLE_ROOT, TRIAL_ROOT.toLowerCase()].includes(filename.toLowerCase()))
+        const handle = watch(folder, { persistent: false, recursive: exchanges.includes(name) }, (_event, filename) => {
+          if (!name && filename && ![PORTABLE_ROOT, TRIAL_ROOT.toLowerCase(), EXCHANGE_PATHS.visible.toLowerCase()].includes(filename.toLowerCase()))
             return;
           request();
         });
@@ -116,7 +118,7 @@ export function observeWorkspace(
   }
   connect();
   const fallback = setInterval(() => {
-    if (connect() || !watchers.has('')) request();
+    if (connect() || !watchers.has('') || exchanges.some((name) => watchers.has(name))) request();
   }, 5000);
   fallback.unref();
   return {

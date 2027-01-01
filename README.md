@@ -6,6 +6,8 @@ Plan your day in Obsidian with your project notes, tasks and calendar side by si
 
 [**New in 2.2.0**](https://github.com/Winter-Simon/obsidian-smart-workspace/releases/tag/2.2.0) · Track project progress with charts and pick up your work on a second Windows PC. [Back up the original vault before upgrading](README.en.md#backups). Edit on one PC at a time and let file sync finish on both before switching.
 
+**2.2.1 preview for Windows** · Sequential editing remains the default. The optional **Workspace sync and devices** command lets enrolled PCs edit offline and review conflicting changes. [Setup and limits](README.en.md#optional-asynchronous-editing-in-221) · [异步编辑与恢复](docs/async-sync.zh-CN.md)
+
 ## A walk through Smart WorkSpace
 
 How much time does the step-free route around White Elm Bridge add to the walk? Open **City Walk Map**. The route notes are on the left and tasks are grouped by date in the middle. Select the bridge survey to see what to measure on the right.

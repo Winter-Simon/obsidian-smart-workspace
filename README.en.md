@@ -73,7 +73,19 @@ A new project starts with a single Markdown note. Its description goes in the bo
 
 ## Backups
 
-### Switch between Windows computers
+### Optional asynchronous editing in 2.2.1
+
+The Windows preview keeps sequential editing as the default. Try this option on a copy first.
+
+1. Stop editing and end running timers. Back up each vault and its local plugin directory separately. Preserve and reconcile any edits unique to either PC before starting. Install the same build on every PC. Finish the last sequential transfer on previously used PCs. Open them one at a time, verify the latest edit in SW, then close them.
+2. Use one two-way file sync tool. By default, include all of `.smart-workspace/`, including `.smart-workspace/async/`. If your service skips hidden folders, choose **Standard folder** when starting and sync `Smart Workspace Sync/` in the vault root with all its JSON files. For Obsidian Sync use this option, enable syncing all other file types on each PC, and restart. Keep the original `.smart-workspace/`. Exclude `.obsidian/plugins/smart-workspace-desktop/` or its equivalent in a custom configuration directory. Sync notes and attachments as usual.
+3. On the PC with the complete workspace, run **Workspace sync and devices → Start asynchronous editing** once. Save the handoff code and restart Obsidian. When the new folder arrives on another PC, open the same command and enter the code. The first handoff requires all referenced records. Add a test task on each PC and check both directions.
+4. Enrolled PCs can edit offline. **In sync folder** means the local files are ready for transfer. **Received by known devices** reflects their last acknowledgments of your changes. Click the status bar to review competing values or leave them for later. Your note sync tool handles Markdown conflicts. Only the initiating PC sends enabled email reminders.
+5. For persistent gaps, check the filters and open **Recovery and retransmission** on a PC with the full history. Save a recovery export outside the vault and follow `RECOVERY.txt` in a separate empty vault. Back up notes, attachments and local settings separately. Keep all devices on the same build. To revert, restore the full pre-activation backup, including the matching local profile.
+
+Both locations stay out of the Obsidian file explorer by default. For a standard folder, open **Workspace sync and devices** and select **Show the sync folder in the file explorer on this PC** to see it. The choice affects only this PC. Existing workspaces keep their original location. Do not move or duplicate the folder.
+
+### Switch between Windows computers in sequential mode
 
 **Use the same 2.2.0 build on both computers and edit on one at a time.** If you used an early 2.2.0 test build, update both installations. You can work offline. Save, end any running timer and stop editing. Wait for your file sync tool to finish both uploading and downloading before continuing on the other PC. An open workspace updates automatically. Smart WorkSpace checks local files and cannot see whether the cloud holds a newer copy.
 
@@ -94,7 +106,7 @@ Project text, progress weights and completion requirements stay in Markdown. Res
 
 If a transfer stops, keep your drafts. The workspace recovers automatically when the files arrive. If it reports an older version, damage or divergent histories, stop editing and preserve both copies. The affected view offers local history and, when available, **Save a local copy**. Move a copy outside the vault for safekeeping. Review divergent edits manually.
 
-Continuous typing saves counts locally at short intervals. A pause, a window switch or quitting publishes the latest counts to the workspace. Let the final save and transfer finish before switching computers.
+Continuous typing saves counts locally at short intervals. A pause, a window switch or quitting publishes the latest counts to the workspace. In sequential mode, let the final save and transfer finish before switching computers.
 
 A long-offline device can fall outside the verified history window. Keep both copies, review any differences and receive the verified current version into a fresh vault.
 

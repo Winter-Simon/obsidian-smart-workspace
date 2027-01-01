@@ -89,6 +89,7 @@ export function decodeWritingHistory(raw: string): WritingHistory {
 }
 
 interface WritingPersistence {
+  readonly asyncMode?: boolean;
   loadOrCreate(initial: string): Promise<string>;
   write(next: string): Promise<void>;
   /** Optional private, durable count buffer for an established workspace. */
@@ -103,6 +104,8 @@ export class WritingStore {
   private readonly listeners = new Set<() => void>();
   private timer?: number;
   private idle?: number;
+  private deadline?: number;
+  private lastDay?: string;
   private batches = 0;
   private chain = Promise.resolve();
   private dirty = false;
@@ -145,6 +148,8 @@ export class WritingStore {
   record(name: string, date: string, count: number, paste = false) {
     if (this.closed || count <= 0 || !Number.isSafeInteger(count) || !validPath(name) ||
       !parseDateOnly(date) || date < this.history.from) return;
+    if (this.file.asyncMode && this.dirty && this.lastDay && date !== this.lastDay) this.saveOnPageHide();
+    this.lastDay=date;
     let file = this.live.get(name);
     if (!file) {
       file = { path: name, removed: false, days: {} };
@@ -158,6 +163,7 @@ export class WritingStore {
 
   move(old: string, target: string | null) {
     if (this.closed || old === target) return;
+    if(this.file.asyncMode && this.dirty)this.saveOnPageHide();
     for (const [name, file] of [...this.live]) {
       if (name !== old && !name.startsWith(old + '/')) continue;
       this.live.delete(name);
@@ -170,6 +176,7 @@ export class WritingStore {
       } else file.removed = true;
       this.schedule();
     }
+    if(this.file.asyncMode && this.dirty)this.saveOnPageHide();
   }
 
   notify() { for (const listener of this.listeners) listener(); }
@@ -177,7 +184,8 @@ export class WritingStore {
   private cancelTimers() {
     this.clock.clearTimeout(this.timer);
     this.clock.clearTimeout(this.idle);
-    this.idle = this.timer = undefined;
+    this.clock.clearTimeout(this.deadline);
+    this.deadline = this.idle = this.timer = undefined;
     this.batches = 0;
   }
 
@@ -189,12 +197,13 @@ export class WritingStore {
       // continuous typing keep the usual recovery cadence locally and
       // publish once per 12 batches instead of once per batch.
       this.clock.clearTimeout(this.idle);
-      this.idle = this.clock.setTimeout(publish, 1250);
+      this.idle = this.clock.setTimeout(publish, this.file.asyncMode ? 10000 : 1250);
+      if(this.file.asyncMode && this.deadline===undefined)this.deadline=this.clock.setTimeout(publish,60000);
     }
     if (this.timer === undefined) this.timer = this.clock.setTimeout(() => {
       this.timer = undefined;
       if (!this.dirty || this.closed) return;
-      if (this.file.stage && ++this.batches < 12) {
+      if (this.file.stage && (this.file.asyncMode || ++this.batches < 12)) {
         try {
           this.file.stage(JSON.stringify(this.history));
           this.notify();

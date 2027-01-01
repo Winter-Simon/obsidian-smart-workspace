@@ -54,7 +54,7 @@ export interface TodoCommandLog {
   readCheckpoint?(): string | undefined;
   readHistory?(): TodoHistory | undefined;
   readChanges?(): string | undefined;
-  verifySuccessor?(next: TodoCommandLog): void;
+  verifySuccessor?(next: TodoCommandLog): void | ((fact: string) => boolean);
   append(eventId: string, content: string): Promise<void>;
   /** Return the full log snapshot from the append's durable verification. */
   appendAndRead?(eventId: string, content: string, options?: TodoAppendOptions): Promise<readonly string[]>;
@@ -264,7 +264,7 @@ function projectPrefixes(state: TodoState, rules: MetricDefinition[], base: Todo
   return refs;
 }
 
-function readCommand(raw: string): SealedCommand {
+export function readCommand(raw: string): SealedCommand {
   const parsed = JSON.parse(raw) as SealedCommand;
   const { sha256, ...signed } = parsed;
   if (sha256 !== digest(signed)) throw new TodoConflictError('Todo command checksum mismatch');
@@ -462,6 +462,112 @@ function overview(todo: Todo): TodoOverview {
     get hasLinks() { return mayHaveNoteLinks(todo); },
     compatibility: Object.keys(compatibility).length ? copy(compatibility) : {} };
 }
+/**
+ * The immutable command stays in its origin's journal. A merged checkpoint
+ * is a view only: never sign a replacement command or issue a synthetic click.
+ * Admission checks the original effect on its own causal prefix; projection
+ * recalculates the affected memberships on the deterministic merged prefix.
+ */
+export function projectReplicaCommand(
+  base: TodoBase,
+  event: SealedCommand,
+  request: SealedCommand['request'],
+  verifyOrigin: boolean,
+  originalReceipt?: TodoCommandReceipt
+): TodoBase {
+  const current = base.state;
+  const intent = event.intentVersion ?? event.version;
+  // An offline observation was admitted against its original definition.
+  // Keep its revision and units when a later rule is already projected.
+  // mergeVerifiedEffect still validates the complete aggregate and chain.
+  const aggregate =
+    request.kind === 'metric-observe' && !verifyOrigin ? current.metrics.get(request.metricId) : undefined;
+  const effect =
+    request.kind === 'metric-observe' &&
+    aggregate &&
+    request.observation.definitionRevision < aggregate.definition.ruleRevision
+      ? {
+          todoId: null,
+          before: null,
+          after: null,
+          orders: [],
+          metric: {
+            metricId: request.metricId,
+            before: aggregate,
+            after: {
+              definition: aggregate.definition,
+              observations: aggregate.observations.concat(request.observation),
+            },
+          },
+        }
+      : request.kind === 'smart-focus-resource-cleanup'
+        ? buildSmartFocusCleanupEffect(current, request)
+        : buildEffect(current, request, intent);
+  const scopes = [...effectScopes(effect), ...implicitProjectScopes(effect)];
+  const parents = scopeParents(current, scopes, intent >= 7);
+  if (verifyOrigin) {
+    if (request.kind !== 'smart-focus-resource-cleanup') {
+      verifyExpected(current, request, event.expectedHeads);
+      assertNewQuantityTopology(current, request, effect);
+    }
+    verifyScheduleExpected(current, effect, event.expectedScheduleHeads ?? {});
+    if (event.expectedOrderHeads) verifyOrderExpected(current, effect, event.expectedOrderHeads);
+    const matches =
+      event.version === PROJECT_OBSERVATION_VERSION
+        ? currentProjectUpdate(event, current) && observationAnchor(base, event) === event.observationBase
+        : equal(effectOf(event), effect);
+    if (!equal(event.request, request) || !matches || !equal(event.parents, parents))
+      throw new TodoConflictError('Wrong origin for workspace change');
+    if (event.version === PROJECT_OBSERVATION_VERSION) originalReceipt = receipt({ ...event, ...effect });
+  }
+  const state = mergeVerifiedEffect(current, effect);
+  advanceHeads(state, effect, event.eventId, parents);
+  // Only the derived cross-device projection may temporarily overlap. The
+  // caller removes contested slots before exposing or encoding that view.
+  if (verifyOrigin && request.kind !== 'restore')
+    assertNoTimeBlockConflict(state, effect.timeBlock?.todoId ?? null);
+  const warnings = new LegacyOrderWarnings(base.warnings);
+  warnings.observe({ ...event, ...effect });
+  const rules =
+    (request.kind === 'metric-create' || request.kind === 'metric-revise') && request.definition.projectPolicy
+      ? [...base.rules, request.definition]
+      : base.rules;
+  let anchors = base.anchors;
+  if (effect.metric?.after.definition.projectPolicy) {
+    anchors = new Map(anchors);
+    const id = effect.metric.metricId,
+      heads = state.heads.get('metric:' + id);
+    if (heads?.length === 1 && heads[0] === event.eventId) anchors.set(id, event.sha256);
+    else anchors.delete(id);
+  }
+  return rememberReplica({ ...base, state, warnings, rules, anchors }, event, originalReceipt);
+}
+
+// A command that lost a vote is still a committed command. Keeping its
+// original receipt also prevents a retry from silently reapplying that edit.
+export function rememberReplica(
+  base: TodoBase,
+  event: SealedCommand,
+  originalReceipt?: TodoCommandReceipt
+): TodoBase {
+  const retries = new Map(base.retries);
+  const retry: Retry = {
+    id: event.eventId,
+    input: digest([
+      event.request,
+      event.expectedHeads,
+      event.expectedScheduleHeads ?? {},
+      event.expectedOrderHeads ?? null,
+    ]),
+  };
+  if (event.request.kind !== 'smart-focus-resource-cleanup') {
+    const answer = event.observationBase ? originalReceipt : receipt(event);
+    if (answer && Buffer.byteLength(JSON.stringify(answer)) <= RECEIPT_BYTES) retry.receipt = answer;
+  }
+  retries.set(event.eventId, retry);
+  if (retries.size > RETRY_LIMIT) retries.delete(retries.keys().next().value!);
+  return { ...base, count: base.count + 1, through: fingerprint(base.through + '/' + event.sha256), retries };
+}
 /** New engine only: no legacy reader, migration, Vault path or runtime enablement. */
 export class TodoStore {
   private observers = new Set<(row: TodoOverview) => void>();
@@ -597,6 +703,15 @@ export class TodoStore {
   refresh(): Promise<void> {
     return this.refreshFrom();
   }
+  /** Check an isolated candidate before committing a batch. A bad source
+   * can then be isolated without publishing or replacing the live store. */
+  inspectReplicaCheckpoint(proposal: TodoCommandLog, retained: (fact: string) => boolean): void {
+    const raw = proposal.readCheckpoint?.();
+    if (raw === this.baseRaw && !this.commands.size) return;
+    if (!raw) throw new TodoConflictError('Missing replica checkpoint');
+    const next = admittedTodoBase(raw, proposal.readHistory?.(), proposal.readChanges?.());
+    requireTodoContinuity(this.state, this.projectRules(), next, retained);
+  }
   /** Stage the incoming delta privately. Nothing is published until the
    * receiver installs the checked files and the active log agrees exactly. */
   receivePortable(proposal: TodoCommandLog, install: () => void): Promise<void> {
@@ -620,10 +735,10 @@ export class TodoStore {
       if (reset && (!rawBase || (this.verifiedCommandSource && (handoff
         ? !this.log.verifySuccessor : !prepared && (changesRaw || rawBase !== this.checkpoint())))))
         throw new TodoConflictError('Unverified Todo checkpoint transition');
-      if (handoff && reset) this.log.verifySuccessor!(target);
+      const retained = handoff && reset ? this.log.verifySuccessor!(target) : undefined;
       const base = reset ? prepared ?? admittedTodoBase(rawBase!,target.readHistory?.(),changesRaw) : this.base;
       if (reset && this.verifiedCommandSource && handoff)
-        requireTodoContinuity(this.state, this.projectRules(), base!);
+        requireTodoContinuity(this.state, this.projectRules(), base!, retained || undefined);
       const known = reset ? new Map<string, SealedCommand>() : this.commands;
       for (const raw of source) {
         let event = rawCommands.get(raw) ?? this.rawCommands.get(raw);

@@ -1,0 +1,95 @@
+/* Keep ordinary sync files available to the vault and transport. A tree may
+   render expanded descendants as siblings, so match their full paths too. */
+.sws-hide-sync-folder[data-type="file-explorer"] .tree-item:has(
+  > .tree-item-self:is([data-path="Smart Workspace Sync"], [data-path^="Smart Workspace Sync/"])
+) {
+  display: none;
+}
+.sws-sync-dialog .modal-content {
+  overflow-wrap: anywhere;
+  line-height: var(--line-height-normal);
+}
+.sws-sync-dialog .sws-sync-error {
+  color: var(--text-error);
+}
+.sws-sync-dialog .sws-sync-code {
+  display: block;
+  font-size: var(--font-ui-large);
+  letter-spacing: 0.14em;
+  user-select: text;
+  padding: var(--size-4-3);
+}
+.sws-sync-dialog .sws-sync-message {
+  color: var(--text-normal);
+  padding: var(--size-4-3);
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  user-select: text;
+}
+.sws-sync-dialog .sws-sync-buttons,
+.sws-sync-dialog .sws-sync-confirm {
+  display: flex;
+  gap: var(--size-4-2);
+  align-items: center;
+  margin: var(--size-4-4) 0;
+}
+.sws-sync-dialog .sws-sync-buttons {
+  flex-wrap: wrap;
+}
+.sws-sync-dialog .sws-sync-confirm input {
+  flex-shrink: 0;
+}
+.sws-sync-dialog .sws-sync-input {
+  display: grid;
+  gap: var(--size-4-1);
+}
+.sws-sync-dialog .sws-sync-input input,
+.sws-sync-dialog .sws-sync-input select {
+  min-width: 0;
+  max-width: 100%;
+}
+.sws-sync-dialog .sws-sync-path {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin-top: var(--size-4-1);
+  user-select: text;
+}
+.sws-sync-dialog .sws-sync-choice {
+  border-top: 1px solid var(--background-modifier-border);
+  padding-bottom: var(--size-4-3);
+}
+.sws-sync-dialog .sws-sync-answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--size-4-1);
+  margin-top: var(--size-4-2);
+}
+.sws-sync-dialog .sws-sync-answer small {
+  color: var(--text-muted);
+}
+.sws-sync-dialog .sws-sync-answer > div {
+  max-height: 12em;
+  overflow: auto;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.sws-sync-dialog .sws-sync-answer button {
+  justify-self: start;
+}
+.sws-sync-dialog .sws-sync-answer pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 14em;
+  overflow: auto;
+}
+.sws-sync-dialog summary {
+  cursor: var(--cursor);
+  color: var(--text-muted);
+}
+.sws-sync-status {
+  cursor: var(--cursor);
+}
+.sws-sync-status.is-pending {
+  color: var(--text-warning);
+}

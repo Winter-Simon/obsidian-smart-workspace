@@ -151,7 +151,12 @@ export class TodoWorkspaceRuntime {
       if (this.stopped) return [];
       await this.enqueue(() => this.store.refresh(), false);
       if (this.stopped) return [];
-      const generated = await this.recurrence.materializeToday(write => this.stopped ? Promise.resolve(null) : this.enqueue(write, false), !this.metricWritesDisabled);
+      const log = this.store.log;
+      const generated = await this.recurrence.materializeToday(
+        write => this.stopped ? Promise.resolve(null) : this.enqueue(write, false),
+        !this.metricWritesDisabled,
+        id => !(log instanceof PortableTodoLog) || log.canMaterialize(id),
+      );
       if (!this.stopped) this.publish(); // Keep the normal single redraw for a day check.
       return generated;
     }).catch(error => {

@@ -6,10 +6,9 @@ import { canonical } from '../todo/model';
 import { todoCommandIdentity } from '../todo/store';
 
 import { checkCorrections, type Corrections } from './corrections';
-import { DAILY, JOURNAL, SESSIONS, PROJECTIONS, PROJECTS, hash, PortableError } from './shared';
-export { DAILY, JOURNAL, SESSIONS, PROJECTIONS, PROJECTS, hash, PortableError, reasons, type PortableCode } from './shared';
+import { DAILY, JOURNAL, SESSIONS, PROJECTIONS, PROJECTS, hash, PortableError, PORTABLE_ROOT } from './shared';
+export { DAILY, JOURNAL, SESSIONS, PROJECTIONS, PROJECTS, hash, PortableError, PORTABLE_ROOT, reasons, type PortableCode } from './shared';
 
-export const PORTABLE_ROOT = '.smart-workspace';
 export const PREVIEW_ROOT = PORTABLE_ROOT + '/portable';
 export const TRIAL_ROOT = 'SW-Sync';
 // V1 compatibility only. The old trial split UTF-8 at byte boundaries.

@@ -18,6 +18,7 @@ import {
   SESSIONS,
 } from './format';
 import type { PortableWorkspace } from './workspace';
+import { EXCHANGE_PATHS } from './shared';
 import { machineJournalFolder, replayMachineChanges, type MachineChange } from '../data/machine-journal-replay';
 import {
   decodeProjection,
@@ -36,7 +37,7 @@ const retired = (path: string) => /thought/i.test(path) &&
   /^\.smart-workspace\/(?:(?:thought-library|thought-windows|thoughts)(?:\/|$)|review\/thought-materials\.json$)/.test(storageKey(path));
 function reserved(path: string): boolean {
   const key = storageKey(path);
-  return inside(key, PORTABLE_ROOT) || inside(key, trial);
+  return inside(key, PORTABLE_ROOT) || inside(key, trial) || inside(key, EXCHANGE_PATHS.visible.toLowerCase());
 }
 const managed = (path: string) => retired(path) || path === '.smart-workspace/focus' ||
   path === '.smart-workspace/sync' || BUSINESS_ROOTS.some((root) => inside(path, root));
@@ -73,7 +74,7 @@ const writes = new Set([
   'createNewMarkdownFile',
 ]);
 
-export function validateBusinessEntry(path: string, raw: string, workspace: PortableWorkspace): void {
+export function validateBusinessEntry(path: string, raw: string, workspace: Pick<PortableWorkspace,'get'>): void {
   if (!businessFile(path)) throw new PortableError('invalid');
   if (path.endsWith('.md')) return;
   const data = JSON.parse(raw) as Record<string, unknown>;

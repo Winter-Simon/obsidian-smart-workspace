@@ -311,22 +311,27 @@ export function restoredReceipt(base: TodoBase, retry: Retry): TodoCommandReceip
 
 // A new cut can change current values but may not erase identities, immutable
 // observations, series definitions pinned by occurrences or historical rules.
-export function requireTodoContinuity(before: TodoState, rules: MetricDefinition[], after: TodoBase) {
+// The asynchronous store can withhold a disputed reading or repeat rule
+// only when its exact original is still in the committed, append-only ledger.
+// A sequential checkpoint must continue to contain every fact itself.
+export function requireTodoContinuity(before: TodoState, rules: MetricDefinition[], after: TodoBase,
+  retained?: (fact: string) => boolean) {
   const t = after.state;
   for (const id of before.todos.keys()) check(t.todos.has(id));
   for (const [key, root] of before.ownership) check(t.ownership.get(key) === root);
   for (const [key, slot] of before.occurrences) check(t.occurrences.get(key) === slot);
   for (const [key, birth] of before.births) check(t.births.has(key) && equal(t.births.get(key), birth));
-  for (const key of before.seriesVersions.keys()) check(t.seriesVersions.has(key));
+  for (const key of before.seriesVersions.keys()) check(t.seriesVersions.has(key) || retained?.('series/'+key));
   for (const [id, metric] of before.metrics) {
     const next = t.metrics.get(id);
-    check(next && next.definition.ruleRevision >= metric.definition.ruleRevision);
+    check(next && (next.definition.ruleRevision >= metric.definition.ruleRevision || retained?.(canonical(metric.definition))));
     const observations = new Map(next.observations.map((o) => [o.observationId, o]));
     for (const row of metric.observations)
-      check(observations.has(row.observationId) && equal(observations.get(row.observationId), row));
+      check((observations.has(row.observationId) && equal(observations.get(row.observationId), row)) ||
+        retained?.(canonical(row)));
   }
   const knownRules = new Set(after.rules.map((r) => canonical(r)));
-  for (const rule of rules) check(knownRules.has(canonical(rule)));
+  for (const rule of rules) check(knownRules.has(canonical(rule)) || retained?.(canonical(rule)));
 }
 
 // Cold receipt validation has no live TodoStore. Check immutable facts in

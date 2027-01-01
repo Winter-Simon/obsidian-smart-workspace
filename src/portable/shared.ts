@@ -2,6 +2,14 @@ import { createHash } from 'node:crypto';
 
 export const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 export const DAILY = '.smart-workspace/daily';
+export const PORTABLE_ROOT = '.smart-workspace';
+export const EXCHANGE_DIR = 'async';
+export const EXCHANGE_PATHS = {
+  hidden: PORTABLE_ROOT + '/' + EXCHANGE_DIR,
+  // The first 2.2.1 preview used this path. Some services skip dot folders.
+  visible: 'Smart Workspace Sync',
+} as const;
+export type ExchangeLocation = keyof typeof EXCHANGE_PATHS;
 
 export const JOURNAL = '.smart-workspace/sync/state';
 export const SESSIONS = '.smart-workspace/focus/sessions';
@@ -9,6 +17,14 @@ export const PROJECTIONS = '.smart-workspace/focus/journal';
 export const PROJECTS = '.smart-workspace/projects';
 
 export const reasons = {
+  exchangePath: [
+    '同步目录重复或与开启时的位置不符。请保留两处原件，核对同步范围和目录位置。',
+    'The sync folder is duplicated or in the wrong location. Keep both copies and check sync paths.',
+  ],
+  switch: ['收到异步工作台。请保留未提交的输入，重启 Obsidian 后用交接码接入。','An asynchronous workspace arrived. Keep drafts, restart Obsidian and join with a handoff code.'],
+  review: ['此处有待确认的修改，请先在「工作台同步与设备」中选择。','Resolve this field in Workspace sync and devices first.'],
+  join: ['发现异步工作台，请用交接码接入。','An asynchronous workspace is available. Join with a handoff code.'],
+  restart: ['已启用异步工作台。请重启 Obsidian 后继续编辑。','Asynchronous editing is enabled. Restart Obsidian to continue.'],
   waiting: ['还没有工作台数据。', 'No workspace data yet.'],
   missing: ['本机已有确认记录，工作台目录尚未到达。', 'This device has a confirmed workspace. Its folder is missing.'],
   incomplete: [

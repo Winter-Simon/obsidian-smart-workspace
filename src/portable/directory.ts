@@ -17,6 +17,8 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { knownTips } from './lineage';
+import { EXCHANGE_DIR, EXCHANGE_PATHS, type ExchangeLocation } from './shared';
+import type { Frontier } from './async/protocol';
 import { JOURNAL_BYTES } from './snapshot-pages';
 import { canonical } from '../todo/model';
 import { archiveIndex, useArchiveIndex } from '../todo/archive';
@@ -54,7 +56,7 @@ type Profile = { privateRoot: string; index: string };
 type Locations = TransferPaths & Profile & { plugin: string; deviceKey: string; preferences: string };
 type LocalRecord = Record<string, unknown>;
 type CutRecord = { from: string; to: string };
-type PrivateFile = 'preferences.json' | 'device.json' | 'active.json';
+export type PrivateFile = 'preferences.json' | 'device.json' | 'active.json';
 export type PairedWrite = { name: Exclude<PrivateFile, 'active.json'>; raw: string };
 export type ProfileSeed = Partial<Record<PrivateFile, string>>;
 const MANIFEST = 'manifest.json';
@@ -327,9 +329,11 @@ function transferPaths(root: string): TransferPaths {
 // local recovery, which must also work when the vault contains invalid links.
 function sourceFolder({ root, live, preview, trial }: TransferPaths): string | undefined {
   checkDir(root);
+  if (stat(join(root, EXCHANGE_PATHS.visible))) throw new PortableError('switch');
   const earlier = !!stat(trial);
   if (!stat(live)) return earlier ? trial : undefined;
   checkDir(live);
+  if (stat(join(live, EXCHANGE_DIR))) throw new PortableError('switch');
   const nested = !!stat(preview);
   const direct = !!stat(join(live, MANIFEST)) || readdirSync(live).some(name =>
     /^(?:part-|manifest[ .(])|\.sws$/i.test(name) || name === 'history' ||
@@ -338,6 +342,20 @@ function sourceFolder({ root, live, preview, trial }: TransferPaths): string | u
   if (direct) return live;
   if (nested) return preview;
   return earlier ? trial : undefined;
+}
+// Never fall back to a different directory just because a sync client
+// temporarily removed the expected one. A second copy needs human review.
+export function findExchange(root: string): ExchangeLocation | undefined {
+  const live = join(root, PORTABLE_ROOT);
+  const visible = stat(join(root, EXCHANGE_PATHS.visible));
+  if (stat(live)) {
+    checkDir(live);
+    if (stat(join(live, EXCHANGE_DIR))) {
+      if (visible) throw new PortableError('exchangePath');
+      return 'hidden';
+    }
+  }
+  return visible ? 'visible' : undefined;
 }
 function requireSource(paths: TransferPaths, expected: string | undefined): void {
   if (sourceFolder(paths) !== expected) throw new PortableError('changed');
@@ -461,11 +479,15 @@ function loadLocal(
 }
 
 // Call only after checkDir(folder) or requireSource(paths, paths.live).
-function assertMembers(folder: string, manifest: Manifest, staged?: ReadonlySet<string>): void {
+function assertMembers(folder: string, manifest: Manifest, staged?: ReadonlySet<string>, allowAsync = false): void {
   const expected = new Set([MANIFEST, ...manifest.parts.map((_, i) => member(manifest, i))]);
   const retired = manifest.format === 3 ? new Map(manifest.proof!.retired.map(p => [p.path,p])) : undefined;
   function scan(dir: string, prefix: string) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (allowAsync && !prefix && entry.name === EXCHANGE_DIR) {
+        checkDir(join(dir, entry.name));
+        continue;
+      }
       if (!prefix && entry.name === 'history' && manifest.format !== 1) {
         const history = join(dir, entry.name);
         checkDir(history);
@@ -919,9 +941,14 @@ function settleConfirmedPairs(loc: Locations, folder: string, state: Image['stat
   }
 }
 
+export type LocalWatermark = {
+  id: string;
+  tip: string;
+  replica?: { actor: string; generation: string; seen: Frontier };
+};
 export interface LocalAnchor {
-  read(): { id: string; tip: string } | undefined;
-  save(value: { id: string; tip: string }): void;
+  read(): LocalWatermark | undefined;
+  save(value: LocalWatermark): void;
 }
 /** Recover an interrupted local cut only when the old and staged bytes
  * are proven. An incoming version still has to pass domain validation and
@@ -942,6 +969,7 @@ export function inspectDirectory(
   accept: (candidate: Image, seed?: ProfileSeed) => PortableDirectory;
 } {
   const loc = locations(root, pluginFolder);
+  if (findExchange(loc.root)) throw new PortableError('switch');
   const bound = indexId(loc);
   if (bound) resumeCut(loc, bound);
   const old = !bound ? oldProfile(loc.root) : undefined;
@@ -1150,7 +1178,17 @@ function sameFileOrAbsent(a?: Stamp, b?: Stamp) {
   return b ? sameStamp(a, b) : a === undefined;
 }
 
+// The asynchronous inbox uses the same link checks, same-volume staged
+// replacements, read-back and process admission as sequential workspaces.
+export const portableIO = { stat, checkDir, mkdir, read, replace, withAdmission, preparePrivate, realFile, sameFile, assertMembers, readManifest };
+
 export class PortableDirectory {
+  readonly asyncMode = false as const;
+  snapshotForExchange(): Image {
+    if (this.start) throw new PortableError('waiting');
+    this.check(true);
+    return this.image;
+  }
   private failure?: PortableError;
   onPause?: (error: PortableError) => void;
   constructor(

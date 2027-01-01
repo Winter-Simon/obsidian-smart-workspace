@@ -106,10 +106,11 @@ export class TodoRecurrence {
   }
 
   async materializeToday(runSlot: (write: () => Promise<Todo | null>) => Promise<Todo | null> = write => write(),
-    allowQuantityWrites = true): Promise<Todo[]> {
+    allowQuantityWrites = true, canMaterialize: (seriesId: string) => boolean = () => true): Promise<Todo[]> {
     const date = this.today(); validDate(date);
     const generated: Todo[] = [];
     const pending = (seriesId: string): boolean => {
+      if (!canMaterialize(seriesId)) return false;
       const series = this.query.series(seriesId);
       return Boolean(series && (allowQuantityWrites || !series.quantityTemplates) && due(series, date) && !this.query.occurrence(seriesId, date));
     };

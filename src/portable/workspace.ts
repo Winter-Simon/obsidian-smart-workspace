@@ -4,32 +4,39 @@ import { decodeWritingHistory } from '../notes/writing-history';
 import { todoCommandIdentity, type TodoAppendOptions, type TodoCommandLog } from '../todo/store';
 import { hash, businessFile, checkLineage, HABITS, PortableError, WRITING, type Projection } from './format';
 import type { PairedWrite, PortableDirectory } from './directory';
+import type { AsyncDirectory } from './async/directory';
+export type WorkspaceStorage = PortableDirectory | AsyncDirectory;
 
 /** One business owner, shared by the Todo, file, habit and counter ports.
  * An unaccepted projection can be replayed in isolation, never written. */
 export class PortableWorkspace {
   readonly log: PortableTodoLog;
-  private directory?: PortableDirectory;
+  private directory?: WorkspaceStorage;
   private closed = false;
   constructor(
     private state: Projection,
-    readonly deviceId: string
+    readonly deviceId: string,
+    readonly asyncMode = false
   ) {
+    this.writing.asyncMode = asyncMode;
     this.log = new PortableTodoLog(this, state);
   }
-  attach(directory: PortableDirectory): void {
+  attach(directory: WorkspaceStorage): void {
     if (this.directory || this.closed || directory.deviceId !== this.deviceId) throw new PortableError('local');
     this.directory = directory;
   }
   /** Keep the live log, presenters and stores bound to the same object.
    * The incoming projection was validated in isolation, including Todo replay. */
-  receive(next: Projection, accept: () => PortableDirectory): void {
+  receive(next: Projection, accept: () => WorkspaceStorage): void {
     const prior = this.disk;
-    if (!prior.provisional) checkLineage(next, this.state);
+    if (prior.asyncMode) prior.verifySuccessor(next);
+    else if (!prior.provisional) checkLineage(next, this.state);
     const disk = accept();
     if (disk.deviceId !== this.deviceId) throw new PortableError('local');
-    disk.onPause = prior.onPause;
-    prior.onPause = undefined;
+    if (disk !== prior) {
+      disk.onPause = prior.onPause;
+      prior.onPause = undefined;
+    }
     this.state = next;
     this.checkedHabit = undefined;
     this.directory = disk;
@@ -41,7 +48,7 @@ export class PortableWorkspace {
   get revision() {
     return this.state.tip;
   }
-  get disk(): PortableDirectory {
+  get disk(): WorkspaceStorage {
     if (this.closed || !this.directory) throw new PortableError('changed');
     return this.directory;
   }
@@ -53,6 +60,7 @@ export class PortableWorkspace {
     this.directory?.check();
   }
   close(): void {
+    if(this.directory?.asyncMode)this.directory.close();
     this.closed = true;
   }
   exportVerified(): string {
@@ -146,6 +154,7 @@ export class PortableWorkspace {
     }
   }
   readonly writing = {
+    asyncMode: false,
     stage: (next: string) => {
       if (this.disk.provisional) this.writeCounts(next);
       else this.preserveCounts(next);
@@ -163,6 +172,12 @@ export class PortableTodoLog implements TodoCommandLog {
   private snapshot: readonly string[];
   private localWrite?: readonly string[];
   get largeSuffix() { return this.owner.disk.largeTodoSuffix; }
+  get asyncMode() { return this.owner.asyncMode; }
+  canMaterialize(seriesId: string) {
+    if (!this.asyncMode) return true;
+    const disk = this.owner.disk;
+    return disk.asyncMode && !disk.conflicts.some(c => c.scope === 'repeat/series:' + seriesId);
+  }
   get pendingMaintenance() { return this.localWrite; }
   maintain(expected: readonly string[], checkpoint: NonNullable<TodoAppendOptions['checkpoint']>): boolean {
     if (this.localWrite !== expected || this.snapshot !== expected || !this.owner.disk.maintain(checkpoint)) return false;
@@ -183,9 +198,10 @@ export class PortableTodoLog implements TodoCommandLog {
   readChanges() { return this.state.todoChanges; }
   readHistory() { return this.state.todoHistory; }
   readCheckpoint(): string | undefined { return this.state.todoBase; }
-  verifySuccessor(next: TodoCommandLog): void {
+  verifySuccessor(next: TodoCommandLog) {
     if (!(next instanceof PortableTodoLog)) throw new PortableError('changed');
-    if (!this.owner.disk.provisional) checkLineage(next.state, this.state);
+    if(this.owner.disk.asyncMode)return this.owner.disk.verifySuccessor(next.state);
+    else if (!this.owner.disk.provisional) checkLineage(next.state, this.state);
   }
   confirmationPolicy() {
     return 'portable' as const;

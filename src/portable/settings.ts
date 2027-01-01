@@ -96,12 +96,36 @@ export function loadPreferences(workspace: PortableWorkspace, initial: Data): Da
   return {
     ...local,
     activeWorkspaceAppearance: { ...plain(local.activeWorkspaceAppearance), ...facts.paths },
-    sw020Reminders: { ...plain(local.sw020Reminders), ...facts.reminders, version: 1 },
+    sw020Reminders: {
+      ...plain(local.sw020Reminders),
+      ...facts.reminders,
+      version: 1,
+      ...(workspace.asyncMode
+        ? { systemDeliveries: plain(local.sw020Reminders).systemDeliveries ?? facts.reminders.systemDeliveries }
+        : {}),
+    },
   };
 }
 export function savePreferences(workspace: PortableWorkspace, value: Data): void {
-  const next = portableSettings(value);
-  workspace.put(SETTINGS, next, undefined, { name: 'preferences.json', raw: JSON.stringify(localSettings(value)) });
+  const local = localSettings(value);
+  let shared = value;
+  if (workspace.asyncMode) {
+    // Receipts for desktop notifications are private to each device.
+    const systemDeliveries = plain(value.sw020Reminders).systemDeliveries ?? {};
+    local.sw020Reminders = { ...plain(local.sw020Reminders), systemDeliveries };
+    const original = JSON.parse(workspace.get(SETTINGS)!).reminders;
+    const disk = workspace.disk;
+    shared = {
+      ...value,
+      sw020Reminders: {
+        ...plain(value.sw020Reminders),
+        systemDeliveries: original.systemDeliveries,
+        ...(disk.asyncMode && !disk.owner ? { deliveries: original.deliveries } : {}),
+      },
+    };
+  }
+  const next = portableSettings(shared);
+  workspace.put(SETTINGS, next, undefined, { name: 'preferences.json', raw: JSON.stringify(local) });
 }
 export function portableCatalog(value: unknown): string {
   return canonical(normalizeSmartFocusCatalog(value));

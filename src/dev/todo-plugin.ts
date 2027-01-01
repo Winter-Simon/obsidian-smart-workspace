@@ -9,6 +9,11 @@ import { openPortableEnvironment, portableHistory } from './portable-environment
 import { portableApp } from '../portable/adapter';
 import { exportVerified, lastVerified, type LocalAnchor } from '../portable/directory';
 import { observeWorkspace } from '../portable/observe';
+import { WorkspaceSyncModal, syncName, statusText } from './workspace-sync';
+import type { Choice } from '../portable/async/protocol';
+import { hasAsyncData } from '../portable/async/directory';
+import { hasVisibleExchangeHeader } from '../portable/async/exchange';
+import { EXCHANGE_PATHS } from '../portable/shared';
 import { isProjectBodyPath } from '../data/project-path';
 import { markdownCacheFor } from '../data/markdown-cache';
 import { refreshProjectImages } from '../render/project-cover-image';
@@ -655,6 +660,13 @@ export default class IsolatedTodoPlugin extends Plugin {
   private receiving = false;
   private backgroundEnabled = true;
   private sharedDevice = false;
+  private syncDialog?:WorkspaceSyncModal;
+  private syncBadge?:HTMLElement;
+  private restartForSync=false;
+  private joiningSync=false;
+  private showSyncFolder = false;
+  private hideSyncFolder = false;
+  private readonly showSyncFolderKey = 'smart-workspace-desktop:show-sync-folder';
   protected portable?: Awaited<ReturnType<typeof openPortableEnvironment>>;
   private workspaceLauncher?: HTMLElement;
   private navigation = new Map<WorkspaceDestination, HTMLElement>();
@@ -768,22 +780,31 @@ export default class IsolatedTodoPlugin extends Plugin {
   onload(): Promise<void> {
     this.hostApp = this.app;
     const app = this.app;
+    try { this.showSyncFolder = app.loadLocalStorage?.(this.showSyncFolderKey) === true; }
+    catch { /* Keep the default on this PC. */ }
+    app.workspace.onLayoutReady(() => {
+      if (this.stopping || !app.workspace.containerEl) return;
+      this.updateExplorer();
+      this.registerEvent(app.workspace.on('layout-change', () => this.updateExplorer()));
+    });
     // A tiny device-local watermark survives plug-in reinstallation and an
     // accidental rollback of both synchronized files and local recovery files.
     if (app.loadLocalStorage && app.saveLocalStorage) {
       const key = 'smart-workspace-desktop:last-accepted';
       this.anchor = {
         read() {
-          const value = app.loadLocalStorage(key) as {id?: unknown;tip?: unknown} | null;
+          const value = app.loadLocalStorage(key) as ReturnType<LocalAnchor['read']> | null;
           if (value == null) return;
           if (typeof value.id!=='string' || typeof value.tip!=='string') throw new PortableError('local');
-          return { id:value.id, tip:value.tip };
+          return value;
         },
         save(value) { app.saveLocalStorage(key, value); },
       };
     }
     this.startupTask = this.initializeWorkspace().then(() => {
       if (this.stopping) return;
+      this.addCommand({id:'workspace-sync',name:syncName(),callback:()=>this.openSyncDialog()});
+      this.paintSync();
       this.observer = observeWorkspace(this.environmentRoot, () => this.recheckFiles(),
         () => this.recoveryReason !== null);
       this.watchProjectFiles();
@@ -847,33 +868,55 @@ export default class IsolatedTodoPlugin extends Plugin {
   private get pluginFolder() {
     return join(this.hostApp!.vault.configDir,'plugins',this.manifest.id);
   }
-  private canReceive(): boolean {
-    if (this.stopping || this.hasUnconfirmedWork() || this.reminderService?.busy ||
-        this.activeSettingsTab?.isSaving || this.pendingReminderCount) return false;
+  private canReceive(managing = false): boolean {
+    if (
+      this.stopping ||
+      (!managing && this.syncDialog) ||
+      this.hasUnconfirmedWork() ||
+      this.reminderService?.busy ||
+      this.activeSettingsTab?.isSaving ||
+      this.pendingReminderCount
+    )
+      return false;
     // Project inputs and native dialogs have drafts outside the Todo presenter.
     // Include Obsidian pop-outs without blocking search, selection or scrolling.
     for (const doc of this.modalDocuments) {
-      if (doc.querySelector('.modal-container .modal, dialog[open], .sws-desk-day-editor[data-editing], ' +
-          '.sws-desk-day-editor[data-writing], .sws-desk-title-field:not([readonly]), .sws-desk-title-field[aria-busy=true]'))
+      const modals = managing ? '.modal-container .modal:not(.sws-sync-dialog), ' : '.modal-container .modal, ';
+      if (
+        doc.querySelector(
+          modals +
+            'dialog[open], .sws-desk-day-editor[data-editing], ' +
+            '.sws-desk-day-editor[data-writing], .sws-desk-title-field:not([readonly]), .sws-desk-title-field[aria-busy=true]'
+        )
+      )
         return false;
     }
     return true;
   }
-  private recheckFiles(create=false): Promise<void> {
-    if (this.stopping) return Promise.resolve();
+  private recheckFiles(create = false): Promise<void> {
+    if (this.stopping || this.joiningSync || this.restartForSync) return Promise.resolve();
     if (this.checking) return this.checking;
-    this.checking = this.acceptChanges(create).catch(error => {
-      if (!this.stopping) this.pauseStartup(error);
-    }).finally(() => { this.checking = undefined; });
+    this.checking = this.acceptChanges(create)
+      .catch((error) => {
+        if (error instanceof PortableError && error.code === 'busy' && this.portable?.exchange) {
+          this.observer?.request(1200);
+          return;
+        }
+        if (!this.stopping) this.pauseStartup(error);
+      })
+      .finally(() => {
+        this.checking = undefined;
+        this.paintSync();
+      });
     return this.checking;
   }
-  private async acceptChanges(create: boolean): Promise<void> {
+  private async acceptChanges(create: boolean, managing = false, choice?: Choice): Promise<void> {
     const env = this.portable;
     if (!env) {
       await this.initializeWorkspace(create);
       return;
     }
-    if (env.workspace.disk.isCurrent() && !this.recoveryReason) {
+    if (!managing && env.workspace.disk.isCurrent() && !this.recoveryReason) {
       if (this.projectFilesChanged) {
         if (this.canReceive()) await this.reloadProjectSources();
         else this.observer?.request(1250);
@@ -883,17 +926,34 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.receiving = true;
     try {
       await this.pluginDataQueue;
-      if (!this.canReceive()) {
+      if (!this.canReceive(managing)) {
+        if (managing) throw new PortableError('busy');
         this.observer?.request(1250);
         return;
       }
+      if (env.exchange && this.writingStore?.pendingCounts) {
+        if (!choice && !env.exchange.pollTransport()) {
+          if (this.projectFilesChanged) await this.reloadProjectSources();
+          return;
+        }
+        await this.writingStore.savePending();
+        if (this.writingStore.pendingCounts) throw new PortableError('busy');
+      }
+      const before = env.workspace.revision;
       const pendingCounts = this.writingStore?.pendingCounts;
       if (pendingCounts) env.workspace.preserveCounts(pendingCounts);
-      const data = await env.receive(()=>this.canReceive() && this.writingStore?.pendingCounts === pendingCounts);
+      const data = await env.receive(
+        () => this.canReceive(managing) && this.writingStore?.pendingCounts === pendingCounts,
+        choice
+      );
       if (this.stopping) return;
+      if (env.exchange && before === env.workspace.revision && !this.recoveryReason) {
+        if (this.projectFilesChanged) await this.reloadProjectSources();
+        return;
+      }
       this.reminderPluginData = data;
       this.reminderService?.receive(data.sw020Reminders);
-      this.writingStore?.receive(env.workspace.resumeCounts(),pendingCounts);
+      this.writingStore?.receive(env.workspace.resumeCounts(), pendingCounts);
       this.reportRecoveredCounts();
       const appearance = normalizeActiveWorkspaceSettings(data.activeWorkspaceAppearance);
       this.visualProfile.appearance = { ...WORKSPACE_FONT_DEFAULTS, ...appearance };
@@ -908,10 +968,12 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (this.stopping) return;
       await this.reloadProjectSources();
       if (this.focusBindings) await this.focusBindings.initialize(true);
-      for (const {view} of this.app.workspace.getLeavesOfType(viewType))
+      for (const { view } of this.app.workspace.getLeavesOfType(viewType))
         if (view instanceof IsolatedTodoView) view.refreshReceivedData();
       this.activeSettingsTab?.refreshProjectPreferences();
-    } finally { this.receiving = false; }
+    } finally {
+      this.receiving = false;
+    }
   }
   private reportRecoveredCounts() {
     const path = this.portable?.workspace.writingRecovery;
@@ -973,6 +1035,11 @@ export default class IsolatedTodoPlugin extends Plugin {
     this.firstEntry = undefined;
   }
   private pauseStartup(error: unknown): void {
+    if(error instanceof PortableError&&error.code==='switch'){
+      this.restartForSync=true;
+      this.runtime?.pauseWrites();
+      this.paintSync();
+    }
     this.recoveryReason = error ?? new PortableError('invalid');
     this.backgroundEnabled = false;
     if (!this.portable && !this.openRegistered) {
@@ -996,7 +1063,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.observer?.request(1300);
   }
 
-  private async initializeWorkspace(create=false): Promise<void> {
+  private async initializeWorkspace(create=false,asyncJoin?:string): Promise<void> {
     const host=this.hostApp!;
     const adapter = host.vault.adapter;
     await waitForPreviousBackgroundShutdown(adapter);
@@ -1010,7 +1077,7 @@ export default class IsolatedTodoPlugin extends Plugin {
     try {
       // The old plug-in directory may have come from another machine. Once
       // portable, use only this profile's preferences and the shared facts.
-      const portable = await adapter.exists(PORTABLE_ROOT + '/manifest.json') ||
+      const portable = hasAsyncData(this.environmentRoot, this.pluginFolder) || await adapter.exists(PORTABLE_ROOT + '/manifest.json') ||
         await adapter.exists(PREVIEW_ROOT) || await adapter.exists(TRIAL_ROOT);
       const data = portable ? null : await this.loadData() as Record<string, unknown> | null;
       const prior = data?.swLocalDevice ? null : data;
@@ -1019,10 +1086,11 @@ export default class IsolatedTodoPlugin extends Plugin {
       setUiLanguage(startup.language);
       const environment = await openPortableEnvironment({
         adapter, vaultRoot: this.environmentRoot, configDir:host.vault.configDir, pluginId:this.manifest.id,
-        pluginData:startup.data,language:startup.language,create,deferCreation:true,anchor:this.anchor,
+        pluginData:startup.data,language:startup.language,create,deferCreation:true,anchor:this.anchor,asyncJoin,
       });
       if (this.stopping) { await environment.close(); return; }
       this.portable=environment;
+      if(environment.exchange)environment.exchange.onStatus=()=>this.paintSync();
       this.app=portableApp(host,environment.adapter,environment.workspace);
       this.runtime = environment.runtime;
       this.runtime.allowMaintenance = () => this.backgroundAllowed() && this.app.workspace.containerEl.ownerDocument.hasFocus() && this.canReceive();
@@ -1075,6 +1143,8 @@ export default class IsolatedTodoPlugin extends Plugin {
     }
     if (this.stopping) return;
     const service = new TodoReminderService({
+      canDeliver:(id,channel)=>this.portable?.exchange?.canNotify(id,channel==='mail')??true,
+      ownsMail:()=>this.portable?.exchange?.owner??true,
       canScan: () => this.backgroundAllowed(),
       assertAllowed: () => this.portable!.workspace.check(),
       readTodos: () => this.runtime.query.read({includeCompleted:false}),
@@ -1239,6 +1309,20 @@ export default class IsolatedTodoPlugin extends Plugin {
   }
 
   renderProblem(parent: HTMLElement): void {
+    const reason=this.recoveryReason instanceof PortableError?this.recoveryReason:undefined;
+    let exchanging=!!this.portable?.exchange;
+    try{exchanging ||= hasAsyncData(this.environmentRoot,this.pluginFolder)}catch{/* invalid local profile */}
+    if(exchanging||reason?.code==='join'||reason?.code==='exchangePath'||this.restartForSync){
+      parent.empty();
+      parent.createEl('p',{text:(reason??new PortableError('local')).describe(uiLanguage()==='en')});
+      if(reason?.code==='join'||this.portable?.exchange)
+        parent.createEl('button',{text:syncName(),cls:'mod-cta'}).onclick=()=>this.openSyncDialog();
+      else if(!this.restartForSync)
+        parent.createEl('p',{text:uiLanguage()==='en'?
+          'Keep the local plugin folder and sync folder. Restore a verified export into a separate empty vault.':
+          '请保留本机插件目录和同步目录。可用已核验的恢复包在独立空库中接入。'});
+      return;
+    }
     let hasCopy = false;
     try { hasCopy = !!lastVerified(this.environmentRoot, this.pluginFolder); } catch { /* Preserve damaged files. */ }
     const source = this.hostApp!.vault.adapter;
@@ -1248,6 +1332,131 @@ export default class IsolatedTodoPlugin extends Plugin {
       hasCopy ? ()=>exportVerified(this.environmentRoot,this.pluginFolder) : undefined);
   }
 
+  private updateExplorer() {
+    for (const leaf of this.hostApp?.workspace.getLeavesOfType('file-explorer') ?? []) {
+      leaf.view.containerEl.classList.toggle('sws-hide-sync-folder', !this.stopping && this.hideSyncFolder);
+    }
+  }
+  private paintSync() {
+    if (this.stopping) return;
+    const s = this.portable?.exchange?.status;
+    const join = this.recoveryReason instanceof PortableError && this.recoveryReason.code === 'join';
+    const hide = !this.showSyncFolder && (s
+      ? s.path === EXCHANGE_PATHS.visible && !s.orphaned && !s.pathConflict
+      : (join || this.restartForSync) && hasVisibleExchangeHeader(this.environmentRoot));
+    if (hide !== this.hideSyncFolder) {
+      this.hideSyncFolder = hide;
+      this.updateExplorer();
+    }
+    if (!s && !join && !this.restartForSync) return;
+    if (!this.syncBadge && typeof this.addStatusBarItem === 'function') {
+      const bar = this.addStatusBarItem();
+      const item = bar.createEl('button', {
+        cls: 'sws-sync-status clickable-icon',
+        attr: { 'aria-label': syncName() },
+      });
+      this.registerDomEvent(item, 'click', () => this.openSyncDialog());
+      this.syncBadge = item;
+    }
+    if (this.syncBadge) {
+      this.syncBadge.textContent =
+        'SW · ' +
+        (s ? statusText(s) : this.restartForSync ? (uiLanguage() === 'en' ? 'Restart' : '请重启') : syncName());
+      this.syncBadge.classList.toggle(
+        'is-pending',
+        !s || !!(s.suspended || s.conflicts.length || s.missing || s.damaged || s.orphaned)
+      );
+    }
+  }
+  private openSyncDialog() {
+    if (this.stopping || this.syncDialog) return;
+    const ready = async () => {
+      if (this.checking) await this.checking;
+      await this.pluginDataQueue;
+      if (this.receiving || !this.canReceive(true)) throw new PortableError('busy');
+      if (this.writingStore?.pendingCounts) await this.writingStore.savePending();
+      if (this.writingStore?.pendingCounts || !this.canReceive(true)) throw new PortableError('busy');
+    };
+    const modal = new WorkspaceSyncModal(this.hostApp!, {
+      mode: () =>
+        this.restartForSync
+          ? this.recoveryReason instanceof PortableError && this.recoveryReason.code === 'switch'
+            ? 'switch'
+            : 'restart'
+          : this.portable?.exchange
+            ? 'active'
+            : this.recoveryReason instanceof PortableError && this.recoveryReason.code === 'join'
+              ? 'join'
+              : this.portable && !this.portable.workspace.disk.provisional && !this.recoveryReason
+                ? 'start'
+                : 'waiting',
+      status: () => this.portable?.exchange?.status,
+      showFolder: () => this.showSyncFolder,
+      setShowFolder: (show) => {
+        this.showSyncFolder = show;
+        try { this.hostApp!.saveLocalStorage?.(this.showSyncFolderKey, show); }
+        catch { /* Keep the choice for this session. */ }
+        this.paintSync();
+      },
+      readTodo: (id) => this.runtime.query.get(id) ?? undefined,
+      start: async (location) => {
+        await ready();
+        if (!this.portable || this.legacyProjectHost?.focusController?.active) throw new PortableError('busy');
+        const code = await this.portable.enableAsyncSync(location);
+        this.restartForSync = true;
+        this.pauseStartup(new PortableError('restart'));
+        this.paintSync();
+        return code;
+      },
+      join: async (code) => {
+        if (this.checking) await this.checking;
+        if (this.stopping || this.portable || this.joiningSync) throw new PortableError('busy');
+        this.joiningSync = true;
+        try {
+          await this.initializeWorkspace(false, code);
+          if (!this.portable) {
+            const reason = this.recoveryReason;
+            this.recoveryReason = new PortableError('join');
+            throw reason;
+          }
+        } finally {
+          this.joiningSync = false;
+          this.paintSync();
+          this.observer?.request();
+        }
+      },
+      check: async (choice) => {
+        await ready();
+        if (!this.portable?.exchange) throw new PortableError('changed');
+        this.joiningSync = true;
+        try {
+          await this.acceptChanges(false, true, choice);
+        } finally {
+          this.joiningSync = false;
+          this.paintSync();
+        }
+      },
+      invite: async () => {
+        await ready();
+        return this.portable!.exchange!.invitation();
+      },
+      recover: async () => {
+        await ready();
+        return this.portable!.workspace.exportVerified();
+      },
+      repair: async () => {
+        await ready();
+        this.portable!.exchange!.repair();
+        this.observer?.request();
+      },
+      closed: () => {
+        this.syncDialog = undefined;
+        this.observer?.request();
+      },
+    });
+    this.syncDialog = modal;
+    modal.open();
+  }
   private registerOpenCommand() {
     if (this.openRegistered) return;
     this.openRegistered = true;
@@ -1587,6 +1796,8 @@ export default class IsolatedTodoPlugin extends Plugin {
   onunload(): void {
     if (this.stopping) return;
     this.stopping = true;
+    this.updateExplorer();
+    this.syncDialog?.close();
     this.observer?.close();
     clearTimeout(this.problemLater);
     this.taskEventDialog?.close();

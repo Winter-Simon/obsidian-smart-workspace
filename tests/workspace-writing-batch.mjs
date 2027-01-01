@@ -130,3 +130,33 @@ test(
     await x.close();
   }
 );
+
+test('asynchronous typing stages promptly but never publishes on every short pause, and bounds the longest delay', async () => {
+  const watch = clock(),
+    stages = [],
+    saves = [];
+  const store = await api.WritingStore.open(
+    {
+      asyncMode: true,
+      loadOrCreate: async (s) => s,
+      stage: (s) => stages.push(value(s)),
+      write: async (s) => saves.push(value(s)),
+      writeOnPageHide: assert.fail,
+    },
+    from,
+    assert.fail,
+    watch
+  );
+  for (let i = 0; i < 31; i++) {
+    store.record(item, from, 1);
+    await watch.tick(2000);
+    if (i < 29) assert.equal(saves.length, 0);
+  }
+  assert.ok(stages.length >= 28);
+  assert.deepEqual(saves, [30]);
+  await watch.tick(8200);
+  assert.deepEqual(saves, [30, 31]);
+  await watch.tick(60000);
+  assert.equal(saves.length, 2);
+  await store.close();
+});
