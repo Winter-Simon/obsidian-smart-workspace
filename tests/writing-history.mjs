@@ -191,13 +191,9 @@ test('Desktop writes keep the last intact snapshot until replacement, even durin
   assert.deepEqual(await readdir(dir), ['writing.json']);
 });
 
-test('Quit task waits for disk completion and includes changes made while another batch was saving', async () => {
+async function installQuitHandler(store) {
   const { installWriting } = await runtime(['notes/writing-editor']);
-  const disk = memory(), publish = disk.write;
-  const store = await WritingStore.open(disk, first, assert.fail, globalThis);
-  let release, quit;
-  const gate = new Promise(resolve => { release = resolve; });
-  disk.write = async content => { await gate; await publish(content); };
+  let quit;
   installWriting({
     app: {
       vault: { on() {} },
@@ -208,22 +204,59 @@ test('Quit task waits for disk completion and includes changes made while anothe
     },
     registerEvent() {}, registerEditorExtension() {},
   }, store, () => false);
+  return () => {
+    const tasks = [];
+    quit({ addPromise(task) { tasks.push(task); } });
+    return tasks;
+  };
+}
+
+test('An idle or already saved writing history adds no Obsidian quit task', async () => {
+  const disk = memory();
+  const store = await WritingStore.open(disk, first, assert.fail, globalThis);
+  const quit = await installQuitHandler(store);
+  try {
+    assert.equal(quit().length, 0);
+    store.record(a, first, 5);
+    await store.savePending();
+    assert.equal(quit().length, 0);
+    assert.equal(disk.writes(), 2);
+  } finally { await store.close(); }
+});
+
+async function checkQuitDuringWrite(newerInput) {
+  const disk = memory(), publish = disk.write;
+  const store = await WritingStore.open(disk, first, assert.fail, globalThis);
+  const quit = await installQuitHandler(store);
+  let release, started;
+  const gate = new Promise(resolve => { release = resolve; });
+  const writing = new Promise(resolve => { started = resolve; });
+  disk.write = async content => { started(); await gate; await publish(content); };
   try {
     store.record(a, first, 5);
     const ongoing = store.savePending();
-    await Promise.resolve();
-    store.record(b, next, 3);
-    let joined, done = false;
-    quit({ addPromise(task) { joined = task.then(() => { done = true; }); } });
+    await writing;
+    if (newerInput) store.record(b, next, 3);
+    const tasks = quit();
+    assert.equal(tasks.length, 1);
+    let done = false;
+    const joined = Promise.all(tasks).then(() => { done = true; });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(done, false);
     assert.deepEqual(JSON.parse(disk.data()).files, []);
     release();
     await Promise.all([ongoing, joined]);
     assert.equal(done, true);
-    assert.deepEqual(JSON.parse(disk.data()).files.map(f => f.days), [{[first]:[5,0]}, {[next]:[3,0]}]);
+    const expected = [{[first]:[5,0]}];
+    if (newerInput) expected.push({[next]:[3,0]});
+    assert.deepEqual(JSON.parse(disk.data()).files.map(f => f.days), expected);
+    assert.equal(disk.writes(), newerInput ? 3 : 2);
+    assert.equal(quit().length, 0);
   } finally { release(); await store.close(); }
-});
+}
+
+test('Quit waits for a write in progress even when there is no newer input', () => checkQuitDuringWrite(false));
+test('Quit task waits for disk completion and includes changes made while another batch was saving', () => checkQuitDuringWrite(true));
 
 test('Local history refuses redirected folders, non-files and unreadable content without replacing them', async t => {
   const { WritingFile } = await runtime(['notes/writing-file']);

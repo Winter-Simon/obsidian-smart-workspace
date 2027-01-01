@@ -111,6 +111,7 @@ export class WritingStore {
   private dirty = false;
   private saving = false;
   get isSaving(): boolean { return this.saving; }
+  get hasPendingSave(): boolean { return this.dirty || this.saving; }
   get pendingCounts(): string | undefined { return this.dirty ? JSON.stringify(this.history) : undefined; }
   private closed = false;
   private warned = false;
@@ -225,7 +226,7 @@ export class WritingStore {
 
   saveOnPageHide() {
     this.cancelTimers();
-    if (!this.dirty && !this.saving) return;
+    if (!this.hasPendingSave) return;
     try {
       this.file.writeOnPageHide(JSON.stringify(this.history));
       this.dirty = false;

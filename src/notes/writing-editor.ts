@@ -12,9 +12,11 @@ export function installWriting(plugin: Plugin, store: WritingStore, includePaste
   plugin.registerEvent(vault.on('rename', (file, old) => store.move(old, file.path)));
   plugin.registerEvent(vault.on('delete', file => store.move(file.path, null)));
 
-  // Normal quit waits for the host tasks. Renderer reload can skip both quit
-  // and plugin unload, and cannot await promises once pagehide fires.
-  plugin.registerEvent(workspace.on('quit', tasks => tasks.addPromise(store.savePending())));
+  // Obsidian shows "Saving..." for any quit task, even a resolved promise.
+  plugin.registerEvent(workspace.on('quit', tasks => {
+    if (store.hasPendingSave) tasks.addPromise(store.savePending());
+  }));
+  // Renderer reload can skip quit and plugin unload. Pagehide cannot await promises.
   const win = workspace.containerEl.ownerDocument.defaultView;
   if (win) {
     plugin.registerDomEvent(win, 'pagehide', () => store.saveOnPageHide());
