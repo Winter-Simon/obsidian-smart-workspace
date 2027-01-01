@@ -21,6 +21,7 @@ import { desktopPreferenceDefaults, preferenceValues, preferenceReset, directory
 import { statisticsPatch } from './statistics-appearance';
 import { PreferenceSurface } from './preference-surface';
 import { buildPreferencePanel } from './preference-controls';
+import type { PreferenceHost } from './preference-shared';
 import { getTodoReminderPanelContext } from '../render/todo-reminder-panel';
 
 type Settings = SmartHomepageSettings;
@@ -196,7 +197,8 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
     private readonly readActivity?: () => Promise<InteractionTraceEvent[]>,
     private readonly hasDiaryBinding?: () => boolean,
     private readonly resolveDiaryPath?: (at: Date) => string,
-    private readonly readProjects?: () => Promise<ProjectItem[]>) {
+    private readonly readProjects?: () => Promise<ProjectItem[]>,
+    private readonly workspaceSync?: PreferenceHost['sync']) {
     super(app, plugin);
     this.read = read;
     this.save = save;
@@ -333,6 +335,7 @@ export class ActiveWorkspaceSettingsTab extends PluginSettingTab {
       build: panel => buildPreferencePanel(panel, {
         app:this.app, current, normalize:normalizeActiveWorkspaceSettings, save, focus, shortcuts, readActivity:this.readActivity,
         hasDiaryBinding:this.hasDiaryBinding, resolveDiaryPath:this.resolveDiaryPath, readProjects:this.readProjects,
+        sync:this.workspaceSync,
       }),
     },destination?.page,destination?.id);
     if(this.failedKeys.size)surface.notify(t('settings.saveFailed'),0);

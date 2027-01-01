@@ -9,6 +9,7 @@ import type { PreferencePanel } from './preference-surface';
 import { mountShortcutRecorder } from './navigation-controls';
 
 export interface PreferenceHost {
+  sync?: { description(): string; name(): string; open(): void };
   readProjects?: () => Promise<import('../data/projects').ProjectItem[]>;
   app: App;
   current: () => Settings;

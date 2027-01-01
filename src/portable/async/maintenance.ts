@@ -39,15 +39,24 @@ function* split(rows: Entry[]): Generator<Batch> {
   yield* split(rows.slice(0, middle));
   yield* split(rows.slice(middle));
 }
-type History = { actor: string; peers: string[]; through: number; checksum: string };
+type History = {
+  actor: string;
+  peers: string[];
+  through: number;
+  answered?: string[];
+  verified?: string[];
+  checksum: string;
+};
 const stateFile = 'publication.json';
 
 export class Maintenance {
   readonly peers = new Set<string>();
+  cleanup?: { key: string; files: number };
+  private answered = new Set<string>();
+  readonly verified = new Set<string>();
   private through = 0;
   private remembered = '';
   private copies = new Map<string, ReturnType<typeof io.realFile>>();
-  private lastReceipt = '';
   constructor(
     private local: Ledger,
     private wire: ExchangeFiles
@@ -68,13 +77,27 @@ export class Maintenance {
         workspaceId(a);
         this.peers.add(a);
       }
+      for (const a of h.answered ?? []) {
+        requireValid(this.peers.has(a) && a !== local.actor, 'local');
+        this.answered.add(a);
+      }
+      for (const a of h.verified ?? []) {
+        requireValid(this.answered.has(a), 'local');
+        this.verified.add(a);
+      }
       this.through = h.through;
       this.remembered = checksum;
     }
     if (local.actor !== local.seed.owner) this.peers.add(local.seed.owner);
   }
   private save() {
-    const h = { actor: this.local.actor, peers: [...this.peers].sort(), through: this.through };
+    const h = {
+      actor: this.local.actor,
+      peers: [...this.peers].sort(),
+      through: this.through,
+      ...(this.answered.size ? { answered: [...this.answered].sort() } : {}),
+      ...(this.verified.size ? { verified: [...this.verified].sort() } : {}),
+    };
     const checksum = digest(h);
     if (this.remembered === checksum) return;
     this.local.check();
@@ -127,13 +150,26 @@ export class Maintenance {
       else for (const pair of group) store([pair]);
     }
   }
-  private roll(listing: Listing, own: Entry[], sent: number) {
-    const header = seedHeader(this.local.seed);
+  private roll(listing: Listing, sent: number) {
     if (this.through + PACK > sent) return;
-    const delivered = new Set([...listing.batches.values()].flatMap((b) => b.entries.map((e) => e.digest)));
+    const header = seedHeader(this.local.seed);
     // One complete range per pass. A missing range requires explicit repair.
-    const range = own.slice(this.through, this.through + PACK);
-    if (range.length !== PACK || !range.every((e) => delivered.has(e.digest))) return;
+    const range = Array.from(
+      { length: PACK },
+      (_, i) => this.local.index.get(this.local.actor + '/' + (this.through + i + 1))!
+    );
+    const missing = new Set(range.map((e) => e.digest));
+    for (const { entries } of listing.batches.values()) {
+      if (
+        entries[0].actor !== this.local.actor ||
+        entries[0].seq > this.through + PACK ||
+        entries[entries.length - 1].seq <= this.through
+      )
+        continue;
+      for (const e of entries) missing.delete(e.digest);
+      if (!missing.size) break;
+    }
+    if (missing.size) return;
     for (const pack of split(range)) {
       const id = this.wire.publish(pack, header);
       this.retain([[id, pack]]);
@@ -141,13 +177,13 @@ export class Maintenance {
     this.through += PACK;
     this.save();
   }
-  run(listing: Listing, sent: number, healthy: boolean, force: boolean) {
+  run(listing: Listing, sent: number, healthy: boolean, force: boolean, approved?: string) {
+    this.cleanup = undefined;
     const { entries, actor, seed } = this.local;
-    const own = entries.filter((e) => e.actor === actor);
     const index = this.local.index;
     const packs: string[] = [],
-      retirable = new Map<string, Entry>();
-    if (healthy) this.roll(listing, own, sent);
+      retirable = new Map<string, { row: Entry; pack: string }>();
+    if (healthy && !approved) this.roll(listing, sent);
     const approvals = listing.receipts.filter(
       (r) => this.peers.has(r.actor) && covers(this.local.seen, r.seen, index)
     );
@@ -172,58 +208,65 @@ export class Maintenance {
       )
         continue;
       if (!this.wire.intact(id, listing)) continue;
-      for (const e of pack.entries) retirable.set(e.digest, e);
+      for (const row of pack.entries) retirable.set(row.digest, { row, pack: id });
     }
     const seen = { ...this.local.seen };
     if (!sent) delete seen[actor];
-    else seen[actor] = [sent, own[sent - 1].digest];
-    const receipt: Receipt = { type: 'receipt', actor, seen, packs: packs.sort() };
-    const key = idOf(receipt);
-    const prior = listing.receipts.filter((r) => r.actor === actor);
-    if (force || Object.keys(seen).length || actor !== seed.owner) {
-      const newlySent = !prior.some((r) => idOf(r) === key) && key !== this.lastReceipt;
-      if (newlySent) this.wire.publish(receipt, seedHeader(seed));
-      this.lastReceipt = key;
-      // A provider may resurrect an old immutable receipt. Keep every
-      // incomparable receipt. Only discard an exact, superseded control file
-      // after checking the same sender's replacement and every named prefix.
-      if (healthy) {
-        const known = new Map<string, Receipt[]>();
-        for (const r of [...approvals, ...prior, ...(newlySent ? [receipt] : [])]) {
-          if (!covers(this.local.seen, r.seen, index)) continue;
-          const all = known.get(r.actor) ?? [];
-          all.push(r);
-          known.set(r.actor, all);
-        }
-        let budget = 32;
-        for (const all of known.values()) {
-          if (all.length < 2) continue;
-          const score = (r: Receipt) => Object.values(r.seen).reduce((n, x) => n + x[0], r.packs.length);
-          const top = all.sort((a, b) => score(b) - score(a))[0],
-            topId = idOf(top);
-          if (!(newlySent && topId === key) && !this.wire.intact(topId, listing)) continue;
-          for (const r of all.slice(1)) {
-            if (
-              !budget ||
-              score(r) >= score(top) ||
-              !covers(top.seen, r.seen, index) ||
-              !r.packs.every((id) => top.packs.includes(id))
-            )
-              continue;
-            this.wire.retire(idOf(r), listing, 'control');
-            budget--;
-          }
-        }
+    else seen[actor] = [sent, index.get(actor + '/' + sent)!.digest];
+    // The first receipt from B lets A acknowledge B. Only an acknowledgment
+    // naming A that travels back to A proves that A's own receipt arrived.
+    // These sets only grow on enrollment. Normal polls cannot ping-pong.
+    if (healthy) {
+      for (const r of approvals) {
+        this.answered.add(r.actor);
+        if (r.echo?.includes(actor)) this.verified.add(r.actor);
       }
+      this.save();
     }
-    if (!retirable.size) return;
+    const receipt: Receipt = {
+      type: 'receipt',
+      actor,
+      seen,
+      packs: packs.sort(),
+      ...(this.answered.size ? { echo: [...this.answered].sort() } : {}),
+    };
+    if (!approved && (force || this.answered.size || Object.keys(seen).length || actor !== seed.owner)) {
+      // A pack can temporarily disappear while its original batches are
+      // present. Withdraw that cleanup approval without blocking later edits.
+      this.wire.publishReceipt(
+        receipt,
+        seedHeader(seed),
+        listing,
+        force,
+        (old) => covers(receipt.seen, old.seen, index) && (old.echo ?? []).every((id) => this.answered.has(id))
+      );
+    }
+    // Even a fully verified deletion can interrupt a provider's automatic
+    // transfer. Offer a bounded, explicit cleanup instead of deleting on poll.
+    if (!retirable.size && approved === undefined) return;
     const retiring = [...listing.batches]
       .filter(([, b]) => b.type === 'batch' && b.entries.every((e) => retirable.has(e.digest)))
-      .slice(0, 32);
-    if (!retiring.length) return;
+      .map(
+        ([id, batch]) =>
+          [
+            id,
+            this.wire.replaceable(id, listing).sort(),
+            [...new Set(batch.entries.map((e) => retirable.get(e.digest)!.pack))].sort(),
+          ] as const
+      )
+      .filter(([, files]) => files.length)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .slice(0, 256);
+    const files = retiring.reduce((n, [, paths]) => n + paths.length, 0);
+    const keyForRemoval = digest([this.local.tip, [...this.peers].sort(), retiring]);
+    if (approved === undefined) {
+      if (files) this.cleanup = { key: keyForRemoval, files };
+      return;
+    }
+    requireValid(healthy && files > 0 && keyForRemoval === approved, 'changed');
     // Identical numbered records and predecessors imply identical replay.
     // Check closure independently without reading any of the retiring bytes.
-    const replaced = entries.map((e) => retirable.get(e.digest) ?? e);
+    const replaced = entries.map((e) => retirable.get(e.digest)?.row ?? e);
     const proof = admit([], replaced);
     requireValid(
       !proof.damaged &&
@@ -233,8 +276,16 @@ export class Maintenance {
       'local'
     );
     this.local.check();
-    this.wire.requireHeader(seedHeader(seed));
-    for (const [id] of retiring) this.wire.retire(id, listing, 'changes');
+    requireValid(!this.wire.changed(seedHeader(seed)), 'changed');
+    let removed = 0;
+    for (const [id, , replacements] of retiring) {
+      requireValid(
+        replacements.every((pack) => this.wire.intact(pack, listing)),
+        'changed'
+      );
+      removed += this.wire.retire(id, listing);
+    }
+    return removed;
   }
   restorePacks(listing: Listing) {
     const own = this.local.entries.filter((e) => e.actor === this.local.actor);

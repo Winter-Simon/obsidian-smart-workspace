@@ -1,8 +1,14 @@
-import { basename, join, relative, sep, dirname } from 'node:path';
+import { join, dirname } from 'node:path';
 import { readdirSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { findExchange, portableIO as io } from '../directory';
-import { EXCHANGE_PATHS, PORTABLE_ROOT, type ExchangeLocation } from '../shared';
+import {
+  EXCHANGE_HEADER as HEADER,
+  EXCHANGE_SECTIONS as kinds,
+  EXCHANGE_PATHS,
+  PORTABLE_ROOT,
+  type ExchangeLocation,
+} from '../shared';
 import { hash, PortableError, text, workspaceId } from '../format';
 import { canonical } from '../../todo/model';
 import {
@@ -81,10 +87,9 @@ export function seedHeader(s: Seed): Header {
   headers.set(s, header);
   return header;
 }
-const HEADER = 'workspace.json';
-const kinds = ['base', 'changes', 'control', 'packs', 'repair'] as const;
 type FileCache = { stamp: ReturnType<typeof io.realFile>; item: Fragment };
 const bound = 3 * 1024 * 1024;
+const bucket = ({ actor, seq }: Entry, size: number) => actor.slice(0, 12) + '-' + Math.floor((seq - 1) / size);
 
 function readHeader(folder: string): Header | undefined {
   io.checkDir(folder);
@@ -144,6 +149,7 @@ export class ExchangeFiles {
   }
   create(seed: Seed) {
     requireValid(!findExchange(this.vault), 'locations');
+    requireValid(!io.stat(this.root), 'occupied');
     requireValid((seed.location ?? 'visible') === this.location, 'exchangePath');
     if (this.location === 'hidden') checkedFolder(this.vault, PORTABLE_ROOT);
     io.mkdir(this.root);
@@ -151,6 +157,61 @@ export class ExchangeFiles {
     this.publish(seed, h);
     writeNew(this.root, HEADER, bytes(h), this.staging);
     this.requireHeader(h);
+  }
+  // A receipt summarizes this PC's verified prefixes. Only its origin can
+  // advance it. Replacing this one file avoids a sync deletion for every ack.
+  // Business events, tickets and other PCs' files remain immutable.
+  publishReceipt(
+    next: Receipt,
+    header: Header,
+    listing: Listing,
+    force: boolean,
+    supersedes: (old: Receipt) => boolean
+  ) {
+    const raw = bytes(next);
+    const id = hash(raw);
+    const name = 'ack-' + next.actor + '.json';
+    const path = join(this.root, 'control', name);
+    const known = listing.paths.get(id);
+    const valid = known && listing.receipts.some((r) => r.actor === next.actor && hash(bytes(r)) === id);
+    if (valid && (known.includes(path) || (raw.length > CHUNK && this.intact(id, listing)))) return;
+    this.requireHeader(header);
+    validatePacket(next, header.generation);
+    if (raw.length > CHUNK) {
+      // Very large pack inventories still use the immutable fragment format.
+      this.publish(next, header);
+      return;
+    }
+    const dir = checkedFolder(this.root, 'control');
+    const fields = {
+      format: 4 as const,
+      generation: header.generation,
+      id,
+      part: 0,
+      total: 1,
+      data: raw.toString('base64'),
+    };
+    const data = bytes({ ...fields, checksum: fragmentHash(fields) });
+    let previous: Buffer | undefined;
+    if (io.stat(path)) {
+      const file = this.cache.get(path);
+      const old =
+        file &&
+        file.item.total === 1 &&
+        io.sameFile(file.stamp, io.realFile(path)) &&
+        listing.receipts.find((r) => r.actor === next.actor && hash(bytes(r)) === file.item.id);
+      if (!old && listing.damaged) {
+        // Never overwrite a torn file. Only an explicit resend may place
+        // a replacement beside it, and repeated attempts are idempotent.
+        if (force && !valid) this.publish(next, header, true);
+        return;
+      }
+      requireValid(old && supersedes(old), 'changed');
+      previous = bytes(file.item);
+      if (previous.equals(data)) return;
+    }
+    io.replace(dir, name, previous, data, this.staging);
+    requireValid(io.read(path).equals(data), 'changed');
   }
   publish(item: Packet | Seed, h: Header, repair = false): string {
     const raw = bytes(item),
@@ -171,13 +232,9 @@ export class ExchangeFiles {
       this.requireHeader(h);
       if (repair) folder = checkedFolder(this.root, 'repair');
       else if (item.type === 'batch' || item.type === 'pack') {
-        const { actor, seq } = item.entries[0];
         const top = checkedFolder(this.root, item.type === 'batch' ? 'changes' : 'packs');
         // Bound fan-out even when an offline device delays retirement.
-        folder = checkedFolder(
-          top,
-          actor.slice(0, 12) + '-' + Math.floor((seq - 1) / (item.type === 'batch' ? 256 : 65536))
-        );
+        folder = checkedFolder(top, bucket(item.entries[0], item.type === 'batch' ? 256 : 65536));
       } else folder = checkedFolder(this.root, 'control');
     }
     for (let part = 0; part < total; part++) {
@@ -245,8 +302,12 @@ export class ExchangeFiles {
         let chunk = this.cache.get(path);
         if (full || !chunk || !io.sameFile(chunk.stamp, stamp)) {
           const item = readJson<Fragment>(path);
-          if (typeof item?.format === 'number' && item.format > 4 && item.generation === header.generation)
+          // Never cache a future envelope as a readable fragment. Every scan
+          // must keep writes paused while this generation needs a newer reader.
+          if (typeof item?.format === 'number' && item.format > 4 && item.generation === header.generation) {
             result.blocked = true;
+            throw new PortableError('invalid');
+          }
           requireValid(item && typeof item.data === 'string' && item.checksum === fragmentHash(item));
           chunk = { stamp, item };
           this.cache.set(path, chunk);
@@ -347,20 +408,30 @@ export class ExchangeFiles {
     }
     return total === parts.size;
   }
-  retire(id: string, listing: Listing, section: 'changes' | 'control') {
-    if (listing.header) this.requireHeader(listing.header);
-    for (const file of listing.paths.get(id) ?? []) {
+  replaceable(id: string, listing: Listing) {
+    const batch = listing.batches.get(id);
+    if (batch?.type !== 'batch') return [];
+    const folder = join(this.root, 'changes', bucket(batch.entries[0], 256));
+    return (listing.paths.get(id) ?? []).filter((file) => {
       const known = this.cache.get(file);
-      if (!known || !io.sameFile(known.stamp, io.realFile(file)) || known.item.id !== id) continue;
-      if (
-        relative(this.root, file).split(sep)[0] !== section ||
-        basename(file) !== id.slice(0, 32) + '-' + known.item.part + '.json'
-      )
-        continue;
+      return known?.item.id === id && file === join(folder, id.slice(0, 32) + '-' + known.item.part + '.json');
+    });
+  }
+  retire(id: string, listing: Listing) {
+    if (listing.header) this.requireHeader(listing.header);
+    let removed = 0;
+    for (const file of this.replaceable(id, listing)) {
+      const known = this.cache.get(file)!;
+      requireValid(io.sameFile(known.stamp, io.realFile(file)), 'changed');
       io.checkDir(dirname(file));
-      if (!io.read(file).equals(bytes(known.item)) || !io.sameFile(known.stamp, io.realFile(file))) continue;
+      requireValid(
+        io.read(file).equals(bytes(known.item)) && io.sameFile(known.stamp, io.realFile(file)),
+        'changed'
+      );
       unlinkSync(file);
       this.cache.delete(file);
+      removed++;
     }
+    return removed;
   }
 }

@@ -10,6 +10,8 @@ export const EXCHANGE_PATHS = {
   visible: 'Smart Workspace Sync',
 } as const;
 export type ExchangeLocation = keyof typeof EXCHANGE_PATHS;
+export const EXCHANGE_HEADER = 'workspace.json';
+export const EXCHANGE_SECTIONS = ['base', 'changes', 'control', 'packs', 'repair'] as const;
 
 export const JOURNAL = '.smart-workspace/sync/state';
 export const SESSIONS = '.smart-workspace/focus/sessions';
@@ -17,6 +19,10 @@ export const PROJECTIONS = '.smart-workspace/focus/journal';
 export const PROJECTS = '.smart-workspace/projects';
 
 export const reasons = {
+  occupied: [
+    '库中已有同名文件或文件夹 Smart Workspace Sync。已保留原件。请核对它的用途，或在同步工具支持时选用隐藏目录。',
+    'Smart Workspace Sync already exists. Check its contents or choose the hidden folder if your service supports it. Nothing was replaced.',
+  ],
   exchangePath: [
     '同步目录重复或与开启时的位置不符。请保留两处原件，核对同步范围和目录位置。',
     'The sync folder is duplicated or in the wrong location. Keep both copies and check sync paths.',

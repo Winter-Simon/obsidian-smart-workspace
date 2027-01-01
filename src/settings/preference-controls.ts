@@ -345,7 +345,9 @@ function data(panel: PreferencePanel,host: PreferenceHost) {
     },t('settings.journalTemplateValidation'));
   panel.row('noteIncludePaste').setDesc(t('writing.privacy'))
     .addToggle(field=>field.setValue(current().noteIncludePaste).onChange(value=>save({noteIncludePaste:value})));
-  panel.row('workspaceData').setDesc(t('settings.workspaceStorageHelp'));
+  const sync = host.sync;
+  const workspace = panel.row('workspaceData').setDesc(sync?.description() ?? t('settings.workspaceStorageHelp'));
+  if (sync) workspace.addButton(button => button.setButtonText(sync.name()).onClick(() => sync.open()));
   panel.row('fullBackup').setDesc(t('settings.fullBackupHelp'));
   panel.row('interactionTraceEnabled').setDesc(t('settings.telemetryStorageHelp'))
     .addToggle(field=>field.setValue(current().interactionTraceEnabled).onChange(value=>save({interactionTraceEnabled:value})));

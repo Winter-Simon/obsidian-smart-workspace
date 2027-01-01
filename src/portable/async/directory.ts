@@ -31,6 +31,7 @@ import {
   advance,
   admit,
   BATCH,
+  covers,
   issue,
   newCode,
   position,
@@ -82,7 +83,14 @@ function publishRows(files: ExchangeFiles, seed: Seed, rows: Entry[], repair = f
 }
 function invite(files: ExchangeFiles, seed: Seed, actor: string, seen: Frontier, view: Materialized) {
   const header = seedHeader(seed);
-  const ticket: Ticket = { type: 'ticket', actor, seen, code: newCode(), seed: header.seed, view: resultId(view) };
+  const ticket: Ticket = {
+    type: 'ticket',
+    actor,
+    seen,
+    code: newCode(),
+    seed: header.seed,
+    view: resultId(view),
+  };
   files.publish(ticket, header);
   return ticket.code;
 }
@@ -97,6 +105,9 @@ export function startExchange(
   location: ExchangeLocation = 'hidden'
 ) {
   const image = source.snapshotForExchange();
+  requireValid(location === 'hidden' || location === 'visible');
+  const target = join(loc.root, EXCHANGE_PATHS[location]);
+  requireValid(!io.stat(target), 'occupied');
   requireValid(image.manifest.format === 3 && !Ledger.exists(loc), 'legacy');
   requireValid(!io.stat(join(loc.privateRoot, 'writing-pending.json')), 'busy');
   const seed: Seed = {
@@ -126,9 +137,13 @@ export function startExchange(
   const proof = wire.scan(seedHeader(seed), true);
   requireValid(proof.seed && !proof.damaged && proof.tickets.some((t) => t.code === code), 'incomplete');
   source.check(true);
-  const target = join(loc.root, EXCHANGE_PATHS[location]);
   requireValid(!findExchange(loc.root), 'locations');
-  replaceJson(loc.privateRoot, 'activation.json', { seed: seedHeader(seed).seed, code, device: loc.deviceKey });
+  requireValid(!io.stat(target), 'occupied');
+  replaceJson(loc.privateRoot, 'activation.json', {
+    seed: seedHeader(seed).seed,
+    code,
+    device: loc.deviceKey,
+  });
   renameSync(wire.root, target);
   try {
     if (location === 'hidden') rmdirSync(join(stage, PORTABLE_ROOT));
@@ -281,6 +296,16 @@ export class AsyncDirectory {
   get status(): Status {
     return {
       path: EXCHANGE_PATHS[this.wire.location],
+      cleanup:
+        this.suspended ||
+        this.failure ||
+        this.unavailable ||
+        this.conflicts.length ||
+        this.unposted.length ||
+        this.missing ||
+        this.damaged
+          ? undefined
+          : this.housekeeping.cleanup,
       pathConflict: this.pathConflict,
       actor: this.deviceId,
       generation: this.local.seed.generation,
@@ -291,6 +316,7 @@ export class AsyncDirectory {
       own: this.local.seen[this.deviceId]?.[0] ?? 0,
       peers: [...this.housekeeping.peers].map((actor) => ({
         actor,
+        verified: this.housekeeping.verified.has(actor),
         received: this.peerHeads.get(actor)?.seen[this.deviceId]?.[0] ?? 0,
       })),
       conflicts: structuredClone(this.conflicts),
@@ -466,13 +492,20 @@ export class AsyncDirectory {
     }
     for (const r of listing.receipts) {
       if (Object.entries(r.seen).some(([a, [n]]) => (highest[a]?.[0] ?? 0) < n)) this.missing++;
-      if (r.actor === this.deviceId) continue;
+    }
+    this.refreshReceipts(listing);
+    return [...incoming.values()];
+  }
+  private refreshReceipts(listing: Listing) {
+    // Report only progress still evidenced by an intact receipt. A newly
+    // received prefix may become verifiable only after the commit below.
+    this.peerHeads.clear();
+    for (const r of listing.receipts) {
+      if (r.actor === this.deviceId || !covers(this.local.seen, r.seen, this.local.index)) continue;
       const item = r.seen[this.deviceId];
-      if (item && index.get(this.deviceId + '/' + item[0])?.digest !== item[1]) continue;
       const old = this.peerHeads.get(r.actor);
       if (!old || (item?.[0] ?? 0) >= (old.seen[this.deviceId]?.[0] ?? 0)) this.peerHeads.set(r.actor, r);
     }
-    return [...incoming.values()];
   }
   acknowledge(listing: Listing, force = false) {
     try {
@@ -658,8 +691,10 @@ export class AsyncDirectory {
     this.view = proposal.view;
     this.draft = undefined;
     this.local.cache(this.view);
-    if (proposal.listing) this.acknowledge(proposal.listing);
-    else {
+    if (proposal.listing) {
+      this.refreshReceipts(proposal.listing);
+      this.acknowledge(proposal.listing);
+    } else {
       this.unposted.push(...proposal.rows);
       this.schedule();
     }
@@ -690,6 +725,7 @@ export class AsyncDirectory {
     if (!scan.seed) this.wire.publish(seed, seedHeader(seed), true);
     const have = published(scan);
     this.housekeeping.restorePacks(scan);
+    this.acknowledge(scan, true);
     const resent = new Set(
       [...scan.batches]
         .filter(([id]) => scan.paths.get(id)?.some((p) => p.startsWith(join(this.wire.root, 'repair') + '\\')))
@@ -710,6 +746,26 @@ export class AsyncDirectory {
       );
     }
     this.dirty = true;
+  }
+  cleanup(approved: string): number {
+    this.check();
+    requireValid(!!approved && this.status.cleanup?.key === approved, 'changed');
+    requireValid(!this.preparing && !this.draft, 'busy');
+    guardExisting(this.local.loc, this.local.seed, false);
+    const scan = this.wire.scan(seedHeader(this.local.seed), true);
+    this.dirty = true;
+    requireValid(
+      !this.observe(scan).length &&
+        !this.suspended &&
+        !this.damaged &&
+        !this.missing &&
+        !this.unposted.length &&
+        !this.local.fenced,
+      'changed'
+    );
+    const removed = this.housekeeping.run(scan, this.sent, true, false, approved);
+    requireValid(removed, 'changed');
+    return removed;
   }
   exportVerified() {
     this.check();
@@ -744,7 +800,9 @@ export class AsyncDirectory {
       Buffer.from(
         [
           '交接码 / Handoff code   ' + code,
-          '仅在独立的空白库中恢复。将包内整个 ' + folder + ' 文件夹复制到新库根目录，然后用「工作台同步与设备」接入。',
+          '仅在独立的空白库中恢复。将包内整个 ' +
+            folder +
+            ' 文件夹复制到新库根目录，然后用「工作台同步与设备」接入。',
           'Use a separate empty vault. Copy the entire ' +
             folder +
             ' folder into the vault root and join via Workspace sync and devices.',

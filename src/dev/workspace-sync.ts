@@ -129,28 +129,39 @@ export function statusText(s: Status) {
   if (s.damaged) return tr('有文件待核对', 'Check sync files');
   if (s.missing) return tr('正在等文件', 'Waiting for files');
   if (s.pending) return tr('本机已保存 · 待发送 ' + s.pending, 'Saved · ' + s.pending + ' queued');
+  if (!s.peers.length) return tr('等待其他设备接入', 'Waiting for another PC');
+  if (!s.peers.every((p) => p.verified)) return tr('等待双向确认', 'Waiting for a reply');
+  if (!s.own) return tr('双向传输已验证', 'Two-way transfer verified');
   if (s.own > 0 && s.peers.length && s.peers.every((p) => p.received >= s.own))
     return tr('已知设备已接收', 'Received by known devices');
   return tr('已写入同步目录', 'In sync folder');
 }
+type Mode = 'fresh' | 'join' | 'start' | 'active' | 'restart' | 'waiting' | 'switch';
 export interface SyncActions {
-  mode(): 'join' | 'start' | 'active' | 'restart' | 'waiting' | 'switch';
+  mode(): Mode;
   status(): Status | undefined;
   showFolder(): boolean;
   setShowFolder(show: boolean): void;
   readTodo?(id: string): TodoChild | undefined;
+  create(): Promise<void>;
   start(location: ExchangeLocation): Promise<string>;
   join(code: string): Promise<void>;
   check(choice?: Choice): Promise<void>;
   invite(): Promise<string>;
   recover(): Promise<string>;
   repair(): Promise<void>;
+  cleanup(key: string): Promise<number>;
   closed(): void;
 }
 export class WorkspaceSyncModal extends Modal {
   private busy = false;
   private stopped = false;
   private code = '';
+  private joining = false;
+  private displayed?: Mode;
+  private shownStatus = '';
+  private reviewing = false;
+  private retryJoin?: () => void;
   constructor(
     app: App,
     private actions: SyncActions
@@ -164,10 +175,41 @@ export class WorkspaceSyncModal extends Modal {
   }
   onClose() {
     this.stopped = true;
+    this.retryJoin = undefined;
     this.contentEl.replaceChildren();
     this.actions.closed();
   }
+  get allowsBackground() {
+    return this.displayed === 'active' && !this.busy && !this.reviewing;
+  }
+  get enteringCode() {
+    return (
+      this.displayed === 'join' &&
+      !!this.contentEl.querySelector<HTMLInputElement>('input[type=text]')?.value.trim()
+    );
+  }
+  refresh(filesChanged = false) {
+    if (this.busy || this.stopped || !this.displayed) return;
+    const mode = this.actions.mode();
+    if (
+      this.displayed === 'join' &&
+      (mode === 'join' || mode === 'fresh' || (mode === 'waiting' && this.enteringCode))
+    ) {
+      // Keep the typed code and consent in this dialog only. Never retry a
+      // failed join just because a timer fired or the user changed the input.
+      if (filesChanged && mode === 'join') this.retryJoin?.();
+      return;
+    }
+    if (this.displayed !== mode) {
+      this.draw();
+      return;
+    }
+    if (!this.allowsBackground || this.shownStatus === JSON.stringify(this.actions.status())) return;
+    if (this.contentEl.querySelector('details[open], .sws-sync-message[role=status]')) return;
+    this.draw();
+  }
   private draw(message = '') {
+    this.retryJoin = undefined;
     const root = this.contentEl;
     root.replaceChildren();
     const make = <K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, value = '', name = '') => {
@@ -187,10 +229,22 @@ export class WorkspaceSyncModal extends Modal {
         this.busy = true;
         button.disabled = true;
         error.textContent = '';
+        error.className = 'sws-sync-error';
+        error.setAttribute('role', 'alert');
         try {
           const result = await job();
           if (!this.stopped) this.draw(result || '');
         } catch (e) {
+          if (this.retryJoin && e instanceof PortableError && e.code === 'incomplete') {
+            error.className = 'sws-sync-message';
+            error.setAttribute('role', 'status');
+            error.textContent = tr(
+              '正在等待同步文件。请核对交接码和目录，保持窗口打开，文件到齐后会自动接入。',
+              'Waiting for sync files. Check the code and folder. Leave this dialog open to join automatically.'
+            );
+            button.disabled = false;
+            return;
+          }
           error.textContent =
             e instanceof PortableError
               ? e.describe(uiLanguage() === 'en')
@@ -205,17 +259,55 @@ export class WorkspaceSyncModal extends Modal {
       return button;
     };
     const row = (parent = root) => make(parent, 'div', '', 'sws-sync-buttons');
-    const mode = this.actions.mode();
-    if (message) make(root, 'p', message, 'sws-sync-message').setAttribute('role', 'status');
-    if (this.code) {
-      make(root, 'h3', tr('接入另一台电脑', 'Join on another PC'));
-      make(root, 'code', this.code, 'sws-sync-code');
+    const current = this.actions.mode();
+    const mode = current === 'fresh' && this.joining ? 'join' : current;
+    this.displayed = mode;
+    if (mode === 'fresh') {
+      make(root, 'h3', tr('在这台电脑上开始', 'Get started on this PC'));
       make(
         root,
         'p',
         tr(
-          '在另一台电脑上打开同一库，运行「工作台同步与设备」并输入交接码。交接码只标识本次数据范围，不是密码。',
-          'On the other PC, open this vault, run Workspace sync and devices and enter this code. It identifies a snapshot, not a password.'
+          '已在其他电脑使用工作台？选择接入，等原有数据到达。仅在第一次使用时新建。',
+          'Already using a workspace on another PC? Join it and wait for your files. Create one only if this is your first workspace.'
+        )
+      );
+      const buttons = row();
+      act(
+        buttons,
+        tr('接入已有工作台', 'Join an existing workspace'),
+        async () => {
+          this.joining = true;
+        },
+        true
+      );
+      act(buttons, tr('新建工作台', 'Create a workspace'), async () => {
+        await this.actions.create();
+        if (!this.stopped) this.close();
+      });
+      return;
+    }
+    if (message) make(root, 'p', message, 'sws-sync-message').setAttribute('role', 'status');
+    if (this.code) {
+      make(root, 'h3', tr('接入另一台电脑', 'Join on another PC'));
+      const codeRow = row();
+      make(codeRow, 'code', this.code, 'sws-sync-code');
+      const copy = make(codeRow, 'button', tr('复制交接码', 'Copy code'));
+      copy.type = 'button';
+      copy.onclick = async () => {
+        try {
+          await root.ownerDocument.defaultView!.navigator.clipboard.writeText(this.code);
+          copy.textContent = tr('已复制', 'Copied');
+        } catch {
+          copy.textContent = tr('请手动选择并复制', 'Select and copy manually');
+        }
+      };
+      make(
+        root,
+        'p',
+        tr(
+          '在另一台电脑打开同一库，选择「接入已有工作台」并输入交接码。此码用于核对数据范围。',
+          'On the other PC, open this vault, select Join an existing workspace and enter the code to verify the snapshot.'
         )
       );
     }
@@ -239,8 +331,8 @@ export class WorkspaceSyncModal extends Modal {
         root,
         'p',
         tr(
-          '已有工作台请等同步目录到达后再接入。仅全新工作台需要先保存第一条待办。若有恢复提示，请先核对原件。',
-          'Wait for an existing sync folder before joining. Only brand new workspaces need a first task. Check recovery warnings first.'
+          '暂时无法更改同步方式。请按工作台的提示检查文件，保留原件。',
+          'Sync setup is unavailable. Check the workspace notice and keep the original files.'
         )
       );
       return;
@@ -259,12 +351,12 @@ export class WorkspaceSyncModal extends Modal {
         'p',
         starting
           ? tr(
-              '当前按顺序编辑。只在资料最完整的一台电脑上开启一次。以后可在已接入的电脑上离线编辑。此电脑负责已开启的提醒邮件。',
-              'Sequential mode is active. Start once on the PC with the complete data. Joined PCs can work offline. Only this PC will send enabled reminder emails.'
+              '只在资料最完整的电脑上开启。其他电脑用交接码接入后可离线编辑。此电脑负责发送已启用的提醒邮件。',
+              'Start once on the PC with the complete data. Join other PCs with a handoff code to edit offline. Only this PC sends enabled email reminders.'
             )
           : tr(
-              '从已接入的电脑获取新的交接码。收齐对应数据后才能使用。两边已有独立修改时，请先分开保留并核对。',
-              'Get a fresh handoff code from an enrolled PC. Keep separate backups if the old copies have diverged.'
+              '在原电脑打开「工作台同步与设备」，获取 12 位交接码。文件没到齐也可以先输入。若原电脑仍按顺序编辑，等整个 .smart-workspace 传完即可自动打开。',
+              'Get a 12-character handoff code from Workspace sync and devices on the original PC. You can enter it before files arrive. For sequential editing, wait for the complete .smart-workspace folder to open automatically.'
             )
       );
       let location: ExchangeLocation = 'hidden';
@@ -273,7 +365,8 @@ export class WorkspaceSyncModal extends Modal {
         const select = make(label, 'select');
         select.className = 'dropdown';
         make(select, 'option', tr('隐藏目录（默认）', 'Hidden folder (default)')).value = 'hidden';
-        make(select, 'option', tr('普通目录（Obsidian Sync 等）', 'Standard folder (Obsidian Sync)')).value = 'visible';
+        make(select, 'option', tr('普通目录（Obsidian Sync 等）', 'Standard folder (Obsidian Sync)')).value =
+          'visible';
         const path = make(root, 'div', '', 'sws-sync-path');
         path.setAttribute('aria-live', 'polite');
         const updatePath = () => {
@@ -295,8 +388,8 @@ export class WorkspaceSyncModal extends Modal {
         root,
         'p',
         tr(
-          '只用一种双向同步服务。包含同步目录和其中的 JSON 文件，排除本机插件目录。接入后请检查双向传输。',
-          'Use one two-way service. Include the sync folder and its JSON files. Exclude the local plugin folder. Check both directions after joining.'
+          '只用一种双向同步服务。包含同步目录和其中的 JSON 文件，排除本机插件目录。接入后会自动核对双向传输。',
+          'Use one two-way service. Include the sync folder and its JSON files. Exclude the local plugin folder. SW checks both directions automatically after joining.'
         )
       );
       let code: HTMLInputElement | undefined;
@@ -305,7 +398,8 @@ export class WorkspaceSyncModal extends Modal {
         code = make(label, 'input');
         code.type = 'text';
         code.autocomplete = 'off';
-        code.maxLength = 12;
+        code.maxLength = 32;
+        code.placeholder = 'xxxx xxxx xxxx';
         code.spellcheck = false;
       }
       const confirm = make(root, 'label', '', 'sws-sync-confirm');
@@ -319,18 +413,50 @@ export class WorkspaceSyncModal extends Modal {
           'I backed up each copy, stopped older writers and checked for unique edits.'
         )
       );
+      const entered = () => code?.value.trim().replace(/[\s-]/g, '').toLowerCase() ?? '';
+      const buttons = row();
       const button = act(
-        row(),
+        buttons,
         starting ? tr('开启异步编辑', 'Start asynchronous editing') : tr('核对并接入', 'Verify and join'),
         async () => {
           if (!check.checked) throw new PortableError('busy');
-          if (starting) this.code = await this.actions.start(location);
-          else await this.actions.join(code!.value.trim());
+          if (starting) {
+            this.code = await this.actions.start(location);
+            return;
+          }
+          const value = entered();
+          if (!/^[0-9a-f]{12}$/.test(value)) throw new PortableError('incomplete');
+          this.retryJoin = undefined;
+          try {
+            await this.actions.join(value);
+          } catch (e) {
+            if (
+              !this.stopped &&
+              e instanceof PortableError &&
+              e.code === 'incomplete' &&
+              value === entered() &&
+              check.checked
+            ) {
+              this.retryJoin = () => {
+                if (check.checked && value === entered() && !button.disabled) button.click();
+              };
+            }
+            throw e;
+          }
         },
         true
       );
-      const toggle = () =>
-        (button.disabled = !check.checked || (!!code && !/^[0-9a-f]{12}$/i.test(code.value.trim())));
+      if (current === 'fresh' && !starting)
+        act(buttons, tr('返回', 'Back'), async () => {
+          this.joining = false;
+        });
+      const toggle = () => {
+        this.retryJoin = undefined;
+        error.textContent = '';
+        error.className = 'sws-sync-error';
+        error.setAttribute('role', 'alert');
+        button.disabled = !check.checked || (!!code && !/^[0-9a-f]{12}$/.test(entered()));
+      };
       check.onchange = toggle;
       if (code) code.oninput = toggle;
       toggle();
@@ -338,6 +464,8 @@ export class WorkspaceSyncModal extends Modal {
     }
     const s = this.actions.status();
     if (!s) return;
+    this.shownStatus = JSON.stringify(s);
+    this.reviewing = !!s.conflicts.length;
     make(root, 'h3', statusText(s));
     make(root, 'div', tr('同步目录  ', 'Sync folder  ') + s.path + '/', 'sws-sync-path');
     if (s.path === EXCHANGE_PATHS.visible && !s.pathConflict && !s.orphaned) {
@@ -346,7 +474,11 @@ export class WorkspaceSyncModal extends Modal {
       show.type = 'checkbox';
       show.checked = this.actions.showFolder();
       show.onchange = () => this.actions.setShowFolder(show.checked);
-      make(label, 'span', tr('在本机文件列表中显示同步目录', 'Show the sync folder in the file explorer on this PC'));
+      make(
+        label,
+        'span',
+        tr('在本机文件列表中显示同步目录', 'Show the sync folder in the file explorer on this PC')
+      );
     }
     make(
       root,
@@ -366,20 +498,37 @@ export class WorkspaceSyncModal extends Modal {
           ' changes saved.'
       )
     );
-    if (!s.peers.length) make(root, 'p', tr('尚未收到其他设备的确认。', 'No device receipts yet.'));
+    if (!this.code && !s.peers.length && !s.suspended && !s.orphaned)
+      make(
+        root,
+        'p',
+        tr(
+          '生成交接码，在另一台电脑选择「接入已有工作台」。接入后会自动核对双向传输。',
+          'Generate a code and choose Join an existing workspace on the other PC. SW checks both directions automatically.'
+        )
+      );
+    if (s.peers.some((p) => !p.verified) && !s.suspended && !s.orphaned)
+      make(
+        root,
+        'p',
+        tr(
+          '请保持两台电脑上的工作台和双向同步开启。若一直未确认，检查目录和 JSON 文件的同步范围，再试「恢复与补发」。',
+          'Keep both workspaces and two-way sync running. If replies do not arrive, check folder and JSON filters, then use Recovery and retransmission.'
+        )
+      );
     for (const p of s.peers) {
       const name = p.actor.slice(0, 8);
       make(
         root,
         'p',
-        !s.own
-          ? tr('已知设备 ' + name, 'Known PC ' + name)
-          : !p.received
-            ? tr('设备 ' + name + ' 尚未确认本机修改。', 'PC ' + name + ' has not confirmed local changes yet.')
-            : tr(
-                '设备 ' + name + ' 已接收本机修改至第 ' + p.received + ' 条。',
-                'PC ' + name + ' confirmed local changes through ' + p.received + '.'
-              )
+        tr('设备 ', 'PC ') +
+          name +
+          (p.verified ? tr(' · 双向已验证', ' · Two-way verified') : tr(' · 等待双向确认', ' · Awaiting reply')) +
+          (!s.own
+            ? ''
+            : !p.received
+              ? tr(' · 未确认本机修改', ' · No edits confirmed yet')
+              : tr(' · 已收到本机第 ' + p.received + ' 条及之前的修改', ' · Confirmed through edit ' + p.received))
       );
     }
     if (s.pathConflict)
@@ -468,5 +617,42 @@ export class WorkspaceSyncModal extends Modal {
           'Checked local records for retransmission. Verify receipt on the other PC.'
         );
       });
+    const plan = s.cleanup;
+    if (plan) {
+      make(more, 'h4', tr('整理旧文件（可选）', 'Optional cleanup'));
+      make(
+        more,
+        'p',
+        tr(
+          '有 ' + plan.files + ' 个旧文件已合包，所有已知设备都已核验替代副本。保留它们也能继续同步。',
+          'All known PCs have verified replacements for ' +
+            plan.files +
+            ' files. You can keep these files and continue syncing.'
+        )
+      );
+      const label = make(more, 'label', '', 'sws-sync-confirm');
+      const consent = make(label, 'input');
+      consent.type = 'checkbox';
+      make(
+        label,
+        'span',
+        tr(
+          '同意从同步目录移除这批旧文件。网盘可能提示确认删除。',
+          'Remove these old files from the sync folder. The sync service may ask for confirmation.'
+        )
+      );
+      const clean = act(more, tr('移除已合包的旧文件', 'Remove replaced files'), async () => {
+        if (!consent.checked) throw new PortableError('changed');
+        const removed = await this.actions.cleanup(plan.key);
+        return tr(
+          '已移除 ' + removed + ' 个旧文件，历史记录完整保留。',
+          'Removed ' + removed + ' files. History is preserved.'
+        );
+      });
+      clean.disabled = true;
+      consent.onchange = () => {
+        clean.disabled = !consent.checked;
+      };
+    }
   }
 }

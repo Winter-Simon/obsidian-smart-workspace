@@ -47,14 +47,30 @@ export type Seed = {
   todo: string | null;
   files: [string, string][];
 };
-export type Receipt = { type: 'receipt'; actor: string; seen: Frontier; packs: string[] };
-export type Ticket = { type: 'ticket'; actor: string; seen: Frontier; code: string; seed: string; view: string };
+// Only echo identities actually received in valid receipts in this generation.
+// Each enrollment gets a fresh UUID. Older receipts carry no round-trip proof.
+export type Receipt = { type: 'receipt'; actor: string; seen: Frontier; packs: string[]; echo?: string[] };
+export type Ticket = {
+  type: 'ticket';
+  actor: string;
+  seen: Frontier;
+  code: string;
+  seed: string;
+  view: string;
+};
 export type Batch = { type: 'batch' | 'pack'; entries: Entry[] };
 export type Packet = Batch | Ticket | Receipt;
 export type Choice = { id: string; selected: string };
 export type Candidate = { id: string; source: string; value: string };
-export type Conflict = { id: string; scope: string; label: string; candidates: Candidate[]; subjects: string[] };
+export type Conflict = {
+  id: string;
+  scope: string;
+  label: string;
+  candidates: Candidate[];
+  subjects: string[];
+};
 export type Status = {
+  cleanup?: { key: string; files: number };
   path: string;
   pathConflict: boolean;
   actor: string;
@@ -63,7 +79,7 @@ export type Status = {
   pending: number;
   missing: number;
   damaged: number;
-  peers: { actor: string; received: number }[];
+  peers: { actor: string; received: number; verified: boolean }[];
   own: number;
   conflicts: Conflict[];
   suspended: boolean;
@@ -158,7 +174,16 @@ export function validatePacket(p: Packet, generation: string) {
     frontier(p.seen);
     if (p.type === 'ticket')
       requireValid(/^[0-9a-f]{12}$/.test(p.code) && idPattern.test(p.seed) && idPattern.test(p.view));
-    else requireValid(Array.isArray(p.packs) && p.packs.every((id) => idPattern.test(id)));
+    else {
+      requireValid(Array.isArray(p.packs) && p.packs.every((id) => idPattern.test(id)));
+      if (p.echo !== undefined) {
+        requireValid(Array.isArray(p.echo));
+        for (const [n, actor] of p.echo.entries()) {
+          workspaceId(actor);
+          requireValid(actor !== p.actor && (!n || actor > p.echo[n - 1]));
+        }
+      }
+    }
   } else throw new PortableError('invalid');
 }
 export const newCode = () => randomUUID().replaceAll('-', '').slice(0, 12);

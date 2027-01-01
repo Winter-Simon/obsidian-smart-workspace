@@ -1,4 +1,4 @@
-import { type Projection, hash, SETTINGS, WRITING, businessFile } from '../format';
+import { type Projection, hash, HABITS, SETTINGS, WRITING, businessFile } from '../format';
 import { emptyState } from '../../todo/transactions';
 import { type TodoBase, decodeTodoBase, encodeTodoBase } from '../../todo/checkpoint';
 import { LegacyOrderWarnings } from '../../todo/project-replay';
@@ -18,7 +18,14 @@ import {
 } from './protocol';
 import { Decisions, decide } from './decisions';
 import { mergeTodos, checkTodoEdit } from './todos';
-import { addWritingCounts, checkFileEdit, mergeFiles, writingIds, type FileEdit } from './files';
+import {
+  addWritingCounts,
+  checkFileEdit,
+  mergeFiles,
+  writingIds,
+  type CheckedDocuments,
+  type FileEdit,
+} from './files';
 import { validateOrigin } from './journals';
 
 type View = { todos: TodoBase; files: Map<string, string>; conflicts: Conflict[]; noteIds: string[] };
@@ -30,7 +37,12 @@ export type Materialized = {
   verifiedTip: string;
   writers: Writer[];
 };
-export type TodoEdit = { row: Entry; event: SealedCommand; rule?: MetricDefinition; receipt?: TodoCommandReceipt };
+export type TodoEdit = {
+  row: Entry;
+  event: SealedCommand;
+  rule?: MetricDefinition;
+  receipt?: TodoCommandReceipt;
+};
 function start(seed: Seed): View {
   const todos: TodoBase = seed.todo
     ? decodeTodoBase(seed.todo)
@@ -101,7 +113,13 @@ function expose(seed: Seed, seen: Frontier, view: View, writers: Writer[]): Mate
     // Inspection and final admission see the same immutable proposal.
     todoHistory: view.todos.count ? new Map() : undefined,
   };
-  return { state, conflicts: structuredClone(view.conflicts), noteIds: view.noteIds, verifiedTip: tip, writers };
+  return {
+    state,
+    conflicts: structuredClone(view.conflicts),
+    noteIds: view.noteIds,
+    verifiedTip: tip,
+    writers,
+  };
 }
 export function cacheView(view: Materialized) {
   requireValid(view.verifiedTip === view.state.tip);
@@ -172,23 +190,32 @@ function track(writers: Writer[], row: Entry, head: string, raw: string, noteIds
   if (raw.length <= 512 * 1024) writers.push({ actor: row.actor, head, raw, noteIds });
   if (writers.length > 6) writers.shift();
 }
-function applyFile(seed: Seed, source: View, row: Entry, head: string, writers: Writer[]) {
+function applyFile(
+  seed: Seed,
+  source: View,
+  row: Entry,
+  head: string,
+  writers: Writer[],
+  checked: CheckedDocuments
+) {
   const c = row.change;
   requireValid(c.kind === 'file');
   const before = source.files.get(c.path),
     after = splice(before, row);
-  validateOrigin(c.path, after, source.files);
+  // The checks below already parse and validate the complete shape of these
+  // two mutable snapshots. Other paths still need their origin constraints.
+  if (c.path !== WRITING && c.path !== HABITS) validateOrigin(c.path, after, source.files);
   if (c.path === SETTINGS && before) {
     const old = JSON.parse(before).reminders,
       now = JSON.parse(after).reminders;
     requireValid(digest(old.systemDeliveries) === digest(now.systemDeliveries));
     if (row.actor !== seed.owner) requireValid(digest(old.deliveries) === digest(now.deliveries));
   }
-  checkFileEdit(c.path, before, after, source.conflicts);
+  const writing = checkFileEdit(c.path, before, after, source.conflicts, checked);
   const next = { ...source, files: new Map(source.files) };
   next.files.set(c.path, after);
   if (c.path === WRITING) {
-    next.noteIds = writingIds(source.noteIds, after);
+    next.noteIds = writingIds(source.noteIds, writing);
     if (!source.conflicts.length) track(writers, row, head, after, next.noteIds);
   }
   return next;
@@ -205,6 +232,8 @@ function extend(seed: Seed, entries: readonly Entry[], frontier: Frontier, cache
     if (!last || e.seq > last[0] || (e.seq === last[0] && e.digest !== last[1])) return;
   }
   let { view, seen, onlyCounts } = saved;
+  const checked: CheckedDocuments = {};
+  let writingHeads: Map<string, number> | undefined;
   const writers = saved.writers.slice(),
     extra = new Set<string>();
   for (let i = saved.count; i < entries.length; i++) {
@@ -215,7 +244,7 @@ function extend(seed: Seed, entries: readonly Entry[], frontier: Frontier, cache
     onlyCounts &&= isCount(row);
     if (c.kind === 'decision') return;
     if (source === digest(seen)) {
-      if (c.kind === 'file') view = applyFile(seed, view, row, head, writers);
+      if (c.kind === 'file') view = applyFile(seed, view, row, head, writers, checked);
       else {
         const event = readCommand(c.raw);
         requireValid(
@@ -226,17 +255,33 @@ function extend(seed: Seed, entries: readonly Entry[], frontier: Frontier, cache
         view = { ...view, todos: projectReplicaCommand(view.todos, event, event.request, true) };
       }
     } else {
-      if (!onlyCounts) return;
+      if (!isCount(row)) return;
       const writer = writers.find((w) => w.head === source),
         current = view.files.get(WRITING);
       if (!writer || !current || digest(writer.noteIds) !== digest(view.noteIds)) return;
+      if (!onlyCounts) {
+        // An independent task or habit must not force replay of years of
+        // history for one counter. With mixed data, require the exact same
+        // writing input AND every earlier writing event in the sender's view.
+        if (writer.raw !== current) return;
+        if (!writingHeads) {
+          writingHeads = new Map();
+          for (let j = 0; j < i; j++) {
+            const earlier = entries[j];
+            if (earlier.change.kind === 'decision') return;
+            if (isCount(earlier)) writingHeads.set(earlier.actor, earlier.seq);
+          }
+        }
+        for (const [actor, n] of writingHeads) if ((row.seen[actor]?.[0] ?? 0) < n) return;
+      }
       const after = splice(writer.raw, row);
-      checkFileEdit(WRITING, writer.raw, after, []);
+      checkFileEdit(WRITING, writer.raw, after, [], checked);
       const merged = addWritingCounts(current, writer.raw, after);
-      if (!merged) return;
+      if (!merged || (!onlyCounts && merged !== after)) return;
       track(writers, row, head, after, writer.noteIds);
       view = { ...view, files: new Map(view.files).set(WRITING, merged) };
     }
+    if (isCount(row)) writingHeads?.set(row.actor, row.seq);
     seen = advance(seen, row);
   }
   if (digest(seen) !== digest(frontier)) return;
@@ -255,6 +300,7 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
   if (appended) return appended;
   const rows = ordered(entries),
     writers: Writer[] = [];
+  const checked: CheckedDocuments = {};
   const root = start(seed),
     todo = new Map<string, TodoEdit>(),
     files = new Map<string, FileEdit>();
@@ -363,7 +409,7 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
       todo.set(row.digest, edit);
       cache.todos.set(row, edit);
     } else if (c.kind === 'file') {
-      next = applyFile(seed, source, row, head, writers);
+      next = applyFile(seed, source, row, head, writers, checked);
       const before = source.files.get(c.path),
         after = next.files.get(c.path)!;
       files.set(row.digest, {

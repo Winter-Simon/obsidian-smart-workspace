@@ -22,13 +22,27 @@ const habit = (raw?: string) =>
   raw === undefined ? emptyHabitSnapshot() : validateHabitSnapshot(JSON.parse(raw));
 const record = (h: HabitSnapshot['records'][number]) => canonical([h.habitId, h.date]);
 
+// At most one fully checked input per cumulative document per replay. A
+// branch must present the identical original bytes to reuse its predecessor.
+export type CheckedDocuments = {
+  habits?: { raw: string; value: HabitSnapshot };
+  writing?: { raw: string; value: WritingHistory };
+};
+
 // Editing another row or preference must never implicitly vote on a question
 // that was still open when the form was saved.
-export function checkFileEdit(path: string, before: string | undefined, after: string, issues: Conflict[]) {
+export function checkFileEdit(
+  path: string,
+  before: string | undefined,
+  after: string,
+  issues: Conflict[],
+  checked?: CheckedDocuments
+) {
   const blocked = new Set(issues.map((c) => c.scope));
   checkJournalEdit(path, after, issues);
   requireValid(!blocked.has('file/' + path), 'review');
   const check = <T>(name: string, a: T[], b: T[], key: (item: T) => string) => {
+    if (!blocked.size) return;
     const old = new Map(a.map((v) => [key(v), v])),
       next = new Map(b.map((v) => [key(v), v]));
     for (const id of new Set([...old.keys(), ...next.keys()]))
@@ -36,15 +50,21 @@ export function checkFileEdit(path: string, before: string | undefined, after: s
         requireValid(canonical(old.get(id) ?? null) === canonical(next.get(id) ?? null), 'review');
   };
   if (path === HABITS) {
-    const a = habit(before),
+    const a = checked?.habits && checked.habits.raw === before ? checked.habits.value : habit(before),
       b = habit(after);
     requireValid(b.revision === a.revision + 1);
     check('habit/day', a.records, b.records, record);
     check('habit/rule', a.definitions, b.definitions, (d) => d.habitId);
+    if (checked) checked.habits = { raw: after, value: b };
   } else if (path === SETTINGS) {
     check('settings', settings(before), settings(after), (s) => canonical([s.group, s.key]));
   } else if (path === WRITING) {
-    const prior = before ? decodeWritingHistory(before) : undefined;
+    const prior =
+      checked?.writing && checked.writing.raw === before
+        ? checked.writing.value
+        : before
+          ? decodeWritingHistory(before)
+          : undefined;
     const next = decodeWritingHistory(after);
     requireValid(!prior || prior.from === next.from);
     for (const [i, n] of (prior?.files ?? []).entries()) {
@@ -63,6 +83,8 @@ export function checkFileEdit(path: string, before: string | undefined, after: s
           'review'
         );
     }
+    if (checked) checked.writing = { raw: after, value: next };
+    return next;
   }
 }
 
@@ -122,7 +144,12 @@ function mergeHabits(initial: string | undefined, changes: FileEdit[], votes: De
     votes
   );
   return JSON.stringify(
-    validateHabitSnapshot({ schemaVersion: 1, revision: base.revision + changes.length, definitions, records })
+    validateHabitSnapshot({
+      schemaVersion: 1,
+      revision: base.revision + changes.length,
+      definitions,
+      records,
+    })
   );
 }
 
@@ -167,9 +194,9 @@ export function addWritingCounts(current: string, before: string, after: string)
 // WritingStore appends rows and never reorders or removes old ones. Extend
 // the identity list from the editor's observed view, not the receiver's order.
 // Two offline first edits of the same path refer to the same generation.
-export function writingIds(previous: string[], raw?: string): string[] {
+export function writingIds(previous: string[], raw?: string | WritingHistory): string[] {
   if (!raw) return [];
-  const files = decodeWritingHistory(raw).files;
+  const files = (typeof raw === 'string' ? decodeWritingHistory(raw) : raw).files;
   requireValid(files.length >= previous.length);
   if (files.length === previous.length) return previous;
   const result = previous.slice(),

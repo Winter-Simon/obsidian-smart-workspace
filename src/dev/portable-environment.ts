@@ -457,6 +457,7 @@ export async function openPortableEnvironment(options: Options) {
         await owner.refresh();
         const disk = workspace.disk;
         if (disk.asyncMode) throw new PortableError('changed');
+        disk.beginExchange(location);
         const todo = disk.snapshotForExchange().state;
         const base = todo.todoBase || todo.commands.length ? owner.query.store.checkpoint() : null;
         const code = startExchange(loc, disk, base, options.anchor, location);

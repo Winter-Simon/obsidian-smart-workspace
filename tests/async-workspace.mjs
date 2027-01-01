@@ -1,7 +1,7 @@
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import {
   pair,
   create,
@@ -22,9 +22,8 @@ const test = (name, body) => nodeTest(name, { skip: process.platform !== 'win32'
 const hidden = '.smart-workspace/async';
 const visible = 'Smart Workspace Sync';
 const exchange = (v) => v.local(hidden);
-const legacyFiles = async (v) => Object.fromEntries(
-  Object.entries(await tree(transport(v))).filter(([path]) => !path.startsWith('async' + sep))
-);
+const legacyFiles = async (v) =>
+  Object.fromEntries(Object.entries(await tree(transport(v))).filter(([path]) => !path.startsWith('async' + sep)));
 const copy = (a, b) => fs.cp(exchange(a), exchange(b), { recursive: true, force: true });
 async function connected(t, seed) {
   const { dir, a, b } = await pair(t);
@@ -47,6 +46,26 @@ async function deliver(source, target, a, b) {
   await copy(a, b);
   await target.receive(() => true);
 }
+
+test('a future exchange format keeps writes paused across cached scans until the unknown file is gone', async (t) => {
+  const { b, B } = await connected(t);
+  const dir = join(exchange(b), 'control');
+  const ack = join(dir, 'ack-' + B.exchange.deviceId + '.json');
+  const future = join(dir, 'later-format.json');
+  const raw = JSON.stringify({ ...JSON.parse(await fs.readFile(ack, 'utf8')), format: 5 });
+  await fs.writeFile(future, raw);
+  for (let i = 0; i < 3; i++) {
+    await B.receive(() => true);
+    assert.ok(B.exchange.status.suspended, 'scan ' + (i + 1));
+    assert.equal(await fs.readFile(future, 'utf8'), raw);
+  }
+  await assert.rejects(() => create(B, 'blocked'));
+  await fs.unlink(future);
+  await B.receive(() => true);
+  assert.equal(B.exchange.status.suspended, false);
+  await create(B, 'resumed');
+  assert.deepEqual(ids(B).sort(), ['resumed', 'root']);
+});
 
 test('enabling async keeps every shared file under .smart-workspace by default, including recovery', async (t) => {
   const { a, b } = await pair(t);
@@ -120,10 +139,15 @@ test('the file explorer only hides an identified sync folder and honors a local 
     b.activate();
     const { plugin } = await pluginHarness(b);
     const classes = new Set();
-    const classList = { toggle(name, on) { if (on) classes.add(name); else classes.delete(name); } };
+    const classList = {
+      toggle(name, on) {
+        if (on) classes.add(name);
+        else classes.delete(name);
+      },
+    };
     const explorer = { view: { containerEl: { classList } } };
-    plugin.app.workspace.getLeavesOfType = type => type === 'file-explorer' ? [explorer] : [];
-    plugin.app.loadLocalStorage = key => key === 'smart-workspace-desktop:show-sync-folder' ? show : null;
+    plugin.app.workspace.getLeavesOfType = (type) => (type === 'file-explorer' ? [explorer] : []);
+    plugin.app.loadLocalStorage = (key) => (key === 'smart-workspace-desktop:show-sync-folder' ? show : null);
     const before = await tree(b.options.vaultRoot);
     try {
       await plugin.onload();
@@ -646,6 +670,19 @@ test('a packed range keeps small originals until a peer has validated that exact
   await deliver(A, B, a, b);
   await deliver(B, A, b, a);
   assert.equal((await dataFiles(a)).length, initial.length, 'offline device has no pack receipt');
+  assert.equal(A.exchange.status.cleanup, undefined);
+  const [peerPack] = await dataFiles(b, 'packs');
+  const verifiedPack = await fs.readFile(peerPack);
+  await fs.unlink(peerPack);
+  await B.receive(() => true);
+  assert.equal(B.exchange.status.orphaned, false, 'the receipt can withdraw an absent replacement');
+  const peerReceipt = join(exchange(b), 'control', 'ack-' + B.exchange.deviceId + '.json');
+  const currentPacks = async () =>
+    JSON.parse(Buffer.from(JSON.parse(await fs.readFile(peerReceipt, 'utf8')).data, 'base64')).packs;
+  assert.deepEqual(await currentPacks(), []);
+  await fs.writeFile(peerPack, verifiedPack);
+  await B.receive(() => true);
+  assert.equal((await currentPacks()).length, 1);
   await A.close();
   const reopened = await open(a);
   t.after(() => reopened.close());
@@ -657,7 +694,30 @@ test('a packed range keeps small originals until a peer has validated that exact
   );
   await deliver(C, reopened, c, a);
   await reopened.receive(() => true);
-  assert.equal((await dataFiles(a)).length, 0, 'all entries covered by durable copies now');
+  assert.equal((await dataFiles(a)).length, initial.length, 'no automatic cloud deletions');
+  const plan = reopened.exchange.status.cleanup;
+  assert.equal(plan.files, initial.length);
+  assert.throws(() => reopened.exchange.cleanup('stale'), { code: 'changed' });
+  assert.equal((await dataFiles(a)).length, initial.length);
+  const [packPath] = await dataFiles(a, 'packs');
+  const originalPack = await fs.readFile(packPath);
+  await fs.writeFile(packPath, originalPack.subarray(0, 50));
+  assert.throws(() => reopened.exchange.cleanup(plan.key));
+  assert.equal((await dataFiles(a)).length, initial.length, 'a torn replacement must never authorize cleanup');
+  await fs.writeFile(packPath, originalPack);
+  const providerCopy = join(exchange(a), 'changes', 'provider-copy', basename(initial[0]));
+  await fs.mkdir(join(exchange(a), 'changes', 'provider-copy'));
+  await fs.copyFile(initial[0], providerCopy);
+  const copyBytes = await fs.readFile(providerCopy);
+  await reopened.receive(() => true);
+  const approved = reopened.exchange.status.cleanup;
+  assert.equal(approved.files, initial.length);
+  assert.equal(reopened.exchange.cleanup(approved.key), initial.length);
+  assert.equal(reopened.exchange.status.cleanup, undefined);
+  assert.throws(() => reopened.exchange.cleanup(approved.key), { code: 'changed' });
+  assert.deepEqual(await dataFiles(a), [providerCopy], 'never remove a copy from another directory');
+  assert.deepEqual(await fs.readFile(providerCopy), copyBytes);
+  await fs.unlink(providerCopy);
   assert.deepEqual(JSON.parse(C.workspace.get(api.WRITING)).files[0].days[from], [376, 9]);
   const v = await desktopVault(dir, 'from-pack-only', 'user-4');
   const code = reopened.exchange.invitation();
@@ -1091,7 +1151,13 @@ test('only the initiating PC sends task mail, local system receipts stay indepen
   const { a, b, A, B } = await connected(t);
   await deliver(B, A, b, a);
   await deliver(A, B, a, b);
-  const task = { todoId: 'root', title: 'Read', reminderAt: '2026-12-28 11:00', deleted: false, completed: false };
+  const task = {
+    todoId: 'root',
+    title: 'Read',
+    reminderAt: '2026-12-28 11:00',
+    deleted: false,
+    completed: false,
+  };
   const counts = { mail: [], desktop: [] };
   function service(env, name) {
     const reminders = api.emptyReminderData();
@@ -1798,6 +1864,48 @@ test('pauses in a cross-midnight focus session do not compete for the other devi
   assert.equal(await total(B), 360);
 });
 
+test('a late count on a verified mixed history skips old daily snapshots and agrees with cold replay', async (t) => {
+  const { dir, a, b, A, B } = await connected(t, withCounters);
+  await create(A, 'on-a');
+  await create(B, 'on-b');
+  await setHabit(A, 8);
+  for (let i = 1; i <= 34; i++) await count(A, 120 + i, 9);
+  await deliver(A, B, a, b);
+  await B.close();
+  const warm = await open(b);
+  t.after(() => warm.close());
+  await create(warm, 'local-after-reopen');
+  await count(A, 160, 9);
+  A.exchange.flush();
+  await copy(a, b);
+  const earlier = structuredClone(writing);
+  earlier.files[0].days[from] = [127, 9];
+  const raw = JSON.stringify(earlier);
+  const parse = JSON.parse;
+  let rereads = 0;
+  const stub = t.mock.method(JSON, 'parse', (value, ...args) => {
+    if (value === raw) rereads++;
+    return parse(value, ...args);
+  });
+  try {
+    await warm.receive(() => true);
+  } finally {
+    stub.mock.restore();
+  }
+  assert.equal(rereads, 0, 'no replay of an unrelated old day for a single later count');
+  const total = warm.workspace.get(api.WRITING);
+  assert.deepEqual(JSON.parse(total).files[0].days[from], [160, 9]);
+  const expected = ids(warm);
+  const ticket = warm.exchange.invitation();
+  const backup = await desktopVault(dir, 'late-copy', 'late-profile');
+  await copy(b, backup);
+  const verified = await open(backup, { asyncJoin: ticket });
+  t.after(() => verified.close());
+  assert.equal(verified.workspace.get(api.WRITING), total);
+  assert.deepEqual(ids(verified), expected);
+  assert.equal((await verified.workspace.habits.read()).records[0].value, 8);
+});
+
 test('cached writer branches extend additive edits identically to a complete replay, and abandon reuse on a rename', async (t) => {
   const { a, b, A, B } = await connected(t, withCounters);
   for (let i = 1; i <= 32; i++) await count(A, 120 + i, 9);
@@ -1863,7 +1971,10 @@ test('the review panel describes completion, corrections and repeat rules in bot
 
 test('full forms sent by two devices never replay unchanged fields over another device’s edits', async (t) => {
   const { a, b, A, B } = await connected(t, (e) => child(e, 'part'));
-  await edit(A, 'title-form', { kind: 'patch', patch: { title: 'Newest', description: '', important: false } });
+  await edit(A, 'title-form', {
+    kind: 'patch',
+    patch: { title: 'Newest', description: '', important: false },
+  });
   await edit(B, 'body-form', {
     kind: 'patch',
     patch: { title: 'Task root', description: 'Updated', important: true },
@@ -1873,7 +1984,11 @@ test('full forms sent by two devices never replay unchanged fields over another 
     targetId: 'part',
     patch: { title: 'New part', weight: get(A).children[0].weight },
   });
-  await edit(B, 'child-form-B', { kind: 'edit-child', targetId: 'part', patch: { title: 'part', weight: 2 } });
+  await edit(B, 'child-form-B', {
+    kind: 'edit-child',
+    targetId: 'part',
+    patch: { title: 'part', weight: 2 },
+  });
   await deliver(A, B, a, b);
   await deliver(B, A, b, a);
   for (const e of [A, B]) {

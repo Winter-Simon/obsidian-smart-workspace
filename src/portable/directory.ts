@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  opendirSync,
   readFileSync,
   readSync,
   readdirSync,
@@ -17,7 +18,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { knownTips } from './lineage';
-import { EXCHANGE_DIR, EXCHANGE_PATHS, type ExchangeLocation } from './shared';
+import { EXCHANGE_DIR, EXCHANGE_HEADER, EXCHANGE_PATHS, EXCHANGE_SECTIONS, type ExchangeLocation } from './shared';
 import type { Frontier } from './async/protocol';
 import { JOURNAL_BYTES } from './snapshot-pages';
 import { canonical } from '../todo/model';
@@ -325,11 +326,67 @@ function transferPaths(root: string): TransferPaths {
   return { root, live: join(root, PORTABLE_ROOT), preview: join(root, PREVIEW_ROOT), trial: join(root, TRIAL_ROOT) };
 }
 
+// A user may already have a folder with this display name. Never claim it on
+// the name alone. Fragments can precede the header on a receiving computer.
+export function hasStandardExchange(root: string): boolean {
+  const folder = join(root, EXCHANGE_PATHS.visible);
+  const entry = stat(folder);
+  if (!entry) return false;
+  if (entry.isSymbolicLink()) throw new PortableError('invalid');
+  if (!entry.isDirectory()) return false;
+  const header = join(folder, EXCHANGE_HEADER);
+  if (stat(header)) {
+    const stamp = realFile(header);
+    if (stamp.size < 4096n) {
+      const raw = read(header).toString('utf8');
+      try {
+        const h = JSON.parse(raw) as LocalRecord | null;
+        const hasSeed = typeof h?.seed === 'string' && /^[a-f0-9]{64}$/.test(h.seed);
+        if (h?.format === 4 && hasSeed) return true;
+        workspaceId(h?.generation);
+        if (h?.format === 4 || hasSeed) return true;
+      } catch (error) {
+        // Only a parse error can be a truncated header. A complete, unrelated
+        // document may use the same keys with a non-workspace generation.
+        if (error instanceof SyntaxError && /^\s*\{\s*"format"\s*:\s*4\s*,\s*"generation"\s*:/.test(raw)) return true;
+      }
+    }
+  }
+  for (const name of EXCHANGE_SECTIONS) {
+    const section = join(folder, name);
+    if (!stat(section)?.isDirectory()) continue;
+    checkDir(section);
+    const entries = opendirSync(section);
+    try {
+      for (let item = entries.readSync(); item; item = entries.readSync()) {
+        if (item.isDirectory() && /^(?:[a-f0-9]{8}-[a-f0-9]{3}-\d+)$/i.test(item.name)) return true;
+        if (!item.isFile()) continue;
+        if (/^(?:[a-f0-9-]{12}-)?[a-f0-9]{32}-\d+.*\.json$/i.test(item.name)) return true;
+        if (name === 'control' && /^ack-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}.*\.json$/i.test(item.name)) return true;
+        // Recovery exports have short numbered names. Distinguish them from
+        // ordinary files such as base/readme.json by their envelope.
+        if (name === 'base' && /^r[0-9][0-9a-z]*\.json$/i.test(item.name)) {
+          const path = join(section, item.name);
+          if (realFile(path).size > 3n * 1024n * 1024n) continue;
+          try {
+            const fragment = JSON.parse(text(read(path)));
+            workspaceId(fragment?.generation);
+            if (fragment.format === 4 && /^[a-f0-9]{64}$/.test(fragment.id)) return true;
+          } catch { /* A recovery header or additional pieces may arrive later. */ }
+        }
+      }
+    } finally {
+      entries.closeSync();
+    }
+  }
+  return false;
+}
+
 // Discover without creating a receiving folder. Keep this check separate from
 // local recovery, which must also work when the vault contains invalid links.
 function sourceFolder({ root, live, preview, trial }: TransferPaths): string | undefined {
   checkDir(root);
-  if (stat(join(root, EXCHANGE_PATHS.visible))) throw new PortableError('switch');
+  if (hasStandardExchange(root)) throw new PortableError('switch');
   const earlier = !!stat(trial);
   if (!stat(live)) return earlier ? trial : undefined;
   checkDir(live);
@@ -347,7 +404,7 @@ function sourceFolder({ root, live, preview, trial }: TransferPaths): string | u
 // temporarily removed the expected one. A second copy needs human review.
 export function findExchange(root: string): ExchangeLocation | undefined {
   const live = join(root, PORTABLE_ROOT);
-  const visible = stat(join(root, EXCHANGE_PATHS.visible));
+  const visible = hasStandardExchange(root);
   if (stat(live)) {
     checkDir(live);
     if (stat(join(live, EXCHANGE_DIR))) {
@@ -1184,6 +1241,20 @@ export const portableIO = { stat, checkDir, mkdir, read, replace, withAdmission,
 
 export class PortableDirectory {
   readonly asyncMode = false as const;
+  // Explicitly starting a handoff is itself a creation request. Merely
+  // opening the view, or waiting to receive files, must never create data.
+  beginExchange(location: ExchangeLocation) {
+    this.check(true);
+    if (location === 'visible' && stat(join(this.loc.root, EXCHANGE_PATHS.visible))) throw new PortableError('occupied');
+    if (!this.start) return;
+    const profile = this.initialProfile()!;
+    if (stat(join(this.loc.privateRoot, 'writing-pending.json')) ||
+        (profile['active.json'] && JSON.parse(profile['active.json']) !== null)) throw new PortableError('busy');
+    const disk = this.start(this.image,profile);
+    this.local = disk.local;
+    this.stamps = disk.stamps;
+    this.start = undefined;
+  }
   snapshotForExchange(): Image {
     if (this.start) throw new PortableError('waiting');
     this.check(true);
