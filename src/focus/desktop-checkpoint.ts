@@ -102,12 +102,26 @@ export function focusCheckpointHtml(language: UiLanguage = "zh-CN"): string {
 .actions .quiet{color:var(--muted)}
 </style><style>
 /* Share the space above the fixed actions. Wrapped text uses the spare gaps first. */
-body.kind-target .content{display:flex;flex-direction:column;justify-content:space-evenly;gap:4px;padding-block:4px;scrollbar-width:thin}
-body.kind-target .content>*{flex:none;margin-top:0}
-body.kind-target .hero,body.kind-target .numeric-row{padding-block:8px}
+body:is(.kind-target,.kind-round) .content{display:flex;flex-direction:column;justify-content:space-evenly;gap:4px;padding-block:4px;scrollbar-width:thin}
+body:is(.kind-target,.kind-round) .content>*{flex:none;margin-top:0}
+body:is(.kind-target,.kind-round) :is(.hero,.numeric-row){padding-block:8px}
+body:is(.kind-target,.kind-round) .identity-icon{flex:none}
+body:is(.kind-target,.kind-round) #context{overflow:hidden;text-overflow:ellipsis}
 body.kind-target .numeric-row{flex-wrap:wrap;row-gap:0}
-body.kind-target .identity-icon{flex:none}
-body.kind-target #context{overflow:hidden;text-overflow:ellipsis}
+body.kind-round .numeric-row>div:first-child{display:flex;align-items:baseline;gap:0 10px;flex-wrap:wrap}
+body.kind-round .duration{margin-top:0}
+body.kind-round .facts{padding-block:6px;gap:8px;flex-wrap:nowrap;align-items:flex-start}
+body.kind-round .fact{min-width:0;flex:auto}
+/* Let the editor grow within the remaining space, then scroll inside it even before autoGrow's cap. */
+body.kind-round #round-fields{flex-shrink:1;min-height:68px}
+body.kind-round .field{margin-top:0;display:flex;flex-direction:column;height:100%}
+/* scrollHeight excludes borders. Keep the focus indicator inside the measured height. */
+body.kind-round #round-note{border:0;overflow-y:auto!important;scrollbar-width:thin}
+body.kind-round #round-note:focus{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,var(--line))}
+@media(max-height:485px){
+  body.kind-round .shell{padding:10px 14px}
+  body.kind-round :is(.hero,.numeric-row,.persist){padding-block:5px}
+}
 @media(max-width:440px),(max-height:315px){
   body.kind-target .shell{padding:10px 14px}
   body.kind-target .hero,body.kind-target .numeric-row,body.kind-target .persist{padding-block:5px}
