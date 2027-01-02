@@ -132,10 +132,18 @@ export class PortableWorkspace {
     this.stagedCounts = next;
   }
   resumeCounts(): string | undefined {
-    this.writingRecovery = this.disk.restoreCounts(this.get(WRITING), (content) => {
+    const disk = this.disk;
+    const save = (content: string) => {
       decodeWritingHistory(content);
       this.put(WRITING, content);
-    });
+    };
+    if (disk.asyncMode) {
+      const restored = disk.restoreCounts(this.get(WRITING), save);
+      this.writingRecovery = restored?.recovery;
+      this.stagedCounts = restored?.pending;
+      return this.stagedCounts ?? this.get(WRITING);
+    }
+    this.writingRecovery = disk.restoreCounts(this.get(WRITING), save);
     this.stagedCounts = undefined;
     return this.get(WRITING);
   }
@@ -146,6 +154,9 @@ export class PortableWorkspace {
       this.put(WRITING, next);
     } catch (error) {
       this.preserveCounts(next);
+      // A protected path is durably staged, but cannot enter the shared
+      // history until its owner is chosen. Other failures still stop saves.
+      if (this.disk.asyncMode && error instanceof PortableError && error.code === 'review') return;
       throw error;
     }
     if (this.stagedCounts !== undefined) {

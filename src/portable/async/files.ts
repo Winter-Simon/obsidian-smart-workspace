@@ -1,5 +1,9 @@
 import { canonical } from '../../todo/model';
-import { validateHabitSnapshot, emptyHabitSnapshot, type HabitSnapshot } from '../../habits/model';
+import {
+  validateHabitSnapshot, emptyHabitSnapshot, habitRevisionOn,
+  type HabitSnapshot, type HabitDefinition, type HabitRecord, type HabitRevision,
+} from '../../habits/model';
+import { addDateOnlyDays, parseDateOnly } from '../../utils/date';
 import { decodeWritingHistory, type WritingHistory } from '../../notes/writing-history';
 import { HABITS, WRITING, SETTINGS } from '../format';
 import { validateSettings } from '../settings';
@@ -36,7 +40,8 @@ export function checkFileEdit(
   before: string | undefined,
   after: string,
   issues: Conflict[],
-  checked?: CheckedDocuments
+  checked?: CheckedDocuments,
+  preview = false
 ) {
   const blocked = new Set(issues.map((c) => c.scope));
   checkJournalEdit(path, after, issues);
@@ -74,6 +79,11 @@ export function checkFileEdit(
         const pair = value.days[day];
         requireValid(pair && pair[0] >= typed && pair[1] >= pasted);
       }
+      // A disputed live row is provisional. Until the user chooses an
+      // owner, even typing alone must not attach new counts to that row.
+      // Earlier previews did publish such rows, so still admit their history.
+      if (!preview && !n.removed && blocked.has('writing/owner/' + n.path))
+        requireValid(canonical(n.days) === canonical(value.days), 'review');
       if (n.path !== value.path || n.removed !== value.removed)
         requireValid(
           !issues.some(
@@ -115,13 +125,95 @@ function table<T>(
     const sample = facts.find((f) => f.value !== null)?.value ?? result.get(key);
     const answer = votes.resolve(name + '/' + key, sample ? description(sample) : key, facts);
     if (answer.selected?.value != null) result.set(key, answer.selected.value);
-    else if (answer.selected || name === 'habit/day') result.delete(key);
+    else if (answer.selected) result.delete(key);
     else if (!result.has(key) && sample) result.set(key, sample);
   }
   return [...result.values()];
 }
 
-function mergeHabits(initial: string | undefined, changes: FileEdit[], votes: Decisions) {
+type CheckIn = { item: HabitRecord; revision: HabitRevision };
+const sameRule = (a: HabitRevision, b: HabitRevision) =>
+  canonical({ ...a, from: b.from }) === canonical(b);
+
+// Keep the rule the writer actually used. In particular, equal numbers in
+// different units are not equal votes. Changing a definition alone is never
+// a new vote on all of its old check-ins.
+function habitDays(base: HabitSnapshot, changes: FileEdit[], definitions: HabitDefinition[], votes: Decisions, preview: boolean) {
+  const annotate = (snapshot: HabitSnapshot) => {
+    const byId = new Map(snapshot.definitions.map((d) => [d.habitId, d]));
+    return new Map(snapshot.records.map((item) => [
+      record(item), { item, revision: habitRevisionOn(byId.get(item.habitId)!, item.date)! },
+    ]));
+  };
+  const result = annotate(base);
+  const edits = new Map<string, Fact<CheckIn | null>[]>();
+  for (const { before, after, row } of changes) {
+    const prior = new Map(habit(before).records.map((d) => [record(d), d.value]));
+    const next = annotate(habit(after));
+    for (const key of new Set([...prior.keys(), ...next.keys()])) {
+      const value = next.get(key) ?? null;
+      if (value?.item.value === prior.get(key)) continue;
+      const facts = edits.get(key) ?? [];
+      facts.push({ row, value, label: value ? String(value.item.value) : reading(null) });
+      edits.set(key, facts);
+    }
+  }
+  const byId = new Map(definitions.map((d) => [d.habitId, d]));
+  for (const [key, facts] of edits) {
+    const sample = facts.find((f) => f.value)?.value ?? result.get(key);
+    const def = sample && byId.get(sample.item.habitId);
+    const goals = new Set(facts.flatMap((f) => f.value ? [canonical(f.value.revision.goal)] : []));
+    if (!preview && goals.size > 1) {
+      const targets = new Map<string, Set<number>>();
+      for (const fact of facts) {
+        const goal = fact.value?.revision.goal;
+        if (goal?.kind === 'quantity') {
+          const values = targets.get(goal.unit) ?? new Set<number>();
+          targets.set(goal.unit, values.add(goal.target));
+        }
+      }
+      for (const fact of facts) {
+        const goal = fact.value?.revision.goal;
+        if (goal?.kind === 'boolean') fact.label += ' (✓)';
+        if (goal?.kind === 'quantity') {
+          if (targets.get(goal.unit)!.size > 1) fact.label += ' / ' + goal.target;
+          fact.label += ' ' + goal.unit;
+        }
+      }
+    }
+    const answer = votes.resolve(
+      'habit/day/' + key, sample && def ? def.name + ' · ' + sample.item.date : key, facts, [],
+      (v) => v && (preview ? v.item : [v.item.value, v.revision.goal])
+    );
+    if (answer.selected?.value) result.set(key, answer.selected.value);
+    else result.delete(key);
+  }
+  // Match HabitStore.nextRevisionDate without shifting a recurrence anchor
+  // or overwriting a later revision. Only protected dates get an override.
+  if (preview) return [...result.values()].map((d) => d.item);
+  const overrides = new Map<HabitDefinition, Map<string, HabitRevision>>();
+  for (const { item, revision } of result.values()) {
+    const def = byId.get(item.habitId);
+    requireValid(def);
+    const current = habitRevisionOn(def, item.date);
+    if (current && sameRule(current, revision)) continue;
+    const dates = overrides.get(def) ?? new Map(def.revisions.map((r) => [r.from, r]));
+    dates.set(item.date, { ...revision, from: item.date });
+    const next = addDateOnlyDays(item.date, 1);
+    if (current && next && parseDateOnly(next) && !dates.has(next)) dates.set(next, { ...current, from: next });
+    overrides.set(def, dates);
+  }
+  for (const [def, dates] of overrides) {
+    // Coalesce adjacent overrides, retaining any original revision boundary.
+    const original = new Set(def.revisions.map((r) => r.from));
+    def.revisions = [...dates.values()]
+      .sort((a, b) => (a.from < b.from ? -1 : 1))
+      .filter((r, i, list) => i === 0 || original.has(r.from) || !sameRule(r, list[i - 1]));
+  }
+  return [...result.values()].map((d) => d.item);
+}
+
+function mergeHabits(initial: string | undefined, changes: FileEdit[], votes: Decisions, preview: boolean) {
   const base = habit(initial);
   const definitions = table<HabitSnapshot['definitions'][number]>(
     'habit/rule',
@@ -133,16 +225,7 @@ function mergeHabits(initial: string | undefined, changes: FileEdit[], votes: De
     reading,
     votes
   );
-  const records = table(
-    'habit/day',
-    base.records,
-    changes,
-    (r) => habit(r).records,
-    record,
-    (d) => (definitions.find((h) => h.habitId === d.habitId)?.name ?? d.habitId) + ' · ' + d.date,
-    (d) => String(d.value),
-    votes
-  );
+  const records = habitDays(base, changes, definitions, votes, preview);
   return JSON.stringify(
     validateHabitSnapshot({
       schemaVersion: 1,
@@ -331,7 +414,7 @@ function mergeSettings(initial: string | undefined, changes: FileEdit[], votes: 
   return raw;
 }
 
-export function mergeFiles(root: Map<string, string>, docs: FileEdit[], votes: Decisions) {
+export function mergeFiles(root: Map<string, string>, docs: FileEdit[], votes: Decisions, preview = false) {
   const files = new Map(root),
     groups = new Map<string, FileEdit[]>();
   let noteIds = writingIds([], root.get(WRITING));
@@ -343,10 +426,14 @@ export function mergeFiles(root: Map<string, string>, docs: FileEdit[], votes: D
   for (const [path, changes] of groups) {
     const last = changes[changes.length - 1],
       initial = root.get(path);
-    if (!last.unresolved && changes.every((c) => c === last || includes(last.row.seen, c.row))) {
+    // A later preview rename may have saved a whole document containing a
+    // reinterpreted check-in. Rebuild such histories from the actual edits.
+    const rebuildDays = !preview && path === HABITS && !last.row.change.projection &&
+      Object.keys(last.row.seen).length > 1;
+    if (!rebuildDays && !last.unresolved && changes.every((c) => c === last || includes(last.row.seen, c.row))) {
       files.set(path, last.after);
       if (path === WRITING) noteIds = last.noteIds!;
-    } else if (path === HABITS) files.set(path, mergeHabits(initial, changes, votes));
+    } else if (path === HABITS) files.set(path, mergeHabits(initial, changes, votes, preview));
     else if (path === WRITING) {
       const merged = mergeWriting(initial, changes, votes);
       files.set(path, merged.raw);

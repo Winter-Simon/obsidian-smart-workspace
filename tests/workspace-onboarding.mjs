@@ -201,6 +201,161 @@ test('a new device that has no files must choose a path before a restored view c
   assert.deepEqual(await fs.readdir(b.plugin), []);
 });
 
+// Exercise the real modal handlers and enrollment against a slow disk.
+// Only the Obsidian DOM and the boundary after successful enrollment are stubbed.
+function joinControls(dialog, code) {
+  const nodes = [];
+  const doc = {
+    createElement(tag) {
+      const node = { tag, ownerDocument: doc, append() {}, setAttribute(k, v) { this[k] = v; }, click() { this.work = this.onclick(); } };
+      nodes.push(node);
+      return node;
+    },
+  };
+  dialog.contentEl = {
+    ownerDocument: doc, append() {}, replaceChildren() { nodes.length = 0; },
+    querySelector(selector) {
+      if (selector.includes('.sws-sync-message[role=status]'))
+        return nodes.find((el) => el.className === 'sws-sync-message' && el.role === 'status');
+      return null;
+    },
+  };
+  dialog.close = () => dialog.onClose();
+  dialog.draw();
+  const text = nodes.find((el) => el.type === 'text');
+  const check = nodes.find((el) => el.type === 'checkbox');
+  const button = nodes.find((el) => el.tag === 'button' && el.className === 'mod-cta');
+  text.value = code;
+  text.oninput();
+  check.checked = true;
+  check.onchange();
+  return { text, check, button, nodes };
+}
+
+nodeTest('successful enrollment keeps the open dialog live for the first peer receipt', async () => {
+  let active = false;
+  const peer = { actor: 'peer', verified: false, received: 0 };
+  const dialog = new ui.WorkspaceSyncModal({}, {
+    mode: () => active ? 'active' : 'join',
+    status: () => ({ actor: 'this-pc', own: 0, conflicts: [], peers: [peer], path: hidden }),
+    join: async (code, attempt) => {
+      assert.equal(attempt.current(), true);
+      attempt.saving();
+      active = true;
+    },
+  });
+  const { button, nodes } = joinControls(dialog, '0123456789ab');
+  button.click();
+  await button.work;
+  const title = () => nodes.find((node) => node.tag === 'h3')?.textContent;
+  assert.equal(title(), '等待双向确认');
+  peer.verified = true;
+  dialog.refresh();
+  assert.equal(title(), '双向传输已验证');
+});
+
+for (const mode of ['queued', 'close', 'code', 'consent', 'unload', 'committed', 'retry', 'close-retry']) {
+  test('a device joins only with current consent and shutdown drains the attempt: ' + mode, async (t) => {
+    const { a, b } = await pair(t);
+    const seed = await open(a, { create: true });
+    await create(seed, 'root');
+    let code = await seed.enableAsyncSync();
+    await seed.close();
+    await copy(a, b);
+    if (mode.endsWith('retry')) {
+      const sender = await open(a);
+      code = await sender.exchange.invitation();
+      await sender.close();
+    }
+    b.activate();
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    let armed = false;
+    const { plugin } = await pluginHarness(b, {
+      ...fs,
+      async lstat(path, ...args) {
+        if (armed && path === b.plugin) {
+          armed = false;
+          entered.resolve();
+          await release.promise;
+        }
+        return fs.lstat(path, ...args);
+      },
+    });
+    plugin.startFocusRuntime = async () => {
+      if (mode === 'committed') {
+        entered.resolve();
+        await release.promise;
+      }
+      plugin.onunload();
+    };
+    await plugin.onload();
+    plugin.observer.close();
+    plugin.observer = undefined;
+    plugin.openSyncDialog();
+    const modal = plugin.syncDialog;
+    const { text, check, button } = joinControls(modal, code);
+    t.after(async () => {
+      release.resolve();
+      await button.work;
+      plugin.onunload();
+      await plugin.backgroundShutdown;
+    });
+    if (mode.endsWith('retry')) {
+      button.click();
+      await button.work;
+      assert.equal(typeof modal.retryJoin, 'function');
+      await copy(a, b);
+      armed = true;
+      modal.refresh(true);
+    } else {
+      if (mode === 'queued') plugin.checking = release.promise;
+      else if (mode !== 'committed') armed = true;
+      button.click();
+    }
+    if (mode !== 'queued') await Promise.race([entered.promise, button.work.then(() => assert.fail('join ended early'))]);
+    if (mode === 'code') {
+      text.value = '';
+      text.oninput();
+      text.value = code;
+      text.oninput();
+    } else if (mode === 'consent') {
+      check.checked = false;
+      check.onchange();
+      check.checked = true;
+      check.onchange();
+    } else if (mode === 'unload' || mode === 'committed') {
+      if (mode === 'committed') assert.ok(text.disabled && check.disabled);
+      plugin.onunload();
+      let done = false;
+      void plugin.backgroundShutdown.then(() => { done = true; });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(done, false, 'shutdown must not finish before the in-flight join settles');
+    } else if (mode !== 'retry') modal.close();
+    release.resolve();
+    await button.work;
+    if (!plugin.stopping) assert.equal(plugin.recoveryReason?.code, 'join', 'cancelled attempts remain joinable');
+    if (mode === 'code' || mode === 'consent') {
+      assert.equal(button.disabled, false);
+      assert.equal(modal.retryJoin, undefined);
+      modal.refresh(true);
+      await button.work;
+    }
+    plugin.onunload();
+    await plugin.backgroundShutdown;
+    const committed = mode === 'committed' || mode === 'retry';
+    const ledger = (await fs.readdir(b.plugin, { recursive: true })).some((f) => f.endsWith('cursor.json'));
+    assert.equal(ledger, committed);
+    const receipts = (await fs.readdir(b.local(hidden + '/control'))).filter((f) => f.startsWith('ack-'));
+    assert.equal(receipts.length, committed ? 1 : 0);
+    if (!committed) await assert.rejects(() => open(b), { code: 'join' });
+    else {
+      const again = await open(b);
+      assert.deepEqual(ids(again), ['root']);
+      await again.close();
+    }
+  });
+}
+
 test('an explicitly started empty workspace can issue a handoff without a dummy task, and will not overwrite a late source', async (t) => {
   const { a, b } = await pair(t);
   const A = await open(a, { create: true, deferCreation: true });

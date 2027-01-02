@@ -44,12 +44,13 @@ import {
   type Status,
   type Ticket,
 } from './protocol';
-import { derive, resultId, type Materialized } from './derive';
+import { derive, previewResultId, resultId, type Materialized } from './derive';
 import { checkTodoEdit } from './todos';
 import { readCommand } from '../../todo/store';
 import { seriesVersion } from '../../todo/series';
 import { Maintenance, sameRange } from './maintenance';
 import { checkFileEdit } from './files';
+import { writingReview } from './writing-review';
 import { formatDate } from '../../utils/date';
 
 type Location = ReturnType<typeof locations>;
@@ -85,6 +86,7 @@ function invite(files: ExchangeFiles, seed: Seed, actor: string, seen: Frontier,
   const header = seedHeader(seed);
   const ticket: Ticket = {
     type: 'ticket',
+    projection: 2,
     actor,
     seen,
     code: newCode(),
@@ -192,7 +194,11 @@ export function openExchange(loc: Location, code?: string, anchor?: LocalAnchor)
   );
   requireValid(!initial.damaged && !initial.pending.length && same(initial.seen, ticket.seen), 'incomplete');
   const view = derive(seed, initial.added, ticket.seen);
-  requireValid(resultId(view) === ticket.view, 'invalid');
+  requireValid(
+    resultId(view) === ticket.view ||
+      (ticket.projection === undefined && previewResultId(seed, initial.added, ticket.seen) === ticket.view),
+    'invalid'
+  );
   const profile = previousProfile(loc, seed, anchor);
   const actor = recover ? seed.owner : randomUUID();
   return {
@@ -341,13 +347,13 @@ export class AsyncDirectory {
     this.savePrivate('preferences.json', JSON.stringify(value));
   }
   savePendingCounts(base: string | undefined, content: string) {
-    this.local.pending(base, content);
+    this.local.pending(base, content, writingReview(base, this.view.noteIds, this.conflicts));
   }
   finishPendingCounts(content: string) {
     this.local.finish(content);
   }
   restoreCounts(base: string | undefined, save: (content: string) => void) {
-    return this.local.resume(base, save);
+    return this.local.resume(base, save, this.view.noteIds, writingReview(base, this.view.noteIds, this.conflicts));
   }
   maintain() {
     return false;
@@ -389,7 +395,7 @@ export class AsyncDirectory {
       return { kind: 'todo' as const, raw, ...when };
     };
     const body = 'todo' in action ? todo(action.todo) : file(action.path, action.content);
-    const e = issue(this.local.seed.generation, this.deviceId, this.local.seen, body);
+    const e = issue(this.local.seed.generation, this.deviceId, this.local.seen, { ...body, projection: 2 });
     this.persist([e], advance(this.local.seen, e), paired);
     this.unposted.push(e);
     this.schedule();
@@ -571,6 +577,7 @@ export class AsyncDirectory {
       );
       const e = issue(header.generation, this.deviceId, current.seen, {
         kind: 'decision',
+        projection: 2,
         conflict: choice.id,
         selected: choice.selected,
         refs: conflict!.candidates.map((c) => c.id).sort(),
@@ -794,6 +801,8 @@ export class AsyncDirectory {
         ticket?.view === resultId(derive(check.seed, restored.added, restored.seen)),
       'local'
     );
+    const pending = this.local.pendingCounts();
+    if (pending) writeNew(parent, 'PENDING-WRITING.json', bytes(pending), this.local.folder);
     writeNew(
       parent,
       'RECOVERY.txt',
@@ -808,6 +817,10 @@ export class AsyncDirectory {
             ' folder into the vault root and join via Workspace sync and devices.',
           '另行备份笔记、附件和本机设置。请勿合并覆盖正在使用的同步目录。',
           'Back up notes, attachments and local settings separately. Do not overwrite a live exchange.',
+          ...(pending ? [
+            'PENDING-WRITING.json 是本机暂存的写作统计，未计入已核验的记录。请保留原件，在原设备确认归属后重新导出。',
+            'PENDING-WRITING.json contains local counts outside the verified history. Keep it separate. Resolve ownership on the original device and export again.',
+          ] : []),
         ].join('\r\n')
       ),
       this.local.folder

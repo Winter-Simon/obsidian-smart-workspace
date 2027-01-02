@@ -664,6 +664,7 @@ export default class IsolatedTodoPlugin extends Plugin {
   private syncBadge?:HTMLElement;
   private restartForSync=false;
   private joiningSync=false;
+  private joinTask?: Promise<void>;
   private showSyncFolder = false;
   private hideSyncFolder = false;
   private readonly showSyncFolderKey = 'smart-workspace-desktop:show-sync-folder';
@@ -1071,7 +1072,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       this.observer?.request(1300);
   }
 
-  private async initializeWorkspace(create=false,asyncJoin?:string): Promise<void> {
+  private async initializeWorkspace(create=false,asyncJoin?:string, beforeJoin?: () => void): Promise<void> {
     const host=this.hostApp!;
     const adapter = host.vault.adapter;
     await waitForPreviousBackgroundShutdown(adapter);
@@ -1094,7 +1095,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       setUiLanguage(startup.language);
       const environment = await openPortableEnvironment({
         adapter, vaultRoot: this.environmentRoot, configDir:host.vault.configDir, pluginId:this.manifest.id,
-        pluginData:startup.data,language:startup.language,create,deferCreation:true,anchor:this.anchor,asyncJoin,
+        pluginData:startup.data,language:startup.language,create,deferCreation:true,anchor:this.anchor,asyncJoin,beforeJoin,
       });
       if (this.stopping) { await environment.close(); return; }
       this.portable=environment;
@@ -1115,6 +1116,9 @@ export default class IsolatedTodoPlugin extends Plugin {
         this.observer?.request();
       };
     } catch (error) {
+      // The handoff dialog owns its own retry and cancellation. Leave the
+      // last known startup state intact when an attempt is abandoned.
+      if (asyncJoin) throw error;
       if (!this.stopping) this.pauseStartup(error);
       return;
     }
@@ -1396,7 +1400,7 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (this.writingStore?.pendingCounts) await this.writingStore.savePending();
       if (this.writingStore?.pendingCounts || !this.canReceive(true)) throw new PortableError('busy');
     };
-    const modal = new WorkspaceSyncModal(this.hostApp!, {
+    const modal: WorkspaceSyncModal = new WorkspaceSyncModal(this.hostApp!, {
       mode: () =>
         this.restartForSync
           ? this.recoveryReason instanceof PortableError && this.recoveryReason.code === 'switch'
@@ -1437,24 +1441,36 @@ export default class IsolatedTodoPlugin extends Plugin {
         this.paintSync();
         return code;
       },
-      join: async (code) => {
-        if (this.checking) await this.checking;
-        if (this.stopping || this.portable || this.joiningSync) throw new PortableError('busy');
-        if (this.recoveryReason instanceof PortableError && this.recoveryReason.code === 'waiting' &&
-            !hasAsyncData(this.environmentRoot, this.pluginFolder)) throw new PortableError('incomplete');
+      join: (code, attempt) => {
+        const current = () => !this.stopping && this.syncDialog === modal && (attempt?.current() ?? true);
+        if (!current() || this.portable || this.joiningSync) return Promise.reject(new PortableError('busy'));
         this.joiningSync = true;
-        try {
-          await this.initializeWorkspace(false, code);
-          if (!this.portable) {
-            const reason = this.recoveryReason;
-            this.recoveryReason = new PortableError('join');
-            throw reason;
-          }
-        } finally {
+        let saving = false;
+        // Register before waiting for a previous scan. The same attempt must
+        // still own the dialog when the synchronous ledger commit starts.
+        const task = Promise.resolve().then(async () => {
+          if (this.checking) await this.checking;
+          if (!current() || this.portable) throw new PortableError('changed');
+          if (this.recoveryReason instanceof PortableError && this.recoveryReason.code === 'waiting' &&
+              !hasAsyncData(this.environmentRoot, this.pluginFolder)) throw new PortableError('incomplete');
+          await this.initializeWorkspace(false, code, () => {
+            if (!current()) throw new PortableError('changed');
+            saving = true;
+            attempt?.saving();
+          });
+          if (!this.portable && !saving) throw new PortableError('changed');
+          if (!this.stopping && this.syncDialog !== modal)
+            new Notice(uiLanguage() === 'en' ? 'This PC has joined the workspace.' : '这台电脑已接入工作台。');
+        }).finally(() => {
+          this.joinTask = undefined;
           this.joiningSync = false;
-          this.paintSync();
-          if (this.portable) this.observer?.request();
-        }
+          if (!this.stopping) {
+            this.paintSync();
+            if (this.portable) this.observer?.request();
+          }
+        });
+        this.joinTask = task;
+        return task;
       },
       check: async (choice) => {
         await ready();
@@ -1865,6 +1881,10 @@ export default class IsolatedTodoPlugin extends Plugin {
       if (this.runtime) throw error;
     }));
     if (this.checking) flushes.push(this.checking);
+    if (this.joinTask) flushes.push(this.joinTask.catch(error => {
+      // An abandoned handoff before storage opened is not a failed save.
+      if (this.portable) throw error;
+    }));
     if (reminderDrain) flushes.push(reminderDrain);
     if (writingDrain) flushes.push(writingDrain);
     if (habitDrain) flushes.push(habitDrain.then(() => undefined));

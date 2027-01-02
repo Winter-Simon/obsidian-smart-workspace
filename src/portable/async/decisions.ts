@@ -36,8 +36,11 @@ export class Decisions {
   // winner is edited later. A previously dismissed claim stays dismissed.
   // Parallel opposite choices leave both origins alive for another review.
   rejected(scope: string) {
+    return this.reviewed(scope).rejected;
+  }
+  reviewed(scope: string) {
     const origins = new Map<string, string>(),
-      active = new Set<string>(),
+      active = new Map<string, Entry>(),
       rejected = new Set<string>();
     for (const row of this.decisions) {
       const c = row.change;
@@ -47,10 +50,15 @@ export class Decisions {
         rejected.add(origins.get(id) ?? id);
       }
       origins.set(row.digest, origins.get(c.selected) ?? c.selected);
-      active.add(row.digest);
+      active.set(row.digest, row);
     }
-    for (const id of active) rejected.delete(origins.get(id)!);
-    return rejected;
+    const accepted = new Map<string, Entry>();
+    for (const [id, row] of active) {
+      const origin = origins.get(id)!;
+      rejected.delete(origin);
+      accepted.set(origin, row);
+    }
+    return { rejected, accepted };
   }
   resolve<T>(
     scope: string,

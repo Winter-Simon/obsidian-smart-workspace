@@ -14,9 +14,11 @@ const labels: Record<string, [string, string]> = {
   result: ['完成情况', 'Completion'],
   important: ['重要程度', 'Importance'],
   reminderAt: ['提醒时间', 'Reminder'],
+  'reminder-date': ['提醒日期', 'Reminder date'],
   projectId: ['所属项目', 'Project'],
   children: ['子任务顺序', 'Child order'],
   child: ['子任务', 'Child task'],
+  existence: ['删除还是恢复', 'Delete or restore'],
   weight: ['权重', 'Weight'],
   quantity: ['数量', 'Quantity'],
   quantityHidden: ['数量显示', 'Quantity display'],
@@ -65,6 +67,14 @@ export function subject(c: Conflict, task?: TodoChild) {
   return c.scope.startsWith('settings/') ? name : c.label.split(' · ').slice(0, -1).concat(name).join(' · ');
 }
 export function describeChoice(c: Conflict, value: string) {
+  if (c.scope.startsWith('todo/') && c.scope.endsWith('/existence')) {
+    if (value === 'delete') return tr('删除待办', 'Delete task');
+    if (value === 'restore') return tr('恢复待办', 'Restore task');
+  }
+  if (/^todo\/[^/]+\/child\/[^/]+$/.test(c.scope)) {
+    if (value === 'remove-child') return tr('删除子待办', 'Delete child task');
+    if (value === 'restore-child') return tr('恢复子待办', 'Restore child task');
+  }
   if (c.scope.endsWith('/delete-edit'))
     return value.startsWith('Delete')
       ? tr('确认删除，保留可恢复记录', 'Delete and retain recovery data')
@@ -145,7 +155,7 @@ export interface SyncActions {
   readTodo?(id: string): TodoChild | undefined;
   create(): Promise<void>;
   start(location: ExchangeLocation): Promise<string>;
-  join(code: string): Promise<void>;
+  join(code: string, attempt?: { current(): boolean; saving(): void }): Promise<void>;
   check(choice?: Choice): Promise<void>;
   invite(): Promise<string>;
   recover(): Promise<string>;
@@ -162,6 +172,7 @@ export class WorkspaceSyncModal extends Modal {
   private shownStatus = '';
   private reviewing = false;
   private retryJoin?: () => void;
+  private consentRevision = 0;
   constructor(
     app: App,
     private actions: SyncActions
@@ -226,6 +237,7 @@ export class WorkspaceSyncModal extends Modal {
       button.type = 'button';
       button.onclick = async () => {
         if (this.stopped || this.busy) return;
+        const revision = this.consentRevision;
         this.busy = true;
         button.disabled = true;
         error.textContent = '';
@@ -233,8 +245,9 @@ export class WorkspaceSyncModal extends Modal {
         error.setAttribute('role', 'alert');
         try {
           const result = await job();
-          if (!this.stopped) this.draw(result || '');
+          if (!this.stopped && revision === this.consentRevision) this.draw(result || '');
         } catch (e) {
+          if (this.stopped || revision !== this.consentRevision) return;
           if (this.retryJoin && e instanceof PortableError && e.code === 'incomplete') {
             error.className = 'sws-sync-message';
             error.setAttribute('role', 'status');
@@ -427,18 +440,28 @@ export class WorkspaceSyncModal extends Modal {
           const value = entered();
           if (!/^[0-9a-f]{12}$/.test(value)) throw new PortableError('incomplete');
           this.retryJoin = undefined;
+          const revision = this.consentRevision;
+          const current = () => !this.stopped && revision === this.consentRevision && check.checked && value === entered();
           try {
-            await this.actions.join(value);
+            await this.actions.join(value, {
+              current,
+              saving: () => {
+                check.disabled = code!.disabled = true;
+                error.className = 'sws-sync-message';
+                error.setAttribute('role', 'status');
+                error.textContent = tr(
+                  '正在保存接入信息。现在关闭窗口也会完成接入。',
+                  'Saving device details. Joining will finish even if you close this dialog.'
+                );
+              },
+            });
+            // Draw the live status. A pinned message (used for export paths)
+            // would prevent the next two-way receipt from refreshing it.
           } catch (e) {
-            if (
-              !this.stopped &&
-              e instanceof PortableError &&
-              e.code === 'incomplete' &&
-              value === entered() &&
-              check.checked
-            ) {
+            check.disabled = code!.disabled = false;
+            if (current() && e instanceof PortableError && e.code === 'incomplete') {
               this.retryJoin = () => {
-                if (check.checked && value === entered() && !button.disabled) button.click();
+                if (current() && !button.disabled) button.click();
               };
             }
             throw e;
@@ -451,6 +474,7 @@ export class WorkspaceSyncModal extends Modal {
           this.joining = false;
         });
       const toggle = () => {
+        if (code) this.consentRevision++;
         this.retryJoin = undefined;
         error.textContent = '';
         error.className = 'sws-sync-error';

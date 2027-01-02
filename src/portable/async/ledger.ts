@@ -11,7 +11,7 @@ import {
   type PrivateFile,
   type ProfileSeed,
 } from '../directory';
-import { hash, PORTABLE_ROOT, text, workspaceId } from '../format';
+import { hash, PORTABLE_ROOT, PortableError, text, workspaceId, WRITING } from '../format';
 import { EXCHANGE_DIR } from '../shared';
 import { bytes, checkedFolder, readJson, replaceJson, seedHeader, writeNew } from './exchange';
 import {
@@ -28,6 +28,8 @@ import {
   type Seed,
 } from './protocol';
 import { cachedView, cacheView, derive, stateTip, type Materialized } from './derive';
+import { checkFileEdit } from './files';
+import { rebaseWriting, type PendingWriting } from './writing-review';
 
 export const GUARD = 'manifest.async.json';
 type Location = ReturnType<typeof locations>;
@@ -455,32 +457,52 @@ export class Ledger {
       this.cursor = next;
     });
   }
-  pending(base: string | undefined, content: string) {
-    this.check();
-    const path = join(this.folder, 'counts.json');
-    const from = base === undefined ? null : hash(base);
-    if (io.stat(path)) {
-      const old = readJson<{ from: string | null; content: string }>(path);
-      requireValid(old.from === from || old.content === base, 'local');
-    }
-    replaceJson(this.folder, 'counts.json', { from, content });
-  }
-  resume(base: string | undefined, save: (next: string) => void) {
+  pendingCounts() {
     const path = join(this.folder, 'counts.json');
     if (!io.stat(path)) return;
     this.check();
-    const old = readJson<{ from: string | null; content: string }>(path);
+    const old = readJson<PendingWriting>(path);
     requireValid(typeof old.content === 'string', 'local');
+    return old;
+  }
+  pending(base: string | undefined, content: string, review?: PendingWriting['review']) {
+    this.check();
+    const from = base === undefined ? null : hash(base);
+    const old = this.pendingCounts();
+    requireValid(!old || old.from === from || old.content === base, 'local');
+    if (review) checkFileEdit(WRITING, base, content, []);
+    replaceJson(this.folder, 'counts.json', { from, content, ...(review && { review }) });
+  }
+  resume(base: string | undefined, save: (next: string) => void, ids: string[], review?: PendingWriting['review']):
+    { pending?: string; recovery?: string } | undefined {
+    const old = this.pendingCounts();
+    if (!old) return;
+    let content = old.content;
     if (base !== old.content) {
       if (old.from !== (base === undefined ? null : hash(base))) {
-        const recovery = 'counts-recovery-' + randomUUID() + '.json';
-        writeNew(this.folder, recovery, bytes(old), this.folder);
-        this.finish(old.content);
-        return join(this.folder, recovery);
+        const next = base && rebaseWriting(old, base, ids);
+        if (!next) {
+          const recovery = 'counts-recovery-' + randomUUID() + '.json';
+          writeNew(this.folder, recovery, bytes(old), this.folder);
+          this.finish(old.content);
+          return { recovery: join(this.folder, recovery) };
+        }
+        // Write the exact new target first. A crash after the journal commit
+        // but before cleanup will see content === base and never add twice.
+        content = next;
+        const rebased = { from: hash(base!), content, ...(review && { review }) };
+        io.replace(this.folder, 'counts.json', bytes(old), bytes(rebased), this.folder);
       }
-      save(old.content);
+      try {
+        if (content !== base) save(content);
+      } catch (error) {
+        if (!review || !(error instanceof PortableError) || error.code !== 'review') throw error;
+        // Also upgrade a pre-fix counts.json still matching its original base.
+        this.pending(base, content, review);
+        return { pending: content };
+      }
     }
-    this.finish(old.content);
+    this.finish(content);
   }
   finish(content: string) {
     const path = join(this.folder, 'counts.json');

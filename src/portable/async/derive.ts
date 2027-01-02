@@ -124,7 +124,7 @@ function expose(seed: Seed, seen: Frontier, view: View, writers: Writer[]): Mate
 export function cacheView(view: Materialized) {
   requireValid(view.verifiedTip === view.state.tip);
   const value = {
-    version: 3,
+    version: 4,
     tip: view.state.tip,
     todo: view.state.todoBase ?? null,
     noteIds: view.noteIds,
@@ -142,7 +142,7 @@ export function cachedView(
 ): Materialized {
   const { value, checksum } = raw;
   requireValid(
-    value.version === 3 &&
+    value.version === 4 &&
       value.tip === stateTip(seed, seen) &&
       checksum === digest(value) &&
       Array.isArray(value.writers) &&
@@ -211,7 +211,7 @@ function applyFile(
     requireValid(digest(old.systemDeliveries) === digest(now.systemDeliveries));
     if (row.actor !== seed.owner) requireValid(digest(old.deliveries) === digest(now.deliveries));
   }
-  const writing = checkFileEdit(c.path, before, after, source.conflicts, checked);
+  const writing = checkFileEdit(c.path, before, after, source.conflicts, checked, c.projection === undefined);
   const next = { ...source, files: new Map(source.files) };
   next.files.set(c.path, after);
   if (c.path === WRITING) {
@@ -242,7 +242,7 @@ function extend(seed: Seed, entries: readonly Entry[], frontier: Frontier, cache
       source = digest(row.seen),
       head = digest(advance(row.seen, row));
     onlyCounts &&= isCount(row);
-    if (c.kind === 'decision') return;
+    if (c.kind === 'decision' || (c.projection === undefined && Object.keys(row.seen).length > 1)) return;
     if (source === digest(seen)) {
       if (c.kind === 'file') view = applyFile(seed, view, row, head, writers, checked);
       else {
@@ -295,6 +295,17 @@ function extend(seed: Seed, entries: readonly Entry[], frontier: Frontier, cache
 // command is keyed by the immutable, verified local object and its seed, never
 // by an incoming filename, actor, timestamp or sequence number alone.
 export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier): Materialized {
+  return project(seed, entries, frontier, false);
+}
+
+// A pre-fix invitation may legitimately describe the old presentation. Only
+// use this isolated replay to verify its checksum, never as a writable view.
+export function previewResultId(seed: Seed, entries: readonly Entry[], frontier: Frontier) {
+  requireValid(entries.every((e) => e.change.projection === undefined));
+  return resultId(project({ ...seed }, entries, frontier, true));
+}
+
+function project(seed: Seed, entries: readonly Entry[], frontier: Frontier, previewResult: boolean): Materialized {
   const cache = memory(seed);
   const appended = extend(seed, entries, frontier, cache);
   if (appended) return appended;
@@ -306,7 +317,7 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
     files = new Map<string, FileEdit>();
   const ids = new Set<string>();
   const scopes = new Map<string, string>();
-  const combine = (items: Entry[]): View => {
+  const combine = (items: Entry[], preview: boolean): View => {
     const changes: TodoEdit[] = [],
       docs: FileEdit[] = [],
       choices: Entry[] = [];
@@ -322,6 +333,7 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
     // subsequent write explicitly observed it. Keep nontrivial transactions
     // and late branches on the complete replay path.
     if (
+      !preview &&
       !choices.length &&
       !docs.length &&
       changes.every(
@@ -347,8 +359,8 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
         offset = size;
       }
     }
-    const todos = mergeTodos(baseline, changes.slice(offset), votes);
-    const documents = mergeFiles(root.files, docs, votes);
+    const todos = mergeTodos(baseline, changes.slice(offset), votes, preview);
+    const documents = mergeFiles(root.files, docs, votes, preview);
     return { todos, ...documents, conflicts: votes.conflicts.sort((a, b) => (a.id < b.id ? -1 : 1)) };
   };
   const prior: Entry[] = [];
@@ -358,26 +370,32 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
   previous.set(digest({}), empty);
   for (const [key, snapshot] of cache.snapshots) previous.set(key, snapshot.view);
   const byEnd = new Map<string, Entry>();
-  const materialize = (seen: Frontier): View => {
-    const key = digest(seen),
+  // An original command references its writer's exact prior view, including
+  // old file hashes and carried reminder dates. Never reuse such a multi-PC
+  // snapshot as the corrected result, or vice versa. Single-PC prefixes agree.
+  const viewKey = (seen: Frontier, preview: boolean) =>
+    (preview && Object.keys(seen).length > 1 ? 'preview:' : '') + digest(seen);
+  const materialize = (seen: Frontier, preview: boolean): View => {
+    const key = viewKey(seen, preview),
       known = previous.get(key);
     if (known) return known;
     // A cold or evicted linear view needs its exact order. Walk back to a
     // cached predecessor or a real branch join before replaying the suffix.
     let cursor = seen;
     const suffix: TodoEdit[] = [];
-    while (!previous.has(digest(cursor))) {
+    while (!previous.has(viewKey(cursor, preview))) {
       const row = byEnd.get(digest(cursor));
       if (!row || row.change.kind !== 'todo') break;
+      if ((row.change.projection === undefined) !== preview && Object.keys(row.seen).length > 1) break;
       const fact = todo.get(row.digest);
       if (!fact) break;
       suffix.push(fact);
       cursor = row.seen;
     }
-    let view = previous.get(digest(cursor)) ?? combine(visible(prior, cursor));
+    let view = previous.get(viewKey(cursor, preview)) ?? combine(visible(prior, cursor), preview);
     for (const { event } of suffix.reverse())
       view = { ...view, todos: projectReplicaCommand(view.todos, event, event.request, true) };
-    remember(cache, seen, view);
+    if (!preview) remember(cache, seen, view);
     return view;
   };
   for (const row of rows) {
@@ -393,11 +411,12 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
       prior.push(row);
       continue;
     }
-    const source = materialize(row.seen);
+    const preview = c.projection === undefined;
+    const source = materialize(row.seen, preview);
     let next: View = { ...source };
     if (c.kind === 'todo') {
       const event = readCommand(c.raw);
-      checkTodoEdit(event, source.conflicts);
+      checkTodoEdit(event, source.conflicts, preview);
       requireValid(!ids.has(event.eventId) && !root.todos.retries.has(event.eventId), 'fork');
       ids.add(event.eventId);
       next.todos = projectReplicaCommand(source.todos, event, event.request, true);
@@ -422,15 +441,16 @@ export function derive(seed: Seed, entries: readonly Entry[], frontier: Frontier
       });
     } else {
       scopes.set(row.digest, decide(source.conflicts, row));
-      next = combine([...visible(prior, row.seen), row]);
+      next = combine([...visible(prior, row.seen), row], preview);
     }
     const old = origins.get(row.actor);
     if (old) previous.delete(old);
-    origins.set(row.actor, head);
-    previous.set(head, next);
+    const viewId = viewKey(seen, preview);
+    origins.set(row.actor, viewId);
+    previous.set(viewId, next);
     prior.push(row);
   }
-  const final = materialize(frontier);
+  const final = materialize(frontier, previewResult);
   remember(cache, frontier, final);
   cache.latest = {
     seen: frontier,

@@ -291,6 +291,195 @@ test('concurrent task fields merge, a sequential edit supersedes the observed da
   assert.deepEqual(B.exchange.status.conflicts, []);
 });
 
+const remind = (e, value, id = 'remind') => edit(e, id, { kind: 'patch', patch: { reminderAt: value } });
+const onArrival = async (t, reverse, seed) => {
+  const { a, b, A, B } = await connected(t, seed);
+  const earlier = A.exchange.deviceId < B.exchange.deviceId;
+  return earlier === reverse ? { a: b, b: a, A: B, B: A } : { a, b, A, B };
+};
+const reschedule = (e, kind) => {
+  if (kind === 'schedule') return move(e, fri);
+  if (kind === 'patch') return edit(e, 'move', { kind, patch: { scheduledDate: fri, important: true } });
+  return e.runtime.submit({
+    commandId: 'arrange',
+    request: {
+      kind, todoId: 'root', date: fri,
+      block: { startMinute: 720, endMinute: 780, timeZone: 'Asia/Shanghai', updatedAt: at },
+    },
+    expectedHeads: e.runtime.query.store.revision('root'),
+    expectedOrderHeads: { ['date:' + from]: e.runtime.query.store.dateRevision(from), ['date:' + fri]: [] },
+    expectedScheduleHeads: { [from]: [], [fri]: [] },
+  });
+};
+for (const reverse of [false, true]) {
+  for (const kind of ['schedule', 'patch', 'arrange']) {
+    test(`concurrent ${kind} preserves an explicitly changed reminder date (move first: ${!reverse})`, async (t) => {
+      const { a, b, A, B } = await onArrival(t, reverse, (e) => remind(e, from + ' 09:00', 'initial'));
+      await reschedule(A, kind);
+      await remind(B, wed + ' 10:00');
+      await deliver(A, B, a, b);
+      await deliver(B, A, b, a);
+      for (const e of [A, B]) {
+        assert.deepEqual(e.exchange.status.conflicts, []);
+        assert.equal(e.exchange.status.damaged, 0);
+        assert.equal(get(e).scheduledDate, fri);
+        assert.equal(get(e).reminderAt, wed + ' 10:00');
+        if (kind === 'patch') assert.equal(get(e).important, true);
+        if (kind === 'arrange') assert.equal(e.runtime.query.timeBlocks().length, 1);
+      }
+      await changeTitle(A, 'after');
+      await deliver(A, B, a, b);
+      await B.close();
+      const again = await open(b);
+      t.after(() => again.close());
+      assert.equal(get(again).reminderAt, wed + ' 10:00');
+      assert.equal(get(again).title, 'after');
+    });
+  }
+  test(`concurrent time-only reminder and date move pause until a decision (move first: ${!reverse})`, async (t) => {
+    const { a, b, A, B } = await onArrival(t, reverse, (e) => remind(e, from + ' 09:00', 'initial'));
+    await move(A, fri);
+    await remind(B, from + ' 10:00');
+    await deliver(B, A, b, a);
+    await deliver(A, B, a, b);
+    const [issue] = A.exchange.status.conflicts;
+    assert.ok(issue);
+    assert.deepEqual(issue.candidates.map((x) => x.value).sort(), [from + ' 10:00', fri + ' 10:00']);
+    for (const e of [A, B]) {
+      assert.deepEqual(e.exchange.status.conflicts, [issue]);
+      assert.equal(e.exchange.canNotify('root', false), false);
+      assert.equal(e.exchange.canNotify('root', true), false);
+      assert.equal(get(e).scheduledDate, fri);
+    }
+    await assert.rejects(() => move(B, sat, 'blocked'));
+    await assert.rejects(() => remind(B, wed + ' 11:00', 'blocked-reminder'));
+    await changeTitle(B, 'after');
+    const selected = (reverse ? from : fri) + ' 10:00';
+    await choose(B, issue, selected);
+    await deliver(B, A, b, a);
+    await A.close();
+    const again = await open(a);
+    t.after(() => again.close());
+    for (const e of [again, B]) {
+      assert.deepEqual(e.exchange.status.conflicts, []);
+      assert.equal(e.exchange.status.damaged, 0);
+      assert.equal(e.exchange.canNotify('root', false), true);
+      assert.equal(get(e).title, 'after');
+      assert.equal(get(e).scheduledDate, fri);
+      assert.equal(get(e).reminderAt, selected);
+    }
+  });
+}
+
+test('a concurrent reminder and removal of the task date cannot leave an invalid replay', async (t) => {
+  const { a, b, A, B } = await onArrival(t, true);
+  await move(A, null);
+  await remind(B, wed + ' 10:00');
+  await deliver(A, B, a, b);
+  await deliver(B, A, b, a);
+  assert.equal(A.exchange.status.damaged, 0);
+  const [issue] = A.exchange.status.conflicts;
+  assert.ok(issue);
+  await choose(A, issue, 'Unscheduled / 未安排');
+  await deliver(A, B, a, b);
+  assert.equal(get(B).reminderAt, '');
+  assert.equal(get(B).scheduledDate, null);
+});
+
+for (const reverse of [false, true]) {
+  test(`a discarded reminder stays cleared after a new date is scheduled (move first: ${!reverse})`, async (t) => {
+    const { a, b, A, B } = await onArrival(t, reverse);
+    await move(A, null);
+    await remind(B, wed + ' 10:00');
+    await deliver(A, B, a, b);
+    await choose(B, B.exchange.status.conflicts[0], 'Unscheduled / 未安排');
+    await deliver(B, A, b, a);
+    await move(A, sat, 'again');
+    await create(B, 'trigger');
+    await deliver(A, B, a, b);
+    await deliver(B, A, b, a);
+    for (const e of [A, B]) {
+      assert.equal(e.exchange.status.damaged, 0);
+      assert.deepEqual(e.exchange.status.conflicts, []);
+      assert.equal(get(e).scheduledDate, sat);
+      assert.equal(get(e).reminderAt, '');
+      assert.ok(get(e, 'trigger'));
+    }
+  });
+  test(`removing the date also dismisses superseded drafts of an offline reminder (move first: ${!reverse})`, async (t) => {
+    const { a, b, A, B } = await onArrival(t, reverse);
+    await move(A, null);
+    await remind(B, from + ' 09:00', 'draft');
+    await remind(B, wed + ' 10:00');
+    await deliver(A, B, a, b);
+    const [issue] = B.exchange.status.conflicts;
+    assert.equal(B.exchange.status.damaged, 0);
+    assert.deepEqual(issue.candidates.map((c) => c.value).sort(), [wed + ' 10:00', 'Unscheduled / 未安排']);
+    await choose(B, issue, 'Unscheduled / 未安排');
+    await deliver(B, A, b, a);
+    await create(A, 'trigger');
+    await deliver(A, B, a, b);
+    for (const e of [A, B]) {
+      assert.equal(e.exchange.status.damaged, 0);
+      assert.deepEqual(e.exchange.status.conflicts, []);
+      assert.equal(get(e).scheduledDate, null);
+      assert.equal(get(e).reminderAt, '');
+      assert.ok(get(e, 'trigger'));
+    }
+  });
+  for (const follow of ['remind', 'reschedule']) {
+    test(`keeping an offline reminder still wins after a later ${follow} (move first: ${!reverse})`, async (t) => {
+      const { a, b, A, B } = await onArrival(t, reverse);
+      await move(A, null);
+      await remind(B, wed + ' 10:00');
+      await deliver(A, B, a, b);
+      await choose(B, B.exchange.status.conflicts[0], wed + ' 10:00');
+      await deliver(B, A, b, a);
+      assert.equal(get(A).scheduledDate, from);
+      if (follow === 'remind') await remind(A, sat + ' 11:00', 'again');
+      else await move(A, sat, 'again');
+      await create(B, 'trigger');
+      await deliver(B, A, b, a);
+      await deliver(A, B, a, b);
+      for (const e of [A, B]) {
+        assert.equal(e.exchange.status.damaged, 0);
+        assert.deepEqual(e.exchange.status.conflicts, []);
+        assert.equal(get(e).scheduledDate, follow === 'remind' ? from : sat);
+        assert.equal(get(e).reminderAt, sat + (follow === 'remind' ? ' 11:00' : ' 10:00'));
+        assert.ok(get(e, 'trigger'));
+      }
+    });
+  }
+}
+
+for (const keep of [true, false]) {
+  test(`clearing a reminder then removing the date can be reviewed against an offline edit (keep: ${keep})`, async (t) => {
+    const { a, b, A, B } = await connected(t, (e) => remind(e, from + ' 09:00', 'initial'));
+    await remind(A, '');
+    await move(A, null);
+    await remind(B, wed + ' 10:00');
+    await deliver(B, A, b, a);
+    await deliver(A, B, a, b);
+    const [issue] = B.exchange.status.conflicts;
+    assert.equal(A.exchange.status.damaged, 0);
+    assert.equal(B.exchange.status.damaged, 0);
+    assert.ok(issue);
+    assert.deepEqual(A.exchange.status.conflicts, [issue]);
+    assert.equal(A.exchange.canNotify('root', false), false);
+    const choice = issue.candidates.find((c) => keep ? c.value.includes('10:00') : !c.value.includes('10:00'));
+    await choose(B, issue, choice.value);
+    await deliver(B, A, b, a);
+    await create(A, 'later');
+    await deliver(A, B, a, b);
+    for (const e of [A, B]) {
+      assert.ok(get(e, 'later'));
+      assert.deepEqual(e.exchange.status.conflicts, []);
+      assert.equal(get(e).scheduledDate, keep ? from : null);
+      assert.equal(get(e).reminderAt, keep ? wed + ' 10:00' : '');
+    }
+  });
+}
+
 test('a decision covers only seen dates, survives restarts and can meet a third late device', async (t) => {
   const { dir, a, b, A, B } = await connected(t);
   const c = await desktopVault(dir, 'third', 'user-C');
@@ -378,6 +567,65 @@ test('conflicting habit totals remain selectable and cannot block ordinary tasks
   await deliver(B, A, b, a);
   assert.equal((await A.workspace.habits.read()).records[0].value, 15);
   assert.deepEqual(A.exchange.status.conflicts, []);
+});
+
+const habitStore = (e, date = wed) => new api.HabitStore(e.workspace.habits, () => date);
+const hours = { kind: 'quantity', target: 2, unit: 'hours' };
+const daily = { kind: 'daily' };
+for (const change of ['unit', 'paused', 'archived', 'weekly', 'boolean']) {
+  test(`a check-in keeps its original unit and active day across a concurrent habit change (${change})`, async (t) => {
+    const { a, b, A, B } = await connected(t, withCounters);
+    const store = habitStore(A);
+    if (change === 'paused' || change === 'archived') await store.setLifecycle('h1', change);
+    else if (change === 'weekly') await store.revise('h1', habit.definitions[0].revisions[0].goal, { kind: 'weekly', weekdays: [1] });
+    else await store.revise('h1', change === 'boolean' ? { kind: 'boolean' } : hours, daily);
+    await habitStore(B).setValue('h1', wed, 7);
+    await deliver(A, B, a, b);
+    await deliver(B, A, b, a);
+    const check = async (e) => {
+      assert.equal(e.exchange.status.damaged, 0);
+      assert.deepEqual(e.exchange.status.conflicts, []);
+      const view = await habitStore(e).read(), def = view.definitions[0];
+      const recorded = api.habitRevisionOn(def, wed), later = api.habitRevisionOn(def, '2026-12-31');
+      assert.equal(view.records.find((r) => r.date === wed)?.value, 7);
+      assert.equal(recorded.goal.unit, 'pages');
+      assert.equal(recorded.lifecycle, 'active');
+      assert.equal(recorded.rule.kind, 'daily');
+      if (change === 'unit') assert.deepEqual(later.goal, hours);
+      else if (change === 'weekly') assert.equal(later.rule.kind, 'weekly');
+      else if (change === 'boolean') assert.equal(later.goal.kind, 'boolean');
+      else assert.equal(later.lifecycle, change);
+    };
+    await check(A);
+    await check(B);
+    await create(B, 'later');
+    await deliver(B, A, b, a);
+    await A.close();
+    const again = await open(a);
+    t.after(() => again.close());
+    assert.ok(get(again, 'later'));
+    await check(again);
+  });
+}
+
+test('equal habit totals in different units require a choice that binds value and unit together', async (t) => {
+  const { a, b, A, B } = await connected(t, withCounters);
+  await habitStore(A).revise('h1', hours, daily);
+  await habitStore(A).setValue('h1', wed, 7);
+  await habitStore(B).setValue('h1', wed, 7);
+  await deliver(A, B, a, b);
+  const [issue] = B.exchange.status.conflicts;
+  assert.ok(issue?.scope.startsWith('habit/day/'));
+  assert.deepEqual(issue.candidates.map((c) => c.value).sort(), ['7 hours', '7 pages']);
+  await assert.rejects(() => habitStore(B).setValue('h1', wed, 2), { code: 'review' });
+  await choose(B, issue, '7 pages');
+  await deliver(B, A, b, a);
+  for (const e of [A, B]) {
+    assert.deepEqual(e.exchange.status.conflicts, []);
+    const view = await habitStore(e).read();
+    assert.equal(api.habitRevisionOn(view.definitions[0], wed).goal.unit, 'pages');
+    assert.equal(view.records.find((r) => r.date === wed).value, 7);
+  }
 });
 
 test('same-day completions within seconds count once, with both originals retained', async (t) => {
@@ -837,6 +1085,89 @@ test('a parent deleted concurrently with a new child can be confirmed deleted an
     ['keepchild']
   );
 });
+for (const target of ['root', 'child']) {
+  for (const split of ['together', 'undecided', 'Keep edits / 保留修改', 'Delete / 删除']) {
+    test(`undoing a ${target} deletion retains offline edits across delivery and restart (${split})`, async (t) => {
+      const part = target === 'child';
+      const { a, b, A, B } = await connected(t, part ? (e) => child(e, 'part') : undefined);
+      const removed = await edit(A, 'remove', part ? { kind: 'remove-child', targetId: 'part', at } : { kind: 'delete' });
+      if (part) await edit(B, 'rename', { kind: 'edit-child', targetId: 'part', patch: { title: 'offline' } });
+      else await changeTitle(B, 'offline');
+      if (split !== 'together') {
+        await deliver(A, B, a, b);
+        const [issue] = B.exchange.status.conflicts;
+        assert.ok(issue?.scope.endsWith('/delete-edit'));
+        if (split !== 'undecided') await choose(B, issue, split);
+      }
+      await edit(A, 'undo', part
+        ? { kind: 'restore-child', targetId: 'part', removedBy: removed.eventId, at }
+        : { kind: 'restore' });
+      await deliver(B, A, b, a);
+      await deliver(A, B, a, b);
+      const check = (e) => {
+        assert.equal(e.exchange.status.damaged, 0);
+        assert.deepEqual(e.exchange.status.conflicts, []);
+        assert.equal(get(e).deleted, false);
+        assert.equal((part ? get(e).children[0] : get(e)).title, 'offline');
+      };
+      check(A);
+      check(B);
+      await A.close();
+      await B.close();
+      const x = await open(a), y = await open(b);
+      t.after(() => x.close());
+      t.after(() => y.close());
+      await create(x, 'later-A');
+      await create(y, 'later-B');
+      await deliver(x, y, a, b);
+      await deliver(y, x, b, a);
+      check(x);
+      check(y);
+      assert.ok(get(x, 'later-B') && get(y, 'later-A'));
+    });
+  }
+}
+
+test('a single undo after two offline deletions leaves one live task through the next merge', async (t) => {
+  const { a, b, A, B } = await connected(t);
+  await edit(A, 'remove-a', { kind: 'delete' });
+  await edit(B, 'remove-b', { kind: 'delete' });
+  await deliver(B, A, b, a);
+  await deliver(A, B, a, b);
+  assert.equal(get(A), null);
+  assert.equal(get(B), null);
+  await edit(A, 'undo', { kind: 'restore' });
+  await create(B, 'unrelated');
+  await deliver(A, B, a, b);
+  await deliver(B, A, b, a);
+  for (const e of [A, B]) {
+    assert.equal(e.exchange.status.damaged, 0);
+    assert.deepEqual(e.exchange.status.conflicts, []);
+    assert.equal(get(e).deleted, false);
+    assert.ok(get(e, 'unrelated'));
+  }
+});
+
+test('undoing an earlier deletion cannot cancel a later deletion against a concurrent edit', async (t) => {
+  const { a, b, A, B } = await connected(t);
+  await edit(A, 'first', { kind: 'delete' });
+  await edit(A, 'undo', { kind: 'restore' });
+  await edit(A, 'again', { kind: 'delete' });
+  await changeTitle(B, 'offline');
+  await deliver(A, B, a, b);
+  await deliver(B, A, b, a);
+  const [issue] = A.exchange.status.conflicts;
+  assert.equal(issue.scope, 'todo/root/delete-edit');
+  await choose(A, issue, 'Delete / 删除');
+  await deliver(A, B, a, b);
+  assert.equal(get(B), null);
+  await edit(B, 'restore-again', { kind: 'restore' });
+  await deliver(B, A, b, a);
+  assert.equal(get(A).title, 'offline');
+  assert.equal(get(A).deleted, false);
+  assert.equal(A.exchange.status.damaged, 0);
+});
+
 test('a conflicted date in a mixed patch cannot erase the title, and normal form saves cannot resolve it implicitly', async (t) => {
   const { a, b, A, B } = await connected(t);
   await edit(A, 'mixed', { kind: 'patch', patch: { scheduledDate: wed, title: 'new title' } });
@@ -1437,6 +1768,155 @@ test('renaming a new note and immediately reusing its original path keeps separa
   await deliver(B, A, b, a);
   assert.deepEqual(counts(A), { 'Original.md': 6, 'Renamed.md': 53, 'Other.md': 90 });
 });
+async function writingConflict(t) {
+  const pair = await connected(t, async (e) => {
+    const v = structuredClone(writing);
+    v.files.push({ path: 'Notes/B.md', removed: false, days: { [from]: [12, 2] } });
+    await e.workspace.writing.write(JSON.stringify(v));
+  });
+  const { a, b, A, B } = pair;
+  for (const [e, path] of [[A, 'Notes/A.md'], [B, 'Notes/B.md']]) {
+    const writer = await api.WritingStore.open(e.workspace.writing, from, assert.fail, globalThis);
+    writer.move(path, 'Notes/X.md');
+    await writer.close();
+  }
+  await deliver(A, B, a, b);
+  await deliver(B, A, b, a);
+  return pair;
+}
+
+for (const action of ['rename', 'delete']) {
+  for (const other of [false, true]) {
+    test(`a pending writing ${action} allows export and review, even after changing owner: ${other}`, async (t) => {
+      const { a, b, A, B } = await writingConflict(t);
+      const { plugin } = await pluginHarness(b);
+      const warnings = [];
+      const start = (e) => api.WritingStore.open(e.workspace.writing, from, () => warnings.push('failed'), globalThis);
+      let local = B, writer = await start(B);
+      const [issue] = B.exchange.status.conflicts;
+      assert.equal(issue.scope, 'writing/owner/Notes/X.md');
+      const visible = writer.history.files.findIndex((f) => !f.removed);
+      const index = other ? 1 - visible : visible;
+      const winner = issue.candidates.find((c) => c.value.startsWith(index ? 'Notes/B.md' : 'Notes/A.md'));
+      const target = action === 'rename' ? 'Notes/Final.md' : null;
+      writer.move('Notes/X.md', target);
+      if (target) writer.record(target, from, 3);
+      writer.record('Notes/Other.md', from, 4, true);
+      await writer.savePending();
+      const pending = join(B.exchange.localFolder, 'counts.json');
+      assert.ok((await fs.stat(pending)).size);
+      if (other) {
+        await writer.close();
+        await B.close();
+        local = await open(b);
+        t.after(() => local.close());
+        writer = await start(local);
+        assert.equal(writer.history.files.at(-1).days[from][1], 4);
+      }
+      plugin.hostApp = plugin.app;
+      plugin.portable = local;
+      plugin.runtime = local.runtime;
+      plugin.writingStore = writer;
+      plugin.openSyncDialog();
+      const ui = plugin.syncDialog.actions;
+      const dir = await ui.recover();
+      const saved = JSON.parse(await fs.readFile(join(dir, 'PENDING-WRITING.json'), 'utf8'));
+      assert.equal(JSON.parse(saved.content).files.at(-1).days[from][1], 4);
+      assert.ok((await fs.readFile(join(dir, 'RECOVERY.txt'), 'utf8')).includes('PENDING-WRITING.json'));
+      assert.equal(local.exchange.status.conflicts.length, 1);
+      await ui.repair();
+      await ui.check({ id: issue.id, selected: winner.id });
+      assert.deepEqual(warnings, []);
+      assert.deepEqual(local.exchange.status.conflicts, []);
+      assert.equal(local.workspace.writingRecovery, undefined);
+      await assert.rejects(fs.stat(pending), { code: 'ENOENT' });
+      await writer.close();
+      await deliver(local, A, b, a);
+      await local.close();
+      const again = await open(b);
+      t.after(() => again.close());
+      for (const e of [A, again]) {
+        const files = JSON.parse(e.workspace.get(api.WRITING)).files;
+        assert.equal(files[index].path, target ?? 'Notes/X.md');
+        assert.equal(files[index].removed, !target);
+        assert.equal(files[1 - index].removed, true);
+        assert.equal(files[index].days[from][0], (index ? 12 : 120) + (target ? 3 : 0));
+        assert.equal(files.find((f) => f.path === 'Notes/Other.md').days[from][1], 4);
+        assert.equal(files.reduce((n, f) => n + f.days[from][0], 0), target ? 135 : 132);
+      }
+    });
+  }
+}
+
+test('typing during an owner dispute follows the chosen note across a restart at the decision boundary', async (t) => {
+  const { a, b, A, B } = await writingConflict(t);
+  const writer = await api.WritingStore.open(B.workspace.writing, from, assert.fail, globalThis);
+  const visible = writer.history.files.findIndex((f) => !f.removed);
+  writer.record('Notes/X.md', from, 6);
+  writer.record('Notes/X.md', from, 3, true);
+  await writer.close();
+  const [issue] = B.exchange.status.conflicts;
+  const other = issue.candidates.find((c) => c.value.startsWith(visible ? 'Notes/A.md' : 'Notes/B.md'));
+  await choose(B, issue, other.value);
+  // Stop after storing the decision, before the writing store can reload.
+  await B.close();
+  const again = await open(b);
+  t.after(() => again.close());
+  const resumed = await api.WritingStore.open(again.workspace.writing, from, assert.fail, globalThis);
+  await resumed.close();
+  await deliver(again, A, b, a);
+  for (const e of [A, again]) {
+    const files = JSON.parse(e.workspace.get(api.WRITING)).files;
+    assert.deepEqual(files[1 - visible].days[from], visible ? [126, 12] : [18, 5]);
+    assert.deepEqual(files[visible].days[from], visible ? [12, 2] : [120, 9]);
+    assert.equal(files[1 - visible].removed, false);
+    assert.deepEqual(e.exchange.status.conflicts, []);
+  }
+  // A shutdown after commit but before cleanup must not count the batch twice.
+  const staged = join(again.exchange.localFolder, 'counts.json');
+  const content = again.workspace.get(api.WRITING);
+  await fs.writeFile(staged, JSON.stringify({ from: api.hash('earlier'), content }));
+  assert.equal(again.workspace.resumeCounts(), content);
+  assert.equal(again.workspace.writingRecovery, undefined);
+  await assert.rejects(fs.stat(staged), { code: 'ENOENT' });
+});
+
+test('a newly occupied rename destination keeps the pending counts in a separate recovery file', async (t) => {
+  const { a, b, A, B } = await writingConflict(t);
+  const local = await api.WritingStore.open(B.workspace.writing, from, assert.fail, globalThis);
+  local.move('Notes/X.md', 'Notes/Final.md');
+  local.record('Notes/Final.md', from, 4);
+  await local.close();
+  const [issue] = A.exchange.status.conflicts;
+  await choose(A, issue, issue.candidates[0].value);
+  const other = await api.WritingStore.open(A.workspace.writing, from, assert.fail, globalThis);
+  other.record('Notes/Final.md', from, 13);
+  await other.close();
+  await deliver(A, B, a, b);
+  const content = B.workspace.resumeCounts();
+  assert.equal(content, A.workspace.get(api.WRITING));
+  assert.equal(JSON.parse(content).files.at(-1).days[from][0], 13);
+  const recovery = B.workspace.writingRecovery;
+  assert.match(basename(recovery), /^counts-recovery-.*\.json$/);
+  const saved = JSON.parse(await fs.readFile(recovery, 'utf8'));
+  assert.deepEqual(JSON.parse(saved.content), local.history);
+  await assert.rejects(fs.stat(join(B.exchange.localFolder, 'counts.json')), { code: 'ENOENT' });
+  await create(B, 'later');
+  await deliver(B, A, b, a);
+  assert.ok(get(A, 'later'));
+});
+
+test('a failed local stage still rejects a protected path write', async (t) => {
+  const { B } = await writingConflict(t);
+  const before = B.workspace.get(api.WRITING);
+  const next = JSON.parse(before);
+  next.files.find((f) => !f.removed).path = 'Renamed.md';
+  await fs.mkdir(join(B.exchange.localFolder, 'counts.json'));
+  await assert.rejects(() => B.workspace.writing.write(JSON.stringify(next)));
+  assert.equal(B.workspace.get(api.WRITING), before);
+  assert.equal(B.exchange.status.conflicts.length, 1);
+});
+
 test('two simultaneous renames of different tracked notes to the same path preserve both histories and a single live owner', async (t) => {
   const { a, b, A, B } = await connected(t, async (e) => {
     const v = structuredClone(writing);
@@ -1958,10 +2438,15 @@ test('the review panel describes completion, corrections and repeat rules in bot
     from + ' · 35 pages'
   );
   assert.match(label('repeat/series:r', rule), /每 3 天/);
+  assert.equal(ui.describeChoice({ scope: 'todo/root/existence' }, 'restore'), '恢复待办');
+  assert.equal(ui.describeChoice({ scope: 'todo/root/child/part' }, 'remove-child'), '删除子待办');
+  assert.equal(ui.describeChoice({ scope: 'todo/root/title' }, 'restore'), 'restore');
   assert.equal(ui.describeChoice({ scope: 'todo/root/title' }, '{"completed":true}'), '{"completed":true}');
   assert.match(ui.subject({ scope: 'writing/owner/Notes/X.md', label: 'Notes/X.md' }), /Notes\/X.md.*归属/);
   ui.setUiLanguage('en');
   assert.match(label('repeat/series:r', rule), /Every 3 days/);
+  assert.equal(ui.describeChoice({ scope: 'todo/root/existence' }, 'delete'), 'Delete task');
+  assert.equal(ui.describeChoice({ scope: 'todo/root/child/part' }, 'restore-child'), 'Restore child task');
   assert.equal(
     label('metric/pages/correction/o1', { retractsObservationId: 'o1', value: null, periodKey: from }),
     from + ' · Retract'

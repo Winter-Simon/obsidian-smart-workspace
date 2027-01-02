@@ -473,7 +473,8 @@ export function projectReplicaCommand(
   event: SealedCommand,
   request: SealedCommand['request'],
   verifyOrigin: boolean,
-  originalReceipt?: TodoCommandReceipt
+  originalReceipt?: TodoCommandReceipt,
+  mergedReminder?: string
 ): TodoBase {
   const current = base.state;
   const intent = event.intentVersion ?? event.version;
@@ -503,6 +504,9 @@ export function projectReplicaCommand(
       : request.kind === 'smart-focus-resource-cleanup'
         ? buildSmartFocusCleanupEffect(current, request)
         : buildEffect(current, request, intent);
+  // A projected date change may share its reminder with an independent
+  // edit. Apply the reviewed value before deriving the write and its heads.
+  if (!verifyOrigin && mergedReminder !== undefined && effect.after) effect.after.reminderAt = mergedReminder;
   const scopes = [...effectScopes(effect), ...implicitProjectScopes(effect)];
   const parents = scopeParents(current, scopes, intent >= 7);
   if (verifyOrigin) {

@@ -12,6 +12,7 @@ const implementation = await runtime(
     'portable/observe',
     'portable/directory',
     'habits/model',
+    'habits/store',
     'focus/store',
     'focus/controller',
     'focus/statistics',

@@ -21,10 +21,14 @@ export function digest(value: unknown) {
   return hash(canonical(value));
 }
 export type Frontier = Record<string, [number, string]>;
-export type Change =
+// The first preview stored no projection marker. Its commands and handoff
+// checksums must be checked against the exact view that authored them.
+type ProjectionVersion = { projection?: 2 };
+export type Change = ProjectionVersion & (
   | { kind: 'todo'; raw: string; day?: string }
   | { kind: 'file'; path: string; previous: string | null; prefix: number; suffix: number; insert: string }
-  | { kind: 'decision'; conflict: string; selected: string; refs: string[] };
+  | { kind: 'decision'; conflict: string; selected: string; refs: string[] }
+);
 export type Entry = {
   rules: 1;
   generation: string;
@@ -50,7 +54,7 @@ export type Seed = {
 // Only echo identities actually received in valid receipts in this generation.
 // Each enrollment gets a fresh UUID. Older receipts carry no round-trip proof.
 export type Receipt = { type: 'receipt'; actor: string; seen: Frontier; packs: string[]; echo?: string[] };
-export type Ticket = {
+export type Ticket = ProjectionVersion & {
   type: 'ticket';
   actor: string;
   seen: Frontier;
@@ -129,6 +133,7 @@ export function validateEntry(row: Entry, generation: string) {
   const { actor, seen, change, seq } = row;
   workspaceId(actor);
   frontier(seen);
+  requireValid(change.projection === undefined || change.projection === 2);
   requireValid(
     row.generation === generation &&
       Number.isSafeInteger(seq) &&
@@ -173,7 +178,8 @@ export function validatePacket(p: Packet, generation: string) {
     workspaceId(p.actor);
     frontier(p.seen);
     if (p.type === 'ticket')
-      requireValid(/^[0-9a-f]{12}$/.test(p.code) && idPattern.test(p.seed) && idPattern.test(p.view));
+      requireValid((p.projection === undefined || p.projection === 2) &&
+        /^[0-9a-f]{12}$/.test(p.code) && idPattern.test(p.seed) && idPattern.test(p.view));
     else {
       requireValid(Array.isArray(p.packs) && p.packs.every((id) => idPattern.test(id)));
       if (p.echo !== undefined) {

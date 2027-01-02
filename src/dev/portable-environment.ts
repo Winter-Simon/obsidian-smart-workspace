@@ -67,6 +67,8 @@ interface Options {
   anchor?: LocalAnchor;
   recurrenceToday?: () => string;
   asyncJoin?: string;
+  /** Last synchronous consent check before creating a ledger and publishing a receipt. */
+  beforeJoin?: () => void;
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -305,6 +307,7 @@ export async function openPortableEnvironment(options: Options) {
         workspace.deviceId,
         options.recurrenceToday
       );
+      if (options.asyncJoin) options.beforeJoin?.();
       const exchange = exchanging.disk();
       workspace.attach(exchange);
       attachDevice(adapter, workspace);

@@ -5,7 +5,7 @@ const require = createRequire(import.meta.url);
 
 // Only the Obsidian host boundary is stubbed. The exported plugin, startup,
 // durable storage, error routing and built-in Focus lifecycle are real.
-export async function pluginHarness(vault) {
+export async function pluginHarness(vault, files = require('node:fs/promises')) {
   const commands = new Map(), ribbons = [], notices = [], ready = [], events = [];
   const pluginData = new Map();
   class FileSystemAdapter {
@@ -38,7 +38,7 @@ export async function pluginHarness(vault) {
     external:['obsidian','electron','@codemirror/*','@lezer/*'], target:'es2022', format:'cjs', write:false});
   const module = {exports:{}};
   new Function('require','module','exports',compiled.outputFiles[0].text)(
-    id=>id==='obsidian'?obsidian:id==='electron'?{}:require(id), module,module.exports);
+    id=>id==='obsidian'?obsidian:id==='electron'?{}:id==='node:fs/promises'?files:require(id), module,module.exports);
   const adapter = Object.assign(new FileSystemAdapter(),vault.adapter);
   const app = {
     plugins: { enabledPlugins:new Set(), plugins:{} }, vault:{ adapter, configDir, on() {} },
